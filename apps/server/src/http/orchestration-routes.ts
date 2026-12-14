@@ -1,13 +1,21 @@
 import { isEmptyDiff } from "@sfly/orchestration";
-import { orchestrationsApi, unsafeNameProblem } from "@sfly/schema";
+import { orchestrationsApi, SCOPE_LABELS, unsafeNameProblem } from "@sfly/schema";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { noteAdminDone } from "../auth/access-result.js";
+import {
+	ACCESS_NOT_FOUND_MESSAGE,
+	type Access,
+	noteAdminDone,
+	PUBLIC_WRITE_DENIED,
+} from "../auth/access-result.js";
+import { routeKey } from "../auth/access-rules.js";
+import type { AccessStore } from "../auth/access-store.js";
 import type { Db } from "../db/database.js";
 import { runNotificationBotWarnings } from "../feishu/bot-checks.js";
 import { listOrchestrationSummaries } from "../orchestrations/orchestration-list.js";
 import {
 	type CheckVersionResult,
 	DocumentRejected,
+	NAME_TAKEN,
 	type OrchestrationStore,
 	type SaveVersionResult,
 	STALE,
@@ -21,7 +29,13 @@ import {
 	versionWarnings,
 } from "../orchestrations/version-check.js";
 import { SecretsGone } from "../presets/preset-store.js";
-import { DEFAULT_PROJECT, pathProject } from "../projects/project-id.js";
+import {
+	DEFAULT_PROJECT,
+	PUBLIC_PROJECT,
+	parseProjectId,
+	pathProject,
+} from "../projects/project-id.js";
+import type { ProjectMembership } from "../projects/project-members.js";
 import { secretNamesIn } from "../secrets/project-secrets.js";
 import { isUuid } from "../util/uuid.js";
 import { actorOf } from "./actor.js";
@@ -49,8 +63,46 @@ const DERIVED: DocumentAt = ["document"];
  */
 export function registerOrchestrationRoutes(
 	app: FastifyInstance,
-	{ db, orchestrations }: { db: Db; orchestrations: OrchestrationStore },
+	{
+		db,
+		orchestrations,
+		membership,
+		accessStore,
+	}: {
+		db: Db;
+		orchestrations: OrchestrationStore;
+		membership: ProjectMembership;
+		accessStore: Pick<AccessStore, "user">;
+	},
 ): void {
+	/**
+	 * 复制到目标项目时，调用方在目标项目里能不能建场景（#930）：访问检查只能按定位到的源场景所在的（源）项目检查，
+	 * 目标项目在请求体里，读到它之后在这里判。和访问检查同一套算法：项目令牌只能在它自己的项目里写；有用户的凭据按
+	 * {@link ProjectMembership.listFor}（用户此刻的范围 × 令牌的范围；限定了项目的令牌只列出那一个）要「编辑」，
+	 * 看不到目标项目（不存在、不是成员、凭据限定在别的项目）一律 `not_found`；公共项目只有平台管理员能写（ADR 0029）。
+	 */
+	const mayWriteProject = async (
+		access: Access,
+		target: string,
+	): Promise<"ok" | "not_found" | "forbidden" | "public_denied"> => {
+		const canEdit = access.scopes.includes("edit");
+		if (access.credential === "project") {
+			return target === access.project ? (canEdit ? "ok" : "forbidden") : "not_found";
+		}
+		if (target === access.project) return canEdit ? "ok" : "forbidden";
+		const user = access.userId === null ? undefined : await accessStore.user(access.userId);
+		if (!user) return "not_found";
+		const entry = (
+			await membership.listFor({
+				user: { id: user.id, isPlatformAdmin: user.isPlatformAdmin },
+				tokenId: access.tokenId,
+			})
+		).find((project) => project.id === target);
+		if (!entry) return "not_found";
+		// 走到这里的不是项目令牌（上面已经返回）：公共项目只认平台管理员本人的登录或个人令牌。
+		if (target === PUBLIC_PROJECT && !user.isPlatformAdmin) return "public_denied";
+		return entry.scopes.includes("edit") ? "ok" : "forbidden";
+	};
 	/**
 	 * 保存和检查共有的拒绝：编辑起点过期（409）、secret 参数的写法不对（400，写了默认值等）、文档不能成为新版本（400
 	 * `invalid_document`）。检查和保存走同一段，同一份请求体得到同样的错误。带 `strict` 保存时新带进来了警告：400 `strict_warnings`，
@@ -138,11 +190,31 @@ export function registerOrchestrationRoutes(
 		const nameIssue = unsafeNameProblem("场景的名称", body.name);
 		if (nameIssue) return sendError(reply, 400, "invalid_request", nameIssue);
 		const actor = actorOf(raw);
+		const access = raw.access;
+		// 目标项目：不写时是源场景所在的项目（访问检查按源场景定位出来的项目）。请求体已经按契约校验过项目标识。
+		const target = body.project === undefined ? access?.project : parseProjectId(body.project);
+		if (!access || !target) return notFound(reply);
+		const verdict = await mayWriteProject(access, target);
+		if (verdict === "not_found") {
+			return sendError(reply, 404, "not_found", ACCESS_NOT_FOUND_MESSAGE);
+		}
+		if (verdict === "public_denied") return sendError(reply, 403, "forbidden", PUBLIC_WRITE_DENIED);
+		if (verdict === "forbidden") {
+			return sendError(
+				reply,
+				403,
+				"forbidden",
+				`缺少「${SCOPE_LABELS.edit}」范围：${routeKey(orchestrationsApi.copy)} 需要它，目标项目 ${target} 里复制场景要「编辑」`,
+			);
+		}
 		const copied = isUuid(params.id)
-			? await orchestrations.copy(params.id, body.name, actor)
+			? await orchestrations.copy(params.id, body.name, actor, target)
 			: undefined;
 		if (!copied) return notFound(reply);
 		if (copied === STALE) return versionConflict(reply);
+		if (copied === NAME_TAKEN) {
+			return sendError(reply, 409, "name_taken", `目标项目 ${target} 里已经有同名的场景`);
+		}
 		if (copied instanceof SecretsGone) {
 			return sendError(reply, 409, "secret_not_found", copied.message, { secrets: copied.names });
 		}
@@ -165,14 +237,18 @@ export function registerOrchestrationRoutes(
 						const first = await orchestrations.getVersion(copied.id, 1);
 						if (!first) return [];
 						const project = (await orchestrations.projectOf(copied.id)) ?? DEFAULT_PROJECT;
-						return versionWarnings(
-							db,
-							project,
-							copied.id,
-							first.document,
-							undefined,
-							await secretNamesIn(db, project),
-						);
+						// 保存时的警告按副本所在的项目算（#930）：Agent、节点包、飞书机器人、项目密钥都在那个项目里解析。
+						return [
+							...(await versionWarnings(
+								db,
+								project,
+								copied.id,
+								first.document,
+								undefined,
+								await secretNamesIn(db, project),
+							)),
+							...(await runNotificationBotWarnings(db, project, copied.run_notification.bot)),
+						];
 					})
 				: [];
 		return reply.code(201).send({ ...copied, warnings });

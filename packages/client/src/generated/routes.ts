@@ -50,6 +50,7 @@ import type {
 	PresetParamInput,
 	PresetView,
 	ProgressEvent,
+	ProjectIdText,
 	ProjectParams,
 	RejectedAgentView,
 	RunActionSummaries,
@@ -868,6 +869,11 @@ export interface Api {
 		 * 源场景的最新版本里有叫 `__proto__` 的入口参数（升级前保存的）时不复制：400 `invalid_document`（新版本不允许这个名字）。
 		 * 新名字和新建时一样过名字的那张表（#714），不合格时 400 `invalid_request`；第 1 版里的节点名字原样带过去，不查。
 		 * 场景文档有大小上限，超过时 400 `invalid_document`。版本冲突时 409 `version_conflict`（没有 details）。
+		 * `project` 是复制到哪个项目（#930），不写时是源场景所在的项目。权限：调用方要在源项目里能读（访问检查按源场景所在的
+		 * 项目检查），在目标项目里有「编辑」；目标项目看不到或不存在一律 404，没有「编辑」403，目标项目是公共项目时按公共项目
+		 * 的写规则（403）。复制到别的项目时，目标项目里已经有同名场景（含已归档的）返回 409 `name_taken`（同一个项目里复制
+		 * 不查重，和新建一样）。`warnings` 按目标项目的 Agent、节点包、飞书机器人和项目密钥算；项目密钥只复制名字引用，目标项目
+		 * 里没有时照常在预检和触发时阻断。
 		 */
 		copy: Endpoint<
 			{
@@ -876,6 +882,7 @@ export interface Api {
 				};
 				body: {
 					name: string;
+					project?: ProjectIdText;
 				};
 			},
 			CopiedOrchestrationView

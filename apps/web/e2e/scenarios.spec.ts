@@ -1,4 +1,4 @@
-import { actAs } from "../../server/test/support/credentials.js";
+import { actAs, TestAccounts } from "../../server/test/support/credentials.js";
 import { expect, test } from "./fixtures";
 import {
 	createScenario,
@@ -259,6 +259,40 @@ test("更多菜单：编辑名称和说明、复制、版本历史", async ({ pa
 	await copied.getByRole("button", { name: "更多操作" }).click();
 	await page.getByRole("menuitem", { name: "版本历史" }).click();
 	await expect(page).toHaveURL(/\/orchestrations\/[^/]+\/versions$/);
+});
+
+test("复制场景：目标项目只列有「编辑」的项目，默认当前项目，选别的项目后提示按目标项目检查", async ({
+	page,
+	controlPlane,
+}) => {
+	await publishPackage(controlPlane);
+	await createScenario(controlPlane, "巡检", scenarioUsing("agent-a"));
+	// 另一个项目 beta：tester 是平台管理员，两个项目都有「编辑」，对话框里都能选。
+	const accounts = new TestAccounts(controlPlane.database.url);
+	try {
+		await accounts.project("beta");
+	} finally {
+		await accounts.close();
+	}
+	await page.goto("/orchestrations");
+
+	const card = page.getByRole("article", { name: "巡检" });
+	await card.getByRole("button", { name: "更多操作" }).click();
+	await page.getByRole("menuitem", { name: "复制场景…" }).click();
+	const copy = page.getByRole("dialog", { name: "复制场景" });
+	const target = copy.getByLabel("目标项目");
+	await expect(target).toHaveValue("default");
+	// 提示只在真的复制到别的项目时出现。
+	await expect(copy.getByText(/按目标项目检查/)).toHaveCount(0);
+	await target.selectOption("beta");
+	await expect(copy.getByText(/按目标项目检查/)).toBeVisible();
+	await copy.getByLabel("名称").fill("beta 里的巡检");
+	await copy.getByRole("button", { name: "复制" }).click();
+	await expect(copy).toBeHidden();
+
+	// 副本在 beta：当前项目的列表里看不到它。
+	await page.goto("/p/beta/orchestrations");
+	await expect(page.getByRole("article", { name: "beta 里的巡检" })).toBeVisible();
 });
 
 test("归档后从列表消失，在「已归档」里恢复；有运行中的运行时不能归档", async ({

@@ -20,6 +20,7 @@ import { FeishuBots } from "../src/feishu/feishu-bots.js";
 import { listOrchestrationSummaries } from "../src/orchestrations/orchestration-list.js";
 import {
 	DocumentRejected,
+	NAME_TAKEN,
 	OrchestrationStore,
 	STALE,
 } from "../src/orchestrations/orchestration-store.js";
@@ -160,6 +161,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		if (
 			!copied ||
 			copied === STALE ||
+			copied === NAME_TAKEN ||
 			copied instanceof SecretsGone ||
 			copied instanceof DocumentRejected
 		)

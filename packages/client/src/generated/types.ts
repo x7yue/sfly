@@ -2047,6 +2047,8 @@ export interface ProgressEvent {
 	progress: TaskProgressView;
 }
 
+export type ProjectIdText = string;
+
 /** 路径里的项目（`/projects/:project/…`，ADR 0029「项目从请求的哪里来」）：项目不存在时控制面回 404。 */
 export interface ProjectParams {
 	project: string;

@@ -15,6 +15,7 @@ import {
 	effectiveScopes,
 	MEMBER_READS,
 	PLATFORM_ADMIN_SCOPES,
+	READ_LOCATED_WRITES as READ_LOCATED_WRITES_SET,
 	ROLE_SCOPES,
 	requiredScope,
 	SCOPE_TABLE,
@@ -39,8 +40,6 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"POST /projects/:project/orchestrations": "edit",
 	"POST /orchestrations/:id/archive": "edit",
 	"POST /orchestrations/:id/unarchive": "edit",
-	// 复制场景（场景，写，creates: scenario）：源场景只被读；新建的是场景 → 编辑
-	"POST /orchestrations/:id/copy": "edit",
 	// 运行预设的增改、复制、删除（场景，写）→ 编辑
 	"POST /orchestrations/:id/presets": "edit",
 	"PATCH /orchestrations/:id/presets/:presetId": "edit",
@@ -83,6 +82,15 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 };
 
 /**
+ * 定位到的资源只被读、写落在请求体指定的项目里的写接口（#930）：访问检查按定位到的（源）项目要「读」，
+ * 目标项目的「编辑」在处理函数里检查（`onRequest` 读不到请求体）。
+ */
+const READ_LOCATED_WRITES: Record<string, Scope> = {
+	// 复制场景（场景，写，creates: scenario）：源项目里只要能读；目标项目里要能编辑，由处理函数检查
+	"POST /orchestrations/:id/copy": "read",
+};
+
+/**
  * 读也不是「读」的接口：项目的管理面（成员、项目令牌、项目密钥）的列表要「管理」，只读和编辑者看不到
  * （ADR 0029 的范围表里「列出项目令牌（项目，读）」一行）。其余只读接口都是「读」。
  */
@@ -103,20 +111,42 @@ describe("范围表：接口 × 范围", () => {
 				continue;
 			}
 			seen.add(key);
+			const expected = READ_LOCATED_WRITES[key] ?? WRITE_ROUTES[key as keyof typeof WRITE_ROUTES];
 			expect(
-				key in WRITE_ROUTES,
-				`${key} 是新的写接口：在 ADR 0029 的范围表和这个测试的 WRITE_ROUTES 里补一行`,
+				key in WRITE_ROUTES || key in READ_LOCATED_WRITES,
+				`${key} 是新的写接口：在 ADR 0029 的范围表和这个测试的 WRITE_ROUTES（或 READ_LOCATED_WRITES）里补一行`,
 			).toBe(true);
-			expect(requiredScope(def), key).toBe(WRITE_ROUTES[key]);
+			expect(requiredScope(def), key).toBe(expected);
 		}
-		expect([...Object.keys(WRITE_ROUTES)].filter((key) => !seen.has(key))).toEqual([]);
+		expect(
+			[...Object.keys(WRITE_ROUTES), ...Object.keys(READ_LOCATED_WRITES)].filter(
+				(key) => !seen.has(key),
+			),
+		).toEqual([]);
 	});
 
-	it("范围取 creates（有的话），否则取 resource.kind：复制场景要「编辑」、触发运行要「运行」，不看定位到的场景", () => {
+	it("范围取 creates（有的话），否则取 resource.kind：触发运行要「运行」，不看定位到的场景；复制场景按源项目要「读」", () => {
 		const base = { effect: "write" as const, resource: { kind: "scenario" as const } };
 		expect(requiredScope(base)).toBe("edit");
 		expect(requiredScope({ ...base, creates: "scenario" })).toBe("edit");
 		expect(requiredScope({ ...base, creates: "run" })).toBe("run");
+		// 复制场景（#930）：带方法、路径时按定位到的场景要「读」（目标项目的「编辑」在处理函数里检查）；只是 creates: scenario 的写仍是「编辑」。
+		expect(
+			requiredScope({
+				...base,
+				creates: "scenario",
+				method: "POST",
+				path: "/orchestrations/:id/copy",
+			}),
+		).toBe("read");
+		expect(
+			requiredScope({
+				...base,
+				creates: "scenario",
+				method: "POST",
+				path: "/orchestrations/:id/versions",
+			}),
+		).toBe("edit");
 		expect(requiredScope({ ...base, resource: { kind: "run" } })).toBe("run");
 		expect(requiredScope({ effect: "write", resource: { kind: "package" } })).toBe("publish");
 		expect(requiredScope({ effect: "write", resource: { kind: "agent" } })).toBe("manage");
@@ -152,6 +182,10 @@ describe("范围表：接口 × 范围", () => {
 			expect(def?.resource.kind, key).toBe("project");
 			expect(def?.effect, key).toBe("read");
 		}
+	});
+
+	it("「只读定位到的资源、写落在这个项目里」的写接口和实现里登记的一致", () => {
+		expect([...READ_LOCATED_WRITES_SET].sort()).toEqual(Object.keys(READ_LOCATED_WRITES).sort());
 	});
 
 	it("每个资源类别在范围表里都有一行", () => {
