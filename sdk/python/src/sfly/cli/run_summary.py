@@ -133,7 +133,9 @@ def summary_of(client: Client, report: Mapping[str, Any]) -> dict[str, Any]:
             elapsed_ms=report["duration_ms"],
             cancel=report["cancel"],
         ),
-        "failed": [_failed_task(run_id, task) for task in report["failed_tasks"]],
+        "failed": _by_failure_time(
+            [_failed_task(run_id, task) for task in report["failed_tasks"]], report["failures"]
+        ),
         "failed_total": report["failed_tasks_total"],
         "failed_actions": [
             failed_action_entry(action, labels) for action in report["failed_actions"]
@@ -142,6 +144,16 @@ def summary_of(client: Client, report: Mapping[str, Any]) -> dict[str, Any]:
         # 只在 secret 值太多时才有这个键：正常的摘要和以前一字不差。
         **({"secrets_oversize": True} if report.get("secrets_oversize") else {}),
     }
+
+
+def _by_failure_time(
+    entries: Sequence[dict[str, Any]], failures: Sequence[str]
+) -> list[dict[str, Any]]:
+    """失败的任务按失败的先后排：最先失败的在最前面（`failures` 里节点的先后，和 `--json` 一致）。
+    不在 `failures` 里的节点（重试过、最后成功的）保持原来的先后，排在后面；同一个节点的几次
+    失败尝试还是按尝试的先后。稳定排序，同样的输入总给同样的顺序。"""
+    order = {node: index for index, node in enumerate(failures)}
+    return sorted(entries, key=lambda entry: order.get(entry["node"], len(order)))
 
 
 def minimal_summary(client: Client, run: Mapping[str, Any]) -> dict[str, Any]:
