@@ -24,7 +24,7 @@ import {
 	noEdgeFail,
 	undeclaredInputFail,
 } from "./edit-lists.js";
-import { describeSchema, orderedInputs } from "./inputs.js";
+import { describeSchema, orderedFields } from "./inputs.js";
 import { nodeKindLabel, nodeNameBeforeId, nodeNameWithId } from "./node-display.js";
 import { uniqueNodeId } from "./node-id.js";
 import { type NodeTypeIo, type PackageCatalog, packageKey } from "./references.js";
@@ -193,13 +193,13 @@ function inputsProblem(
 	inputs: Record<string, unknown>,
 	work: Meter,
 ): Step | null {
-	const declared = orderedInputs(type.inputs).map(([name]) => name);
+	const declared = orderedFields(type.inputs).map(([name]) => name);
 	const unknown = Object.keys(inputs).find((name) => !declared.includes(name));
 	if (unknown !== undefined) {
 		const failure = undeclaredInputFail(label, unknown, declared, work);
 		return fail(failure.message, { choices: failure.list });
 	}
-	const missing = orderedInputs(type.inputs)
+	const missing = orderedFields(type.inputs)
 		.filter(([name]) => (type.inputs.required ?? []).includes(name) && !Object.hasOwn(inputs, name))
 		.map(([name, schema]) => ({ name, type: describeSchema(schema) }));
 	if (missing.length > 0) {
@@ -436,7 +436,7 @@ function setField(
 			const type = context.catalog
 				.get(packageKey(node.package, version))
 				?.find((t) => t.name === node.node);
-			const declared = type ? orderedInputs(type.inputs).map(([n]) => n) : undefined;
+			const declared = type ? orderedFields(type.inputs).map(([n]) => n) : undefined;
 			// 节点上已经有的输入照常能改、能去掉（保存时不检查没有声明的输入）；新加的输入名要是节点类型声明了的，免得写错名字。
 			if (declared && !declared.includes(name) && !Object.hasOwn(node.inputs, name)) {
 				const failure = undeclaredInputFail(

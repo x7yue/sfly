@@ -309,16 +309,23 @@ def output_schema(fn: Any, decl: NodeDeclaration, label: str) -> JsonSchema:
     where = f"{label} 的输出"
     if decl.outputs is not None:
         if isinstance(decl.outputs, Mapping):
-            return {"type": "object", "properties": _properties(decl.outputs, where)}
+            properties = _properties(decl.outputs, where)
+            return _with_order({"type": "object", "properties": properties})
         if isinstance(decl.outputs, str):
             raise ScanError(f"{where}：outputs 应为键名列表或 键名 → 类型 的字典")
         if RESERVED_IO_NAME in decl.outputs:
             raise ScanError(f"{where} {RESERVED_IO_NAME}：{_reserved_name('输出')}")
-        return {"type": "object", "properties": {key: {} for key in decl.outputs}}
+        return _with_order({"type": "object", "properties": {key: {} for key in decl.outputs}})
     returns = typing.get_type_hints(fn).get("return")
     if _is_typeddict(returns):
-        return _typeddict_schema(returns, where)
-    return {"type": "object", "properties": {}}
+        return _with_order(_typeddict_schema(returns, where))
+    return _with_order({"type": "object", "properties": {}})
+
+
+def _with_order(schema: JsonSchema) -> JsonSchema:
+    """补上 order：控制面把元信息存进 PostgreSQL JSONB，对象键顺序会丢失；输出按声明顺序排列。"""
+    schema["order"] = list(schema["properties"])
+    return schema
 
 
 #: 每个节点类型最多声明的指标数和图表数（与 packages/schema 一致）。

@@ -56,8 +56,8 @@ export const IoSchema = z.looseObject({
 	properties: z.record(z.string(), z.record(z.string(), z.unknown())),
 	required: z.array(z.string()).optional(),
 	/**
-	 * properties 的键顺序（输入为函数参数顺序）。PostgreSQL JSONB 不保留对象键顺序，
-	 * 参数表单按这里排列；没有时按 properties 的键顺序（#1 评审）。
+	 * properties 的键顺序（输入为函数参数顺序，输出为声明的输出顺序）。PostgreSQL JSONB 不保留对象键顺序，
+	 * 参数表单、「输出 | 说明」表与引用补全按这里排列；没有时按 properties 的键顺序（#1 评审、#335）。
 	 */
 	order: z.array(z.string()).optional(),
 });

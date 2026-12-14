@@ -2,7 +2,7 @@
 import {
 	dispatchTarget,
 	type NodeTypeIo,
-	orderedInputs,
+	orderedFields,
 	schemaDescription,
 	stopCandidates,
 } from "@sfly/orchestration";
@@ -102,7 +102,7 @@ export function PackageParams({
 		const { [name]: _old, ...rest } = node.inputs;
 		onChange({ ...node, inputs: value === undefined ? rest : { ...rest, [name]: value } });
 	};
-	const properties = type ? orderedInputs(type.inputs) : [];
+	const properties = type ? orderedFields(type.inputs) : [];
 	const required = new Set(type?.inputs.required ?? []);
 	return (
 		<>

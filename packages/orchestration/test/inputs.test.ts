@@ -4,7 +4,7 @@ import {
 	documentWarnings,
 	inputProblems,
 	type NodeTypeIo,
-	orderedInputs,
+	orderedFields,
 	type PackageCatalog,
 	packageKey,
 	similarInput,
@@ -280,12 +280,18 @@ describe("参数表单字段顺序", () => {
 			properties: { b: {}, zz: {}, aaa: {} },
 			order: ["zz", "aaa", "b"],
 		};
-		expect(orderedInputs(io).map(([name]) => name)).toEqual(["zz", "aaa", "b"]);
+		expect(orderedFields(io).map(([name]) => name)).toEqual(["zz", "aaa", "b"]);
 	});
 
-	it("没有 order 时按 properties 的键顺序；order 里没有的键排在后面", () => {
+	it("旧节点包没有 order 时保持 properties 的键顺序（与改制前一致）", () => {
 		expect(
-			orderedInputs({ type: "object", properties: { x: {}, y: {}, z: {} }, order: ["z"] }).map(
+			orderedFields({ type: "object", properties: { b: {}, aa: {}, c: {} } }).map(([n]) => n),
+		).toEqual(["b", "aa", "c"]);
+	});
+
+	it("order 里没有的键按 properties 的键顺序排在后面", () => {
+		expect(
+			orderedFields({ type: "object", properties: { x: {}, y: {}, z: {} }, order: ["z"] }).map(
 				([n]) => n,
 			),
 		).toEqual(["z", "x", "y"]);

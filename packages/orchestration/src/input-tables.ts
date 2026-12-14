@@ -2,10 +2,10 @@ import type { NodeTypeMetadata } from "@sfly/schema";
 import { isInputOfType } from "./input-marker.js";
 
 /**
- * 节点类型的输入声明整理成查找表（按声明的对象缓存；目录里的节点类型不会改）。
+ * 节点类型的输入或输出声明整理成查找表（按声明的对象缓存；目录里的节点类型不会改）。
  */
 
-type Io = NodeTypeMetadata["inputs"];
+type Io = NodeTypeMetadata["inputs"] | NodeTypeMetadata["outputs"];
 type JsonSchema = Record<string, unknown>;
 
 interface Table {
@@ -35,8 +35,11 @@ function tableOf(io: Io): Table {
 	return table;
 }
 
-/** 输入 schema 的字段，按 `order`（函数参数顺序）排列；order 里没有的键按原顺序排在后面。 */
-export function orderedInputs(io: Io): readonly [string, JsonSchema][] {
+/**
+ * 节点类型的字段（输入或输出），按 `order`（声明顺序）排列；order 里没有的键按原顺序排在后面。
+ * 旧节点包没有 `order`（键顺序存进 PostgreSQL JSONB 后也留不下），保持 properties 的键序。
+ */
+export function orderedFields(io: Io): readonly [string, JsonSchema][] {
 	const table = tableOf(io);
 	if (table.ordered) return table.ordered;
 	const entries = Object.entries(io.properties);
@@ -53,7 +56,7 @@ export function inputsOfType(io: Io, type: string): readonly string[] {
 	const table = tableOf(io);
 	let names = table.typed.get(type);
 	if (!names) {
-		names = orderedInputs(io)
+		names = orderedFields(io)
 			.filter(([, schema]) => isInputOfType(schema, type))
 			.map(([name]) => name);
 		table.typed.set(type, names);

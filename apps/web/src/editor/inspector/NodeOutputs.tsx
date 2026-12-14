@@ -1,4 +1,4 @@
-import { type NodeTypeIo, schemaDescription } from "@sfly/orchestration";
+import { type NodeTypeIo, orderedFields, schemaDescription } from "@sfly/orchestration";
 import { UntrustedText } from "#/components/untrusted-text";
 import {
 	Table,
@@ -25,7 +25,7 @@ export function NodeOutputs({ outputs }: { outputs: NodeTypeIo["outputs"] }) {
 				</TableRow>
 			</TableHeader>
 			<TableBody>
-				{Object.entries(outputs.properties).map(([name, schema]) => {
+				{orderedFields(outputs).map(([name, schema]) => {
 					const description = schemaDescription(schema);
 					return (
 						<TableRow key={name}>
