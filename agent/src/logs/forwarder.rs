@@ -164,8 +164,9 @@ impl Forwarder {
 
     /// 排一行日志。比一批的字节上限（[`MAX_BATCH_BYTES`]）还大的一行：先把攒着的发出去，这一行自己成一批，
     /// 不和前面的合成一批（合成一批的话，这一批比队列剩下的空间大时整批被丢掉，前面正常的行也跟着丢）。
-    /// 这一行自己的那一批由调用的人接着调的 [`Forwarder::flush_full_batch`] 发出（字节数到了上限就发，这时
-    /// 攒着的只有它一行）：这里只管「排进去之前先发」，不再重复发一次。调用的人都是排一个、检查一次（`lines`、`events`）。
+    /// 排进去之后一批满了（条数或字节数）也在这里发，不等调用的人再检查一次：`warn` / `drop_totals` 也走这条路，
+    /// 它们之后不一定有人调 [`Forwarder::flush_full_batch`]。任务收尾时 `drop_totals` 把积压的行加上几条告警
+    /// 凑成超过 [`MAX_BATCH_LINES`] 的一批，控制面按行数上限截掉队尾，告警正好在队尾（#1226）。
     fn push_pending(&mut self, line: Pending) {
         let size = line.size();
         if size > MAX_BATCH_BYTES {
@@ -173,6 +174,9 @@ impl Forwarder {
         }
         self.pending_bytes += size;
         self.pending.push(line);
+        if self.pending.len() >= MAX_BATCH_LINES || self.pending_bytes >= MAX_BATCH_BYTES {
+            self.flush_lines();
+        }
     }
 
     /// 排一个动作明细事件，规矩同 [`Forwarder::push_pending`]。
