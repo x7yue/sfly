@@ -459,6 +459,34 @@ test.describe("Agent 凭据和停用", () => {
 		await page.mouse.move(8, 8);
 		await expect(page).toHaveScreenshot("agent-enable-confirm.png");
 	});
+
+	test("注销确认：不可恢复、名字释放、历史保留、手上的任务按失联处理", async ({
+		page,
+		context,
+		controlPlane,
+		connectAgent,
+	}) => {
+		const agent = await openAdmin(page, context, controlPlane, connectAgent);
+		await publishPackage(controlPlane);
+		const runId = await triggerRun(
+			controlPlane,
+			await createScenario(controlPlane, "巡检", scenarioUsing("agent-a")),
+		);
+		await agent.nextAssign();
+		// 页面每 5 秒重新读一次 Agent 列表：读到这个任务占着槽位之后再打开确认框。
+		await expect(page.getByRole("region", { name: "agent-a", exact: true })).toContainText(
+			"1 / 2 占用",
+			{ timeout: 15_000 },
+		);
+		await page.getByRole("button", { name: "注销 agent-a" }).click();
+		await expect(dialog(page).locator('[data-slot="deregister-task"]')).toContainText("1 个任务");
+		await fits(page);
+		await page.mouse.move(8, 8);
+		// 弹窗后面机架里占着槽位的任务写着运行编号（随机的），遮住。
+		await expect(page).toHaveScreenshot("agent-deregister-confirm.png", {
+			mask: [page.getByText(runId.slice(0, 8))],
+		});
+	});
 });
 
 test("Agent 列表：立即更新确认框", async ({ page, controlPlane, connectAgent }) => {
