@@ -134,6 +134,11 @@ const UNVERIFIED_ARRAYS: Record<string, string> = {
 		"secret 参数的值合计超过上限（真实的上限是 100 多万个字符）的默认值才有这一项，这里的 seed 用真实的上限，不会出现；元素的 schema 由 secret-params-too-large.test.ts 用调小的上限对过（响应按契约解析，列出了没有改 secret 值的预设）",
 	"GET /orchestrations/:id/preflight response problems[].origin.preset_ids[]":
 		"同一个问题的结构：`origin` 只有警告里的默认值那一条带它，阻断项里没有；schema 同上",
+	"GET /orchestrations/:id/preflight response presets[].warnings[]":
+		"预设视图里的提示（#702）要有 secret 参数的值合计超过触发上限（真实的上限是 100 多万个字符）的预设才非空，这里的 seed 用真实的上限，" +
+		"单个密钥的值上限 64 KiB，凑不出来；元素的 schema 由预设的接口按 HTTP 契约解析、由 preset-secret-size.test.ts 用调小的上限对过",
+	"GET /orchestrations/:id/presets response presets[].warnings[]":
+		"同上：预设列表的提示，元素 schema 同样由 preset-secret-size.test.ts 用调小的上限对过",
 };
 
 /** 接口用哪些数据调用：定位到场景、运行、任务的，每种状态各一遍；其余（列表、系统）一遍。 */
@@ -502,6 +507,8 @@ function sampleParam(def: RouteDef, name: string, s: Seeded, fixture?: Fixture):
 		package: "sfly-std",
 		// 路径里的项目（`/projects/:project/…`）：默认项目，管理员在里面是项目管理员。
 		project: "default",
+		// 链实例（`/runs/:id/chains/:chain/params`）：这组数据里每个有运行的场景都有链实例。
+		chain: fixture?.chainInstanceId,
 	};
 	const value = samples[name];
 	if (value === undefined) {

@@ -38,8 +38,9 @@ uv run sfly api --list runs
 | `sfly run actions <运行> [--failed] [--node 链:节点]… [--limit N]` | 各任务的动作摘要：各名称的个数和失败数、最近结束的和失败的动作；节点是业务阶段时，失败点在动作里。按运行一次读出（一个请求取回全部任务），任务再多也只发一次请求 |
 | `sfly run metrics <运行> [--node 链:节点]… [--limit N]` | 各任务的指标摘要：每个指标的最后值、最大、最小、平均和点数 |
 | `sfly agent list` | 每台 Agent 是否在线（刚连上、还在准备环境的写「在线（准备环境中，已 2 分 10 秒）」，这期间任务排队等它）、版本是否与控制面一致、运行中的任务数、对外地址、用 `sfly dev` 加载的开发包；`--json` 里的 `preparing_since` 是开始准备环境的时间，准备好或离线时为 null |
-| `sfly agent credentials issue <名称> [--token-only]` / `list <名称>` / `revoke <名称> <凭据 id>` | 给一台 Agent 签发、列出、吊销 Agent 凭据（`sfly_agt_` 开头，只对这个名字有效；要管理员，项目的「管理」范围）。签发的原值只显示这一次：文本输出里单独一行，`--token-only` 只往 stdout 写原值一行（给管道用，交给远程机器上的 `read`，不经过命令行参数和 shell 历史），`--json` 带 `token`；`list` 只有前缀、状态和最后使用时间，没有原值；吊销立即生效，用它连着的连接断开。安装和轮换见 [安装 Agent](install-agent.md) 的「Agent 凭据」 |
+| `sfly agent credentials issue <名称> [--token-only]` / `list <名称>` / `revoke <名称> <凭据 id>` | 给一台 Agent 签发、列出、吊销 Agent 凭据（`sfly_agt_` 开头，只对这个名字有效；要管理员，项目的「管理」范围）。名称的规则和控制台、控制面签发接口一致：不能有看不见的字符，不能是 `.` 或 `..`，首尾不能有空白（Agent 读 `agent.env` 时会去掉，连接时对不上），最多 64 个字符；老凭据照旧能列出、吊销。签发的原值只显示这一次：文本输出里单独一行，`--token-only` 只往 stdout 写原值一行（给管道用，交给远程机器上的 `read`，不经过命令行参数和 shell 历史），`--json` 带 `token`；`list` 只有前缀、状态和最后使用时间，没有原值；吊销立即生效，用它连着的连接断开。安装和轮换见 [安装 Agent](install-agent.md) 的「Agent 凭据」 |
 | `sfly agent register-dev [--host 主机名] [--env]` / `sfly agent revoke-dev <名称>` | 在开发机上注册、吊销**我的开发 Agent**：名字由控制面按你的登录生成（`dev-<登录名>-<主机>`），请求里不能给名字，凭据记在你名下；没有登录凭据（没有 `SFLY_API_TOKEN`、没有 `sfly login`）退出码是 5，不发请求；同一个人用同一个主机名只能注册一次，名字被占用时退出码是 6，换 `--host`（经 `install.sh` 是 `--dev-host`），名字是你自己以前注册的先 `sfly agent revoke-dev`。`--env` 往 stdout 写 `SFLY_AGENT_NAME=…`、`SFLY_TOKEN=…` 两行（`install.sh --dev` 用它）。装开发机直接用 `install.sh --dev`，它替你调用这条命令 |
+| `sfly agent deregister <名称>` | 注销一台 Agent：断开它当前的连接、吊销这个名字的全部 Agent 凭据、删掉登记行，名字立即可以再登记（要管理员，项目的「管理」范围）。和停用不同：停用保留登记行和凭据、随时可以恢复；注销不可恢复，之后同名的登记算一台新 Agent。运行记录、事件和审计保留，凭据只打吊销标记。重复注销、名字不存在是 404（退出码 2）；`--json` 输出 `{"name": …, "deregistered": true}` |
 | `sfly secret list` / `sfly secret set <名字> [--from-file 文件] [--json-value]` / `sfly secret delete <名字>` | 项目密钥（加密存放在控制面上，要管理员，项目的「管理」范围；设置和删除只认人的凭据）：`list` 只有名字和设置的时间、人，没有值；`set` 新建或整个替换，值从标准输入读（末尾的一个换行去掉；终端里不回显地读一行），或 `--from-file` 读文件，不能写在命令行参数里；`--json-value` 把读到的内容按 JSON 解析（数字、对象这类 secret 参数用）。没有任何命令和接口能读回原值 |
 | `sfly package list` / `sfly package show <包>[@版本] [--agent Agent]` | 节点包和它们的版本；一个版本里每个节点类型的标题、声明了默认超时的写出默认超时、输入（类型、默认值、是否必填）和输出。`<包>@dev` 看用 `sfly dev` 加载在 Agent 上的开发版本的节点定义（它不在已发布的节点包列表里）；只算在线的 Agent（和触发运行时的检查一致，离线的 Agent 上次上报的定义不算）；同一个开发包加载在不止一台在线的 Agent 上时用 `--agent` 指定看哪一台的，没有加载在任何在线的 Agent 上时报错并提示 `sfly dev` |
 | `sfly api <METHOD> <路径> [--query 名=值]… [--body JSON 或 @文件]` / `sfly api --list` / `sfly api --describe <METHOD> <路径>` | 直接调用上面没有覆盖的接口；`--list` 列出全部接口；`--describe` 说明一个接口：它做什么、会不会改东西、请求和响应的字段 |
@@ -183,7 +184,7 @@ sfly run start 回归 --param host=api.test --wait --timeout 5m
 sfly api POST /orchestrations/<场景 id>/presets --body '{"name": "压测 A 集群", "params": [{"name": "host", "value": "a.example"}]}'
 ```
 
-- **查看**：`sfly scenario show <场景>` 在默认 Agent 之后多一节「运行预设」，按名称排序，每个预设写名称、是否可用、说明和预设参数的值；引用项目密钥的参数写「密钥 名字」，命令行读不到密钥的值。场景没有运行预设时没有这一节。
+- **查看**：`sfly scenario show <场景>` 在默认 Agent 之后多一节「运行预设」，按名称排序，每个预设写名称、是否可用、说明和预设参数的值；用它触发会被拒绝的（secret 参数的值合计太大，见 [运行场景](run-scenario.md)「secret 参数的大小上限」）在状态下面写一行「提示」和说明的每一行（和触发时被拒绝的说明一样），不阻止保存和使用；引用项目密钥的参数写「密钥 名字」，命令行读不到密钥的值。场景没有运行预设时没有这一节。
 
   ```text
   运行预设：
@@ -201,7 +202,7 @@ sfly api POST /orchestrations/<场景 id>/presets --body '{"name": "压测 A 集
         verbose  ******
   ```
 
-  预设里 secret 参数引用项目密钥，写成「密钥 <名字>」；已不在最新版本里的参数的值打码成 `******`。失效的运行预设（预设参数在最新版本里已不存在、保存的值不符合它现在的类型，或者参数后来改成了 secret 而预设里存的是普通的值）写明原因，不能用来触发；在控制台里改好之后恢复可用。`--json` 里是同样的内容：`presets` 数组，每项有 `id`、`name`、`description`、`status`（`ok` 或 `invalid`）、`problems`（每项 `{param, reason, message}`，`reason` 是 `missing`、`type_mismatch` 或 `secret_value`，`message` 是写好的一句话）和 `params`（引用项目密钥的是 `{name, secret: true, secret_ref}`，其余是 `{name, secret, value}`）。
+  预设里 secret 参数引用项目密钥，写成「密钥 <名字>」；已不在最新版本里的参数的值打码成 `******`。失效的运行预设（预设参数在最新版本里已不存在、保存的值不符合它现在的类型，或者参数后来改成了 secret 而预设里存的是普通的值）写明原因，不能用来触发；在控制台里改好之后恢复可用。`--json` 里是同样的内容：`presets` 数组，每项有 `id`、`name`、`description`、`status`（`ok` 或 `invalid`）、`problems`（每项 `{param, reason, message}`，`reason` 是 `missing`、`type_mismatch` 或 `secret_value`，`message` 是写好的一句话）、`warnings`（每项 `{code, message}`，正常时为空；`code` 是 `secret_params_too_large`）和 `params`（引用项目密钥的是 `{name, secret: true, secret_ref}`，其余是 `{name, secret, value}`）。
 - **触发**：`sfly run start <场景> --preset 压测 A 集群 --param duration=60`。预设按名称找，名称要和预设完全一致（区分大小写）。预设参数由控制面填入预设保存的值，`--param`、`--params` 只给其余的参数，转换规则不变；`--wait`、`--timeout` 照常。
   - 名称找不到时报错并列出这个场景的全部运行预设，预设已失效时报错并写明原因和怎么修；两种情况都是退出码 2，不触发运行。
   - 预设参数不能改：给引用项目密钥的预设参数传了任何值（和密钥的值相同也一样），给其他预设参数传了和预设不同的值，控制面都拒绝，错误里写明参数名和预设名，退出码 2，不触发运行。去掉这个 `--param` 或 `--params` 里的项，预设会填上保存的值。
@@ -401,7 +402,7 @@ sfly api GET /projects/default/runs --query status=failed --query limit=5
 sfly api POST /runs/<运行 id>/cancel
 ```
 
-- **运行视图里大的输入、输出只给大小**（`sfly api GET /runs/<运行 id>`、`sfly run show --json` 都是）：单个输入或输出超过 16 KiB，或者整份视图里内联的输入输出合计已经超过 1 MiB 之后，`inputs`、`outputs`（和节点层的 `outputs`）是 `null`，旁边的 `inputs_omitted_bytes`、`outputs_omitted_bytes` 写着存着的大小（打码之前的字节数，向上取整到 KiB；**只在内容被省略时不是 `null`**，判断是不是被省略了只看它，不要假定小的一定内联）。读全文：`sfly run show <运行> --outputs --node 链:节点 --json`（节点的输出），或者 `sfly api GET /tasks/<任务 id>/io`（每一次尝试的输入和输出，任务 id 是运行视图里每次尝试的 `task_id`；节点层被省略的输出是它最后一次尝试的）。例如把运行视图里的输出换成命令：`sfly run show <运行> --outputs --json | jq '.[] | select(.node == "fetch") | .outputs'`。
+- **运行视图里大的输入、输出、子流程实例的参数只给大小**（`sfly api GET /runs/<运行 id>`、`sfly run show --json` 都是）：单个输入或输出、单个子流程实例的参数超过 16 KiB，或者整份视图里内联的内容（每条链先放它自己的参数）合计已经超过 1 MiB 之后，`inputs`、`outputs`（和节点层的 `outputs`）是 `null`，子流程实例的 `params` 是空对象（契约只增不改，判断被省略只看 `params_omitted_bytes`），旁边的 `inputs_omitted_bytes`、`outputs_omitted_bytes`、`params_omitted_bytes` 写着存着的大小（打码之前的字节数，向上取整到 KiB；**只在内容被省略时不是 `null`**，判断是不是被省略了只看它，不要假定小的一定内联）。子流程实例的参数全文用 `sfly api GET /runs/<运行 id>/chains/<链实例 id>/params` 取，链实例 id 是运行视图里 `chains[].id`。读全文：`sfly run show <运行> --outputs --node 链:节点 --json`（节点的输出），或者 `sfly api GET /tasks/<任务 id>/io`（每一次尝试的输入和输出，任务 id 是运行视图里每次尝试的 `task_id`；节点层被省略的输出是它最后一次尝试的）。例如把运行视图里的输出换成命令：`sfly run show <运行> --outputs --json | jq '.[] | select(.node == "fetch") | .outputs'`。
   **命令行和控制面要一起升级**：旧的命令行（不认识 `outputs_omitted_bytes`）连新的控制面时，`sfly run show --outputs` 不会取全文，被省略输出的节点悄悄不在列表里，退出码 0，只有标准错误上那句版本不一致的提示；先升级命令行。
 - 路径是带实际 id 的路径，不含 `/api` 前缀；`--query 名=值` 给查询参数（可以重复，也可以直接写在路径后面，`/projects/default/runs?limit=5`），`--body` 给请求体：JSON 文本，或 `@文件` 从文件读（`@-` 从标准输入读）。
 - 发请求前按随 SDK 打包的路由清单校验方法、路径、查询参数和请求体；对不上时报错并列出最接近的路由，不发请求。项目里的列表和新建、按名字定位的接口在项目下（`/projects/<项目>/orchestrations`、`/projects/<项目>/runs`、`/projects/<项目>/dashboard`、`/projects/<项目>/agents`、`/projects/<项目>/packages`、`/projects/<项目>/feishu-bots`）：写成旧路径（例如 `sfly api GET /agents`、`sfly api GET /runs`）时报 `route_moved`，写明新路径（`/projects/default/agents`，项目取 `SFLY_PROJECT`，默认 `default`；旧的 `POST /packages?project=public` 写成 `POST /projects/public/packages`）。上传节点包的接口会被拒绝，上传用 `sfly publish`。

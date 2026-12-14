@@ -10,6 +10,7 @@ import {
 	refilled,
 	repairDraft,
 	unusablePresetNotice,
+	warningsParts,
 } from "./invalid-preset";
 
 /** 修复的提示是分段的（#714）：这里的用例核对措辞，拼成原文比较。 */
@@ -216,5 +217,19 @@ describe("引用项目密钥的预设参数", () => {
 		const draft = repairDraft(preset, refDecls);
 		expect(draft.refs).toEqual({ token: "api_token" });
 		expect(repairOf(preset, refDecls).refill).toEqual({});
+	});
+});
+
+describe("不阻止保存和使用的提示（warnings，#702）", () => {
+	it("每条提示的说明是控制面写好的整段文字（分行保留），多条之间用固定的「；」连起来，不自己拼", () => {
+		expect(
+			partsText(
+				warningsParts([
+					{ code: "secret_params_too_large", message: "第一行\n第二行" },
+					{ code: "secret_params_too_large", message: "另一条" },
+				]),
+			),
+		).toBe("第一行\n第二行；另一条");
+		expect(warningsParts([])).toEqual([]);
 	});
 });

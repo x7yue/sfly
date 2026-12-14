@@ -76,6 +76,53 @@ describe("预设表单：和对象原型同名的参数名", () => {
 	}
 });
 
+describe("编辑预设时的提示（warnings，#702）：用它触发会被拒绝", () => {
+	const message = [
+		"运行预设「大的」的 secret 参数的值（其余参数用默认值）太多或太长，用它触发会被拒绝：所有写法合计约 41000 个字符（这个数是所有写法合计的，对象、数组会是它自身大小的好几倍，见文档「secret 参数的大小上限」），超过上限 30000 个字符。",
+		"占得最多的是 参数 token（约 41000 个字符）。",
+		"怎么办：缩短这些值；不要把整份大的 JSON 或整个文件放进一个 secret 参数。",
+	].join("\n");
+	const preset = (warnings: PresetView["warnings"]): PresetView => ({
+		id: "p",
+		name: "大的",
+		description: "",
+		status: "ok",
+		problems: [],
+		params: [{ name: "token", secret: true, secret_ref: "big-token" }],
+		warnings,
+		updated_at: "2026-01-01T00:00:00.000Z",
+		updated_by: "tester",
+	});
+	const token: ParamDeclView = { name: "token", type: "string", required: false, secret: true };
+
+	it("提示是三行正文：换行留在文字里（分行由样式排版），不写成 U+000A；不阻断保存：保存按钮照常可点", () => {
+		const html = render({
+			orchestrationId: "o",
+			decls: [token],
+			preset: preset([{ code: "secret_params_too_large", message }]),
+			onCancel: () => {},
+			onSaved: () => {},
+		});
+		// 控制面写好的整段三行正文原样出现（换行替换成空格就对不上了）
+		expect(html).toContain(message);
+		// 正文模式（untrusted(…, "text")）：换行是排版，不是写出来给人看的控制字符
+		expect(html).not.toContain('data-slot="hidden-character"');
+		expect(html).not.toContain("U+000A");
+		expect(html).not.toContain('disabled=""');
+	});
+
+	it("没有提示的预设：表单里没有这一段", () => {
+		const html = render({
+			orchestrationId: "o",
+			decls: [token],
+			preset: preset([]),
+			onCancel: () => {},
+			onSaved: () => {},
+		});
+		expect(html).not.toContain("占得最多的是");
+	});
+});
+
 describe("预设参数的值：对象和数组里的字符串在自己的边界上处理", () => {
 	it("嵌套的键和值开头的零宽连接符写出来；先整段 JSON 化再处理会漏掉", () => {
 		const ZWJ = String.fromCodePoint(0x200d);

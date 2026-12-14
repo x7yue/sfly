@@ -243,6 +243,8 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 			return <>停用了 {agent(done.agent)}</>;
 		case "agent_enabled":
 			return <>恢复了停用的 {agent(done.agent)}</>;
+		case "agent_deregistered":
+			return <>注销了 {agent(done.agent)}（名字已释放，历史记录保留）</>;
 		case "dev_agent_registered":
 			return <>注册了{devAgent(done.agent)}</>;
 		case "dev_agent_revoked":

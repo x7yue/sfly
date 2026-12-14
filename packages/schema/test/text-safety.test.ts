@@ -439,6 +439,38 @@ describe("签发 Agent 凭据的名称（agentsApi.issueCredential 的路径参�
 			expect(messageOf(long)).not.toContain(long.slice(0, 20));
 		}
 	});
+
+	it("首尾有空白的不行（#791）：Agent 读 agent.env 时会去掉两侧空白，Hello 报的名字和凭据对不上", () => {
+		for (const bad of [
+			" a",
+			"a ",
+			" a ",
+			" a b ",
+			`a${chars(0x00a0)}`,
+			`${chars(0x3000)}a${chars(0x3000)}`,
+			`a${chars(0x2003)}`,
+		]) {
+			expect(parse(bad)?.success, JSON.stringify(bad)).toBe(false);
+			expect(messageOf(bad), JSON.stringify(bad)).toContain("首尾不能有空白");
+			expect(messageOf(bad), JSON.stringify(bad)).toContain("agent.env");
+		}
+		// 中间的空白是名称的一部分，不做 trim。
+		for (const ok of ["a b", "a  b", `a${chars(0x00a0)}b`]) {
+			expect(parse(ok)?.success, JSON.stringify(ok)).toBe(true);
+		}
+	});
+
+	it("首尾有引号的不行（#791）：Agent 读 agent.env 时会剥掉成对的首尾引号，`''` 还会变成空值丢掉", () => {
+		for (const bad of ["'abc'", '"abc"', "'", '"', "''", '""', "'a", "a'", '"a', 'a"']) {
+			expect(parse(bad)?.success, JSON.stringify(bad)).toBe(false);
+			expect(messageOf(bad), JSON.stringify(bad)).toContain("首尾不能是引号");
+			expect(messageOf(bad), JSON.stringify(bad)).toContain("agent.env");
+		}
+		// 中间的引号、只夹着引号但不贴两头的名字照旧能签发。
+		for (const ok of ["a'b", 'a"b', "it's"]) {
+			expect(parse(ok)?.success, JSON.stringify(ok)).toBe(true);
+		}
+	});
 });
 
 describe("按名字放进请求路径的名字不能是 . 或 ..（#791）", () => {

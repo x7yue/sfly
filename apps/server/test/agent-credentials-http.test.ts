@@ -1,5 +1,6 @@
 // Agent 凭据的签发、吊销、停用和「我的开发 Agent」经 HTTP（ADR 0029「凭据」，规格 #492）：真实控制面和数据库。
 // 签发和吊销要「管理」范围；开发 Agent 要「编辑」范围并且只认有用户的人的凭据；原值只在签发的响应里出现一次，库里只有哈希和前缀。
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hashCredential } from "../src/auth/credential-hash.js";
@@ -103,14 +104,15 @@ describe("Agent 凭据和开发 Agent", () => {
 			expect(JSON.stringify(row)).not.toContain(issued.token);
 		});
 
-		it("名称和 Agent 在 Hello 里报的名称同一个规则（#670）：表里的字符、看起来是空的、超过 64 个字符都拒绝，说第几个字符、哪个码位或上限，不回显名称，库里没有凭据；64 个字符、中文、组合表情照常签发", async () => {
+		it("名称和 Agent 在 Hello 里报的名称同一个规则（#670、#791）：表里的字符、看起来是空的、首尾有空白、超过 64 个字符都拒绝，说第几个字符、哪个码位或上限，不回显名称，库里没有凭据；64 个字符、中文、组合表情照常签发", async () => {
 			const code = (...points: number[]) => String.fromCodePoint(...points);
-			const rejected = async (name: string): Promise<string> => {
+			const rejected = async (name: string, { echo = true } = {}): Promise<string> => {
 				const res = await issue(encodeURIComponent(name));
 				const text = await res.text();
 				expect(res.status, JSON.stringify(name)).toBe(400);
-				// 原样的名称不出现在报错里（控制字符、转义序列不回显）。
-				expect(text, JSON.stringify(name)).not.toContain(name);
+				// 原样的名称不出现在报错里（控制字符、转义序列不回显）。首尾空白的名称跳过这一条：
+				// 说明里的「 agent.env」本身就带空格，`" a"` 这样的名称会被当成子串命中，说明不了问题。
+				if (echo) expect(text, JSON.stringify(name)).not.toContain(name);
 				expect(await rows(name), JSON.stringify(name)).toEqual([]);
 				return text;
 			};
@@ -121,6 +123,18 @@ describe("Agent 凭据和开发 Agent", () => {
 			expect(await rejected(`${code(0x200d)}a`)).toContain("Agent 的名称的第 1 个字符是 U+200D");
 			expect(await rejected(code(0x2800))).toContain("Agent 的名称的第 1 个字符是 U+2800");
 			expect(await rejected("   ")).toContain("Agent 的名称里没有看得见的字符");
+			// 首尾的空白（#791）：Agent 读 agent.env 时会去掉两侧空白，签出来也永远连不上。
+			for (const spaced of [
+				" a",
+				"a ",
+				" a ",
+				`${code(0x00a0)}a`,
+				`${code(0x3000)}a${code(0x3000)}`,
+			]) {
+				expect(await rejected(spaced, { echo: false }), JSON.stringify(spaced)).toContain(
+					"首尾不能有空白",
+				);
+			}
 			const tooLong = await rejected("n".repeat(65));
 			expect(tooLong).toContain("Agent 的名称不能超过 64 个字符");
 			expect(tooLong).not.toMatch(/n{20}/);
@@ -168,6 +182,26 @@ describe("Agent 凭据和开发 Agent", () => {
 					)
 				).credentials,
 			).toHaveLength(2);
+		});
+
+		it("老凭据不受影响：名字首尾带空白、在这些规则之前签出去的，照旧能列出、吊销；签发照旧拒（#791）", async () => {
+			const legacyName = " legacy ";
+			const id = randomUUID();
+			await db.query(
+				"insert into agent_credentials (id, kind, project_id, agent_name, prefix, token_hash, created_at) values ($1, 'agent', 'default', $2, $3, $4, now())",
+				[id, legacyName, "sfly_agt_legacy", hashCredential(`sfly_agt_${"a".repeat(48)}`)],
+			);
+			const path = `/projects/default/agents/${encodeURIComponent(legacyName)}/credentials`;
+			const listed = await json<{ credentials: Issued["credential"][] }>(
+				await send("GET", path, boss),
+				200,
+			);
+			expect(listed.credentials.map((c) => c.id)).toEqual([id]);
+			expect((await send("DELETE", `${path}/${id}`, boss)).status).toBe(204);
+			const [row] = await rows(legacyName);
+			expect(row?.revoked_at).not.toBeNull();
+			// 新签发照旧拒：只有签发这一处加了首尾空白的规则。
+			expect((await issue(encodeURIComponent(legacyName))).status).toBe(400);
 		});
 
 		it("签发和吊销要「管理」：编辑者、只读、项目令牌（没有管理）都是 403；读（列出）按「读」", async () => {

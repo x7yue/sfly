@@ -648,6 +648,8 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			"DELETE /projects/:project/agents/:name/credentials/:id": "同上",
 			"POST /projects/:project/agents/:name/disable": "停用 Agent，不带场景和参数",
 			"POST /projects/:project/agents/:name/enable": "同上",
+			"DELETE /projects/:project/agents/:name":
+				"注销 Agent，不带场景和参数，另见 agent-deregister.test.ts",
 			"POST /projects/:project/dev-agents":
 				"注册开发 Agent：名字由控制面生成，凭据另见 agent-credentials-http.test.ts",
 			"DELETE /projects/:project/dev-agents/:name": "同上",

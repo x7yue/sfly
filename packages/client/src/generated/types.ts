@@ -439,6 +439,13 @@ export interface CatalogNode {
 	attempts: CatalogAttempt[];
 }
 
+/** 一个链实例的参数全文（`GET /runs/:id/chains/:chain/params`）：同运行视图里的 `params`，不省略；打码的规矩也和视图一样。 */
+export interface ChainParamsView {
+	/** 链实例 ID（运行视图里 `chains[].id`）。 */
+	chain_instance_id: string;
+	params: Record<string, unknown>;
+}
+
 /** 链实例：主链（depth 0）或由异步任务节点派发的子流程实例。 */
 export interface ChainRunView {
 	id: string;
@@ -451,7 +458,18 @@ export interface ChainRunView {
 	async_node_id: string | null;
 	depth: number;
 	status: RunStatus;
+	/**
+	 * 这个链实例的参数（已打码）。**内容被省略时是空对象**（单独一份大于 `RUN_VIEW_IO_VALUE_LIMIT_BYTES`，
+	 * 或者整份视图的合计已经用完 `RUN_VIEW_IO_TOTAL_LIMIT_BYTES`）：判断是不是被省略了只看 `params_omitted_bytes`，
+	 * 不要假定「空对象就是没有参数」。契约只增不改，所以被省略时给空对象而不是 null。
+	 */
 	params: Record<string, unknown>;
+	/**
+	 * 参数被省略时，存着的大小（打码之前的字节数）**向上取整到 KiB（1024 的倍数）**，不给精确值（理由同
+	 * `inputs_omitted_bytes`）。**只在内容被省略时不是 null**（内容内联着、或者本来就没有参数时都是 null）。
+	 * 全文用 `GET /runs/:id/chains/:chain/params` 取。
+	 */
+	params_omitted_bytes: number | null;
 	started_at: Timestamp;
 	ended_at: Timestamp | null;
 	/** 这条链上的节点，按链上的顺序。 */
@@ -1994,10 +2012,30 @@ export interface PresetView {
 	status: "ok" | "invalid";
 	/** 失效的原因，按参数名称排序；`status` 为 `ok` 时为空。 */
 	problems: PresetProblemView[];
+	/**
+	 * 不阻止保存和使用的提示，正常时为空（#702）：用这个预设触发会被拒绝的原因。现在只有 secret 参数的值合计太大
+	 * （`secret_params_too_large`，见 `PresetWarningView`）。旧版本的控制面没有这个字段，读不到时当作没有提示。
+	 */
+	warnings?: PresetWarningView[];
 	/** 最后修改人的名字。 */
 	updated_by: string;
 	/** 最后修改时间（控制面时间）。 */
 	updated_at: Timestamp;
+}
+
+/**
+ * 预设视图里的一条提示（`warnings`，#702）：不阻止保存和使用这个预设，但用它触发会遇到的问题，保存时就能看见。
+ * 现在只有 `secret_params_too_large`（和预检的同一条、触发时的拒绝是同一个判断，见 `secretSizePreflight`）：
+ * 用这个预设触发（其余参数取默认值）时，所有 secret 参数的值合计超过上限，会被拒绝。
+ */
+export interface PresetWarningView {
+	/** 给代码按种类分支用；要显示给人看，用 `message`。 */
+	code: string;
+	/**
+	 * 写成给人看的说明，和预检里的同一条一样：分行写明原因（合计约多少、上限多少）、占得最多的参数和怎么办，
+	 * 只有取整的个数，不含任何值的片段。
+	 */
+	message: string;
 }
 
 /** 运行事件流上的 `progress` 事件：一个任务的最新进度。 */

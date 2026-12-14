@@ -8,10 +8,10 @@
 // - 全文用 `GET /tasks/:id/io` 取（每一次尝试的），打码和视图走同一条路。
 // 真实控制面和数据库，运行是直接写库种出来的（要的是确定的大小，不是真的把它跑起来）。
 // 数字都写成字面量（16 KiB、1 MiB）：测试钉死契约的数，不引用实现里的常量。
-import { createConnection, createServer, type Server } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/database.js";
 import { getRunView } from "../src/runs/run-read.js";
+import { countingProxy } from "./support/counting-proxy.js";
 import { publishPackage } from "./support/package-archive.js";
 import { seedRunIo, storedAs, writtenBytes } from "./support/seed-run-io.js";
 import { SseClient } from "./support/sse-client.js";
@@ -35,34 +35,13 @@ interface NodeJson {
 	outputs_omitted_bytes: number | null;
 	attempts: AttemptJson[];
 }
-interface RunJson {
-	chains: Array<{ nodes: NodeJson[] }>;
+interface ChainJson {
+	params: Record<string, unknown>;
+	params_omitted_bytes: number | null;
+	nodes: NodeJson[];
 }
-
-/** 数据库前面的 TCP 转发，数一数数据库发给客户端的字节数。 */
-async function countingProxy(databaseUrl: string) {
-	const target = new URL(databaseUrl);
-	let received = 0;
-	const server: Server = createServer((client) => {
-		const upstream = createConnection({ host: target.hostname, port: Number(target.port) });
-		client.on("data", (chunk) => upstream.write(chunk));
-		upstream.on("data", (chunk: Buffer) => {
-			received += chunk.length;
-			client.write(chunk);
-		});
-		client.on("close", () => upstream.destroy()).on("error", () => upstream.destroy());
-		upstream.on("close", () => client.destroy()).on("error", () => client.destroy());
-	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const port = (server.address() as { port: number }).port;
-	const url = new URL(databaseUrl);
-	url.hostname = "127.0.0.1";
-	url.port = String(port);
-	return {
-		url: url.toString(),
-		received: () => received,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-	};
+interface RunJson {
+	chains: ChainJson[];
 }
 
 describe("运行视图里的输入和输出：大的只给大小，合计有上界，全文单独取", () => {
@@ -87,14 +66,22 @@ describe("运行视图里的输入和输出：大的只给大小，合计有上�
 		if (!node) throw new Error(`视图里没有节点 ${id}`);
 		return node;
 	};
-	const allNodes = (view: RunJson) => view.chains.flatMap((chain) => chain.nodes);
-	/** 视图里所有内联的输入和输出写进响应的字节数合计（尝试的输入、输出，加节点层的输出）。 */
+	/** 视图里所有内联的输入、输出和链实例参数写进响应的字节数合计（每条链先参数，再加尝试的输入、输出和节点层的输出）。 */
 	const inlineBytes = (view: RunJson): number =>
-		allNodes(view).reduce(
-			(sum, node) =>
+		view.chains.reduce(
+			(sum, chain) =>
 				sum +
-				writtenBytesOf(node.outputs) +
-				node.attempts.reduce((s, a) => s + writtenBytesOf(a.inputs) + writtenBytesOf(a.outputs), 0),
+				(chain.params_omitted_bytes === null ? writtenBytesOf(chain.params) : 0) +
+				chain.nodes.reduce(
+					(s, node) =>
+						s +
+						writtenBytesOf(node.outputs) +
+						node.attempts.reduce(
+							(t, a) => t + writtenBytesOf(a.inputs) + writtenBytesOf(a.outputs),
+							0,
+						),
+					0,
+				),
 			0,
 		);
 	const writtenBytesOf = (value: unknown) => (value === null ? 0 : writtenBytes(value));
@@ -207,9 +194,9 @@ describe("运行视图里的输入和输出：大的只给大小，合计有上�
 	});
 
 	/**
-	 * 合计用到正好 1 MiB 的运行：前 31 个节点各一次尝试，输出存着 16384 字节（写进响应 16383 字节，尝试和节点层各一份，
-	 * 一个节点 32766 字节，31 个共 1015746）；第 32 个节点的输入 64 字节、输出同样，一共 32830 字节，正好是剩下的。
-	 * `lastInput` 是第 32 个节点的输入写进响应的字节数（64 正好用完，65 就差 1 个字节）。
+	 * 合计用到正好 1 MiB 的运行：主链的参数 `{}` 先占 2 个字节；前 31 个节点各一次尝试，输出存着 16384 字节（写进响应 16383 字节，
+	 * 尝试和节点层各一份，一个节点 32766 字节，31 个共 1015746）；剩下 32828 给第 32 个节点，它两次输出各 16383、合计 32766，
+	 * 输入要 62 个字节才正好用完。`lastInput` 是第 32 个节点的输入写进响应的字节数（62 正好用完，63 就差 1 个字节）。
 	 */
 	const nodesUpTo = (lastInput: number) => {
 		const output = storedAs(VALUE_LIMIT);
@@ -230,7 +217,7 @@ describe("运行视图里的输入和输出：大的只给大小，合计有上�
 	};
 
 	it('合计正好用完（1 MiB）：这一个值仍然内联；用完之后再短的（`{}`、`{"a":1}`）也只给大小', async () => {
-		const { run } = await seedRunIo(cp, nodesUpTo(64));
+		const { run } = await seedRunIo(cp, nodesUpTo(62));
 
 		const { view } = await runJson(run);
 
@@ -254,7 +241,7 @@ describe("运行视图里的输入和输出：大的只给大小，合计有上�
 	});
 
 	it("合计差 1 个字节：尝试的输入、输出内联，节点层那一份（也算合计）放不下，只给大小；之后的都只给大小", async () => {
-		const { run } = await seedRunIo(cp, nodesUpTo(65));
+		const { run } = await seedRunIo(cp, nodesUpTo(63));
 
 		const { view } = await runJson(run);
 

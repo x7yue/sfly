@@ -16,7 +16,14 @@ from pathlib import Path
 import pytest
 
 from sfly.artifacts import _artifact_parts
-from sfly.name_rule import EDGE_WHITESPACE, name_problem, without_edge_whitespace
+from sfly.name_rule import (
+    EDGE_WHITESPACE,
+    dot_segment_message,
+    edge_quote_message,
+    edge_whitespace_message,
+    name_problem,
+    without_edge_whitespace,
+)
 
 RLO = chr(0x202E)
 ZWSP = chr(0x200B)
@@ -118,6 +125,23 @@ def test_edge_whitespace_is_the_same_set_as_the_control_plane() -> None:
         assert name_problem("名", "a" + chr(code) + "b") is None
     assert without_edge_whitespace(" \u3000a b\u00a0") == "a b"
     assert without_edge_whitespace("\ufeffa\t") == "\ufeffa\t"
+
+
+def test_the_three_issuance_messages_match_the_control_plane() -> None:
+    """签发凭据时三处（控制面接口、控制台、命令行）的提示是同一句话：Python 这头的函数字面量
+    和 TS 的模板逐句对照（#791）。字符集在 `test_cli_safe_text.py` 对照，这里只有文案。"""
+    source = (Path(__file__).resolve().parents[3] / "packages/schema/src/text-safety.ts").read_text(
+        encoding="utf-8"
+    )
+
+    def template(name: str) -> str:
+        match = re.search(r"export const " + name + r"[^`]*`\$\{what\}([^`]*)`", source)
+        assert match, f"text-safety.ts 里找不到 {name}"
+        return "Agent 的名称" + match.group(1)
+
+    assert edge_whitespace_message("Agent 的名称") == template("edgeWhitespaceMessage")
+    assert edge_quote_message("Agent 的名称") == template("edgeQuoteMessage")
+    assert dot_segment_message("Agent 的名称") == template("dotSegmentMessage")
 
 
 def test_ref_to_an_old_name_still_works() -> None:

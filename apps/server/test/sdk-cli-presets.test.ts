@@ -14,6 +14,7 @@ import {
 	triggerWithPreset,
 } from "./support/presets.js";
 import { startRecordingProxy } from "./support/recording-proxy.js";
+import { withSecretLimits } from "./support/secret-limits.js";
 import { sfly } from "./support/sfly-cli.js";
 import { type SflyProcess, spawnSfly } from "./support/sfly-process.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -22,6 +23,19 @@ const PRESET_A = "压测 A 集群";
 const PRESET_B = "压测 B 集群";
 const SECRET = "fake-tok-1a2b3c";
 const SECRET_NAME = "preset-token";
+/** 恰好 `length` 个字符的假值（和 `secret-params-too-large.test.ts` 相同的生成器）：说明里不会出现的字符。 */
+const ALPHABET = "QWXZJKVq#%&7";
+function fake(tag: string, length: number): string {
+	let state = 2166136261;
+	for (const c of tag) state = Math.imul(state ^ c.charCodeAt(0), 16777619) >>> 0;
+	let out = "";
+	for (let i = 0; i < length; i++) {
+		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+		out += ALPHABET[(state >>> 16) % ALPHABET.length];
+	}
+	return out;
+}
+
 const LOCKED_HINT =
 	"去掉 --param 或 --params 里的这个参数，预设会填上它保存的值；要用别的值就不要加 --preset。";
 
@@ -429,6 +443,56 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 			expect(result.stdout).not.toContain(SECRET);
 		});
 
+		it("提示（#702）：用它触发会被拒绝的预设在状态下面写「提示」和说明的每一行（和控制面给的说明一样），--json 里是 warnings；不超的预设没有这些行", async () => {
+			await withSecretLimits({ automatonChars: 30_000 }, async () => {
+				const { name, id } = await scene("提示超限");
+				const big = fake("big", 40_001);
+				await api.setSecret("big-token", big);
+				await api.setSecret("tiny-token", "tiny");
+				await createPresetOk(api, id, {
+					name: "大的",
+					params: [{ name: "token", secret_ref: "big-token" }],
+				});
+				await createPresetOk(api, id, {
+					name: "小的",
+					params: [{ name: "token", secret_ref: "tiny-token" }],
+				});
+
+				const text = await cli("scenario", "show", name);
+				expect(text.code, text.stderr).toBe(0);
+				expect(text.stdout).not.toContain(big);
+				const lines = section(text.stdout);
+				const start = lines.indexOf("  大的  可用");
+				expect(start, text.stdout).toBeGreaterThan(-1);
+				// 提示写在状态下面、说明和预设参数前面：第一行接在「提示：」后面，后面的行缩进对齐
+				expect(lines.slice(start, start + 6)).toEqual([
+					"  大的  可用",
+					"    提示：运行预设「大的」的 secret 参数的值（其余参数用默认值）太多或太长，用它触发会被拒绝：所有写法合计约 41000 个字符（这个数是所有写法合计的，对象、数组会是它自身大小的好几倍，见文档「secret 参数的大小上限」），超过上限 30000 个字符。超过上限的运行里，日志、动作、运行视图里的文字会全部显示为 ******，而且之后一直是这样，所以不让触发。",
+					`      占得最多的是 参数 token（约 41000 个字符）。`,
+					"      怎么办：缩短这些值；不要把整份大的 JSON 或整个文件放进一个 secret 参数，只把真正要打码的字段单独做成 secret 参数，其余的做成普通参数。",
+					"    预设参数：",
+					"      参数   值",
+				]);
+				// 不超的预设没有提示行
+				const small = lines.indexOf("  小的  可用");
+				expect(lines.slice(small, small + 2)).toEqual(["  小的  可用", "    预设参数："]);
+
+				const json = await cli("scenario", "show", name, "--json");
+				expect(json.code, json.stderr).toBe(0);
+				expect(json.stdout).not.toContain(big);
+				const presets = JSON.parse(json.stdout).presets as Array<{
+					name: string;
+					warnings: Array<{ code: string; message: string }>;
+				}>;
+				const of = (presetName: string) => presets.find((p) => p.name === presetName);
+				expect(of("大的")?.warnings.map((w) => w.code)).toEqual(["secret_params_too_large"]);
+				expect(of("大的")?.warnings[0]?.message.split("\n")[1]).toBe(
+					"占得最多的是 参数 token（约 41000 个字符）。",
+				);
+				expect(of("小的")?.warnings).toEqual([]);
+			});
+		}, 60_000);
+
 		it("--json：presets 里有同样的字段，引用项目密钥的给 secret_ref、没有 value", async () => {
 			const { name, preset, b } = await sceneWithAAndInvalidB("预设的 JSON");
 			const result = await cli("scenario", "show", name, "--json");
@@ -441,6 +505,8 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 					description: "A 集群的压测参数",
 					status: "ok",
 					problems: [],
+					// 用它触发的提示（#702）：没有超限时为空的。
+					warnings: [],
 					params: [
 						{ name: "host", secret: false, value: "a.example" },
 						{ name: "port", secret: false, value: 9000 },
@@ -453,6 +519,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 					description: "",
 					status: "invalid",
 					problems: [{ param: "verbose", reason: "missing", message: "参数 verbose 已不存在" }],
+					warnings: [],
 					params: [
 						{ name: "options", secret: false, value: { mode: "fast" } },
 						{ name: "verbose", secret: true, value: "******" },

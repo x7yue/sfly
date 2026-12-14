@@ -3311,6 +3311,16 @@
         {
           "part": "params",
           "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称首尾不能有空白（Agent 读 agent.env 时会去掉两侧空白，连接时报的名字和凭据对不上）"
+        },
+        {
+          "part": "params",
+          "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称首尾不能是引号（Agent 读 agent.env 时会剥掉成对的首尾引号，连接时报的名字和凭据对不上）"
+        },
+        {
+          "part": "params",
+          "path": "name",
           "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称不能超过 64 个字符"
         }
       ]
@@ -3410,6 +3420,43 @@
           "params": "name"
         }
       },
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Agent 名称。"
+          }
+        },
+        "required": [
+          "project",
+          "name"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "DELETE",
+      "path": "/projects/:project/agents/:name",
+      "key": [
+        "agents",
+        "deregister"
+      ],
+      "kind": "endpoint",
+      "summary": "注销一台 Agent（断开连接、吊销凭据、释放名字；历史记录保留）",
+      "effect": "write",
+      "resource": {
+        "kind": "agent",
+        "target": {
+          "params": "name"
+        }
+      },
+      "removes": true,
       "params": {
         "type": "object",
         "properties": {
@@ -17281,6 +17328,24 @@
                     ]
                   }
                 },
+                "warnings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ]
+                  }
+                },
                 "updated_by": {
                   "type": "string"
                 },
@@ -17471,6 +17536,25 @@
               ]
             },
             "description": "失效的原因，按参数名称排序；`status` 为 `ok` 时为空。"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            },
+            "description": "不阻止保存和使用的提示，正常时为空（#702）：用这个预设触发会被拒绝的原因。现在只有 secret 参数的值合计太大\n（`secret_params_too_large`，见 `PresetWarningView`）。旧版本的控制面没有这个字段，读不到时当作没有提示。"
           },
           "updated_by": {
             "type": "string",
@@ -17675,6 +17759,25 @@
             },
             "description": "失效的原因，按参数名称排序；`status` 为 `ok` 时为空。"
           },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            },
+            "description": "不阻止保存和使用的提示，正常时为空（#702）：用这个预设触发会被拒绝的原因。现在只有 secret 参数的值合计太大\n（`secret_params_too_large`，见 `PresetWarningView`）。旧版本的控制面没有这个字段，读不到时当作没有提示。"
+          },
           "updated_by": {
             "type": "string",
             "description": "最后修改人的名字。"
@@ -17855,6 +17958,25 @@
               ]
             },
             "description": "失效的原因，按参数名称排序；`status` 为 `ok` 时为空。"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            },
+            "description": "不阻止保存和使用的提示，正常时为空（#702）：用这个预设触发会被拒绝的原因。现在只有 secret 参数的值合计太大\n（`secret_params_too_large`，见 `PresetWarningView`）。旧版本的控制面没有这个字段，读不到时当作没有提示。"
           },
           "updated_by": {
             "type": "string",
@@ -19117,6 +19239,22 @@
                             "kind": {
                               "type": "string",
                               "const": "agent_enabled"
+                            },
+                            "agent": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "agent_deregistered"
                             },
                             "agent": {
                               "type": "string"
@@ -21433,6 +21571,24 @@
                     ]
                   }
                 },
+                "warnings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ]
+                  }
+                },
                 "updated_by": {
                   "type": "string"
                 },
@@ -21899,6 +22055,18 @@
                   },
                   "additionalProperties": {}
                 },
+                "params_omitted_bytes": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "started_at": {
                   "type": "string",
                   "format": "date-time",
@@ -22482,6 +22650,7 @@
                 "depth",
                 "status",
                 "params",
+                "params_omitted_bytes",
                 "started_at",
                 "ended_at",
                 "nodes"
@@ -22575,6 +22744,59 @@
           "task_id",
           "inputs",
           "outputs"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "GET",
+      "path": "/runs/:id/chains/:chain/params",
+      "key": [
+        "runs",
+        "chainParams"
+      ],
+      "kind": "endpoint",
+      "summary": "读一个链实例的参数全文（运行视图里被省略的大参数在这里取）",
+      "effect": "read",
+      "resource": {
+        "kind": "run",
+        "target": {
+          "params": "id"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "chain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "chain"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "chain_instance_id": {
+            "type": "string",
+            "description": "链实例 ID（运行视图里 `chains[].id`）。"
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "chain_instance_id",
+          "params"
         ]
       },
       "notes": []
@@ -22850,6 +23072,18 @@
                   },
                   "additionalProperties": {}
                 },
+                "params_omitted_bytes": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "started_at": {
                   "type": "string",
                   "format": "date-time",
@@ -23433,6 +23667,7 @@
                 "depth",
                 "status",
                 "params",
+                "params_omitted_bytes",
                 "started_at",
                 "ended_at",
                 "nodes"
@@ -23731,6 +23966,18 @@
                   },
                   "additionalProperties": {}
                 },
+                "params_omitted_bytes": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "started_at": {
                   "type": "string",
                   "format": "date-time",
@@ -24314,6 +24561,7 @@
                 "depth",
                 "status",
                 "params",
+                "params_omitted_bytes",
                 "started_at",
                 "ended_at",
                 "nodes"
@@ -24609,6 +24857,18 @@
                       "type": "string"
                     },
                     "additionalProperties": {}
+                  },
+                  "params_omitted_bytes": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "started_at": {
                     "type": "string",
@@ -25193,6 +25453,7 @@
                   "depth",
                   "status",
                   "params",
+                  "params_omitted_bytes",
                   "started_at",
                   "ended_at",
                   "nodes"

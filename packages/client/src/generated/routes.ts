@@ -8,6 +8,7 @@ import type {
 	ActionSummaryView,
 	AgentView,
 	ArtifactView,
+	ChainParamsView,
 	CheckedWarningView,
 	CopiedOrchestrationView,
 	DashboardView,
@@ -976,7 +977,8 @@ export interface Api {
 		 * `GET /orchestrations/:id/presets`
 		 *
 		 * 场景的运行预设，按名称排序。每个预设的 `status` 和 `problems` 对照场景最新版本入口节点的参数声明：
-		 * 预设参数已不存在或保存的值不符合现在的类型时是失效的运行预设。场景不存在时 404 `not_found`。
+		 * 预设参数已不存在或保存的值不符合现在的类型时是失效的运行预设。`warnings` 是保存时就能看见的、用它触发会被拒绝的提示
+		 * （#702，见 `PresetWarningView`），不阻止使用。场景不存在时 404 `not_found`。
 		 */
 		list: Endpoint<
 			{
@@ -999,6 +1001,7 @@ export interface Api {
 		 * 名称要过名字的那张表（#714，和令牌的名称同一个判断），不合格时同样是 `invalid_preset`，问题指着 `name`、写明第几个字符；复制时的新名称
 		 * 同样，修改时只在改了名字时查（带着和现在一样的旧名字照样能改别的项）。
 		 * 名称在场景内已被占用时 409 `preset_name_taken`。场景不存在时 404 `not_found`。
+		 * 响应里的 `warnings` 同 `list`（#702）：用它触发会被拒绝时保存也能看见，但保存本身照旧成功。
 		 */
 		create: Endpoint<
 			{
@@ -1225,6 +1228,21 @@ export interface Api {
 			TaskIoView
 		>;
 		/**
+		 * `GET /runs/:id/chains/:chain/params`
+		 *
+		 * 一个链实例的参数全文（打码之后）：运行视图里被省略的大参数在这里取。响应是一个链实例的参数，本来就没有单个参数的上限（整份参数
+		 * 由场景和触发的人决定，运行视图里只给大小）。链实例不存在、不在这个运行里是 404。
+		 */
+		chainParams: Endpoint<
+			{
+				params: {
+					id: string;
+					chain: string;
+				};
+			},
+			ChainParamsView
+		>;
+		/**
 		 * `GET /runs/:id`
 		 *
 		 * 运行视图；实时更新见 `runs.events`。
@@ -1421,6 +1439,7 @@ export const routes = {
 		listForOrchestration: { method: "GET", path: "/orchestrations/:id/runs", kind: "endpoint" },
 		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint" },
 		taskIo: { method: "GET", path: "/tasks/:id/io", kind: "endpoint" },
+		chainParams: { method: "GET", path: "/runs/:id/chains/:chain/params", kind: "endpoint" },
 		get: { method: "GET", path: "/runs/:id", kind: "endpoint" },
 		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint" },
 		events: { method: "GET", path: "/runs/:id/events", kind: "stream" },

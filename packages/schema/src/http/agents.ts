@@ -2,6 +2,10 @@ import { z } from "zod";
 import {
 	AGENT_NAME_MAX_LENGTH,
 	dotSegmentMessage,
+	edgeQuoteMessage,
+	edgeWhitespaceMessage,
+	hasEdgeQuote,
+	hasEdgeWhitespace,
 	isDotSegment,
 	nameProblem,
 	nameRefinement,
@@ -207,12 +211,21 @@ const AgentCredentialParams = AgentNameParams.extend({ id: z.uuid() });
  * 最多 {@link AGENT_NAME_MAX_LENGTH} 个字符（按字符数）。名称是身份，会显示在命令行、控制台和场景里，凭据签发之后 Agent
  * 才连得上来，所以在签发这一步就拦住；不合格的说明带第几个字符、哪个码位，不回显名称。名称在路径里：路径参数的长度上限
  * 是 128 个 UTF-16 码元（解码之后，控制面的路由设置），放得下 64 个 emoji 的名称。
+ *
+ * 首尾也不能有空白（#791）：Agent 读 `agent.env` 时去掉每个值两侧的空白（`agent/src/home.rs` 的 `parse_env_file`），
+ * 签发时若不拒，Hello 报的名字就和凭据上的对不上，怎么重启都连不上。
+ * 首尾也不能是引号（#791）：同一个函数会把成对的 `'…'`、`"…"` 剥掉，`'abc'` 报上来是 `abc`，`''` 直接变成空值丢掉，
+ * 同样是「报的名字和凭据对不上」。中间的引号（`a'b`）照常能签发。
+ * 控制台、命令行和这里同一条规则；**首尾带空白或引号的老凭据不受影响**（列出、吊销用的是 {@link AgentNameParams}，
+ * 不检查这两条），它们照旧能吊销。
  */
 export const AgentNameText = z
 	.string()
 	.min(1)
 	.refine((name) => nameProblem(name) === undefined, nameRefinement("Agent 的名称"))
 	.refine((name) => !isDotSegment(name), dotSegmentMessage("Agent 的名称"))
+	.refine((name) => !hasEdgeWhitespace(name), edgeWhitespaceMessage("Agent 的名称"))
+	.refine((name) => !hasEdgeQuote(name), edgeQuoteMessage("Agent 的名称"))
 	.refine(
 		(name) => [...name].length <= AGENT_NAME_MAX_LENGTH,
 		`Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,
@@ -345,6 +358,32 @@ export const agentsApi = {
 		resource: { kind: "agent", target: { params: "name" } },
 		client: false,
 		key: ["agents", "enable"],
+		params: AgentNameParams,
+		response: z.undefined(),
+	}),
+	/**
+	 * 注销一台 Agent（#777）：断开当前连接、吊销它全部的 Agent 凭据、删掉登记行，名字立即释放给新登记的 Agent
+	 * （换一台机器用同一个名字；配了共享令牌的部署里，那台老机器也可以在共享令牌下重连、重新登记）。
+	 *
+	 * 注销解决不了「以旧方式占着名字」：不带凭据的连接不能在一个空名字上重新登记，只有共享令牌可以。所以注销一台还会
+	 * 自动重连的旧机器之前，先把它停掉（或撤掉它能用的共享令牌），否则它几秒内就把名字登记回去；没配共享令牌的部署里，
+	 * 注销之后只能拿新签发的 Agent 凭据回来（`sfly agent credentials issue`）。
+	 *
+	 * 和停用的差别：停用保留登记行和凭据——名字仍然属于这一台，随时可以恢复；注销释放名字、不可恢复，之后同名的登记算一台新 Agent。
+	 * 历史不跟着消失：运行记录、事件只记名字，照常可读；凭据只打吊销标记，不删除，审计里记一条注销。
+	 *
+	 * 要「管理」范围。没有这台 Agent（已经注销过，或者这个名字从来不在这个项目里）是 404 `not_found`，重复注销不会伪装成成功。
+	 * 正连着的 Agent 被断开，它手上的任务按失联处理（`agent_lost`，租约到期后重试）。
+	 */
+	deregister: endpoint({
+		method: "DELETE",
+		path: "/projects/:project/agents/:name",
+		summary: "注销一台 Agent（断开连接、吊销凭据、释放名字；历史记录保留）",
+		effect: "write",
+		resource: { kind: "agent", target: { params: "name" } },
+		removes: true,
+		client: false,
+		key: ["agents", "deregister"],
 		params: AgentNameParams,
 		response: z.undefined(),
 	}),

@@ -55,6 +55,7 @@ const chain = (
 	depth: 0,
 	status: "running",
 	params: {},
+	params_omitted_bytes: null,
 	started_at: at(0),
 	ended_at: null,
 	nodes: [],
