@@ -4,7 +4,7 @@ import { devRefreshHint } from "./dev-node-types.js";
 import { editDistance } from "./edit-distance.js";
 import {
 	inputSetOfType,
-	orderedInputs,
+	orderedFields,
 	requiredInputSet,
 	requiredInputsExceptType,
 } from "./input-tables.js";
@@ -38,7 +38,7 @@ import {
 type Io = NodeTypeMetadata["inputs"];
 type JsonSchema = Record<string, unknown>;
 
-export { orderedInputs } from "./input-tables.js";
+export { orderedFields } from "./input-tables.js";
 
 /**
  * 输入或输出的说明：节点包用 `Annotated[类型, Doc("…")]` 写的，元信息里是这一项 schema 的 `description`。
@@ -251,7 +251,7 @@ const declaredNames = new WeakMap<Io, DeclaredNames>();
 function declaredNamesOf(io: Io): DeclaredNames {
 	let known = declaredNames.get(io);
 	if (!known) {
-		const names = orderedInputs(io).map(([name]) => name);
+		const names = orderedFields(io).map(([name]) => name);
 		const lowered = names.map((name) => name.toLowerCase());
 		const byLength = new Map<number, number[]>();
 		lowered.forEach((name, i) => {
@@ -320,7 +320,7 @@ function undeclaredInputMessage(
 	input: string,
 	refresh: string,
 ): MessagePart[] {
-	const ordered = orderedInputs(io);
+	const ordered = orderedFields(io);
 	const head = say`节点 ${label} 的输入 ${named("input.name", input)} 没有声明：节点类型 ${named("package.node_type", node.node)}`;
 	if (ordered.length === 0) return say`${head} 不接收任何输入；删掉这个输入${refresh}`;
 	// 声明很多时只列前面的，写明一共几个。

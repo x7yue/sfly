@@ -130,6 +130,7 @@ export class TaskNotifications {
 		if (!referenced.includes(event.bot)) {
 			return `飞书机器人「${secrets.mask(event.bot)}」不是通过「飞书机器人」类型的参数传给这个节点的，把它声明成 sfly.FeishuBot 类型的参数`;
 		}
+		// 组装按扣掉签名余量（#478）的预算：投递时才叠加时间戳和签名，组装这一侧看不到机器人有没有登记密钥。
 		const message =
 			event.text === undefined
 				? rawMessage(maskValue(event.message, secrets))

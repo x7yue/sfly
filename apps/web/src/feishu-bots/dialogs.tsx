@@ -7,6 +7,7 @@ import {
 	feishuBotsApi,
 	isDotSegment,
 	isHttpUrl,
+	SIGNATURE_SECRET_MAX,
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -35,8 +36,8 @@ import { FormAlert, FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 
 /**
- * 飞书机器人的弹窗（ADR 0020）：登记、替换 Webhook 地址、删除确认。成功后让飞书机器人领域的查询全部重新获取。
- * 接口只返回打码的地址，所以替换时只能整个重新填，看不到原值。
+ * 飞书机器人的弹窗（ADR 0020、ADR 0037）：登记、替换 Webhook 地址、设置签名密钥、删除确认。成功后让飞书机器人领域的查询
+ * 全部重新获取。接口只返回打码的地址和「有没有设置过签名密钥」，所以修改时只能整个重新填，看不到原值。
  */
 
 /** 飞书机器人相关查询全部失效。 */
@@ -95,7 +96,60 @@ function WebhookField({
 	);
 }
 
-const REGISTER_HELP = `${FEISHU_BOT_SETUP.add}场景和节点按名称选择机器人。名称创建后不能修改，要换名称请新建一个再删除旧的。${FEISHU_BOT_SETUP.noSignature}`;
+const REGISTER_HELP = `${FEISHU_BOT_SETUP.add}场景和节点按名称选择机器人。名称创建后不能修改，要换名称请新建一个再删除旧的。${FEISHU_BOT_SETUP.signature}`;
+
+/** 签名密钥的问题（服务端同样的规则，这里只是提前告诉人）。空着是允许的：不开启签名校验。 */
+const signatureProblem = (secret: string): string | undefined => {
+	const value = secret.trim();
+	if (value === "") return undefined;
+	if (/\s/.test(value)) return "签名密钥不能含空白字符";
+	return value.length > SIGNATURE_SECRET_MAX
+		? `签名密钥不能超过 ${SIGNATURE_SECRET_MAX} 个字符`
+		: undefined;
+};
+
+/**
+ * 签名密钥（#478）：可选的输入框，`type="password"`——它和 Webhook 地址一样是凭据，页面不显示已经登记的值，
+ * 也尽量不留在屏幕上。空着表示这个机器人没有开签名校验。
+ */
+function SignatureField({
+	value,
+	onChange,
+	label,
+	submitted,
+	autoFocus,
+	inputRef,
+}: {
+	value: string;
+	onChange: (value: string) => void;
+	label: string;
+	submitted: boolean;
+	autoFocus?: boolean;
+	inputRef?: React.Ref<HTMLInputElement>;
+}) {
+	const [left, setLeft] = useState(false);
+	const problem = signatureProblem(value);
+	const shown = problem && (left || submitted) ? problem : undefined;
+	return (
+		<FormField label={label} error={shown} help={FEISHU_BOT_SETUP.signatureField}>
+			{(control) => (
+				<Input
+					{...control}
+					ref={inputRef}
+					type="password"
+					value={value}
+					onChange={(e) => onChange(e.target.value)}
+					onBlur={() => setLeft(true)}
+					autoComplete="new-password"
+					spellCheck={false}
+					autoFocus={autoFocus}
+					className="font-mono"
+					maxLength={SIGNATURE_SECRET_MAX}
+				/>
+			)}
+		</FormField>
+	);
+}
 
 /** 登记一个飞书机器人：名称（创建后不能修改）和 Webhook 地址。 */
 export function RegisterBotDialog({
@@ -110,13 +164,15 @@ export function RegisterBotDialog({
 	const project = useProject();
 	const [name, setName] = useState("");
 	const [url, setUrl] = useState("");
+	const [signature, setSignature] = useState("");
 	const [submitted, setSubmitted] = useState(false);
 	const nameInput = useRef<HTMLInputElement>(null);
 	const urlInput = useRef<HTMLInputElement>(null);
+	const signatureInput = useRef<HTMLInputElement>(null);
 	const registered = useRef<string | null>(null);
 	const invalidate = useInvalidateBots();
 	const register = useMutation({
-		mutationFn: (body: { name: string; webhook_url: string }) =>
+		mutationFn: (body: { name: string; webhook_url: string; signature_secret?: string }) =>
 			callApi(feishuBotsApi.create, { params: { project }, body }),
 		onSuccess: async (created) => {
 			registered.current = created.name;
@@ -133,6 +189,7 @@ export function RegisterBotDialog({
 		if (open) {
 			setName("");
 			setUrl("");
+			setSignature("");
 			setSubmitted(false);
 			registered.current = null;
 			register.reset();
@@ -156,7 +213,14 @@ export function RegisterBotDialog({
 						setSubmitted(true);
 						if (nameProblem) nameInput.current?.focus();
 						else if (urlProblem(url)) urlInput.current?.focus();
-						else register.mutate({ name: name.trim(), webhook_url: url.trim() });
+						else if (signatureProblem(signature)) signatureInput.current?.focus();
+						else {
+							register.mutate({
+								name: name.trim(),
+								webhook_url: url.trim(),
+								...(signature.trim() === "" ? {} : { signature_secret: signature.trim() }),
+							});
+						}
 					}}
 				>
 					<DialogHeader>
@@ -184,6 +248,13 @@ export function RegisterBotDialog({
 							submitted={submitted}
 							inputRef={urlInput}
 						/>
+						<SignatureField
+							value={signature}
+							onChange={setSignature}
+							label="签名密钥（可选）"
+							submitted={submitted}
+							inputRef={signatureInput}
+						/>
 						{register.isError && <FormAlert>{errorText(register.error)}</FormAlert>}
 					</DialogBody>
 					<DialogFooter>
@@ -200,7 +271,7 @@ export function RegisterBotDialog({
 	);
 }
 
-/** 替换 Webhook 地址：只能整个替换，页面看不到原值。 */
+/** 替换 Webhook 地址：只能整个替换，页面看不到原值。签名密钥不填就沿用原值。 */
 export function ReplaceWebhookDialog({
 	bot,
 	open,
@@ -220,7 +291,7 @@ export function ReplaceWebhookDialog({
 	const invalidate = useInvalidateBots();
 	const replace = useMutation({
 		mutationFn: (webhook_url: string) =>
-			callApi(feishuBotsApi.replaceWebhook, {
+			callApi(feishuBotsApi.update, {
 				params: { project, name: bot.name },
 				body: { webhook_url },
 			}),
@@ -282,6 +353,97 @@ export function ReplaceWebhookDialog({
 						</Button>
 						<Button type="submit" variant="primary" disabled={replace.isPending}>
 							替换
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+/**
+ * 设置或替换签名密钥（#478）：页面不显示已经登记的密钥，只能整个重新填（`type="password"`，也不留在屏幕上）。
+ * 换了密钥之后旧的测试结果已经不适用，`onReplaced` 用来清掉它。
+ */
+export function SignatureDialog({
+	bot,
+	open,
+	onOpenChange,
+	onReplaced,
+}: {
+	bot: FeishuBotView;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	/** 设置成功后（旧的测试结果已经不适用）。 */
+	onReplaced: () => void;
+}) {
+	const project = useProject();
+	const [secret, setSecret] = useState("");
+	const [submitted, setSubmitted] = useState(false);
+	const secretInput = useRef<HTMLInputElement>(null);
+	const invalidate = useInvalidateBots();
+	const setSignature = useMutation({
+		mutationFn: (signature_secret: string) =>
+			callApi(feishuBotsApi.update, {
+				params: { project, name: bot.name },
+				body: { signature_secret },
+			}),
+		onSuccess: async () => {
+			onOpenChange(false);
+			onReplaced();
+			notify.success([fixed`已设置「`, member("feishu_bot.name", bot.name), fixed`」的签名密钥`]);
+			await invalidate();
+		},
+	});
+	useEffect(() => {
+		if (open) {
+			setSecret("");
+			setSubmitted(false);
+			setSignature.reset();
+		}
+	}, [open, setSignature.reset]);
+	const problem = signatureProblem(secret);
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent>
+				<form
+					noValidate
+					onSubmit={(e) => {
+						e.preventDefault();
+						setSubmitted(true);
+						if (problem || secret.trim() === "") secretInput.current?.focus();
+						else setSignature.mutate(secret.trim());
+					}}
+				>
+					<DialogHeader>
+						<DialogTitle>
+							{bot.signature ? "替换「" : "设置「"}
+							<MemberText field="feishu_bot.name" text={bot.name} />
+							」的签名密钥
+						</DialogTitle>
+						<DialogDescription>
+							{bot.signature
+								? "签名密钥相当于一个凭据，页面不显示原来的密钥，只能整个替换。"
+								: "飞书群里这个机器人开了「签名校验」时，把飞书给出的密钥填在这里；控制面之后每次发消息都会带上时间戳和签名。"}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogBody>
+						<SignatureField
+							value={secret}
+							onChange={setSecret}
+							label="签名密钥"
+							submitted={submitted}
+							autoFocus
+							inputRef={secretInput}
+						/>
+						{setSignature.isError && <FormAlert>{errorText(setSignature.error)}</FormAlert>}
+					</DialogBody>
+					<DialogFooter>
+						<Button variant="ghost" onClick={() => onOpenChange(false)}>
+							取消
+						</Button>
+						<Button type="submit" variant="primary" disabled={setSignature.isPending}>
+							{bot.signature ? "替换" : "设置"}
 						</Button>
 					</DialogFooter>
 				</form>

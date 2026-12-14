@@ -1,7 +1,9 @@
-// 飞书机器人的 Webhook 地址加密存放（#503，ADR 0029「密钥」）：地址相当于一个凭据，拿到它的人就能往群里发消息（ADR 0020）。
+// 飞书机器人的 Webhook 地址和签名密钥加密存放（#503，ADR 0029「密钥」）：地址相当于一个凭据，拿到它的人就能往群里发消息（ADR 0020）；
+// 开启「签名校验」的机器人另外登记一个签名密钥（#478），它也是一份凭据。
 // 和项目密钥用同一把钥匙、同一种加密（`secrets/seal.ts`），附加数据是机器人的完整身份「项目 + 名字」：密文挪到别的机器人上解不开，
-// 包括别的项目里同名的机器人（#922 之后名字只在项目内唯一），通知不会发到别的项目的群里。
-// 升级前存的明文在启动时搬成密文（`control-plane.ts`），开始服务之前做完；控制面只在发请求、算打码形式时解开。
+// 包括别的项目里同名的机器人（#922 之后名字只在项目内唯一），通知不会发到别的项目的群里。签名密钥的附加数据在末尾多一层
+// `:signature`，和地址的密文互换也解不开。
+// 升级前存的明文地址在启动时搬成密文（`control-plane.ts`），开始服务之前做完；控制面只在发请求、算打码形式时解开。
 import { and, eq, isNotNull } from "drizzle-orm";
 import type { Db } from "../db/database.js";
 import { feishuBots } from "../db/schema.js";
@@ -13,6 +15,19 @@ export const webhookAad = (project: string, name: string) => `feishu_bots:${proj
 /** 加密项目 `project` 里机器人 `name` 的 Webhook 地址，存进 `webhook_sealed`。 */
 export function sealWebhookUrl(key: Buffer, project: string, name: string, url: string): Buffer {
 	return seal(key, webhookAad(project, name), Buffer.from(url, "utf8"));
+}
+
+/** 签名密钥的附加数据：在机器人身份末尾多一层，和 Webhook 地址的密文互不通用。 */
+const signatureAad = (project: string, name: string) => `${webhookAad(project, name)}:signature`;
+
+/** 加密项目 `project` 里机器人 `name` 的签名密钥，存进 `signature_sealed`。 */
+export function sealSignatureSecret(
+	key: Buffer,
+	project: string,
+	name: string,
+	secret: string,
+): Buffer {
+	return seal(key, signatureAad(project, name), Buffer.from(secret, "utf8"));
 }
 
 /** 不能读的机器人行：Webhook 地址还是升级前的明文（启动时的搬迁没做完）。 */
@@ -38,6 +53,23 @@ export function openWebhookUrl(
 		webhookAad(row.projectId, row.name),
 		row.webhookSealed,
 		`飞书机器人 ${row.name} 的 Webhook 地址`,
+	).toString("utf8");
+}
+
+/**
+ * 解开一行里的签名密钥（#478）。没有设置过（没有密文）时返回 null：这个机器人没有开签名校验。
+ * 解不开时抛 `SealError`（钥匙不对，或者密文被改过、挪过）。
+ */
+export function openSignatureSecret(
+	key: Buffer,
+	row: { projectId: string; name: string; signatureSealed: Buffer | null },
+): string | null {
+	if (row.signatureSealed === null) return null;
+	return open(
+		key,
+		signatureAad(row.projectId, row.name),
+		row.signatureSealed,
+		`飞书机器人 ${row.name} 的签名密钥`,
 	).toString("utf8");
 }
 

@@ -297,6 +297,8 @@ struct Pending {
     /// 上下文（`LogLine.before` / `after`）：只有被拆开的超长行的每一段才有，其余是空串。
     before: String,
     after: String,
+    /// 这一段接在同一行的前一段后面（`LogLine.continues_previous`）：没有拆开的行、拆开的第一段是 false。
+    continues: bool,
     /// Agent 时间。
     time_unix_ms: i64,
     /// 读到这一行（所在的那一块）时的单调时钟读数；控制面按它折算出控制面时间（ADR 0018）。

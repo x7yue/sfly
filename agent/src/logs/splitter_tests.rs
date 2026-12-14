@@ -6,30 +6,40 @@ use crate::proto::{LogLevel, LogLine, LogSource};
 
 use super::*;
 
-fn split_with(input: &[u8], chunk: usize) -> Vec<(String, String, String)> {
+fn split_with(input: &[u8], chunk: usize) -> Vec<(String, String, String, bool)> {
     let mut lines = Vec::new();
     let mut splitter = LineSplitter::default();
     for piece in input.chunks(chunk) {
         splitter.push(piece, |line| {
-            lines.push((line.text, line.before, line.after))
+            lines.push((line.text, line.before, line.after, line.continues))
         });
     }
-    splitter.finish(|line| lines.push((line.text, line.before, line.after)));
+    splitter.finish(|line| lines.push((line.text, line.before, line.after, line.continues)));
     lines
 }
 
-fn split(input: &[u8]) -> Vec<(String, String, String)> {
+fn split(input: &[u8]) -> Vec<(String, String, String, bool)> {
     split_with(input, input.len().max(1))
 }
 
 /// 一行被拆成几段之后的不变量：每段不超过一段的最大字节数；文字接起来就是原来的行；前后的上下文和相邻的段对得上；
-/// 两端都落在字符边界上（原来的行是合法的 UTF-8 时，每一段、每个上下文也是，没有替换字符）。
-fn check_pieces(original: &str, pieces: &[(String, String, String)]) {
+/// 两端都落在字符边界上（原来的行是合法的 UTF-8 时，每一段、每个上下文也是，没有替换字符），拆分处不落在字素簇内部；
+/// `continues` 第一段是 false、之后每一段是 true。
+fn check_pieces(original: &str, pieces: &[(String, String, String, bool)]) {
     assert!(pieces.len() >= 2, "没有拆开");
-    let joined: String = pieces.iter().map(|(t, _, _)| t.as_str()).collect();
+    let joined: String = pieces.iter().map(|(t, _, _, _)| t.as_str()).collect();
     assert_eq!(joined, original);
     let mut seen = String::new();
-    for (i, (text, before, after)) in pieces.iter().enumerate() {
+    for (i, (text, before, after, continues)) in pieces.iter().enumerate() {
+        assert_eq!(*continues, i > 0, "第 {i} 段的 continues");
+        // 拆分处不在字素簇内部：后一段不以组合字符（这里是组合附加符号）开头。原来的行是合法的 UTF-8 时才有意义。
+        if i > 0 {
+            let first = text.chars().next().unwrap();
+            assert!(
+                !(('\u{0300}'..='\u{036F}').contains(&first) || first == '\u{200D}'),
+                "第 {i} 段以组合字符 {first:?} 开头"
+            );
+        }
         assert!(
             text.len() <= MAX_LINE_BYTES,
             "第 {i} 段 {} 字节",
@@ -58,14 +68,20 @@ fn check_pieces(original: &str, pieces: &[(String, String, String)]) {
     }
     assert_eq!(pieces[0].1, "");
     assert_eq!(pieces[pieces.len() - 1].2, "");
+    assert!(!pieces[0].3);
+    assert!(pieces.iter().skip(1).all(|piece| piece.3));
 }
 
 #[test]
 fn short_lines_carry_no_context_and_empty_lines_are_lines() {
     let lines = split(b"a\nbb\r\n\nlast");
-    let texts: Vec<_> = lines.iter().map(|(t, _, _)| t.as_str()).collect();
+    let texts: Vec<_> = lines.iter().map(|(t, _, _, _)| t.as_str()).collect();
     assert_eq!(texts, ["a", "bb", "", "last"]);
-    assert!(lines.iter().all(|(_, b, a)| b.is_empty() && a.is_empty()));
+    assert!(
+        lines
+            .iter()
+            .all(|(_, b, a, continues)| b.is_empty() && a.is_empty() && !continues)
+    );
 }
 
 #[test]
@@ -73,7 +89,7 @@ fn a_line_of_exactly_the_maximum_is_one_piece_and_one_byte_more_is_two() {
     let exact = "x".repeat(MAX_LINE_BYTES);
     assert_eq!(
         split(format!("{exact}\n").as_bytes()),
-        [(exact.clone(), String::new(), String::new())]
+        [(exact.clone(), String::new(), String::new(), false)]
     );
     let over = format!("{exact}y");
     let pieces = split(format!("{over}\n").as_bytes());
@@ -114,13 +130,13 @@ fn nothing_carries_over_from_one_line_to_the_next() {
     let lines = split(input.as_bytes());
     let split_at = lines
         .iter()
-        .position(|(t, _, _)| t.starts_with('A'))
+        .position(|(t, _, _, _)| t.starts_with('A'))
         .unwrap();
     check_pieces(&first, &lines[..split_at]);
     check_pieces(&second, &lines[split_at..lines.len() - 1]);
     assert_eq!(
         lines.last().unwrap(),
-        &("short".to_string(), String::new(), String::new())
+        &("short".to_string(), String::new(), String::new(), false)
     );
 }
 
@@ -207,6 +223,55 @@ fn multi_byte_characters_are_never_cut_in_the_middle() {
     }
 }
 
+/// 拆分处正好落在一个组合字符前面时（`a` 和 U+0301 是一个字素簇），退到字素簇的开头，不让后一段以组合字符开头
+/// 单独显示（#739）：只按字符边界切的话，这里第一段以 `a` 结尾、后一段以 U+0301 开头。
+#[test]
+fn a_combining_character_at_the_split_point_stays_with_its_base_character() {
+    // 组合字符的第一个字节正好在 MAX_LINE_BYTES：只按字符边界切时第一段会以 `a` 结尾、U+0301 落到下一段的开头。
+    const COMBINING_ACUTE: char = '\u{0301}';
+    let original = format!(
+        "{}{COMBINING_ACUTE}{}",
+        "a".repeat(MAX_LINE_BYTES),
+        "b".repeat(SPLIT_CONTEXT_BYTES + 10)
+    );
+    let pieces = split(original.as_bytes());
+    check_pieces(&original, &pieces);
+    // 第一段退到了组合字符前面：缩短了一个字节，`a` 和它后面的 U+0301 都在后一段里。
+    assert_eq!(pieces[0].0.len(), MAX_LINE_BYTES - 1);
+    assert!(pieces[1].0.starts_with("a\u{0301}"));
+}
+
+/// 连着零宽连接符的 emoji 序列也不拆开：拆分处落到 `👨` 和 ZWJ 之间时，退到 `👨` 前面。
+#[test]
+fn a_zero_width_joiner_sequence_at_the_split_point_is_not_cut() {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let original = format!(
+        "{}{family}👩{family}{}",
+        "a".repeat(MAX_LINE_BYTES - 4),
+        "b".repeat(2 * MAX_LINE_BYTES)
+    );
+    let pieces = split(original.as_bytes());
+    check_pieces(&original, &pieces);
+    assert_eq!(pieces[0].0.len(), MAX_LINE_BYTES - 4);
+    assert!(pieces[1].0.starts_with(family));
+}
+
+/// 事件管道里的文字走 `split_whole`：同样标出接上一条，拆分处同样避开字素簇内部。
+#[test]
+fn split_whole_also_marks_continuing_pieces_and_keeps_graphemes_together() {
+    const COMBINING_ACUTE: char = '\u{0301}';
+    let original = format!(
+        "{}{COMBINING_ACUTE}{}",
+        "a".repeat(MAX_LINE_BYTES),
+        "b".repeat(SPLIT_CONTEXT_BYTES + 10)
+    );
+    let mut pieces = Vec::new();
+    LineSplitter::split_whole(original.clone(), |line| {
+        pieces.push((line.text, line.before, line.after, line.continues))
+    });
+    check_pieces(&original, &pieces);
+}
+
 #[test]
 fn carriage_return_at_the_end_of_a_long_line_is_dropped_and_not_part_of_the_context() {
     let original = "q".repeat(MAX_LINE_BYTES + 100);
@@ -231,10 +296,10 @@ fn invalid_utf8_does_not_loop_and_every_piece_is_within_the_maximum() {
     assert!(
         pieces
             .iter()
-            .all(|(t, _, _)| t.chars().count() <= MAX_LINE_BYTES)
+            .all(|(t, _, _, _)| t.chars().count() <= MAX_LINE_BYTES)
     );
     // 有损转换：每个坏字节一个替换字符，总数不变
-    let total: usize = pieces.iter().map(|(t, _, _)| t.chars().count()).sum();
+    let total: usize = pieces.iter().map(|(t, _, _, _)| t.chars().count()).sum();
     assert_eq!(total, bytes.len());
 }
 
@@ -265,6 +330,7 @@ fn a_log_line_with_context_decodes_with_the_old_message_definition() {
         text: "text".into(),
         before: "before".into(),
         after: "after".into(),
+        continues_previous: true,
     };
     let old = OldLogLine::decode(line.encode_to_vec().as_slice()).unwrap();
     assert_eq!(
@@ -276,10 +342,14 @@ fn a_log_line_with_context_decodes_with_the_old_message_definition() {
         ),
         (7, 1_000, 2_000, "text")
     );
-    // 反过来：旧版本 Agent 发的行（没有这两个字段）解码成空串
+    // 反过来：旧版本 Agent 发的行（没有这三个字段）解码成空串、false
     let from_old = LogLine::decode(old.encode_to_vec().as_slice()).unwrap();
     assert_eq!(
-        (from_old.before.as_str(), from_old.after.as_str()),
-        ("", "")
+        (
+            from_old.before.as_str(),
+            from_old.after.as_str(),
+            from_old.continues_previous
+        ),
+        ("", "", false)
     );
 }

@@ -97,7 +97,8 @@
 				"description": "产物 stderr.txt（完整的标准错误）的引用；save_output 为 false 时是空值"
 			}
 		},
-		"required": ["exit_code", "stdout", "stderr", "stdout_file", "stderr_file"]
+		"required": ["exit_code", "stdout", "stderr", "stdout_file", "stderr_file"],
+		"order": ["exit_code", "stdout", "stderr", "stdout_file", "stderr_file"]
 	},
 	"metrics": [],
 	"charts": []

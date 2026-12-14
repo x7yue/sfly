@@ -983,6 +983,8 @@ export interface FeishuBotView {
 	name: string;
 	/** 打码后的 Webhook 地址：只露出开头和结尾。完整地址不通过任何接口返回。 */
 	webhook_url: string;
+	/** 有没有登记签名密钥（飞书群的机器人开了「签名校验」时登记的那串字符）。密钥本身不通过任何接口返回。 */
+	signature: boolean;
 	created_at: Timestamp;
 	/** 最近一次投递；还没有投递过时为 null。 */
 	last_delivery: FeishuLastDelivery | null;
@@ -1002,6 +1004,12 @@ export interface FeishuLastDelivery {
 	/** 没送达时的中文原因和下一步（Webhook 地址已打码）；送达时为 null。 */
 	message: string | null;
 }
+
+/**
+ * 签名密钥（#478）：非空、不含空白字符。飞书机器人设置里开启「签名校验」时给出的那串字符，被当作凭据对待：
+ * 只写不读，接口里只有有没有设置过。
+ */
+export type FeishuSignatureSecret = string;
 
 /** 「发送测试消息」的结果；失败也是 200，结果在 `ok` 里。 */
 export interface FeishuTestResult {
@@ -1188,8 +1196,8 @@ export interface IoSchema {
 	properties: Record<string, Record<string, unknown>>;
 	required?: string[];
 	/**
-	 * properties 的键顺序（输入为函数参数顺序）。PostgreSQL JSONB 不保留对象键顺序，
-	 * 参数表单按这里排列；没有时按 properties 的键顺序（#1 评审）。
+	 * properties 的键顺序（输入为函数参数顺序，输出为声明的输出顺序）。PostgreSQL JSONB 不保留对象键顺序，
+	 * 参数表单、「输出 | 说明」表与引用补全按这里排列；没有时按 properties 的键顺序（#1 评审、#335）。
 	 */
 	order?: string[];
 	[key: string]: unknown;
@@ -1254,6 +1262,8 @@ export interface LogLineView {
 	level: "debug" | "info" | "warn" | "error";
 	/** secret 参数的值已替换成掩码。 */
 	text: string;
+	/** 同一行的后一段（超长行被拆开时，#739）：这一行接在前一段后面。没有拆开的行、旧行没有这个键。 */
+	continues?: boolean;
 }
 
 /**
@@ -1295,6 +1305,8 @@ export interface LogPage {
 		level: "debug" | "info" | "warn" | "error";
 		/** secret 参数的值已替换成掩码。 */
 		text: string;
+		/** 同一行的后一段（超长行被拆开时，#739）：这一行接在前一段后面。没有拆开的行、旧行没有这个键。 */
+		continues?: boolean;
 		offset: number;
 	}[];
 	/** 本页扫描范围 [start, end)：往前翻页用 `before=start`，往后翻页用 `after=end`。 */
@@ -2399,6 +2411,8 @@ export interface RunLogLine {
 	level: "debug" | "info" | "warn" | "error";
 	/** secret 参数的值已替换成掩码。 */
 	text: string;
+	/** 同一行的后一段（超长行被拆开时，#739）：这一行接在前一段后面。没有拆开的行、旧行没有这个键。 */
+	continues?: boolean;
 	task_id: string;
 	chain_instance_id: string;
 	/** 所在子流程的名称（与运行视图里链的 name 相同）；主链为 null。 */

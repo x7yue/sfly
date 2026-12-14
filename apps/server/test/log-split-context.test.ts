@@ -55,7 +55,7 @@ describe("被拆开的超长行：上下文让跨在拆分处的值认得出", (
 	const line = (
 		seq: number,
 		text: string,
-		extra: { before?: string; after?: string } = {},
+		extra: { before?: string; after?: string; continuesPrevious?: boolean } = {},
 		level = LogLevel.INFO,
 	) => ({
 		seq: BigInt(seq),
@@ -199,6 +199,39 @@ describe("被拆开的超长行：上下文让跨在拆分处的值认得出", (
 		const after = await readAll(task.taskId, runId);
 		expect(after.page.slice(0, 2)).toEqual(before.page);
 		expect(after.page[2]).toBe("after resend");
+	});
+
+	it("拆出的后一段带 continues_previous：日志文件、读日志、下载、按运行合并读都标出它接的是上一行；第一段、普通行和旧行没有这个键", async () => {
+		const { runId, task } = await start();
+		agent.logs(task, [
+			line(1, "first piece", { after: "second piece" }),
+			line(2, "second piece", { before: "first piece", continuesPrevious: true }),
+			line(3, "short line"),
+		]);
+		await waitLines(task.taskId, 3);
+		const rows = (body: string) =>
+			body
+				.trim()
+				.split("\n")
+				.map((l) => JSON.parse(l) as LogLineView);
+		const download = rows(await (await cp.fetch(`/tasks/${task.taskId}/logs/download`)).text());
+		const merged = rows(await (await cp.fetch(`/runs/${runId}/logs/download`)).text());
+		const page = await api.getJson<Page>(`/tasks/${task.taskId}/logs`);
+		const mergedPage = await api.getJson<Page>(`/runs/${runId}/logs`);
+		// 只有第二段带这个键（true）；第一段、普通行都不写这个键，文件里的行和读出来的一样。
+		expect(download.map((l) => l.continues)).toEqual([undefined, true, undefined]);
+		expect(merged.map((l) => l.continues)).toEqual([undefined, true, undefined]);
+		expect(page.lines.map((l) => l.continues)).toEqual([undefined, true, undefined]);
+		expect(mergedPage.lines.map((l) => l.continues)).toEqual([undefined, true, undefined]);
+		expect(page.lines.map((l) => l.text)).toEqual(["first piece", "second piece", "short line"]);
+	});
+
+	it("旧版本的 Agent 发的行没有 continues_previous：读出来没有这个键，和以前一样", async () => {
+		const { task } = await start();
+		agent.logs(task, [line(1, "old line")]);
+		await waitLines(task.taskId, 1);
+		const page = await api.getJson<Page>(`/tasks/${task.taskId}/logs`);
+		expect(page.lines[0]).not.toHaveProperty("continues");
 	});
 
 	it("日志类异常（ERROR 级别的一段）：关注项里的说明也是打了码的，没有任何一半", async () => {

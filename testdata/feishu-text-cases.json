@@ -7,10 +7,10 @@
 	],
 	"rule": [
 		"请求体：{msg_type: text, content: {text: 正文}}，没有别的字段。at_all 打开时正文末尾追加 at_all_tag；正文里自己写的 at 标签原样保留，不处理、不转义。",
-		"请求体的大小：紧凑 JSON（没有多余空白，非 ASCII 字符不转义成 \\u 形式；引号、反斜杠和 \\b \\f \\n \\r \\t 各占 2 字节，其他控制字符写成 \\u00XX 占 6 字节）按 UTF-8 编码的字节数。上限 20480 字节（20 KB）。",
+		"请求体的大小：紧凑 JSON（没有多余空白，非 ASCII 字符不转义成 \\u 形式；引号、反斜杠和 \\b \\f \\n \\r \\t 各占 2 字节，其他控制字符写成 \\u00XX 占 6 字节）按 UTF-8 编码的字节数。组装时按 20401 字节算：飞书请求体的上限是 20480 字节（20 KB），其中 79 字节留给投递时加在顶层的时间戳和签名（#478、ADR 0037）。",
 		"没超过上限：原样返回。超过上限：截断正文，留下最长的、能放得下的前缀（按 Unicode 字符数，不把一个字符切成两半），后面接上「…（已截断）」，at_all 打开时「@所有人」仍在最后，使整张请求体不超过上限。"
 	],
-	"limit_bytes": 20480,
+	"limit_bytes": 20401,
 	"truncated_suffix": "…（已截断）",
 	"at_all_tag": "<at user_id=\"all\">所有人</at>",
 	"cases": [
@@ -135,11 +135,11 @@
 			}
 		},
 		{
-			"name": "恰好 20 KB：不截断",
+			"name": "恰好 20401 字节（20 KB 扣掉签名余量）：不截断",
 			"input": {
 				"text": {
 					"$repeat": "a",
-					"times": 20439
+					"times": 20360
 				},
 				"at_all": false
 			},
@@ -149,18 +149,18 @@
 					"content": {
 						"text": {
 							"$repeat": "a",
-							"times": 20439
+							"times": 20360
 						}
 					}
 				}
 			}
 		},
 		{
-			"name": "多一个字节：截断，末尾接「…（已截断）」",
+			"name": "多一个字节（20402 字节）：截断，末尾接「…（已截断）」",
 			"input": {
 				"text": {
 					"$repeat": "a",
-					"times": 20440
+					"times": 20361
 				},
 				"at_all": false
 			},
@@ -170,7 +170,7 @@
 					"content": {
 						"text": {
 							"$repeat": "a",
-							"times": 20421,
+							"times": 20342,
 							"suffix": "…（已截断）"
 						}
 					}
@@ -178,11 +178,11 @@
 			}
 		},
 		{
-			"name": "打开「@所有人」恰好放得下：不截断",
+			"name": "打开「@所有人」恰好 20401 字节：不截断",
 			"input": {
 				"text": {
 					"$repeat": "a",
-					"times": 20405
+					"times": 20326
 				},
 				"at_all": true
 			},
@@ -192,7 +192,7 @@
 					"content": {
 						"text": {
 							"$repeat": "a",
-							"times": 20405,
+							"times": 20326,
 							"suffix": "<at user_id=\"all\">所有人</at>"
 						}
 					}
@@ -204,7 +204,7 @@
 			"input": {
 				"text": {
 					"$repeat": "a",
-					"times": 20406
+					"times": 20327
 				},
 				"at_all": true
 			},
@@ -214,7 +214,7 @@
 					"content": {
 						"text": {
 							"$repeat": "a",
-							"times": 20387,
+							"times": 20308,
 							"suffix": "…（已截断）<at user_id=\"all\">所有人</at>"
 						}
 					}
@@ -236,7 +236,7 @@
 					"content": {
 						"text": {
 							"$repeat": "a",
-							"times": 20421,
+							"times": 20342,
 							"suffix": "…（已截断）"
 						}
 					}
@@ -258,7 +258,7 @@
 					"content": {
 						"text": {
 							"$repeat": "é",
-							"times": 10210,
+							"times": 10171,
 							"suffix": "…（已截断）"
 						}
 					}
@@ -280,7 +280,7 @@
 					"content": {
 						"text": {
 							"$repeat": "é",
-							"times": 10193,
+							"times": 10154,
 							"suffix": "…（已截断）<at user_id=\"all\">所有人</at>"
 						}
 					}
@@ -302,7 +302,7 @@
 					"content": {
 						"text": {
 							"$repeat": "字",
-							"times": 6807,
+							"times": 6780,
 							"suffix": "…（已截断）"
 						}
 					}
@@ -324,7 +324,7 @@
 					"content": {
 						"text": {
 							"$repeat": "字",
-							"times": 6795,
+							"times": 6769,
 							"suffix": "…（已截断）<at user_id=\"all\">所有人</at>"
 						}
 					}
@@ -346,7 +346,7 @@
 					"content": {
 						"text": {
 							"$repeat": "😀",
-							"times": 5105,
+							"times": 5085,
 							"suffix": "…（已截断）"
 						}
 					}
@@ -368,7 +368,7 @@
 					"content": {
 						"text": {
 							"$repeat": "😀",
-							"times": 5096,
+							"times": 5077,
 							"suffix": "…（已截断）<at user_id=\"all\">所有人</at>"
 						}
 					}
@@ -390,7 +390,7 @@
 					"content": {
 						"text": {
 							"$repeat": "a😀",
-							"times": 4084,
+							"times": 4068,
 							"suffix": "a…（已截断）"
 						}
 					}
@@ -412,7 +412,7 @@
 					"content": {
 						"text": {
 							"$repeat": "a😀",
-							"times": 4077,
+							"times": 4061,
 							"suffix": "a…（已截断）<at user_id=\"all\">所有人</at>"
 						}
 					}
@@ -434,7 +434,7 @@
 					"content": {
 						"text": {
 							"$repeat": "\"",
-							"times": 10210,
+							"times": 10171,
 							"suffix": "…（已截断）"
 						}
 					}
@@ -456,7 +456,7 @@
 					"content": {
 						"text": {
 							"$repeat": "\n",
-							"times": 10193,
+							"times": 10154,
 							"suffix": "…（已截断）<at user_id=\"all\">所有人</at>"
 						}
 					}
@@ -478,7 +478,7 @@
 					"content": {
 						"text": {
 							"$repeat": "\u0001",
-							"times": 3403,
+							"times": 3390,
 							"suffix": "…（已截断）"
 						}
 					}

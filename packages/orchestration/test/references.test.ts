@@ -75,8 +75,8 @@ const twoChains = doc({
 	],
 });
 
-const expressions = (d: OrchestrationDocument, nodeId: string) =>
-	referenceOptions(d, nodeId, catalog).map((o) => o.expression);
+const expressions = (d: OrchestrationDocument, nodeId: string, types: PackageCatalog = catalog) =>
+	referenceOptions(d, nodeId, types).map((o) => o.expression);
 
 describe("引用补全", () => {
 	it("提供本链的入口参数，以及本链上前面节点已声明的输出键（按链上顺序）", () => {
@@ -94,6 +94,36 @@ describe("引用补全", () => {
 
 	it("不提供当前节点自己和后面节点的输出", () => {
 		expect(expressions(twoChains, "a")).toEqual(["params.url", "params.token", "run.state"]);
+	});
+
+	it("输出按 outputs.order（声明的顺序）排列，不是 properties 的键顺序", () => {
+		const ordered: PackageCatalog = new Map<string, NodeTypeIo[]>([
+			[
+				packageKey("demo", "1.0.0"),
+				[
+					{
+						name: "fetch",
+						inputs: { type: "object", properties: {} },
+						// 存进 JSONB 后 properties 的键被重排（这里按长度、字母排好了），order 留着声明的顺序。
+						outputs: {
+							type: "object",
+							properties: { body: {}, status: { type: "integer" }, elapsed: {} },
+							order: ["elapsed", "body", "status"],
+						},
+					},
+				],
+			],
+		]);
+		const d = doc({
+			nodes: [{ id: "entry", kind: "entry", params: [] }, pkg("a"), pkg("b")],
+			edges: chain("entry", "a", "b"),
+		});
+		expect(expressions(d, "b", ordered)).toEqual([
+			"run.state",
+			"nodes.a.outputs.elapsed",
+			"nodes.a.outputs.body",
+			"nodes.a.outputs.status",
+		]);
 	});
 
 	it("子流程只看到子流程入口的参数和子流程上前面的节点，看不到主链", () => {

@@ -37,6 +37,7 @@ it("开始关闭时投递循环正停在查机器人上：查询回来之后不�
 	const bot: FeishuBot = {
 		name: "ops",
 		webhookUrl: "http://127.0.0.1:9/hook",
+		signatureSecret: null,
 		createdAt: clock.now(),
 		lastDelivery: null,
 	};

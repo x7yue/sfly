@@ -413,41 +413,55 @@ export function LogList<L extends LogLineView>({
 								className="text-fg-3"
 								title={`Agent 时间 ${fullTime(line.agent_time)}\n控制面时间 ${fullTime(line.time)}`}
 							>
-								{shown ? formatTime(shown) : TIME_NOT_RECORDED}
+								{line.continues ? "" : shown ? formatTime(shown) : TIME_NOT_RECORDED}
 							</span>
 							<span
 								className={
 									!locatable && line.level === "info" ? "text-fg-3" : LOG_LEVEL_STYLE[line.level]
 								}
 							>
-								{LOG_LEVEL_LABEL[line.level]}
+								{line.continues ? "" : LOG_LEVEL_LABEL[line.level]}
 							</span>
-							{origin && (
-								// biome-ignore lint/a11y/noStaticElementInteractions: 嵌在整行的 button 里，不能再放 button；键盘用行上的菜单（Shift+F10）
-								// biome-ignore lint/a11y/useKeyWithClickEvents: 同上
-								<span
-									data-log-origin
-									title={untrustedPartsPlain(
-										onOrigin ? [...origin(line), fixed`：只看这个节点的日志`] : origin(line),
-									)}
-									className={cn(
-										"truncate text-fg-2",
-										onOrigin && "cursor-pointer underline-offset-2 hover:text-fg-1 hover:underline",
-									)}
-									onClick={(e) => {
-										if (!onOrigin) return;
-										e.stopPropagation();
-										onOrigin(line);
-									}}
-								>
-									<UntrustedParts parts={origin(line)} />
-								</span>
-							)}
+							{origin &&
+								(line.continues ? (
+									<span />
+								) : (
+									// biome-ignore lint/a11y/noStaticElementInteractions: 嵌在整行的 button 里，不能再放 button；键盘用行上的菜单（Shift+F10）
+									// biome-ignore lint/a11y/useKeyWithClickEvents: 同上
+									<span
+										data-log-origin
+										title={untrustedPartsPlain(
+											onOrigin ? [...origin(line), fixed`：只看这个节点的日志`] : origin(line),
+										)}
+										className={cn(
+											"truncate text-fg-2",
+											onOrigin &&
+												"cursor-pointer underline-offset-2 hover:text-fg-1 hover:underline",
+										)}
+										onClick={(e) => {
+											if (!onOrigin) return;
+											e.stopPropagation();
+											onOrigin(line);
+										}}
+									>
+										<UntrustedParts parts={origin(line)} />
+									</span>
+								))}
 							{/* Agent 自己写入的提示行（Agent 时间跳变）不是节点的输出：来源用正文色，与其余来源区分。 */}
 							<span data-log-source className={line.source === "agent" ? "text-fg-1" : "text-fg-3"}>
-								{line.source}
+								{line.continues ? "" : line.source}
 							</span>
 							<span className={locatable ? LOG_LEVEL_STYLE[line.level] : "text-fg-3"}>
+								{line.continues && (
+									// 超长行拆出的后一段（#739）：时间、级别、来源和上一行相同，不再重复，只标出「接上一条」。
+									<span
+										data-continues
+										title="接上一条：这一行是上一行超长内容的后一段"
+										className="mr-1 text-fg-3 select-none"
+									>
+										↳
+									</span>
+								)}
 								<UntrustedText mode="text" text={line.text} mark={mark} />
 							</span>
 						</div>

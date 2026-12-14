@@ -8,6 +8,8 @@
 // - 要「恰好推进到下一次重试的时刻」时，先等控制面记下上一次的结果（管理页上的「最近一次投递」，和排下一次重试在同一个事务里），
 //   再推进时钟，这样间隔是确定的；
 // - 「不会发出」这类否定的结论，靠同一个机器人按顺序串行投递来证明：后面的消息到了，前面该重试的早就重试过了。
+
+import { FEISHU_BODY_BUDGET_BYTES } from "@sfly/orchestration";
 import { type FeishuBotView, feishuBotsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,8 +32,8 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const TRUNCATED = "…（已截断）";
 const AT_ALL = '<at user_id="all">所有人</at>';
-/** 飞书请求体的上限。 */
-const BODY_LIMIT = 20 * 1024;
+/** 组装时能用的上限：飞书请求体上限 20 KB 扣掉投递时叠加的时间戳和签名（#478、ADR 0037）。 */
+const BODY_BUDGET = FEISHU_BODY_BUDGET_BYTES;
 
 /**
  * 请求在路上耗了时间：每个请求到达假飞书时，控制面时间先走过 `lags` 里的下一个值（用完后不再延迟）。
@@ -444,7 +446,7 @@ describe("投递的可靠性", () => {
 		});
 	});
 
-	describe("文本超过 20 KB 时在入队时截断", () => {
+	describe("文本超过组装上限（20 KB 扣掉签名余量）时在入队时截断", () => {
 		const overhead = Buffer.byteLength(JSON.stringify({ msg_type: "text", content: { text: "" } }));
 		const sendBig = async (text: string, options: TextOptions = {}) => {
 			await send([text], options);
@@ -461,13 +463,13 @@ describe("投递的可靠性", () => {
 			{ name: "中文（每个字 3 字节）", text: "测".repeat(10_000) },
 			{ name: "emoji（代理对，每个 4 字节）", text: "😀".repeat(8_000) },
 			{ name: "引号和换行（JSON 里要转义成两个字节）", text: '"\n'.repeat(15_000) },
-		])("$name：请求体不超过 20 KB，正文尽量多地保留，末尾带「…（已截断）」，没有切坏字符", async ({
+		])("$name：请求体不超过组装上限，正文尽量多地保留，末尾带「…（已截断）」，没有切坏字符", async ({
 			text,
 		}) => {
 			const { size, sent } = await sendBig(text);
 
-			expect(size).toBeLessThanOrEqual(BODY_LIMIT);
-			expect(size).toBeGreaterThan(BODY_LIMIT - 16);
+			expect(size).toBeLessThanOrEqual(BODY_BUDGET);
+			expect(size).toBeGreaterThan(BODY_BUDGET - 16);
 			expect(sent.endsWith(TRUNCATED)).toBe(true);
 			expect(text.startsWith(sent.slice(0, -TRUNCATED.length))).toBe(true);
 		});
@@ -475,19 +477,19 @@ describe("投递的可靠性", () => {
 		it("打开「@所有人」时，截断的是正文，「@所有人」仍然在最后", async () => {
 			const { size, sent } = await sendBig("a".repeat(30_000), { atAll: true });
 
-			expect(size).toBeLessThanOrEqual(BODY_LIMIT);
+			expect(size).toBeLessThanOrEqual(BODY_BUDGET);
 			expect(sent.endsWith(`${TRUNCATED}${AT_ALL}`)).toBe(true);
 		});
 
-		it("刚好 20 KB 的请求体原样发出，多一个字节就截断", async () => {
-			const exact = await sendBig("a".repeat(BODY_LIMIT - overhead));
-			expect(exact.size).toBe(BODY_LIMIT);
-			expect(exact.sent).toBe("a".repeat(BODY_LIMIT - overhead));
+		it("刚好 20401 字节（20 KB 扣掉签名余量）的请求体原样发出，多一个字节就截断", async () => {
+			const exact = await sendBig("a".repeat(BODY_BUDGET - overhead));
+			expect(exact.size).toBe(BODY_BUDGET);
+			expect(exact.sent).toBe("a".repeat(BODY_BUDGET - overhead));
 		});
 
 		it("多出一个字节：截断", async () => {
-			const { size, sent } = await sendBig("a".repeat(BODY_LIMIT - overhead + 1));
-			expect(size).toBeLessThanOrEqual(BODY_LIMIT);
+			const { size, sent } = await sendBig("a".repeat(BODY_BUDGET - overhead + 1));
+			expect(size).toBeLessThanOrEqual(BODY_BUDGET);
 			expect(sent.endsWith(TRUNCATED)).toBe(true);
 		});
 	});
