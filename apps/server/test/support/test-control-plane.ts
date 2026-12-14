@@ -17,6 +17,7 @@ import { registerControlPlaneClock, registerCredentialIssuer } from "./fake-agen
 import { holdPorts } from "./hold-port.js";
 import { ManualClock } from "./manual-clock.js";
 import { prepareStartupTables } from "./migrations.js";
+import { freePortPair } from "./ports.js";
 import { registerCliCredentials } from "./sfly-cli.js";
 import { makeTempDir } from "./temp-dir.js";
 import { createTestDatabase, type TestDatabase } from "./test-database.js";
@@ -234,9 +235,24 @@ export async function startTestControlPlane(
 		options.defaultCredentials !== false &&
 		(migrationsDir === undefined || resolve(migrationsDir) === resolve(defaultMigrationsDir));
 
+	// 第一次启动用临时端口范围之外的端口（#1236）：控制面重启的空档里，别的测试的 `listen(0)` 和出站连接
+	// 都不会把这个端口分走。试端口和真正监听之间仍可能被同时挑中，被抢先时换一组再来，不在这里等。
+	const startOnFreePorts = async (): Promise<ControlPlane> => {
+		const attempts = 5;
+		for (let attempt = 1; ; attempt++) {
+			const ports = await freePortPair();
+			try {
+				return await start(ports);
+			} catch (error) {
+				const code = (error as { code?: unknown }).code;
+				if (code !== "EADDRINUSE" || attempt === attempts) throw error;
+			}
+		}
+	};
+
 	let current: ControlPlane;
 	try {
-		current = await start();
+		current = await startOnFreePorts();
 	} catch (error) {
 		await database.drop();
 		await rm(dataDir, { recursive: true, force: true });

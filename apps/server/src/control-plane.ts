@@ -579,9 +579,19 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 登记的错误照原样出来；之后 `listen` 抛出的才都是监听失败。
 	await api.ready();
 	// 监听不了时的说明只有变量名、端口和错误码（util/listen-error.ts）：Node 的报错会把监听地址原样带出来。
-	await listening("http", options.http?.port ?? 0, () =>
-		api.listen({ host: httpHost, port: options.http?.port ?? 0 }),
-	);
+	// 监听失败时把已经打开的资源关掉再抛（和下面 Agent 网关监听失败时一样）：调用方（测试夹具换端口重试，#1236）接着用这台
+	// 机器时，不留下没人关的连接池和飞书队列。
+	try {
+		await listening("http", options.http?.port ?? 0, () =>
+			api.listen({ host: httpHost, port: options.http?.port ?? 0 }),
+		);
+	} catch (error) {
+		feishuDelivery.close();
+		await feishu.close();
+		await api.close();
+		await database.close();
+		throw error;
+	}
 	const httpPort = (api.server.address() as AddressInfo).port;
 	const httpUrl = `http://${formatHost(httpHost)}:${httpPort}`;
 	publicHttpUrl = (
