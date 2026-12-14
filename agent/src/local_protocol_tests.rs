@@ -170,7 +170,7 @@ async fn run(case: &Value) -> Observed {
     drop(telemetry);
     let mut messages = Vec::new();
     while let Some(message) = receiver.recv().await {
-        messages.push(message);
+        messages.push(message.into_message());
     }
     Observed {
         messages,

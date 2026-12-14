@@ -443,6 +443,49 @@ async fn stdout_written_faster_than_it_is_forwarded_makes_the_node_wait_instead_
     assert!(size("stdout.log.2").is_none());
 }
 
+/// 事件管道里一行 4 MiB、节点写得比转发快的时候，读这边按字节限住（#739）：节点写的时候等一等，
+/// Agent 的内存不随写进去的总量涨。写进去 400 MiB，峰值增长远小于这个数；改之前读这边只按块数限（16 块），
+/// 一块可以是一整行 4 MiB，转发跟不上的部分全攒在 Agent 内存里，随总量涨（实测 160 MiB 的量涨到 181–285 MiB）。
+///
+/// 写进去的总量超过 Agent 的排队上限（64 MiB）时，转发不过来的批次照样按「队列满了」丢掉（#694，序号留缺口）：
+/// 这里只量内存的上界，不管丢不丢；丢的事件由 `too_long` 之外的既有测试覆盖。
+#[tokio::test]
+async fn long_event_lines_written_faster_than_they_are_forwarded_make_the_node_wait_instead_of_growing_agent_memory()
+ {
+    const MIB: u64 = 1024 * 1024;
+    let cp = FakeControlPlane::start().await;
+    let mut options = AgentOptions::new(&cp.url, "agent-event-backpressure");
+    // 转发器每秒只处理 64 MiB，节点一口写完 400 MiB：转发一直跟不上。
+    options.args = vec!["--log-forward-rate".into(), (64 * MIB).to_string()];
+    let agent = spawn_agent(options);
+    let pid = agent.child.id().unwrap();
+    cp.hello(0).await;
+    let before = peak_rss_bytes(pid);
+
+    cp.assign(stub_task(
+        "task-long-events",
+        "long_event_line",
+        json!({ "size": 4 * MIB, "count": 100, "kind": "log" }),
+    ))
+    .await;
+    let (result, _) = cp.result("task-long-events").await;
+    assert_eq!(
+        result.status(),
+        sfly_agent::proto::TaskStatus::Success,
+        "{result:?}"
+    );
+    let growth = peak_rss_bytes(pid).saturating_sub(before);
+
+    // 上界是排队上限（64 MiB）加读这边攒的块（EVENT_CHUNK_BYTES 8 MiB）、正在读的一行和攒着的一批（各 4 / 2 MiB），
+    // 再加分配器留下的空闲页；留足余量，仍然远小于写进去的 400 MiB。
+    assert!(
+        growth < 192 * MIB,
+        "Agent 峰值内存增长了 {} MiB，写进去 400 MiB",
+        growth / MIB
+    );
+    assert!(!log_lines(&cp.received_with_session(), "task-long-events").is_empty());
+}
+
 /// 标准输出一行超过 64 KiB 被拆开时，每一段带着前后的上下文（`before` / `after`，只用来打码）：一个值正好跨在拆分处时，
 /// 任何一段单独都看不到整个值，但「这一段加上它的上下文」里有整个值（#622）。
 #[tokio::test]

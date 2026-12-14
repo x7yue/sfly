@@ -1,11 +1,12 @@
 //! 事件管道（`events.fifo`）：按块读出完整的行（[`read_events`]），一行太长或没写完时丢弃并说明，解析成 [`Event`]。
 
 use std::fmt;
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
 use crate::clock;
 use crate::metrics::Labels;
@@ -22,6 +23,13 @@ pub(super) struct EventChunk {
     /// 这一块里读到结尾、被丢弃的行（[`Dropped`]）：位置之前的内容先处理、再写这一行的警告，警告就排在被丢弃的行原来所在的地方。
     /// 管道在一行中间关闭时，这一行也算（位置是 0）。
     pub(super) dropped: Vec<Dropped>,
+}
+
+/// 读出来、还没处理完的一块，和它占着的读取预算：这一块处理完（或者丢掉）时预算才还回去。
+/// 读这边占用的字节数到了 [`super::EVENT_CHUNK_BYTES`] 就停下不读管道，管道写满后节点的写入等待（#739）。
+pub(super) struct HeldChunk {
+    pub(super) chunk: EventChunk,
+    _permit: OwnedSemaphorePermit,
 }
 
 /// 事件管道里被丢弃的一行：只留下大小和开头的一小段，不留内容。
@@ -323,7 +331,8 @@ pub(super) fn detail(
 ///   管道在超长行的中间关闭时，这一行按超长算。
 pub(super) async fn read_events(
     mut pipe: impl AsyncRead + Unpin,
-    chunks: mpsc::Sender<EventChunk>,
+    chunks: mpsc::Sender<HeldChunk>,
+    budget: Arc<Semaphore>,
 ) {
     let mut partial = Vec::new();
     // 正在丢弃一行：到现在为止的字节数，和这一行开头的一小段。
@@ -380,11 +389,23 @@ pub(super) async fn read_events(
         if bytes.is_empty() && dropped.is_empty() {
             continue;
         }
+        let sent = bytes.len();
+        // 这一块要占的读取预算：读这边的合计到了上限就在这里等，处理跟不上时不再读管道（节点写满后等待）。
+        let Ok(permit) = budget
+            .clone()
+            .acquire_many_owned(u32::try_from(sent).unwrap_or(u32::MAX))
+            .await
+        else {
+            return;
+        };
         if chunks
-            .send(EventChunk {
-                bytes,
-                monotonic_ms,
-                dropped,
+            .send(HeldChunk {
+                chunk: EventChunk {
+                    bytes,
+                    monotonic_ms,
+                    dropped,
+                },
+                _permit: permit,
             })
             .await
             .is_err()
@@ -409,11 +430,17 @@ pub(super) async fn read_events(
         None => None,
     };
     if let Some(last) = last {
+        let Ok(permit) = budget.clone().acquire_many_owned(0).await else {
+            return;
+        };
         let _ = chunks
-            .send(EventChunk {
-                bytes: Vec::new(),
-                monotonic_ms: clock::monotonic_ms(),
-                dropped: vec![last],
+            .send(HeldChunk {
+                chunk: EventChunk {
+                    bytes: Vec::new(),
+                    monotonic_ms: clock::monotonic_ms(),
+                    dropped: vec![last],
+                },
+                _permit: permit,
             })
             .await;
     }

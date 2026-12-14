@@ -29,7 +29,7 @@ fn forwarder_with_queue(queue_bytes: usize) -> (Forwarder, JoinHandle<Vec<AgentM
     let drain = tokio::spawn(async move {
         let mut got = Vec::new();
         while let Some(message) = rx.recv().await {
-            got.push(message);
+            got.push(message.into_message());
         }
         got
     });
@@ -396,6 +396,60 @@ async fn a_full_queue_still_marks_it_and_an_oversize_one_does_not_clear_it() {
     assert!(telemetry.dropping.load(Ordering::SeqCst));
     telemetry.send(log_batch_message("t", 100)); // 比整个队列还大：只丢它，不改状态
     assert!(telemetry.dropping.load(Ordering::SeqCst));
+}
+
+/// 从队列里拿出来、还没交给传输层的消息仍然算在排队上限里（#739）：待发通道里排着的消息也占着内存，
+/// 只把「还没从队列里取出」算进上限的话，队列和待发通道各有一份上界，合计是两份。
+/// 去掉 `recv` 留在消息上的记账（或改回在 `recv` 里就减），这条用例红。
+#[tokio::test]
+async fn a_message_taken_from_the_queue_still_counts_until_the_transport_takes_it() {
+    let (telemetry, mut rx) = telemetry(10_000, 1000);
+    telemetry.send(log_batch_message("t", 10));
+    let queued = telemetry.queued.load(Ordering::SeqCst);
+    assert!(queued > 0);
+
+    let outgoing = rx.recv().await.expect("一条");
+    assert_eq!(
+        telemetry.queued.load(Ordering::SeqCst),
+        queued,
+        "拿出来之后、交给传输层之前仍然占着排队上限"
+    );
+
+    let message = outgoing.into_message();
+    assert_eq!(message.encoded_len(), queued, "记的是这一条消息的大小");
+    assert_eq!(
+        telemetry.queued.load(Ordering::SeqCst),
+        0,
+        "传输层取走之后不再占"
+    );
+}
+
+/// 待发通道里压着一条还没被传输层取走的消息时，后面的日志批次按「队列满了」丢掉（控制面按序号看到缺口，
+/// 和断线时是同一套说法），传输层取走它以后又照常收（#739）。
+#[tokio::test]
+async fn a_message_waiting_for_the_transport_fills_the_queue() {
+    let (telemetry, mut rx) = telemetry(2_000, 1000); // 装得下一条，装不下两条
+    telemetry.send(log_batch_message("t", 10)); // 约 1.3 KB
+    let waiting = rx.recv().await.expect("一条");
+    let waiting_bytes = telemetry.queued.load(Ordering::SeqCst);
+    assert!(waiting_bytes > 0);
+
+    telemetry.send(log_batch_message("t", 10)); // 加上等传输层的那一条就超过上限：丢掉
+    assert!(
+        telemetry.dropping.load(Ordering::SeqCst),
+        "等传输层的那一条占着上限，后面的按「队列满了」丢掉"
+    );
+    assert_eq!(
+        telemetry.queued.load(Ordering::SeqCst),
+        waiting_bytes,
+        "丢掉的那一条不计"
+    );
+
+    drop(waiting); // 传输层取走
+    assert_eq!(telemetry.queued.load(Ordering::SeqCst), 0);
+    telemetry.send(log_batch_message("t", 10));
+    assert!(!telemetry.dropping.load(Ordering::SeqCst), "又有地方了");
+    assert!(telemetry.queued.load(Ordering::SeqCst) > 0);
 }
 
 #[test]
