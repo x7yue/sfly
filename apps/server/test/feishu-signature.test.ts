@@ -2,6 +2,7 @@
 // 已知向量：用飞书文档里的算法（string_to_sign = timestamp + "\n" + secret，sign = base64(HMAC-SHA256(key = string_to_sign,
 // message = ""))），密钥和时刻固定时结果确定；这里的期望值先用 Node 的 crypto 独立算了一遍。
 // HTTP 请求里这两个字段的端到端行为在 feishu-signature-delivery.test.ts。
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { feishuSignature, signedBody } from "../src/feishu/signature.js";
 
@@ -16,6 +17,30 @@ describe("飞书签名", () => {
 			timestamp: "1700000000",
 			sign: KNOWN_SIGN,
 		});
+	});
+
+	it("独立实现算出来的是同一个值：同一段 string_to_sign 交给 openssl 的 HMAC-SHA256", () => {
+		// 不用 Node 的 crypto 再算一遍（那是被测实现的同一套），用另一个程序算：证明期望值不是自证。
+		const { timestamp } = feishuSignature(SECRET, AT);
+		const raw = execFileSync(
+			"openssl",
+			["dgst", "-sha256", "-hmac", `${timestamp}\n${SECRET}`, "-binary"],
+			{ input: "" },
+		);
+		expect(raw.toString("base64")).toBe(KNOWN_SIGN);
+	});
+
+	it("签名段固定占 79 字节：时间戳 10 位、签名 44 个字符", () => {
+		// 投递时追加到请求体顶层的真实字符串（和它前面的字段之间有一个逗号）：
+		// `,"timestamp":"<10 位秒级时间戳>"` 25 字节 + `,"sign":"<44 位 base64>"` 54 字节。
+		const appended = `,"timestamp":"1700000000","sign":"${KNOWN_SIGN}"`;
+		expect(Buffer.byteLength(appended, "utf8")).toBe(79);
+
+		// 对一遍真实的序列化：签过名的请求体比组装好的那份正好多这 79 字节。
+		const body = { msg_type: "text", content: { text: "hi" } };
+		const before = Buffer.byteLength(JSON.stringify(body), "utf8");
+		const after = Buffer.byteLength(JSON.stringify(signedBody(body, SECRET, AT)), "utf8");
+		expect(after - before).toBe(Buffer.byteLength(appended, "utf8"));
 	});
 
 	it("时间戳是秒级的十进制字符串，没有小数", () => {
