@@ -74,6 +74,30 @@ export function withoutEdgeWhitespace(text: string): string {
 }
 
 /**
+ * 名字首尾有没有 {@link NAME_EDGE_WHITESPACE} 里的空白（#791）：Agent 读 `agent.env` 时会去掉每个值两侧的空白，
+ * 签发时若不拒，Hello 报的名字就和凭据上的对不上，怎么重启都连不上。签发凭据的三处（控制面接口、命令行、
+ * 控制台）一起拒；已经签发的老凭据（首尾带空白的）照旧能列出、吊销（见 `AgentNameParams`）。
+ */
+export const hasEdgeWhitespace = (text: string): boolean => withoutEdgeWhitespace(text) !== text;
+
+/** {@link hasEdgeWhitespace} 的说明：`what` 是「Agent 的名称」这样的主语。 */
+export const edgeWhitespaceMessage = (what: string): string =>
+	`${what}首尾不能有空白（Agent 读 agent.env 时会去掉两侧空白，连接时报的名字和凭据对不上）`;
+
+/**
+ * 名字首尾有没有引号（`'` 或 `"`，#791 第 5 轮）：`agent.env` 一行是 `KEY=VALUE`，Agent 读它时会把**成对的首尾引号**剥掉
+ * （`agent/src/home.rs` 的 `parse_env_file`），`'abc'` 报上来是 `abc`，`''` 直接变成空值丢掉。签发时若不拒，Hello 报的名字
+ * 就和凭据上的对不上，永远连不上——和首尾空白是同一类故障，只是触发条件不同。签发凭据的三处一起拒；中间有引号的名字
+ * （`a'b`）不受影响，照常能签发。
+ */
+export const hasEdgeQuote = (text: string): boolean =>
+	text.startsWith("'") || text.endsWith("'") || text.startsWith('"') || text.endsWith('"');
+
+/** {@link hasEdgeQuote} 的说明：`what` 是「Agent 的名称」这样的主语。 */
+export const edgeQuoteMessage = (what: string): string =>
+	`${what}首尾不能是引号（Agent 读 agent.env 时会剥掉成对的首尾引号，连接时报的名字和凭据对不上）`;
+
+/**
  * `x-sfly-client` 里 `agent/<名称>` 的名称（经哪个 AI 编程助手）：客户端自己报的、存下来、之后显示给别人（命令行、控制台）的标注，
  * 所以只留字母、数字和 `.` `_` `+` `-`，最多 64 个字符；别的不存（整段丢掉，不让请求失败）。库里已有的旧值显示时也按它判断。
  * 比名字的那张表更严：它是工具的名字，不是人写的话，不需要中日韩的文字。

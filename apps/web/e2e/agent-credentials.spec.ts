@@ -331,7 +331,7 @@ test.describe("签发、吊销、轮换", () => {
 		await expect(dialog(page)).toContainText("名称首尾不能有空白");
 		await name.fill("worker-9 ");
 		await expect(dialog(page)).toContainText(
-			"名称首尾不能有空白（Agent 读 agent.env 时会去掉，连接时对不上）",
+			"Agent 的名称首尾不能有空白（Agent 读 agent.env 时会去掉两侧空白，连接时报的名字和凭据对不上）",
 		);
 		await expect(submit).toBeDisabled();
 		expect(posts).toEqual([]);
