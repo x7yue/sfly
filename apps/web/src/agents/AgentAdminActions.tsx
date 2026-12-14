@@ -234,7 +234,7 @@ function DeregisterDialog({
 	const running = usedSlots(agent);
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="w-[560px]" finalFocus={returnFocus}>
+			<DialogContent className="w-[520px]" finalFocus={returnFocus}>
 				<DialogHeader>
 					<DialogTitle>
 						{AGENT_DEREGISTER.title}{" "}

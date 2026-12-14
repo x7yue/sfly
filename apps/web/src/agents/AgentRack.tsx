@@ -79,11 +79,14 @@ export function AgentRack({
 				<AuthNotice agent={agent} />
 				<span className="flex-1" />
 				<span className="text-xs text-fg-3">{agentUsedBy(agent.referencing_orchestrations)}</span>
-				{/* 立即更新是 Agent 的管理操作（「管理」范围）：没有的人不显示（服务端照样检查）。 */}
-				{canAdmin && canUpdateNow(agent) && (
-					<UpdateNowButton agent={agent} controlPlaneVersion={controlPlaneVersion} />
-				)}
-				<AgentAdminActions agent={agent} />
+				{/* 右侧的管理操作连成一组（#1272）：挤不下时整组折到下一行，不把「注销」单独留在上一行左边的空处。 */}
+				<span className="ml-auto flex shrink-0 items-center gap-x-3.5">
+					{/* 立即更新是 Agent 的管理操作（「管理」范围）：没有的人不显示（服务端照样检查）。 */}
+					{canAdmin && canUpdateNow(agent) && (
+						<UpdateNowButton agent={agent} controlPlaneVersion={controlPlaneVersion} />
+					)}
+					<AgentAdminActions agent={agent} />
+				</span>
 			</header>
 			{hasBody && (
 				<div className="flex flex-col gap-3 px-4 pt-3 pb-3.5">
