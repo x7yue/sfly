@@ -1,5 +1,6 @@
 // 提交之后没派发成的 Agent：之后一项一项补派，没做成的和还没轮到的留到下一轮，每台 Agent 每次只派一次。
 // 失败一次退避得久一点（250ms × 2ⁿ，最多 5 秒，#646）；非连接类的错误带错误名和说明记一条日志。
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { describe, expect, it } from "vitest";
 import type { AgentConnection, AgentHub } from "../src/agents/agent-hub.js";
 import { type AgentRef, agentKey } from "../src/agents/agent-ref.js";
@@ -164,6 +165,32 @@ describe("提交之后没派发成的 Agent 的补派", () => {
 		t.errors.clear();
 		await t.dispatcher.redispatchDeferred();
 		expect(t.steps.get(agentKey(a))).toBe(2);
+	});
+
+	it("drizzle 查询错误的参数（令牌哈希）不写进日志", async () => {
+		// 真实的 drizzle 查询错误：message 是「Failed query: …」再加一行 `params: [...]`，这次查询的参数里就是令牌哈希。
+		const tokenHash = "9f2c1ab7deadbeefcafe0123456789abcdef";
+		const t = setup();
+		const a = agentOf("a");
+		t.stepFailing.add(agentKey(a));
+		t.errors.set(
+			agentKey(a),
+			() =>
+				new DrizzleQueryError(
+					'insert into "tokens" ("token_hash") values ($1)',
+					[tokenHash],
+					Object.assign(new Error("duplicate key value violates unique constraint"), {
+						code: "23505",
+					}),
+				),
+		);
+
+		await t.dispatch(a);
+		// 日志只留 SQL：参数（令牌哈希、密钥……）不能出现（`safeError` 盯着这一条）。
+		expect(t.logs).toHaveLength(1);
+		expect(t.logs[0]).toContain("Failed query: insert");
+		expect(t.logs[0]).not.toContain("params:");
+		expect(t.logs[0]).not.toContain(tokenHash);
 	});
 
 	it("连续失败的间隔按 250、500、1000… 走，到 5 秒封顶", async () => {
