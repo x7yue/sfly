@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { MEMBER_FIELD, type MemberField } from "#/lib/member-fields";
 import {
 	isFixed,
@@ -28,6 +28,7 @@ export function UntrustedText({
 	mode = "line",
 	isolated = false,
 	jsonString = false,
+	mark = "",
 }: {
 	text: string;
 	mode?: UntrustedMode;
@@ -35,23 +36,58 @@ export function UntrustedText({
 	jsonString?: UntrustedEscape["jsonString"];
 	/** 外面已经是一个从左到右、隔离的元素（`Truncate untrusted` 的截断层：`dir="ltr"` 加 `unicode-bidi: isolate`）：不再包 `<bdi>`。 */
 	isolated?: boolean;
+	/** 要高亮的关键字（搜索日志时）：不区分大小写的纯子串，和控制面的匹配规则一样；高亮仍然在不可信文字的处理之内。 */
+	mark?: string;
 }) {
-	if (isPlainText(text, mode))
-		return jsonString ? untrustedPlain(text, mode, { jsonString }) : text;
-	const parts = untrustedSegments(text, mode, { jsonString }).map((segment, index) =>
-		segment.kind === "text" ? (
-			// biome-ignore lint/suspicious/noArrayIndexKey: 段按顺序切出来，文字变了整个重排
-			<Fragment key={index}>{segment.text}</Fragment>
-		) : (
-			<HiddenCharacter
-				// biome-ignore lint/suspicious/noArrayIndexKey: 同上
-				key={index}
-				label={segment.label}
-				name={segment.name}
-			/>
-		),
-	);
+	const plain = isPlainText(text, mode);
+	if (plain && !mark) return jsonString ? untrustedPlain(text, mode, { jsonString }) : text;
+	const parts = plain
+		? [marked(text, mark)]
+		: untrustedSegments(text, mode, { jsonString }).map((segment, index) =>
+				segment.kind === "text" ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: 段按顺序切出来，文字变了整个重排
+					<Fragment key={index}>{marked(segment.text, mark)}</Fragment>
+				) : (
+					<HiddenCharacter
+						// biome-ignore lint/suspicious/noArrayIndexKey: 同上
+						key={index}
+						label={segment.label}
+						name={segment.name}
+					/>
+				),
+			);
 	return isolated ? <>{parts}</> : <bdi dir="ltr">{parts}</bdi>;
+}
+
+/**
+ * 把 `text` 里每一处 `mark`（不区分大小写的纯子串）包成 `<mark>`，其余照原样。
+ * 小写之后长度变了（极少数字符的小写映射比原来长）时不切：切出来的位置对不上原文，宁可不高亮。
+ */
+function marked(text: string, mark: string) {
+	if (!mark) return text;
+	const haystack = text.toLowerCase();
+	const needle = mark.toLowerCase();
+	if (haystack.length !== text.length || !haystack.includes(needle)) return text;
+	const parts: ReactNode[] = [];
+	let from = 0;
+	for (;;) {
+		const at = haystack.indexOf(needle, from);
+		if (at < 0) break;
+		if (at > from) parts.push(text.slice(from, at));
+		parts.push(
+			<mark
+				key={at}
+				data-log-match
+				className="rounded-[2px] bg-warn-fill px-px text-inherit [unicode-bidi:isolate]"
+			>
+				{text.slice(at, at + needle.length)}
+			</mark>,
+		);
+		from = at + needle.length;
+	}
+	if (parts.length === 0) return text;
+	if (from < text.length) parts.push(text.slice(from));
+	return parts;
 }
 
 /**

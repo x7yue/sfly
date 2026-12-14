@@ -22,7 +22,7 @@ import {
 	logFileProblem,
 } from "./log-files.js";
 import type { LogMask } from "./log-mask.js";
-import { type LogFilter, readLogPage, SCAN_LIMIT } from "./log-pages.js";
+import { grepMatches, grepNeedle, type LogFilter, readLogPage, SCAN_LIMIT } from "./log-pages.js";
 import type { TaskPositions, TaskSeqs } from "./run-log-cursor.js";
 import type { LogLineView, TaskLogInfo, TaskLogs } from "./task-logs.js";
 
@@ -58,6 +58,11 @@ export type RunLogRequest = {
 	filter: LogFilter;
 	/** 只读这些节点的任务；不给是运行里的全部节点。 */
 	scope?: RunLogScope;
+	/**
+	 * 关键字搜索（#459，契约见 @sfly/schema 的 LogGrepQuery）：只要正文里含这个关键字（不区分大小写，在打码之后判断）的行，
+	 * 每个匹配带上前后各 `context` 行。按归并顺序取（上下文是合并视图里的前后行，不是单个任务文件里的）。
+	 */
+	grep?: { text: string; context: number };
 } & (
 	| { direction: "backward"; before?: TaskPositions }
 	| { direction: "forward"; after: TaskPositions }
@@ -167,16 +172,69 @@ export class RunLogs {
 		});
 		const lines: RunLogLine[] = [];
 		let budget = this.deps.scanBytes ?? SCAN_LIMIT;
-		for (let first = true; ; first = false) {
-			const blocked = take(lanes, lines, request.limit, forward);
-			if (blocked.length === 0 || budget <= 0) break;
-			const share = Math.max(1, Math.floor(budget / blocked.length));
-			budget -= await extend(blocked, forward, {
-				limit: request.limit - lines.length,
-				filter: request.filter,
-				scanLimit: first ? Math.min(FIRST_SLICE, share) : share,
-				mask,
-			});
+		if (request.grep) {
+			const needle = grepNeedle(request.grep.text);
+			const context = request.grep.context;
+			/** 已经放进这一页的行：上下文重叠时（相邻的匹配、一行的前后都是匹配）不重复。 */
+			const seen = new Set<string>();
+			/** 读到的、还没确定是不是某个匹配的前置上下文的行；最多留 context 行。 */
+			const pending: RunLogLine[] = [];
+			/** 还要跟着最新的匹配放进这一页的上下文行数（读的方向上的「后面」）。 */
+			let afterLeft = 0;
+			let matched = 0;
+			const full = () => matched >= request.limit && afterLeft === 0;
+			const push = (line: RunLogLine) => {
+				const key = `${line.task_id}\u0000${line.attempt}\u0000${line.seq}`;
+				if (seen.has(key)) return;
+				seen.add(key);
+				lines.push(line);
+			};
+			for (let first = true; ; first = false) {
+				// 一行一行按归并顺序看；往回翻页时顺序是从晚到早，pending 和 afterLeft 自然成了「显示上的前后」。
+				for (;;) {
+					const step = takeOne(lanes, forward);
+					if (step === undefined || step === "blocked") break;
+					if (grepMatches(step.text, needle)) {
+						for (const line of pending) push(line);
+						pending.length = 0;
+						push(step);
+						matched++;
+						afterLeft = context;
+					} else if (afterLeft > 0) {
+						push(step);
+						afterLeft--;
+					} else if (context > 0) {
+						pending.push(step);
+						if (pending.length > context) pending.shift();
+					}
+					if (full()) break;
+				}
+				if (full()) break;
+				const blocked = lanes.filter(
+					(lane) => lane.taken >= lane.entries.length && hasUnread(lane, forward),
+				);
+				if (blocked.length === 0 || budget <= 0) break;
+				const share = Math.max(1, Math.floor(budget / blocked.length));
+				budget -= await extend(blocked, forward, {
+					// 一次读满这份扫描量（readLogPage 由 scanLimit 收住）：关键字搜索要逐行看，不能一行读一次文件。
+					limit: Number.MAX_SAFE_INTEGER,
+					filter: request.filter,
+					scanLimit: first ? Math.min(FIRST_SLICE, share) : share,
+					mask,
+				});
+			}
+		} else {
+			for (let first = true; ; first = false) {
+				const blocked = take(lanes, lines, request.limit, forward);
+				if (blocked.length === 0 || budget <= 0) break;
+				const share = Math.max(1, Math.floor(budget / blocked.length));
+				budget -= await extend(blocked, forward, {
+					limit: request.limit - lines.length,
+					filter: request.filter,
+					scanLimit: first ? Math.min(FIRST_SLICE, share) : share,
+					mask,
+				});
+			}
 		}
 		if (!forward) lines.reverse();
 		const before = (lane: Lane) => (forward ? lane.start : earliestTaken(lane));
@@ -465,6 +523,29 @@ function take(lanes: Lane[], lines: RunLogLine[], limit: number, forward: boolea
 		pick.lane.taken++;
 	}
 	return [];
+}
+
+/**
+ * 像 {@link take} 一样按归并顺序取一行，但一次只取一行：关键字搜索要逐行看，才知道哪一行是匹配、哪一行是上下文。
+ * 某条流读到的行已经取完、文件那一侧还有没读的内容时返回 "blocked"（和 take 一样，要先补读才能接着取）；
+ * 所有流都取完了返回 undefined。
+ */
+function takeOne(lanes: Lane[], forward: boolean): RunLogLine | "blocked" | undefined {
+	let pick: ({ lane: Lane } & LaneEntry) | undefined;
+	const blocked: Lane[] = [];
+	for (const lane of lanes) {
+		const head = lane.entries[forward ? lane.taken : lane.entries.length - 1 - lane.taken];
+		if (!head) {
+			if (hasUnread(lane, forward)) blocked.push(lane);
+			continue;
+		}
+		const order = pick ? compareRunLogKeys(head.key, pick.key) : 0;
+		if (!pick || (forward ? order < 0 : order > 0)) pick = { lane, ...head };
+	}
+	if (blocked.length > 0) return "blocked";
+	if (!pick) return undefined;
+	pick.lane.taken++;
+	return pick.line;
 }
 
 async function extend(

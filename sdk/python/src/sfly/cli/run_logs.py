@@ -1,6 +1,7 @@
 """`sfly run logs`：读一次运行按控制面时间合并后的日志。
 
-默认输出最后 200 行；`--failed`、`--node`、`--level` 筛选，`--before`、`--after` 传入上一次输出
+默认输出最后 200 行；`--failed`、`--node`、`--level` 筛选，`--grep` 按关键字（不区分大小写的纯
+子串，在控制面打码之后的正文上匹配）找行，`--before`、`--after` 传入上一次输出
 末尾提示的游标翻页，`--all <文件>` 把完整日志下载成 JSONL。每行是
 `时间 级别 链:节点[#尝试] 内容`（时间是控制面时间，重试过的节点每行都写明第几次尝试），
 `--json` 时每行一个 JSON 对象，字段和控制面的接口一致。
@@ -43,6 +44,40 @@ LOG_LEVELS = ("debug", "info", "warn", "error")
 _MAX_PAGE_LINES = 1000
 # 一次命令最多请求多少页：控制面单次请求的扫描量有上限，筛选后稀疏的日志要翻很多页才凑够。
 _MAX_PAGES = 500
+# 控制面 `--grep` 关键字的长度上限（`MAX_LOG_GREP_CHARS`），按 UTF-16 编码单元数（和 JavaScript
+# 的字符串长度一致）。
+_MAX_GREP_CHARS = 200
+# 每个匹配前后最多带几行（`MAX_LOG_GREP_CONTEXT`）。
+_MAX_CONTEXT = 20
+
+
+def _utf16_length(text: str) -> int:
+    """Python 的 `len` 数的是码点，控制面的上限数的是 UTF-16 编码单元（JavaScript 的字符串长度）：
+    一种字符码点少的按 1 算，多的（emoji 等）按 2 算，和接口的上限一致。"""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _grep_text(text: str) -> str:
+    """argparse 的 `type=`：`--grep` 的关键字，不能为空，最长 `_MAX_GREP_CHARS` 个 UTF-16 单元。"""
+    if not text:
+        raise argparse.ArgumentTypeError("关键字不能为空")
+    length = _utf16_length(text)
+    if length > _MAX_GREP_CHARS:
+        raise argparse.ArgumentTypeError(f"关键字最长 {_MAX_GREP_CHARS} 个字符，收到 {length} 个")
+    return text
+
+
+def _context_lines(text: str) -> int:
+    """argparse 的 `type=`：`--context` 的行数，0 到 `_MAX_CONTEXT`。"""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"需要 0 到 {_MAX_CONTEXT} 的整数，收到 {text!r}"
+        ) from None
+    if not 0 <= value <= _MAX_CONTEXT:
+        raise argparse.ArgumentTypeError(f"需要 0 到 {_MAX_CONTEXT} 的整数，收到 {text!r}")
+    return value
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -63,7 +98,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         type=positive_int,
         default=DEFAULT_TAIL,
         metavar="N",
-        help=f"输出多少行（默认 {DEFAULT_TAIL}）；读最新的 N 行，用 --after 时读游标之后的 N 行",
+        help=f"输出多少行（默认 {DEFAULT_TAIL}），用 --grep 时数的是匹配行；"
+        "读最新的 N 行，用 --after 时读游标之后的 N 行",
     )
     parser.add_argument(
         "--failed", action="store_true", help="只看失败的任务（节点失败的那几次尝试）的日志"
@@ -79,6 +115,19 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--level",
         metavar="级别",
         help="只看这些级别，逗号分隔：debug、info、warn、error（例如 warn,error）",
+    )
+    parser.add_argument(
+        "--grep",
+        type=_grep_text,
+        metavar="关键字",
+        help="只看正文含这个关键字的行：不区分大小写的纯子串（不是正则）；在控制面打码之后的"
+        "正文上匹配，被打码的 secret 原文搜不到；可以和 --failed、--node、--level 一起用",
+    )
+    parser.add_argument(
+        "--context",
+        type=_context_lines,
+        metavar="N",
+        help=f"每个匹配的前后各带 N 行（0 到 {_MAX_CONTEXT}，默认 0）；只能和 --grep 一起用",
     )
     cursor = parser.add_mutually_exclusive_group()
     cursor.add_argument(
@@ -258,12 +307,18 @@ def read_logs(
     level: str | None,
     before: str | None,
     after: str | None,
+    grep: str | None = None,
+    context: int | None = None,
 ) -> LogRead:
     """读 `tail` 行：没给 `after` 时是（`before` 之前的）最后 `tail` 行，给了 `after` 是它之后的前
     `tail` 行。控制面单次请求的扫描量有上限，一页可能不满，所以接着翻页直到凑够或到头；
-    每次只要还差的行数，所以返回的游标正好接在最后读到的那一行外侧。"""
+    每次只要还差的行数，所以返回的游标正好接在最后读到的那一行外侧。
+
+    给了 `grep` 时 `tail` 数的是**匹配行**，每行前后还带 `context` 行（控制面给的）；匹配也在
+    客户端数一遍，因为 `--failed`、`--node` 筛掉的尝试的行要一起排除。"""
     forward = after is not None
     cursor = after if forward else before
+    needle = grep.lower() if grep is not None else None
     chunks: list[list[dict[str, Any]]] = []
     have = 0
     result = LogRead([], "", "", False, False, False, [])
@@ -275,6 +330,9 @@ def read_logs(
             "limit": min(tail - have, _MAX_PAGE_LINES),
             "nodes": selection.scope,
             "level": level,
+            "grep": grep,
+            # 控制面要求 context 和 grep 一起给。
+            "context": context if grep is not None else None,
             "after" if forward else "before": cursor,
         }
         page = client.get(f"/runs/{segment(run_id)}/logs", query)
@@ -301,7 +359,12 @@ def read_logs(
             break
         kept = [line for line in page["lines"] if selection.keep(line)]
         chunks.append(kept)
-        have += len(kept)
+        if needle is None:
+            have += len(kept)
+        else:
+            # 一页里有匹配也有匹配前后带出来的上下文行：只数匹配。控制面已在打码后的正文上
+            # 匹配过；这里再按同一规则数，是为了把选中的尝试之外的行也算一遍。
+            have += sum(1 for line in kept if needle in str(line["text"]).lower())
         reached = page["reached_end"] if forward else page["reached_start"]
         next_cursor = page["after"] if forward else page["before"]
         if have >= tail or reached or next_cursor == cursor:
@@ -331,7 +394,7 @@ def format_line(index: RunIndex, line: Mapping[str, Any]) -> str:
 
 
 def _flags(args: argparse.Namespace, *, with_level: bool = True) -> str:
-    """继续读时带上的筛选选项（游标只对同一组范围、级别有效）。"""
+    """继续读时带上的筛选选项（游标只对同一组范围、级别、关键字有效）。"""
     parts: list[str] = []
     if args.failed:
         parts.append("--failed")
@@ -339,6 +402,10 @@ def _flags(args: argparse.Namespace, *, with_level: bool = True) -> str:
         parts.append(f"--node {shlex.quote(ref)}")
     if with_level and args.level:
         parts.append(f"--level {shlex.quote(args.level)}")
+    if getattr(args, "grep", None):
+        parts.append(f"--grep {shlex.quote(args.grep)}")
+        if getattr(args, "context", None):
+            parts.append(f"--context {args.context}")
     if args.tail != DEFAULT_TAIL:
         parts.append(f"--tail {args.tail}")
     return " ".join(parts)
@@ -407,12 +474,16 @@ def _report_file_problems(out: Output, index: RunIndex, read: LogRead, run: str)
 
 def _logs(session: Session, args: argparse.Namespace) -> None:
     client, out = session.client, session.out
-    if args.all and (args.level or args.before or args.after or args.tail != DEFAULT_TAIL):
+    if args.all and (
+        args.level or args.before or args.after or args.grep or args.tail != DEFAULT_TAIL
+    ):
         raise CliError(
             "invalid_options",
-            "--all 下载完整日志，不能和 --level、--tail、--before、--after 一起用"
-            "（可以和 --failed、--node 一起用）",
+            "--all 下载完整日志，不能和 --level、--grep、--tail、--before、--after 一起用"
+            "（可以和 --failed、--node 一起用；下载成文件之后可以用 grep 等工具搜）",
         )
+    if args.context is not None and not args.grep:
+        raise CliError("invalid_options", "--context 要和 --grep 一起用，它给每个匹配带前后各几行")
     levels = parse_levels(args.level)
     # 后面的提示（继续读的命令）都用完整的运行 id。
     args.run = resolve_run(client, args.run)
@@ -435,6 +506,8 @@ def _logs(session: Session, args: argparse.Namespace) -> None:
         level=levels,
         before=args.before,
         after=args.after,
+        grep=args.grep,
+        context=args.context,
     )
 
     notes: list[str] = []
@@ -459,7 +532,7 @@ def _logs(session: Session, args: argparse.Namespace) -> None:
     if not rendered and not notes:
         if read.file_problems:
             return  # 不是没有日志：日志文件有问题，上面已经说了
-        rendered = ["没有日志" if not args.level else "没有符合条件的日志"]
+        rendered = ["没有日志" if not (args.level or args.grep) else "没有符合条件的日志"]
     # 日志是节点写的、没有人看过的文字：转义序列和不该到终端的字符过一遍（#670）。
     write(printable("\n".join([*rendered, *notes])), out.stdout)
 
