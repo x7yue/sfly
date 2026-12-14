@@ -271,6 +271,7 @@ impl Forwarder {
         self.push_pending(Pending {
             before: String::new(),
             after: String::new(),
+            continues: false,
             time_unix_ms: clock::agent_time_ms(),
             monotonic_ms,
             source: LogSource::Agent,
@@ -286,6 +287,7 @@ impl Forwarder {
             this.push_pending(Pending {
                 before: line.before,
                 after: line.after,
+                continues: line.continues,
                 time_unix_ms,
                 monotonic_ms,
                 source: LogSource::Sdk,
@@ -301,6 +303,7 @@ impl Forwarder {
                     text,
                     before: String::new(),
                     after: String::new(),
+                    continues: false,
                 },
             );
             return;
@@ -433,6 +436,7 @@ impl Forwarder {
         self.push_pending(Pending {
             before: String::new(),
             after: String::new(),
+            continues: false,
             time_unix_ms: jump.after_ms,
             monotonic_ms: clock::monotonic_ms(),
             source: LogSource::Agent,
@@ -492,6 +496,7 @@ impl Forwarder {
                     text: p.text,
                     before: p.before,
                     after: p.after,
+                    continues_previous: p.continues,
                 }
             })
             .collect();

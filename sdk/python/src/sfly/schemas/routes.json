@@ -6228,6 +6228,9 @@
                 "text": {
                   "type": "string"
                 },
+                "continues": {
+                  "type": "boolean"
+                },
                 "offset": {
                   "type": "integer",
                   "minimum": -9007199254740991,
@@ -6493,6 +6496,9 @@
                   },
                   "text": {
                     "type": "string"
+                  },
+                  "continues": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -6688,6 +6694,9 @@
                 },
                 "text": {
                   "type": "string"
+                },
+                "continues": {
+                  "type": "boolean"
                 },
                 "task_id": {
                   "type": "string"
@@ -7060,6 +7069,9 @@
                   },
                   "text": {
                     "type": "string"
+                  },
+                  "continues": {
+                    "type": "boolean"
                   },
                   "task_id": {
                     "type": "string"
@@ -20936,6 +20948,9 @@
                               },
                               "text": {
                                 "type": "string"
+                              },
+                              "continues": {
+                                "type": "boolean"
                               }
                             },
                             "required": [

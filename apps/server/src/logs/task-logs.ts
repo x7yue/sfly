@@ -92,6 +92,8 @@ export interface LogLineView {
 	source: "stdout" | "stderr" | "sdk" | "agent" | "system";
 	level: "debug" | "info" | "warn" | "error";
 	text: string;
+	/** 同一行的后一段（超长行被拆开时，#739）：接在前一段后面。没有拆开的行、旧行没有这个键。 */
+	continues?: boolean;
 }
 
 /** 日志文件里新写入的行都带这个键；没有它的是升级之前写入的行。 */
@@ -367,6 +369,8 @@ export class TaskLogs {
 					source: SOURCES[line.source] ?? "stdout",
 					level: LEVELS[line.level] ?? "info",
 					text: line.text,
+					// 只有接在前一段后面的段才写这个键：没有拆开的行（绝大多数）不多占字节，旧版本读文件也照旧。
+					continues: line.continuesPrevious ? true : undefined,
 					context: contextOf(line),
 				}));
 				const last = lines.at(-1);

@@ -194,6 +194,7 @@ export const NUMERIC_FIELDS: Record<string, NumericDisposition> = {
 	"LogLine.seq": plain("行号，只用来比较大小"),
 	"LogLine.time_unix_ms": plain(CLOCK_VALUE),
 	"LogLine.monotonic_ms": plain(CLOCK_VALUE),
+	"LogLine.continues_previous": plain("标记，只用来判断这一段接不接上一行"),
 	"Progress.attempt": plain(ATTEMPT),
 	"Progress.current": plain("原样记成进度的值；不是有限的数时存成空"),
 	"Progress.total": plain("原样记成进度的值；不是有限的数时存成空"),

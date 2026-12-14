@@ -57,6 +57,7 @@ fn full_line(i: usize) -> Pending {
     Pending {
         before: "b".repeat(SPLIT_CONTEXT_BYTES),
         after: "c".repeat(SPLIT_CONTEXT_BYTES),
+        continues: true,
         time_unix_ms: 1_790_000_000_000,
         monotonic_ms: i as i64,
         source: LogSource::Stdout,
