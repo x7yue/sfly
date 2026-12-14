@@ -2,7 +2,9 @@ import { z } from "zod";
 import {
 	AGENT_NAME_MAX_LENGTH,
 	dotSegmentMessage,
+	edgeQuoteMessage,
 	edgeWhitespaceMessage,
+	hasEdgeQuote,
 	hasEdgeWhitespace,
 	isDotSegment,
 	nameProblem,
@@ -211,8 +213,11 @@ const AgentCredentialParams = AgentNameParams.extend({ id: z.uuid() });
  * 是 128 个 UTF-16 码元（解码之后，控制面的路由设置），放得下 64 个 emoji 的名称。
  *
  * 首尾也不能有空白（#791）：Agent 读 `agent.env` 时去掉每个值两侧的空白（`agent/src/home.rs` 的 `parse_env_file`），
- * 签发时不拒，Hello 报的名字就和凭据上的对不上，怎么重启都连不上。控制台、命令行和这里同一条规则；**已经签发的老凭据
- * 不受影响**（列出、吊销用的是 {@link AgentNameParams}，不检查这一条），它们照旧能吊销。
+ * 签发时若不拒，Hello 报的名字就和凭据上的对不上，怎么重启都连不上。
+ * 首尾也不能是引号（#791）：同一个函数会把成对的 `'…'`、`"…"` 剥掉，`'abc'` 报上来是 `abc`，`''` 直接变成空值丢掉，
+ * 同样是「报的名字和凭据对不上」。中间的引号（`a'b`）照常能签发。
+ * 控制台、命令行和这里同一条规则；**首尾带空白或引号的老凭据不受影响**（列出、吊销用的是 {@link AgentNameParams}，
+ * 不检查这两条），它们照旧能吊销。
  */
 export const AgentNameText = z
 	.string()
@@ -220,6 +225,7 @@ export const AgentNameText = z
 	.refine((name) => nameProblem(name) === undefined, nameRefinement("Agent 的名称"))
 	.refine((name) => !isDotSegment(name), dotSegmentMessage("Agent 的名称"))
 	.refine((name) => !hasEdgeWhitespace(name), edgeWhitespaceMessage("Agent 的名称"))
+	.refine((name) => !hasEdgeQuote(name), edgeQuoteMessage("Agent 的名称"))
 	.refine(
 		(name) => [...name].length <= AGENT_NAME_MAX_LENGTH,
 		`Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,

@@ -459,6 +459,18 @@ describe("签发 Agent 凭据的名称（agentsApi.issueCredential 的路径参�
 			expect(parse(ok)?.success, JSON.stringify(ok)).toBe(true);
 		}
 	});
+
+	it("首尾有引号的不行（#791）：Agent 读 agent.env 时会剥掉成对的首尾引号，`''` 还会变成空值丢掉", () => {
+		for (const bad of ["'abc'", '"abc"', "'", '"', "''", '""', "'a", "a'", '"a', 'a"']) {
+			expect(parse(bad)?.success, JSON.stringify(bad)).toBe(false);
+			expect(messageOf(bad), JSON.stringify(bad)).toContain("首尾不能是引号");
+			expect(messageOf(bad), JSON.stringify(bad)).toContain("agent.env");
+		}
+		// 中间的引号、只夹着引号但不贴两头的名字照旧能签发。
+		for (const ok of ["a'b", 'a"b', "it's"]) {
+			expect(parse(ok)?.success, JSON.stringify(ok)).toBe(true);
+		}
+	});
 });
 
 describe("按名字放进请求路径的名字不能是 . 或 ..（#791）", () => {

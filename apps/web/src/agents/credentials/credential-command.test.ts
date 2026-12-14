@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	agentNameProblem,
 	installCommand,
+	NAME_EDGE_QUOTE,
 	NAME_EDGE_WHITESPACE,
 	shellQuote,
 } from "./credential-command";
@@ -47,13 +48,55 @@ describe("装到测试机上的命令", () => {
 		);
 	});
 
-	it("没有别的字符要照顾就直接写：= 开头的整个加引号，中间的 = 不加（zsh 的 EQUALS 只展开开头的）", () => {
+	it("没有别的字符要照顾就直接写：= 开头的整个加引号，中间的 = 不加（zsh 的 EQUALS 只展开词首）", () => {
 		// 这一条是回归用例：把 shellQuote 里 `!value.startsWith("=")` 去掉，它先红。
 		expect(shellQuote("=ls")).toBe("'=ls'");
 		expect(installCommand("http://h/install.sh", "=ls")).toContain("--name '=ls')");
-		// `=` 在 SHELL_SAFE 里（名称 `a=b` 交给 shell 是安全的），只有开头的 `=` 会被 zsh 展开。
+		// `=` 在 SHELL_SAFE 里（名称 `a=b` 交给 shell 是安全的），只有词首的 `=` 会被 zsh 展开。
 		expect(shellQuote("a=b")).toBe("a=b");
 		expect(shellQuote("a=b=c")).toBe("a=b=c");
+	});
+
+	it("安全集之外的一个字符都不能漏：通配符、$、方括号、花括号、~ 都整个放进单引号", () => {
+		// 这一组钉住 SHELL_SAFE 的字符集本身，不只是 `=`：把它放宽（例如把 `*` 加进去）这一条先红。
+		// 现实里漏掉的后果：名字不加引号交给 shell，`a*b` 被 glob 展开成文件列表（或 zsh 报 no matches），
+		// 安装命令把 Agent 装成别的名字或直接失败。
+		for (const name of [
+			"a*b",
+			"a?b",
+			"$x",
+			"${x}",
+			"a[bc]",
+			"a{b,c}",
+			"~",
+			"a b",
+			"a\tb",
+			"a#b",
+			"a!b",
+			"a&b",
+			"a|b",
+			"a>b",
+			"a<b",
+			"a(b)",
+		]) {
+			expect(shellQuote(name)).toBe(`'${name}'`);
+		}
+		expect(installCommand("http://h/install.sh", "a*b")).toContain("--name 'a*b')");
+		// 反过来：字符集里的字符原样写，别把安全集收得过窄。
+		for (const name of [
+			"worker-1",
+			"a_b",
+			"a@b",
+			"a%b",
+			"a+b",
+			"a,b",
+			"a:b",
+			"a.b",
+			"a/b",
+			"a=b",
+		]) {
+			expect(shellQuote(name)).toBe(name);
+		}
 	});
 
 	it("控制面的地址也只当一个参数", () => {
@@ -140,6 +183,17 @@ describe("给还没连过的名字签发：名称的规则和控制面一样", (
 		expect(NAME_EDGE_WHITESPACE).toContain("agent.env");
 	});
 
+	it("首尾有引号的不行（Agent 读 agent.env 时会剥掉成对的首尾引号，`''` 变成空值丢掉）", () => {
+		for (const name of ["'abc'", '"abc"', "'", '"', "''", '""', "'a", "a'", '"a', 'a"']) {
+			expect(agentNameProblem(name), JSON.stringify(name)).toBe(NAME_EDGE_QUOTE);
+		}
+		expect(NAME_EDGE_QUOTE).toContain("首尾不能是引号");
+		expect(NAME_EDGE_QUOTE).toContain("agent.env");
+		// 中间的引号照旧：是名称的一部分。
+		expect(agentNameProblem("a'b")).toBeUndefined();
+		expect(agentNameProblem("it's")).toBeUndefined();
+	});
+
 	it("和控制面签发接口的路径参数是同一个判断：页面说行的，接口也认；页面说不行的，接口也拒（首尾空白也一致，#791）", () => {
 		const params = agentsApi.issueCredential.params;
 		for (const name of [
@@ -159,6 +213,11 @@ describe("给还没连过的名字签发：名称的规则和控制面一样", (
 			" a ",
 			"a ",
 			"　a　",
+			"'abc'",
+			'"abc"',
+			"''",
+			"a'b",
+			"it's",
 		]) {
 			expect(agentNameProblem(name) === undefined).toBe(
 				params.safeParse({ project: "default", name }).success,

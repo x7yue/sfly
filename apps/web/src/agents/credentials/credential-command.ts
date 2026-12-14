@@ -1,7 +1,9 @@
 import {
 	AGENT_NAME_MAX_LENGTH,
 	dotSegmentMessage,
+	edgeQuoteMessage,
 	edgeWhitespaceMessage,
+	hasEdgeQuote,
 	hasEdgeWhitespace,
 	isDotSegment,
 	unsafeNameProblem,
@@ -23,7 +25,7 @@ import {
  */
 /**
  * 不用加引号就能原样交给 shell 的字符（字母、数字和 `_@%+=:,./-`）。**开头的 `=` 除外，判断写在 {@link shellQuote} 里，
- * 不写进这个表达式**：zsh 默认开 `EQUALS`，命令位置上一个以 `=` 开头的词会被展开成可执行文件的路径（`=ls` 变成 `/bin/ls`），
+ * 不写进这个表达式**：zsh 默认开 `EQUALS`，词首一个以 `=` 开头的词会被展开成可执行文件的路径（`=ls` 变成 `/bin/ls`，参数位置同样展开），
  * 名称就丢了；中间的 `=`（`a=b`）不受影响，只认开头。
  */
 const SHELL_SAFE = /^[A-Za-z0-9_@%+=:,./-]+$/;
@@ -48,13 +50,17 @@ export function installCommand(installUrl: string, name: string | null): string 
 /** 名称首尾有空白时页面拒绝的说明：和控制面签发接口、命令行同一句（`@sfly/schema` 的 `edgeWhitespaceMessage`）。 */
 export const NAME_EDGE_WHITESPACE = edgeWhitespaceMessage("Agent 的名称");
 
+/** 名称首尾有引号时页面拒绝的说明：和控制面签发接口、命令行同一句（`@sfly/schema` 的 `edgeQuoteMessage`）。 */
+export const NAME_EDGE_QUOTE = edgeQuoteMessage("Agent 的名称");
+
 /**
  * 给还没连过的名字签发凭据时，输入的名称有什么问题（没有问题是 undefined）。和控制面签发那一步是同一个规则
  * （`agentsApi.issueCredential` 的路径参数）：不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符，
- * 不能是 `.` 或 `..`，首尾不能有空白，最多 {@link AGENT_NAME_MAX_LENGTH} 个字符（按字符数，不是字节）。
+ * 不能是 `.` 或 `..`，首尾不能有空白或引号，最多 {@link AGENT_NAME_MAX_LENGTH} 个字符（按字符数，不是字节）。
  * 不合格的说明带第几个字符、哪个码位。
- * **首尾空白这一条以前只有页面有**：装好之后 Agent 读 `agent.env` 时会去掉每个值两侧的空白（`agent/src/home.rs`
- * 的 `parse_env_file`），Hello 报的名字就和凭据上的对不上，永远连不上；现在控制面签发接口、命令行和页面同一条规则。
+ * **首尾空白这一条以前只有页面有，首尾引号是这次新加的**：装好之后 Agent 读 `agent.env` 时会去掉每个值两侧的空白、
+ * 剥掉成对的首尾引号（`agent/src/home.rs` 的 `parse_env_file`），Hello 报的名字就和凭据上的对不上，永远连不上；
+ * 现在控制面签发接口、命令行和页面同一条规则。
  */
 export function agentNameProblem(name: string): string | undefined {
 	if (name === "") return "填写 Agent 的名称";
@@ -62,6 +68,7 @@ export function agentNameProblem(name: string): string | undefined {
 	if (unsafe !== undefined) return unsafe;
 	if (isDotSegment(name)) return dotSegmentMessage("Agent 的名称");
 	if (hasEdgeWhitespace(name)) return NAME_EDGE_WHITESPACE;
+	if (hasEdgeQuote(name)) return NAME_EDGE_QUOTE;
 	if ([...name].length > AGENT_NAME_MAX_LENGTH) {
 		return `Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`;
 	}

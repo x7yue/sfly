@@ -120,10 +120,54 @@ def without_edge_whitespace(text: str) -> str:
 def has_edge_whitespace(text: str) -> bool:
     """名字首尾有没有 `EDGE_WHITESPACE` 里的空白（和 TS 的 `hasEdgeWhitespace` 同一个判断，#791）。
 
-    Agent 读 `agent.env` 时会去掉每个值两侧的空白：签发凭据时不禁，
+    Agent 读 `agent.env` 时会去掉每个值两侧的空白：签发凭据时若不拒，
     Hello 报的名字就和凭据上的对不上。
     """
     return without_edge_whitespace(text) != text
+
+
+# 名字首尾的引号：Agent 读 `agent.env` 时会把成对的首尾引号剥掉（`agent/src/home.rs` 的
+# `parse_env_file`），`'abc'` 报上来是 `abc`，`''` 直接变成空值丢掉（#791）。和 TS 的
+# `hasEdgeQuote` 同一个判断。
+EDGE_QUOTES: frozenset[str] = frozenset(("'", '"'))
+
+
+def has_edge_quote(text: str) -> bool:
+    """名字首尾有没有引号（和 TS 的 `hasEdgeQuote` 同一个判断，#791）。
+
+    签发凭据时若不拒，Hello 报的名字就和凭据上的对不上；中间的引号（`a'b`）不受影响。
+    """
+    return bool(text) and (text[0] in EDGE_QUOTES or text[-1] in EDGE_QUOTES)
+
+
+def is_dot_segment(name: str) -> bool:
+    """按名字放进请求路径的名字不能是 `.` 或 `..`（和 TS 的 `isDotSegment` 同一个判断，#791）：
+    路径里的这两段会被浏览器和 HTTP 客户端规范化掉，按名字定位不到它。"""
+    return name in (".", "..")
+
+
+def dot_segment_message(what: str) -> str:
+    """`is_dot_segment` 的说明，和 TS 的 `dotSegmentMessage` 同一句。"""
+    return f"{what}不能是 . 或 ..（放进请求路径会被改写成别的路径）"
+
+
+def edge_whitespace_message(what: str) -> str:
+    """`has_edge_whitespace` 的说明，和 TS 的 `edgeWhitespaceMessage` 同一句。
+
+    测试从 TS 源码读出来对照（`tests/test_name_rule.py`）。"""
+    return (
+        f"{what}首尾不能有空白（Agent 读 agent.env 时会去掉两侧空白，连接时报的名字和凭据对不上）"
+    )
+
+
+def edge_quote_message(what: str) -> str:
+    """`has_edge_quote` 的说明，和 TS 的 `edgeQuoteMessage` 同一句。
+
+    测试从 TS 源码读出来对照（`tests/test_name_rule.py`）。"""
+    return (
+        f"{what}首尾不能是引号（Agent 读 agent.env 时会剥掉成对的首尾引号，"
+        "连接时报的名字和凭据对不上）"
+    )
 
 
 def first_problem(text: str) -> tuple[str, int] | None:

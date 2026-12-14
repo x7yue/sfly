@@ -27,7 +27,15 @@ from sfly.cli.errors import CliError
 from sfly.cli.output import add_limit_option, apply_limit, format_table, more_note, write
 from sfly.cli.run_view import parse_time
 from sfly.cli.session import Session, command, common_options
-from sfly.name_rule import has_edge_whitespace
+from sfly.name_rule import (
+    dot_segment_message,
+    edge_quote_message,
+    edge_whitespace_message,
+    has_edge_quote,
+    has_edge_whitespace,
+    is_dot_segment,
+    name_problem,
+)
 
 # 没有登录凭据（没有 `SFLY_API_TOKEN`，凭据文件里也没有这台控制面的令牌）：
 # `register-dev` 以这个退出码结束，安装脚本据此决定是走 `sfly login` 还是直接失败
@@ -39,12 +47,6 @@ EXIT_NAME_TAKEN = 6
 # 开发 Agent 名字里「主机」那一段的上限
 # （`DEV_AGENT_HOST_MAX`，`packages/schema/src/http/agents.ts`）。
 _HOST_MAX = 32
-# 名称首尾的空白（#791）：Agent 读 agent.env 时会去掉每个值两侧的空白，签发时不拒，
-# Hello 报的名字和凭据上的对不上，怎么重启都连不上。和 TS 的
-# `edgeWhitespaceMessage("Agent 的名称")`、控制台同一句；已经签发的老凭据照旧能列出、吊销。
-_EDGE_WHITESPACE_MESSAGE = (
-    "Agent 的名称首尾不能有空白（Agent 读 agent.env 时会去掉两侧空白，连接时报的名字和凭据对不上）"
-)
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -193,7 +195,7 @@ def _register_credentials(group: argparse._SubParsersAction[argparse.ArgumentPar
     issue.add_argument(
         "name",
         metavar="名称",
-        help="Agent 的名称（凭据只对这个名字有效；首尾不能有空白，不能是 . 或 ..）",
+        help="Agent 的名称（凭据只对这个名字有效；首尾不能有空白或引号，不能是 . 或 ..）",
     )
     issue.add_argument(
         "--token-only",
@@ -234,9 +236,17 @@ def _one_form(args: argparse.Namespace, flag: str) -> None:
 
 def _issue(session: Session, args: argparse.Namespace) -> None:
     _one_form(args, "--token-only")
-    # 和控制面签发接口、控制台同一条规则（#791）：首尾有空白的名称发出去也是白签。
+    # 和控制面签发接口、控制台同一条规则、同一个先后（#791）：先看不见的字符、再 `.`/`..`、
+    # 再首尾空白和首尾引号——同一个名称在三处报出同一句话，发出去也是白签。
+    unsafe = name_problem("Agent 的名称", args.name)
+    if unsafe is not None:
+        raise CliError("invalid_arguments", unsafe)
+    if is_dot_segment(args.name):
+        raise CliError("invalid_arguments", dot_segment_message("Agent 的名称"))
     if has_edge_whitespace(args.name):
-        raise CliError("invalid_arguments", _EDGE_WHITESPACE_MESSAGE)
+        raise CliError("invalid_arguments", edge_whitespace_message("Agent 的名称"))
+    if has_edge_quote(args.name):
+        raise CliError("invalid_arguments", edge_quote_message("Agent 的名称"))
     issued = session.client.request(
         "POST", session.client.in_project(f"/agents/{segment(args.name)}/credentials"), body={}
     )
@@ -276,7 +286,7 @@ def _issue(session: Session, args: argparse.Namespace) -> None:
 def _quote(value: str) -> str:
     """shell 单引号写法（名字里有特殊字符时，打印出来的命令可以直接复制运行）。
 
-    以 `=` 开头的也加引号：zsh 默认开 `EQUALS`，命令位置上的 `=ls` 会被展开成 `/bin/ls`，
+    以 `=` 开头的也加引号：zsh 默认开 `EQUALS`，词首的 `=ls` 会被展开成 `/bin/ls`，
     名称就丢了（和页面 `credential-command.ts` 的 `shellQuote` 同一个判断，#791）。
     """
     if re.fullmatch(r"[A-Za-z0-9._/@:+=-]+", value) and not value.startswith("="):
