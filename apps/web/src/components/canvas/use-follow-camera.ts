@@ -84,7 +84,10 @@ export function useFollowCamera({
 	/**
 	 * 跟随自己那次平移的结束：落点就是目标，收尾；跟随已经不跟了（用户拖动、缩放或关掉了），收尾。
 	 * 半路被打断（#382）只在用户那一按一抬的抬起时补框：按下那一刻 d3-zoom 中断过渡的事件不带 sourceEvent，
-	 * 这时还看不出用户是要点一下还是要拖动；拖动会先走 onMove 关掉跟随，到这里就不会和拖动抢镜头。
+	 * 这时还看不出用户是要点一下还是要拖动。
+	 * 用户拖动这条路上，待办必须在判断落点之前清掉：拖动的第一下 onMove 就调 `stopFollowing`，那里同步清 pending，
+	 * 拖动结束的 onMoveEnd 到这里时 pending 已经是 null；这里再按「跟随还开着吗」清一遍。两处都清，才不会被当成
+	 * 「没落到目标」在用户拖完之后再框回去、抢走用户拖到的位置。清掉之后才轮到「要不要补框」这个判断。
 	 * 一次打断只补一次，补框再被打断也不再追。
 	 */
 	const finishFraming = useCallback(
@@ -113,6 +116,7 @@ export function useFollowCamera({
 	/** 用户自己动镜头（拖动、缩放）或键盘选到视野外的节点：关闭跟随并告诉读屏用户怎么恢复。 */
 	const stopFollowing = useCallback((cause: "manual" | "keyboard") => {
 		// 跟随关了，跟随自己那次平移就不再需要收尾（平移还在跑的话照常跑完，落点不动）。
+		// 必须同步清：拖动结束的 onMoveEnd 是下一轮才来的，等它到了再清，就会先把镜头拽回执行中的节点。
 		pendingRef.current = null;
 		const current = followRef.current;
 		if (!current?.active) return;

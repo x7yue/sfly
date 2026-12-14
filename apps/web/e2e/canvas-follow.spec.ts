@@ -150,6 +150,88 @@ const clickedWhileFraming = (page: Page) =>
 		() => (window as Window & { followInterrupt?: { fired: boolean } }).followInterrupt?.fired,
 	);
 
+/**
+ * 等镜头开始平移（视口的 transform 第一次变化），在同一刻按下鼠标把画布拖走。
+ * mousedown 打在画布上、mousemove/mouseup 打在 window 上，就是 d3-zoom 的拖动；
+ * 拖动的第一下 onMove 就该关掉跟随、注销待收尾的那次平移，拖完不能被拽回执行中的节点。
+ * 抬起时的 transform 记下来，之后看镜头有没有再动。
+ */
+async function dragWhileFraming(page: Page) {
+	await page.evaluate(() => {
+		const viewport = document.querySelector(".react-flow__viewport");
+		const pane = document.querySelector(".react-flow__pane");
+		if (!viewport || !pane) throw new Error("画布还没渲染好");
+		const start = viewport.getAttribute("style");
+		const log: { fired: boolean; style: string | null } = { fired: false, style: null };
+		(window as Window & { followDrag?: typeof log }).followDrag = log;
+		const observer = new MutationObserver(() => {
+			if (log.fired || viewport.getAttribute("style") === start) return;
+			log.fired = true;
+			observer.disconnect();
+			const box = pane.getBoundingClientRect();
+			const from = { x: box.left + 240, y: box.top + 200 };
+			// 带 view：d3-zoom 的 mousedown 处理器会 d3Drag.dragDisable(event.view)。
+			const mouse = (type: string, x: number, y: number) =>
+				new MouseEvent(type, {
+					bubbles: true,
+					cancelable: true,
+					view: window,
+					button: 0,
+					buttons: 1,
+					clientX: x,
+					clientY: y,
+				});
+			pane.dispatchEvent(mouse("mousedown", from.x, from.y));
+			for (let step = 1; step <= 6; step++) {
+				window.dispatchEvent(mouse("mousemove", from.x - step * 20, from.y - step * 10));
+			}
+			window.dispatchEvent(mouse("mouseup", from.x - 120, from.y - 60));
+			log.style = viewport.getAttribute("style");
+		});
+		observer.observe(viewport, { attributes: true, attributeFilter: ["style"] });
+	});
+}
+
+/** 平移途中那次拖动有没有真的发生。 */
+const draggedWhileFraming = (page: Page) =>
+	page.evaluate(() => (window as Window & { followDrag?: { fired: boolean } }).followDrag?.fired);
+
+/** 拖动抬起时的视口 transform。 */
+const draggedTo = (page: Page) =>
+	page.evaluate(
+		() => (window as Window & { followDrag?: { style: string | null } }).followDrag?.style ?? null,
+	);
+
+/**
+ * 等视口停下来：连续 `quiet` 毫秒没有 transform 变化就算停了，返回停下时的 transform。
+ * 拖动之后用它看镜头有没有被 200ms 的补框拽回去；拽回去的话，这里拿到的是补框的目标。
+ */
+async function viewportSettled(page: Page, quiet = 250) {
+	return page.evaluate(
+		(q) =>
+			new Promise<string>((resolve, reject) => {
+				const viewport = document.querySelector(".react-flow__viewport");
+				if (!viewport) return reject(new Error("画布还没渲染好"));
+				const observer = new MutationObserver(() => {
+					clearTimeout(timer);
+					timer = setTimeout(stop, q);
+				});
+				const deadline = setTimeout(() => {
+					observer.disconnect();
+					reject(new Error("视口一直没停"));
+				}, 5_000);
+				let timer = setTimeout(stop, q);
+				function stop() {
+					clearTimeout(deadline);
+					observer.disconnect();
+					resolve(viewport?.getAttribute("style") ?? "");
+				}
+				observer.observe(viewport, { attributes: true, attributeFilter: ["style"] });
+			}),
+		quiet,
+	);
+}
+
 test("跟随执行：打开时镜头框住执行中的节点；执行前沿变化后镜头平移到新的节点，选中的节点不变", async ({
 	page,
 	controlPlane,
@@ -416,8 +498,41 @@ test("跟随执行：镜头平移途中点了节点，被打断的平移重新�
 	// 那一下真的点到了 n1 上（选了它），跟随没有停。
 	await expect(nodeCard(page, "n1")).toHaveAttribute("aria-pressed", "true");
 	await expect(followButton(page)).toHaveAttribute("aria-pressed", "true");
-	// 被打断的平移没有停在半路：镜头仍然框住执行中的 n2。
-	await expect.poll(() => framed(page, [nodeCard(page, "n2")]), { timeout: 10_000 }).toBe(true);
+	// 跟随开着就必须框住执行中的节点：停在半路还亮着「跟随」就是 #382（红的时候失败信息会这么写）。
+	await expect
+		.poll(
+			async () => {
+				if (await framed(page, [nodeCard(page, "n2")])) return "框住执行中的 n2";
+				const lit = (await followButton(page).getAttribute("aria-pressed")) === "true";
+				return lit ? "停在半路，跟随按钮仍亮（#382）" : "停在半路，跟随已关";
+			},
+			{ timeout: 10_000 },
+		)
+		.toBe("框住执行中的 n2");
+});
+
+test("跟随执行：平移途中拖动画布，镜头停在用户拖到的位置，不被拽回执行中的节点", async ({
+	page,
+	controlPlane,
+	connectAgent,
+}) => {
+	const { agent, scenarioId, runId, n1 } = await startRun(controlPlane, connectAgent);
+	await openRun(page, scenarioId, runId);
+	await expect.poll(() => framed(page, [nodeCard(page, "n1")])).toBe(true);
+
+	// n2 开始执行，镜头平移过去；第一帧就把画布拖走。拖动会先关掉跟随、注销待收尾的那次平移。
+	await dragWhileFraming(page);
+	await agent.succeed(n1);
+	await assigns(agent, 1);
+	await expect(nodeCard(page, "n2")).toHaveAttribute("data-run", "running");
+	await expect.poll(() => draggedWhileFraming(page), { timeout: 10_000 }).toBe(true);
+
+	// 拖动关掉了跟随（既有行为）。
+	await expect(followButton(page)).toHaveAttribute("aria-pressed", "false");
+	// 拖完镜头停在抬起的位置：跟随的重框没有在拖动结束之后把它拽回 n2。
+	const at = await draggedTo(page);
+	expect(at).not.toBeNull();
+	expect(await viewportSettled(page)).toBe(at);
 });
 
 test("快捷键面板列出编排画布的「跟随执行」F", async ({ page, controlPlane, connectAgent }) => {
