@@ -22045,6 +22045,18 @@
                   },
                   "additionalProperties": {}
                 },
+                "params_omitted_bytes": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "started_at": {
                   "type": "string",
                   "format": "date-time",
@@ -22628,6 +22640,7 @@
                 "depth",
                 "status",
                 "params",
+                "params_omitted_bytes",
                 "started_at",
                 "ended_at",
                 "nodes"
@@ -22721,6 +22734,59 @@
           "task_id",
           "inputs",
           "outputs"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "GET",
+      "path": "/runs/:id/chains/:chain/params",
+      "key": [
+        "runs",
+        "chainParams"
+      ],
+      "kind": "endpoint",
+      "summary": "读一个链实例的参数全文（运行视图里被省略的大参数在这里取）",
+      "effect": "read",
+      "resource": {
+        "kind": "run",
+        "target": {
+          "params": "id"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "chain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "chain"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "chain_instance_id": {
+            "type": "string",
+            "description": "链实例 ID（运行视图里 `chains[].id`）。"
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "chain_instance_id",
+          "params"
         ]
       },
       "notes": []
@@ -22996,6 +23062,18 @@
                   },
                   "additionalProperties": {}
                 },
+                "params_omitted_bytes": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "started_at": {
                   "type": "string",
                   "format": "date-time",
@@ -23579,6 +23657,7 @@
                 "depth",
                 "status",
                 "params",
+                "params_omitted_bytes",
                 "started_at",
                 "ended_at",
                 "nodes"
@@ -23877,6 +23956,18 @@
                   },
                   "additionalProperties": {}
                 },
+                "params_omitted_bytes": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "started_at": {
                   "type": "string",
                   "format": "date-time",
@@ -24460,6 +24551,7 @@
                 "depth",
                 "status",
                 "params",
+                "params_omitted_bytes",
                 "started_at",
                 "ended_at",
                 "nodes"
@@ -24755,6 +24847,18 @@
                       "type": "string"
                     },
                     "additionalProperties": {}
+                  },
+                  "params_omitted_bytes": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "started_at": {
                     "type": "string",
@@ -25339,6 +25443,7 @@
                   "depth",
                   "status",
                   "params",
+                  "params_omitted_bytes",
                   "started_at",
                   "ended_at",
                   "nodes"

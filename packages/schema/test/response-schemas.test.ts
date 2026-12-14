@@ -278,7 +278,7 @@ describe("随 SDK 打包的路由清单里的响应", () => {
 	});
 
 	it("显式的响应个数钉住", () => {
-		expect(shipped.routes.filter((r) => r.response !== undefined).length).toBe(83);
+		expect(shipped.routes.filter((r) => r.response !== undefined).length).toBe(84);
 	});
 
 	it("响应和事件里没有 additionalProperties: false", () => {

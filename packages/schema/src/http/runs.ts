@@ -133,17 +133,18 @@ export const QueueWaitView = z.object({
 });
 
 /**
- * 运行视图里一个输入或输出（一个名字到值的映射）最多内联多少字节：按数据库里存着的 JSON 文本算（打码之前），
- * 大于它的只给大小（{@link AttemptView} 的 `inputs_omitted_bytes`、`outputs_omitted_bytes`），全文用 `GET /tasks/:id/io` 取。
- * 刚好等于它的仍然内联。阈值是按打码之前的大小判的：大小在阈值附近时，看得出「大于还是不大于」这一点，不给别的。
+ * 运行视图里一份内容（一次尝试的输入或输出、一个节点的节点层输出、一个链实例的参数，都是「名字到值」的映射）最多内联多少字节：
+ * 按数据库里存着的 JSON 文本算（打码之前），大于它的只给大小（{@link AttemptView} 的 `inputs_omitted_bytes`、`outputs_omitted_bytes`，
+ * {@link NodeRunView} 的 `outputs_omitted_bytes`，{@link ChainRunView} 的 `params_omitted_bytes`），全文用 `GET /tasks/:id/io`、
+ * `GET /runs/:id/chains/:chain/params` 取。刚好等于它的仍然内联。阈值是按打码之前的大小判的：大小在阈值附近时，看得出「大于还是不大于」这一点，不给别的。
  */
 export const RUN_VIEW_IO_VALUE_LIMIT_BYTES = 16 * 1024;
 
 /**
- * 整份运行视图（`GET /runs/:id`、运行的事件流里的每一条 `run`、触发和取消的响应）里内联的输入和输出合计最多多少字节：
- * 按实际写进响应的字节算（打码之后的 JSON，节点层的 `outputs` 那一份也算），按固定的顺序用——链的顺序、链上节点的顺序、
- * 节点里各次尝试的顺序（每次尝试先输入、后输出），最后是这个节点的节点层 `outputs`。某一份放不下就只给大小，
- * 之后的一律只给大小（哪怕再短），所以响应的大小和任务数无关。
+ * 整份运行视图（`GET /runs/:id`、运行的事件流里的每一条 `run`、触发和取消的响应）里内联的输入、输出和链实例参数合计最多多少字节：
+ * 按实际写进响应的字节算（打码之后的 JSON，节点层的 `outputs` 那一份也算），按固定的顺序用——链的顺序（每条链先放它这个链实例的
+ * `params`）、链上节点的顺序、节点里各次尝试的顺序（每次尝试先输入、后输出），最后是这个节点的节点层 `outputs`。某一份放不下就只给大小，
+ * 之后的一律只给大小（哪怕再短），所以响应的大小和任务数、子流程实例数都无关。
  */
 export const RUN_VIEW_IO_TOTAL_LIMIT_BYTES = 1024 * 1024;
 
@@ -224,7 +225,18 @@ export const ChainRunView = z.object({
 	async_node_id: z.string().nullable(),
 	depth: z.number().int(),
 	status: RunStatus,
+	/**
+	 * 这个链实例的参数（已打码）。**内容被省略时是空对象**（单独一份大于 {@link RUN_VIEW_IO_VALUE_LIMIT_BYTES}，
+	 * 或者整份视图的合计已经用完 {@link RUN_VIEW_IO_TOTAL_LIMIT_BYTES}）：判断是不是被省略了只看 `params_omitted_bytes`，
+	 * 不要假定「空对象就是没有参数」。契约只增不改，所以被省略时给空对象而不是 null。
+	 */
 	params: z.record(z.string(), z.unknown()),
+	/**
+	 * 参数被省略时，存着的大小（打码之前的字节数）**向上取整到 KiB（1024 的倍数）**，不给精确值（理由同
+	 * `inputs_omitted_bytes`）。**只在内容被省略时不是 null**（内容内联着、或者本来就没有参数时都是 null）。
+	 * 全文用 `GET /runs/:id/chains/:chain/params` 取。
+	 */
+	params_omitted_bytes: z.number().int().nullable(),
 	started_at: Timestamp,
 	ended_at: Timestamp.nullable(),
 	/** 这条链上的节点，按链上的顺序。 */
@@ -371,6 +383,13 @@ export const TaskIoView = z.object({
 	outputs: z.record(z.string(), z.unknown()).nullable(),
 });
 
+/** 一个链实例的参数全文（`GET /runs/:id/chains/:chain/params`）：同运行视图里的 `params`，不省略；打码的规矩也和视图一样。 */
+export const ChainParamsView = z.object({
+	/** 链实例 ID（运行视图里 `chains[].id`）。 */
+	chain_instance_id: z.string(),
+	params: z.record(z.string(), z.unknown()),
+});
+
 export const runsApi = {
 	/**
 	 * 触发前预检：最新版本号、入口参数声明、不能触发的原因（空表示可以触发）、
@@ -471,6 +490,21 @@ export const runsApi = {
 		key: ["runs", "taskIo"],
 		params: IdParams,
 		response: TaskIoView,
+	}),
+	/**
+	 * 一个链实例的参数全文（打码之后）：运行视图里被省略的大参数在这里取。响应是一个链实例的参数，本来就没有单个参数的上限（整份参数
+	 * 由场景和触发的人决定，运行视图里只给大小）。链实例不存在、不在这个运行里是 404。
+	 */
+	chainParams: endpoint({
+		method: "GET",
+		path: "/runs/:id/chains/:chain/params",
+		summary: "读一个链实例的参数全文（运行视图里被省略的大参数在这里取）",
+		effect: "read",
+		resource: { kind: "run", target: { params: "id" } },
+		client: true,
+		key: ["runs", "chainParams"],
+		params: z.object({ id: z.string(), chain: z.string() }),
+		response: ChainParamsView,
 	}),
 	/** 运行视图；实时更新见 {@link runsApi.events}。 */
 	get: endpoint({
@@ -598,6 +632,7 @@ export type SlotHolderView = z.infer<typeof SlotHolderView>;
 export type QueueWaitView = z.infer<typeof QueueWaitView>;
 export type AttemptView = z.infer<typeof AttemptView>;
 export type TaskIoView = z.infer<typeof TaskIoView>;
+export type ChainParamsView = z.infer<typeof ChainParamsView>;
 export type NodeRunView = z.infer<typeof NodeRunView>;
 export type ChainRunView = z.infer<typeof ChainRunView>;
 export type RunNotificationState = z.infer<typeof RunNotificationState>;

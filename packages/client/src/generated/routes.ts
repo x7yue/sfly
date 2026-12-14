@@ -8,6 +8,7 @@ import type {
 	ActionSummaryView,
 	AgentView,
 	ArtifactView,
+	ChainParamsView,
 	CheckedWarningView,
 	CopiedOrchestrationView,
 	DashboardView,
@@ -1227,6 +1228,21 @@ export interface Api {
 			TaskIoView
 		>;
 		/**
+		 * `GET /runs/:id/chains/:chain/params`
+		 *
+		 * 一个链实例的参数全文（打码之后）：运行视图里被省略的大参数在这里取。响应是一个链实例的参数，本来就没有单个参数的上限（整份参数
+		 * 由场景和触发的人决定，运行视图里只给大小）。链实例不存在、不在这个运行里是 404。
+		 */
+		chainParams: Endpoint<
+			{
+				params: {
+					id: string;
+					chain: string;
+				};
+			},
+			ChainParamsView
+		>;
+		/**
 		 * `GET /runs/:id`
 		 *
 		 * 运行视图；实时更新见 `runs.events`。
@@ -1423,6 +1439,7 @@ export const routes = {
 		listForOrchestration: { method: "GET", path: "/orchestrations/:id/runs", kind: "endpoint" },
 		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint" },
 		taskIo: { method: "GET", path: "/tasks/:id/io", kind: "endpoint" },
+		chainParams: { method: "GET", path: "/runs/:id/chains/:chain/params", kind: "endpoint" },
 		get: { method: "GET", path: "/runs/:id", kind: "endpoint" },
 		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint" },
 		events: { method: "GET", path: "/runs/:id/events", kind: "stream" },

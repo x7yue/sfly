@@ -29,6 +29,7 @@ const run: RunView = {
 			depth: 0,
 			status: "failed",
 			params: {},
+			params_omitted_bytes: null,
 			started_at: "2026-01-01T00:00:00.000Z",
 			ended_at: "2026-01-01T00:00:01.000Z",
 			nodes: [

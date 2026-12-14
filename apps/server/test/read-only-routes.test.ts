@@ -507,6 +507,8 @@ function sampleParam(def: RouteDef, name: string, s: Seeded, fixture?: Fixture):
 		package: "sfly-std",
 		// 路径里的项目（`/projects/:project/…`）：默认项目，管理员在里面是项目管理员。
 		project: "default",
+		// 链实例（`/runs/:id/chains/:chain/params`）：这组数据里每个有运行的场景都有链实例。
+		chain: fixture?.chainInstanceId,
 	};
 	const value = samples[name];
 	if (value === undefined) {
