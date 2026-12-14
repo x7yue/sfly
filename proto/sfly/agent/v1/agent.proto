@@ -39,6 +39,7 @@ message ServerMessage {
     Ack ack = 4;
     UpdateNow update_now = 5;
     PeerKeys peer_keys = 6;
+    Nack nack = 7;
   }
 }
 
@@ -583,4 +584,19 @@ enum ErrorKind {
 message Ack {
   string task_id = 1;
   uint32 attempt = 2;
+}
+
+// 控制面拒收一条任务结果，而且同一条结果再发也不会被接受（#1231）：结果本身不合规，例如数据库拒绝其中的内容、
+// 保存它的语句每次都会超时。Agent 收到后把这条结果从台账里拿掉、不再重发，日志里用固定前缀写明任务、尝试和原因；
+// 控制面这边这次尝试可能没能记成失败，任务会按心跳里少了它判 agent_lost，照常按重试配置重跑。
+//
+// 拒收分两类，只有永久拒绝发这条消息：暂时性的（数据库暂时不可用、争用、借不到连接、连不上）控制面不解释，
+// 直接结束这条流，Agent 重连后照常重发；重发的次数由 Agent 自己的上限兜住（`agent/src/ledger.rs` 的
+// `MAX_RESULT_SENDS`），到上限后同样丢掉并记日志。分类的判据在 `apps/server/src/engine/result-rejection.ts`。
+// 旧版本的 Agent 不认识这条消息，收到就当未知消息丢掉（prost 把它放进未知字段，`serve` 的兜底分支忽略），不会崩。
+message Nack {
+  string task_id = 1;
+  uint32 attempt = 2;
+  // 给人看的一句话原因，写进 Agent 的日志；不含任务的内容。
+  string reason = 3;
 }

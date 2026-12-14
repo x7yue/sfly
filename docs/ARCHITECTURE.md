@@ -255,6 +255,7 @@ sfly-package.json     元信息：包名、版本、Python 版本要求、节点
 
 - 连接由 Agent 主动发起，任务由控制面在流上推送；一个 Agent 同时最多执行 `slots` 个任务。
 - 结果上报按 `task_id + attempt` 幂等处理。
+- 结果被**永久**拒收时控制面回 `Nack`（带任务、尝试次数和原因，#1231）：Agent 收到后把这条结果从台账删掉、不再重发。永久的（结果本身不合规）与暂时的（数据库暂时不可用、租约刚过期但可重试）怎么分见 6.1「结果被拒收时」。暂时的不回 `Nack`，照常断开重连、重发，直到发满 `MAX_RESULT_SENDS`（10）次。旧版本的 Agent 收到不认识的 `Nack` 按未知消息丢弃，不崩。
 - 大文件（节点包下载、产物上传）走 HTTP，不经过 gRPC 流。
 
 ### 5.3 任务执行
@@ -347,7 +348,7 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
 ### 6.1 引擎
 
 - **状态全部落库**，引擎是 PostgreSQL 之上的状态机；每次状态迁移在一个事务内完成。
-- **模块**（#455）：`src/engine/engine.ts`（`Engine`）是链的状态机：触发、推进链、子流程、取消与停止、节点的终态。一个节点该记成取消、停止还是跳过（先看取消，再看停止，最后看跳过）只在 `src/engine/step.ts` 的 `dispositionOf` 判断，已有任务的终态只经同一文件的 `endTask` 写。控制面和 Agent 之间关于一次尝试的事件（派发、`TaskStarted`、结果与 Ack、心跳续约、租约过期与 `agent_lost`、Hello / Welcome、排队超时、重启恢复、立即更新）都在 `src/engine/dispatch-protocol.ts`（`DispatchProtocol`）里处理，`verify-task-dispatch` 的 TLA+ 模型对应的就是这个文件。它经 `ChainDriver`（`step.ts`）回到引擎开事务、推进链、让任务失败；`Engine` 的 `onOnline`、`onMessage`、`updateNow`、`recover`、`expireTasks` 只是转给它。两边都在引擎的同一把锁、同一个事务里；每一步提交后先发取消、再派发（`Engine.#step`，模型依赖这个先后）。
+- **模块**（#455）：`src/engine/engine.ts`（`Engine`）是链的状态机：触发、推进链、子流程、取消与停止、节点的终态。一个节点该记成取消、停止还是跳过（先看取消，再看停止，最后看跳过）只在 `src/engine/step.ts` 的 `dispositionOf` 判断，已有任务的终态只经同一文件的 `endTask` 写。控制面和 Agent 之间关于一次尝试的事件（派发、`TaskStarted`、结果、Ack 与 `Nack`、心跳续约、租约过期与 `agent_lost`、Hello / Welcome、排队超时、重启恢复、立即更新）都在 `src/engine/dispatch-protocol.ts`（`DispatchProtocol`）里处理，`verify-task-dispatch` 的 TLA+ 模型对应的就是这个文件。它经 `ChainDriver`（`step.ts`）回到引擎开事务、推进链、让任务失败；`Engine` 的 `onOnline`、`onMessage`、`updateNow`、`recover`、`expireTasks` 只是转给它。两边都在引擎的同一把锁、同一个事务里；每一步提交后先发取消、再派发（`Engine.#step`，模型依赖这个先后）。
 - 推进由事件驱动：任务结果、租约和排队超时到期、Agent 上下线、用户取消。
 - 派发阶段（`dispatched` 和 `running` 的区分见 docs/SEMANTICS.md §3.1）：控制面以 Agent 上报的 `TaskStarted` 为界，和 Agent 的计时起点一致。
 - 租约（规则见 docs/SEMANTICS.md §3.3「Agent 失联」）：心跳携带 Agent 实际持有的任务（`Heartbeat.running_tasks`），控制面只续约这些（`src/engine/dispatch-protocol.ts`，`DEFAULT_LEASE_MS`）；心跳间隔是租约的三分之一，经 `Welcome.heartbeat_interval_ms` 下发。还没派发的任务没有租约；重连之后准备环境期间（Welcome 之后、第一次心跳之前）控制面也不让它手上执行中的任务过期，第一次心跳时照常续约（#1020），所以准备环境再久都不会让任务的租约过期。以 `agent_lost` 失败时 Agent 可能其实还连着、还在执行这次尝试（例如派发消息晚到），所以先发强制取消（`CancelTask.force`）再派发下一次尝试；连接已断开时由重连时的 Welcome 放弃它。连接保活不改变任务的结局规则。
@@ -382,6 +383,7 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
   - 还没升级的 Agent 能发出的最大一条（现在写的是 64 MiB 多一点：日志排队上限，#663）决定了「升级途中不被拒」的下限；要降，先确定要求的 Agent 最低版本。
   - **16 MiB 只是一个候选**（最大的单行 4 MiB 的四倍），不是结论；要降时改 `AGENT_MESSAGE_MAX_BYTES` 和上面「单条消息的大小上限」一条的数字，并把核对过的结论和 Agent 的最低版本写在这里（#732、#744 还没有进任何已发布的版本）。
 
+- **结果被拒收时（#1231）**：结果写不进数据库、以失败记下（`#rejectResult`）也写不进去时，`src/engine/result-rejection.ts` 的 `classifyResultError` 判断这次失败是永久还是暂时。**永久的**（结果本身不合规：约束冲突、数据格式不对这类重发多少次都会被拒的）经 `src/engine/nack.ts` 的 `sendNack` 回 `Nack`（`proto/sfly/agent/v1/agent.proto`，带任务、尝试次数和原因），Agent 把这条结果从台账删掉、不再重发，日志打 `result rejected:` 并写明尝试次数和原因（`agent/src/serve.rs`）；控制面之后从心跳里看不到它，按 `agent_lost` 结束这次尝试、按节点的 `retries` 重跑。**暂时的**（数据库暂时不可用：连接断、租约冲突、语句超时，重试可能成功）不回 `Nack`，照常抛出、关流，Agent 重连后重发。暂时这一类也有上限：`agent/src/ledger.rs` 的 `MAX_RESULT_SENDS`（10）次发送还没 Ack 的结果从台账删掉，日志打 `result send limit:`，同样交给 `agent_lost` 重跑（10 次按重连等待从 0.5 秒翻倍到 10 秒算至少四十多秒）。所以同一条一直不被接受的结果不会无限重连重发。分类里认不出来的错误按永久处理（和 #207「结果写不进去按 `node_error` 失败」的立场一致：宁可让任务失败重试，也不让它一直占着）。旧 Agent 不认识 `Nack` 时按未知消息丢弃，不崩。
 - 单条消息失败：Agent 上报的字符串里的 NUL 在网关入口换成 U+FFFD（`src/gateway/storable.ts`，哪些字段见 docs/SEMANTICS.md §2.5；日志不进数据库，不在其中）。处理一条消息出错（例如写库失败）时记下错误、跳过这一条，不关闭这台 Agent 的流；任务结果写不进数据库时这次尝试以 `node_error` 结束并回 Ack（docs/SEMANTICS.md §3.3），连这一步也失败（数据库不可用）才关闭流，由 Agent 重连后重发。指标写库连续失败 3 次后丢弃这个任务还没写入的点。
 - Agent 自己报的文字（#670；规则和逐个字段的归类见 docs/SEMANTICS.md §2.5.1）：网关把 Agent 的消息交给控制面的其他部分之前，在 `src/gateway/storable.ts` 的 `storable` 里统一处理（和换掉 NUL 是同一处，上一条）：短的标识类经 `shortId`（含名字的那张表里的字符或超过 `SHORT_MAX` 的上限的，整段换成空串），长的自由文字经 `freeText`（超过 `FREE_TEXT_MAX` 截断加「…」，再由 `@sfly/schema` 的 `escapeUnsafeCharacters` 把表里的字符写成 `\uXXXX`），开发包元信息嵌套超过 `METADATA_MAX_DEPTH` 层的整个记成空（`jsonDepth` 数括号，不递归）。名字的那张表和判断是 `packages/schema/src/text-safety.ts` 的 `nameProblem`。Hello 里的名称不经 `shortId`：`agent-gateway.ts` 在认证之前用 `nameProblem` 检查，不合格的拒绝连接。「经 …」的名称由 `src/http/actor.ts` 按 `VIA_NAME_PATTERN` 收，有 `agent/` 但名称都不合格时存 `VIA_UNKNOWN`（`?`，都在 `text-safety.ts`）；控制台用 `lib/copy.ts` 的 `viaLabel` 把不合格的显示成「未知」，再经 `UntrustedText` 显示；Agent 列表（`agents/AgentRack.tsx`）里的其余自报文字只经 `UntrustedText` / `UntrustedParts` 显示，不判断合不合格。命令行打印服务端的文字之前过 `safe_text.py`（§4.3）。
 - 重启：运行、链实例、任务都在库里，启动时不重放；只把已经（或即将）到期的租约和排队超时顺延到一个租约之后（docs/SEMANTICS.md §3.3「Agent 失联」，`dispatch-protocol.ts` 的 `extendForRecovery`）。升级前还在 `waiting` 的任务里，节点是已移除种类的（定时、Sleep 节点，ADR 0028，docs/SEMANTICS.md §5）再没有人会唤醒它，`DispatchProtocol.recover` 调用 `src/engine/removed-nodes.ts` 的 `failRemovedWaits` 把它们按 `config_error` 失败、让链继续推进；停止子流程节点也是 `waiting`，不动。

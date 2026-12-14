@@ -418,11 +418,67 @@ async fn results_handed_over_while_disconnected_are_resent_in_order() {
 
     let listed = ledger.hello();
     assert_eq!(listed.len(), 3);
-    let resent: Vec<_> = ledger.unacked().into_iter().map(|r| r.task_id).collect();
+    let (resent, given_up) = ledger.resend();
+    let resent: Vec<_> = resent.into_iter().map(|r| r.task_id).collect();
+    assert!(given_up.is_empty());
     assert_eq!(resent, ["a", "b"]);
 
     ledger.finish(result("c", 1));
     assert_eq!(sent(&ledger).await, ("c".into(), 1));
+}
+
+/// #1231：一条结果最多发这么多次；到了上限的那次重连不再发它，从台账里拿掉（不再出现在心跳里），
+/// 由调用方记日志。控制面按连续两次心跳都没有上报判 agent_lost、照重试配置重跑。
+#[tokio::test]
+async fn a_result_is_not_resent_beyond_the_send_limit() {
+    let ledger = Ledger::default();
+    start(&ledger, "a", 1, "run");
+    ledger.finish(result("a", 1));
+    // 同一条连接里第一次发出，算一次。
+    assert_eq!(sent(&ledger).await, ("a".into(), 1));
+    for round in 1..MAX_RESULT_SENDS {
+        ledger.hello();
+        let (resent, given_up) = ledger.resend();
+        assert_eq!(resent.len(), 1, "第 {round} 次重连");
+        assert!(given_up.is_empty(), "第 {round} 次重连就到上限了");
+    }
+    ledger.hello();
+    let (resent, given_up) = ledger.resend();
+    assert!(resent.is_empty());
+    assert_eq!(given_up.len(), 1);
+    assert_eq!(given_up[0].task_id, "a");
+    assert_eq!(given_up[0].attempt, 1);
+    assert_eq!(given_up[0].sends, MAX_RESULT_SENDS);
+    assert!(ledger.unacked().is_empty());
+    assert!(held(&ledger).is_empty(), "任务不再出现在心跳里");
+}
+
+/// #1231：控制面回 Nack 后这条结果从台账里拿掉，不再重发；返回它发过几次。
+#[tokio::test]
+async fn a_nacked_result_is_dropped_and_not_resent() {
+    let ledger = Ledger::default();
+    start(&ledger, "a", 1, "run");
+    ledger.finish(result("a", 1));
+    assert_eq!(sent(&ledger).await, ("a".into(), 1));
+
+    assert_eq!(ledger.nack("a", 1), Some(1));
+    ledger.hello();
+    assert!(ledger.resend().0.is_empty());
+    assert!(ledger.unacked().is_empty());
+    assert!(held(&ledger).is_empty(), "任务不再出现在心跳里");
+    // 再来一次：已经没有这条结果了。
+    assert_eq!(ledger.nack("a", 1), None);
+}
+
+/// #1231：还没发出的结果收到 Nack（协议上到不了，控制面没收到就不会拒收）：不当成待 Ack 的结果删掉，
+/// 照常发出——它还没有被任何人看过。
+#[tokio::test]
+async fn a_nack_for_a_result_that_was_not_sent_yet_is_ignored() {
+    let ledger = Ledger::default();
+    start(&ledger, "a", 1, "run");
+    ledger.finish(result("a", 1));
+    assert_eq!(ledger.nack("a", 1), None);
+    assert_eq!(sent(&ledger).await, ("a".into(), 1));
 }
 
 #[test]

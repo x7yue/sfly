@@ -94,4 +94,15 @@ mutant heartbeat-releases-unlisted Safe ReleasedLeftHand \
 mutant lease-expires-while-preparing Safe NoLeaseExpiryWhilePreparing \
 	'    /\ ~CPConnected \/ (LateHeartbeats /\ ready)' \
 	'    /\ ~CPConnected \/ (CPConnected /\ ~ready) \/ LateHeartbeats'
+# serve.rs 的 Nack 分支 / ledger.rs Ledger::nack：收到 Nack 只记一笔，不从台账删掉（#1231）。结果之后照样重发，控制面每次都拒绝，
+# 永久拒绝又回到了无限重发。
+mutant nack-keeps-result Safe DroppedResultNotResent \
+	"                    /\ unacked' = {r \in unacked : r[1] # m.a}
+                    /\ dropped' = dropped \cup {m.a}" \
+	"                    /\ unacked' = unacked
+                    /\ dropped' = dropped \cup {m.a}"
+# ledger.rs Ledger::resend：到了 MAX_RESULT_SENDS 只记下来、照样重发（#1231）。重发上限不再封住活锁，被丢掉的结果还在路上。
+mutant giveup-keeps-result Safe DroppedResultNotResent \
+	"          LET rest == (unacked \ abandonedResults) \ giveUp" \
+	"          LET rest == unacked \ abandonedResults"
 exit $status

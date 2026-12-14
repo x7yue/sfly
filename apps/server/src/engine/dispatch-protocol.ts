@@ -41,8 +41,10 @@ import type { DispatchHooks } from "./dispatch-hooks.js";
 import { DEFAULT_DISPATCH_LIMITS, runInputLimitOf, runOutputLimitOf } from "./dispatch-limits.js";
 import { QueueDispatcher } from "./dispatch-queue.js";
 import { failForeignAgentTasks } from "./foreign-agent-tasks.js";
+import { sendNack } from "./nack.js";
 import type { Releases } from "./released.js";
 import { failRemovedWaits } from "./removed-nodes.js";
+import { classifyResultError } from "./result-rejection.js";
 import {
 	endTaskWithOutputs,
 	quotaOf,
@@ -536,20 +538,35 @@ export class DispatchProtocol {
 				// 数据库繁忙不是这份结果的问题：照常抛出，结果没有落定，Agent 没收到 Ack 会再发。
 				if (isContention(error) || isBorrowTimeout(error)) throw error;
 				// 结果写不进数据库（例如数据库拒绝其中的内容）：这次尝试以 node_error 结束（#207）。否则 Agent 收不到 Ack，
-				// 重连后重发同一条结果，任务一直停在运行中。连这一步也失败时（数据库不可用）照常抛出，由 Agent 重连后重发。
+				// 重连后重发同一条结果，任务一直停在运行中。
 				// 保存没有做完的：重做也一样，以 env_error 结束、不重试。
 				const slow = isStatementTimeout(error);
-				await this.chain.event(async (step) => {
-					await this.#rejectResult(
-						step,
-						conn.ref,
+				try {
+					await this.chain.event(async (step) => {
+						await this.#rejectResult(
+							step,
+							conn.ref,
+							result,
+							slow ? "控制面保存任务结果没有完成" : `控制面无法保存任务结果：${rootMessage(error)}`,
+							offset,
+							slow ? "env_error" : "node_error",
+						);
+						await this.deps.releases.acked(step, conn.ref, result);
+					});
+				} catch (rejected) {
+					// 连记失败也写不进去（#1231）：
+					// 暂时的（数据库连不上、争用、借不到连接、语句没跑完）——照常抛出，Agent 重连后重发，由它的重发上限兜住；
+					// 永久的（同一条结果每次都会被拒绝）——回 Nack 让 Agent 丢掉这条结果，不再无限重连重发。
+					// 这次尝试可能没能记成失败，任务会按心跳里少了它判 agent_lost，照常按重试配置重跑。
+					if (classifyResultError(rejected) === "transient") throw rejected;
+					sendNack(
+						conn,
 						result,
 						slow ? "控制面保存任务结果没有完成" : `控制面无法保存任务结果：${rootMessage(error)}`,
-						offset,
-						slow ? "env_error" : "node_error",
+						this.deps.onAckSkipped,
 					);
-					await this.deps.releases.acked(step, conn.ref, result);
-				});
+					return;
+				}
 			}
 			sendAck(conn, result, this.deps.onAckSkipped);
 		} else if (message.body.case === "started") {

@@ -393,12 +393,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			options.dispatchHooks?.log?.(message);
 			logError(message);
 		},
-		// 任务编号过长、没有回 Ack：只写 Agent 名和编号的字节数；同一台 Agent 10 秒一行。
+		// 任务编号过长、没有回 Ack（或 Nack）：只写 Agent 名和编号的字节数；同一台 Agent 10 秒一行。
 		onAckSkipped: ({ agent, bytes }) => {
 			const admitted = ackSkippedLog.admit(agent, clock.now().getTime());
 			if (admitted === undefined) return;
 			const skipped = admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
-			logError(`sfly: Agent ${agent} 上报的任务编号长 ${bytes} 字节，没有回 Ack${skipped}`);
+			logError(`sfly: Agent ${agent} 上报的任务编号长 ${bytes} 字节，没有回 Ack 或 Nack${skipped}`);
 		},
 		agentEnvironment: createAgentEnvironment({
 			version,
