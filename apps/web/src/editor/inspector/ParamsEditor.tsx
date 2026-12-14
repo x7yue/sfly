@@ -325,7 +325,7 @@ function DefaultValue({
 	return (
 		<div className="flex flex-col gap-1.25">
 			<div className="flex gap-1.5">
-				<div className="min-w-0 flex-1">
+				<div className="relative min-w-0 flex-1">
 					<ReferenceEditor
 						control={control}
 						label="默认值"

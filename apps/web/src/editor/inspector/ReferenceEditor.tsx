@@ -256,7 +256,7 @@ export function ReferenceEditor({
 	);
 
 	return (
-		<div className="relative">
+		<>
 			<div
 				ref={parent}
 				data-slot="reference-editor"
@@ -272,6 +272,8 @@ export function ReferenceEditor({
 					className,
 				)}
 			/>
+			{/* 补全列表定位在字段（最近的 relative 祖先，ReferencePicker 也用它）里，占满字段一整行：
+			    表达式比输入框宽得多，钉在控件列里只能截断。以字段为包含块，宽度天然不超过面板内容宽。 */}
 			{shown && open && choices && (
 				<ReferenceList
 					id={listId}
@@ -285,7 +287,7 @@ export function ReferenceEditor({
 					}}
 				/>
 			)}
-		</div>
+		</>
 	);
 }
 
