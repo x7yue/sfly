@@ -93,8 +93,8 @@ export interface ControlPlane {
 	readonly grpcUrl: string;
 	/** Agent 凭据和开发 Agent（src/agents/agent-credentials.ts）：测试用它给假 Agent 签发凭据。 */
 	readonly agentCredentials: AgentCredentialService;
-	/** 引擎的取消、触发和 Agent 上线（测试直接调用）。 */
-	readonly engine: Pick<Engine, "cancel" | "trigger" | "onOnline">;
+	/** 引擎的取消、触发、Agent 上线和周期扫描（测试直接调用）。 */
+	readonly engine: Pick<Engine, "cancel" | "trigger" | "onOnline" | "expireTasks">;
 	/** 引擎处理的排队入口（测试用）。 */
 	readonly engineMutex: Pick<Mutex, "run">;
 	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
