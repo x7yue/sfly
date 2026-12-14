@@ -69,7 +69,18 @@ pub(super) async fn serve(
             })),
         }
     };
-    for result in runtime.ledger.unacked() {
+    let (resent, given_up) = runtime.ledger.resend();
+    // 一直不被接受的结果不能无限重连重发（#1231）：到了重发上限的已经不在台账里，任务不再出现在心跳里，
+    // 控制面按连续两次心跳都没有上报判 agent_lost；重试配置不是 0 的话会重新排队（默认不重试）。
+    // 前缀固定，便于搜索。
+    for given in given_up {
+        eprintln!(
+            "result send limit: task {} attempt {}: rejected {} times without an ack, not sent again; \
+             the control plane will fail the task as agent_lost and retry it only if the node has retries",
+            given.task_id, given.attempt, given.sends
+        );
+    }
+    for result in resent {
         connection.outbound.send(result_message(result)).await?;
     }
     // 准备好环境、开始接收任务：立即发一次心跳，不等第一个心跳周期。控制面把 Welcome 之后的第一次心跳当作
@@ -130,6 +141,21 @@ pub(super) async fn serve(
                         );
                     }
                     Some(server_message::Body::Ack(ack)) => runtime.acked(&ack.task_id, ack.attempt),
+                    // 控制面拒收了这条结果、而且再发也不会被接受（#1231）：从台账里拿掉，不再重发。任务照常按心跳里
+                    // 少了它判 agent_lost、由控制面按重试配置重跑。前缀固定，便于搜索。
+                    Some(server_message::Body::Nack(nack)) => match runtime
+                        .ledger
+                        .nack(&nack.task_id, nack.attempt)
+                    {
+                        Some(sends) => eprintln!(
+                            "result rejected: task {} attempt {} after {sends} send(s): {}",
+                            nack.task_id, nack.attempt, nack.reason
+                        ),
+                        None => eprintln!(
+                            "ignored rejection for task {} attempt {}: no such result",
+                            nack.task_id, nack.attempt
+                        ),
+                    },
                     Some(server_message::Body::PeerKeys(keys)) => runtime.host.trust.replace_keys(&keys.keys),
                     other => eprintln!("ignored message from control plane: {other:?}"),
                 }
@@ -203,5 +229,37 @@ mod limit_tests {
             );
             assert!(result_message_size(&result) > result.encoded_len());
         }
+    }
+}
+
+#[cfg(test)]
+mod unknown_message_tests {
+    use prost::Message as _;
+
+    use crate::proto::{Nack, ServerMessage, server_message};
+
+    /// 旧版 Agent 不认识控制面新增的消息（#1231 的 Nack）：prost 把没见过的 oneof 字段放进未知字段，`body` 是 None，
+    /// [`serve`] 的兜底分支忽略它，连接照常。
+    #[test]
+    fn an_unknown_message_from_the_control_plane_decodes_to_no_body() {
+        // ServerMessage.oneof server_message 里还没有的字段号（99），长度 0 的嵌入消息。
+        let future = [0x9a, 0x06, 0x00];
+        let message = ServerMessage::decode(&future[..]).unwrap();
+        assert!(message.body.is_none());
+    }
+
+    /// Nack 是控制面→Agent 消息的字段 7、wire type 2（`proto/sfly/agent/v1/agent.proto`）：编码、解码都对得上。
+    #[test]
+    fn a_nack_is_field_seven_of_the_server_message() {
+        let message = ServerMessage {
+            body: Some(server_message::Body::Nack(Nack {
+                task_id: "t".into(),
+                attempt: 1,
+                reason: "why".into(),
+            })),
+        };
+        let bytes = message.encode_to_vec();
+        assert_eq!(bytes[0], 0x3a);
+        assert_eq!(ServerMessage::decode(&bytes[..]).unwrap(), message);
     }
 }

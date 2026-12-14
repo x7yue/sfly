@@ -41,8 +41,10 @@ import type { DispatchHooks } from "./dispatch-hooks.js";
 import { DEFAULT_DISPATCH_LIMITS, runInputLimitOf, runOutputLimitOf } from "./dispatch-limits.js";
 import { QueueDispatcher } from "./dispatch-queue.js";
 import { failForeignAgentTasks } from "./foreign-agent-tasks.js";
+import { sendNack } from "./nack.js";
 import type { Releases } from "./released.js";
 import { failRemovedWaits } from "./removed-nodes.js";
+import { classifyResultError } from "./result-rejection.js";
 import {
 	endTaskWithOutputs,
 	quotaOf,
@@ -357,8 +359,10 @@ export interface DispatchDeps {
 	peerWelcome: PeerWelcomeFor;
 	/** Welcome 的大小上限；测试里换成很小的值。 */
 	welcomeMaxBytes?: number;
-	/** 没有回 Ack 时调用（写一行日志用；调用方按 Agent 限频）。 */
+	/** 没有回 Ack 或 Nack 时调用（写一行日志用；调用方按 Agent 限频）。 */
 	onAckSkipped?: (event: { agent: string; bytes: number }) => void;
+	/** 回了一条 Nack、丢下一条结果时调用（写一行日志用；调用方按 Agent 限频）。 */
+	onNack?: (event: { agent: string; taskId: string; attempt: number; reason: string }) => void;
 	/** 写入时打码（write-masking.ts）。 */
 	masking: WriteMasking;
 	/** 尝试离开 Agent 之手、删除运行的加密副本（released.ts）。 */
@@ -379,6 +383,11 @@ export interface DispatchDeps {
 export class DispatchProtocol {
 	/** 上一次心跳没有上报的任务（{@link renewHeld}）。 */
 	readonly #heartbeats = new MissedHeartbeats();
+	/**
+	 * 拒收（Nack）之后还没记成离手的尝试（#1231）：Nack 的那一刻数据库正写不进去，先记在这里，下一次心跳的事务里再记
+	 * （{@link Releases#nacked}）。按 Agent 分，重新连上之后同样适用；心跳成功了才从清单里拿掉。
+	 */
+	readonly #nacked = new Map<string, { taskId: string; attempt: number }[]>();
 	/** 周期扫描在这个时刻之前不做事（上一轮碰到数据库繁忙之后隔一段再来）。 */
 	#idleUntil = 0;
 	/** 排队任务的派发（dispatch-queue.ts）。 */
@@ -536,20 +545,48 @@ export class DispatchProtocol {
 				// 数据库繁忙不是这份结果的问题：照常抛出，结果没有落定，Agent 没收到 Ack 会再发。
 				if (isContention(error) || isBorrowTimeout(error)) throw error;
 				// 结果写不进数据库（例如数据库拒绝其中的内容）：这次尝试以 node_error 结束（#207）。否则 Agent 收不到 Ack，
-				// 重连后重发同一条结果，任务一直停在运行中。连这一步也失败时（数据库不可用）照常抛出，由 Agent 重连后重发。
+				// 重连后重发同一条结果，任务一直停在运行中。
 				// 保存没有做完的：重做也一样，以 env_error 结束、不重试。
 				const slow = isStatementTimeout(error);
-				await this.chain.event(async (step) => {
-					await this.#rejectResult(
-						step,
-						conn.ref,
-						result,
-						slow ? "控制面保存任务结果没有完成" : `控制面无法保存任务结果：${rootMessage(error)}`,
-						offset,
-						slow ? "env_error" : "node_error",
-					);
-					await this.deps.releases.acked(step, conn.ref, result);
-				});
+				// 结果本身是有效的：#207 的「记成 node_error」是为了让它有个终态，但暂时性的写库失败
+				// （数据库重启、主备切换、连接数满）重发就有可能成功，先记成失败反而把一条有效结果丢了
+				// （默认 retries = 0，不会重跑）。删回 Ack、关流，由 Agent 重发，次数由它的上限兜住。
+				// 语句没跑完（slow）除外：重做也一样，照原路以 env_error 结束、不重试。
+				if (!slow && classifyResultError(error) === "transient") throw error;
+				try {
+					await this.chain.event(async (step) => {
+						await this.#rejectResult(
+							step,
+							conn.ref,
+							result,
+							slow ? "控制面保存任务结果没有完成" : `控制面无法保存任务结果：${rootMessage(error)}`,
+							offset,
+							slow ? "env_error" : "node_error",
+						);
+						await this.deps.releases.acked(step, conn.ref, result);
+					});
+				} catch (rejected) {
+					// 连记失败也写不进去（#1231）：
+					// 暂时的（数据库连不上、争用、借不到连接、语句没跑完）——照常抛出，Agent 重连后重发，由它的重发上限兜住；
+					// 永久的（同一条结果每次都会被拒绝）——回 Nack 让 Agent 丢掉这条结果，不再无限重连重发。
+					// 这次尝试可能没能记成失败，任务会按心跳里少了它判 agent_lost，照常按重试配置重跑。
+					if (classifyResultError(rejected) === "transient") throw rejected;
+					// 原因写两条：第一次保存为什么失败、以及这次尝试为什么没能记成失败（判据是后者）。
+					const reason = slow
+						? `控制面保存任务结果没有完成，也没能记成失败：${rootMessage(rejected)}`
+						: `控制面无法保存任务结果：${rootMessage(error)}；也没能记成失败：${rootMessage(rejected)}`;
+					if (sendNack(conn, result, reason, this.deps.onAckSkipped)) {
+						// 拒收后的尝试也算离手：Nack 时数据库写不进去，下一次心跳的事务里再记（released.ts）。
+						this.#rememberNacked(conn.ref, result);
+						this.deps.onNack?.({
+							agent: conn.name,
+							taskId: result.taskId,
+							attempt: result.attempt,
+							reason,
+						});
+					}
+					return;
+				}
 			}
 			sendAck(conn, result, this.deps.onAckSkipped);
 		} else if (message.body.case === "started") {
@@ -564,6 +601,7 @@ export class DispatchProtocol {
 				// 被放弃的尝试只看收到那次 Welcome 的连接的心跳（released.ts）。
 				if (this.deps.hub.connection(conn.ref) === conn) {
 					await this.deps.releases.heartbeat(step, conn.ref, held);
+					await this.#releaseNacked(step, conn.ref);
 				}
 				// Welcome 之后的第一次心跳：Agent 已准备好环境，提交后立即派发排队中的任务（#219）。
 				if (conn.preparingSince !== undefined) {
@@ -744,6 +782,31 @@ export class DispatchProtocol {
 		}
 		step.touchedAgents.add(agent);
 		return task;
+	}
+
+	/** 记下被拒收（Nack）的尝试：下一次心跳的事务里记成离手（#1231）。 */
+	#rememberNacked(agent: AgentRef, ref: { taskId: string; attempt: number }): void {
+		const key = agentKey(agent);
+		const pending = this.#nacked.get(key) ?? [];
+		if (!pending.some((r) => r.taskId === ref.taskId && r.attempt === ref.attempt)) {
+			pending.push({ taskId: ref.taskId, attempt: ref.attempt });
+		}
+		this.#nacked.set(key, pending);
+	}
+
+	/** 心跳：把拒收之后还没记成离手的尝试记成离手（#1231）。心跳的事务提交了才从清单里拿掉，失败就留到下一次。 */
+	async #releaseNacked(step: Step, agent: AgentRef): Promise<void> {
+		const key = agentKey(agent);
+		const pending = this.#nacked.get(key);
+		if (pending === undefined || pending.length === 0) return;
+		const done = new Set(await this.deps.releases.nacked(step, agent, pending));
+		step.afterCommit.push(() => {
+			const left = (this.#nacked.get(key) ?? []).filter(
+				(ref) => !done.has(`${ref.taskId}:${ref.attempt}`),
+			);
+			if (left.length === 0) this.#nacked.delete(key);
+			else this.#nacked.set(key, left);
+		});
 	}
 
 	/** 结果写不进数据库时（{@link DispatchProtocol.onMessage}）：这次尝试以 node_error 失败，错误信息写明原因。 */
