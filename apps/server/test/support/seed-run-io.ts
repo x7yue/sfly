@@ -30,8 +30,21 @@ export async function seedRunIo(
 		secretParam?: { name: string; value: string };
 		/** 子流程实例上声明的 secret 参数（入口之外的 secret：读取时的打码要把它也算进去）。 */
 		subflowSecret?: { name: string; value: string };
+		/**
+		 * 子流程实例：文档里给它一个 `subflow_entry`（`name` 是链 ID），并从主链 `entry` 派发一个链实例（深度 1），
+		 * 参数是 `params`（不给是 `{}`；数据库里这一列不能是 NULL）。`nodes` 是这个链实例上的节点（同主链的节点）。
+		 * `startedAt` 决定链实例之间的顺序（一样时按随机的 ID）。
+		 */
+		subflows?: Array<{
+			name: string;
+			params?: Record<string, unknown>;
+			nodes?: SeedNode[];
+			startedAt?: string;
+		}>;
+		/** 写入时打码的运行（#505）：默认 false，和以前一样，读取时才打码。 */
+		maskedOnWrite?: boolean;
 	} = {},
-): Promise<{ run: string; tasks: Record<string, string[]> }> {
+): Promise<{ run: string; tasks: Record<string, string[]>; chains: Record<string, string> }> {
 	const api = new ApiClient(cp);
 	const params = options.secretParam
 		? [{ name: options.secretParam.name, type: "string", secret: true }]
@@ -55,6 +68,19 @@ export async function seedRunIo(
 						},
 					]
 				: []),
+			...[...new Set((options.subflows ?? []).map((sub) => sub.name))]
+				.filter((name) => name !== "secret_sub")
+				.filter((name) => !nodes.some((n) => n.stopSubflow === name))
+				.map((name) => ({ id: name, kind: "subflow_entry", name, params: [] })),
+			// 子流程实例上的节点（边把它们接在这个子流程的入口后面）。
+			...(options.subflows ?? []).flatMap((sub) =>
+				(sub.nodes ?? []).map((n) => ({
+					id: n.id,
+					kind: "package",
+					package: "stub",
+					node: "echo",
+				})),
+			),
 			// 「停止子流程」节点要停止的子流程（没有节点的空子流程）。
 			...[...new Set(nodes.flatMap((n) => (n.stopSubflow ? [n.stopSubflow] : [])))].map((id) => ({
 				id,
@@ -63,11 +89,20 @@ export async function seedRunIo(
 				params: [],
 			})),
 		],
-		edges: nodes.map((n, i) => ({
-			from: i === 0 ? "entry" : (nodes[i - 1] as SeedNode).id,
-			to: n.id,
-			kind: "chain",
-		})),
+		edges: [
+			...nodes.map((n, i) => ({
+				from: i === 0 ? "entry" : (nodes[i - 1] as SeedNode).id,
+				to: n.id,
+				kind: "chain",
+			})),
+			...(options.subflows ?? []).flatMap((sub) =>
+				(sub.nodes ?? []).map((n, i) => ({
+					from: i === 0 ? sub.name : (sub.nodes?.[i - 1] as SeedNode).id,
+					to: n.id,
+					kind: "chain",
+				})),
+			),
+		],
 		packages: { stub: "1.0.0" },
 	};
 	const scenario = await api.orchestrationWith(document);
@@ -80,6 +115,7 @@ export async function seedRunIo(
 	const client = new pg.Client({ connectionString: cp.database.url });
 	await client.connect();
 	const taskIds: Record<string, string[]> = {};
+	const chains: Record<string, string> = { entry: chain };
 	try {
 		await client.query(
 			`insert into agents (name, project_id, info, status, registered_at, last_seen_at)
@@ -88,10 +124,10 @@ export async function seedRunIo(
 			[at],
 		);
 		await client.query(
-			`insert into runs (id, orchestration_id, orchestration_version_id, project_id, triggered_by, params, status, started_at, ended_at)
-			select $1, orchestration_id, id, 'default', '测试', $4::jsonb, 'success', $2, $2
+			`insert into runs (id, orchestration_id, orchestration_version_id, project_id, triggered_by, params, status, started_at, ended_at, masked_on_write)
+			select $1, orchestration_id, id, 'default', '测试', $4::jsonb, 'success', $2, $2, $5
 			from orchestration_versions where orchestration_id = $3`,
-			[run, at, scenario, JSON.stringify(chainParams)],
+			[run, at, scenario, JSON.stringify(chainParams), options.maskedOnWrite ?? false],
 		);
 		await client.query(
 			`insert into chain_instances (id, run_id, chain_id, depth, params, status, started_at, ended_at)
@@ -111,6 +147,36 @@ export async function seedRunIo(
 					chain,
 				],
 			);
+		}
+		for (const sub of options.subflows ?? []) {
+			const id = randomUUID();
+			chains[sub.name] = id;
+			await client.query(
+				`insert into chain_instances (id, run_id, chain_id, depth, params, status, started_at, ended_at, parent_chain_instance_id, async_node_id)
+				values ($1, $2, $3, 1, $5::jsonb, 'success', $4, $4, $6, 'entry')`,
+				[id, run, sub.name, sub.startedAt ?? at, JSON.stringify(sub.params ?? {}), chain],
+			);
+			for (const node of sub.nodes ?? []) {
+				taskIds[`${sub.name}/${node.id}`] = [];
+				for (const [i, attempt] of node.attempts.entries()) {
+					const taskId = randomUUID();
+					taskIds[`${sub.name}/${node.id}`]?.push(taskId);
+					await client.query(
+						`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at, ended_at, inputs, outputs)
+						values ($1, $2, (select project_id from runs where id = $2), $3, $4, $5, 'agent-a', 'success', $6, $6, $6, $7::jsonb, $8::jsonb)`,
+						[
+							taskId,
+							run,
+							id,
+							node.id,
+							i + 1,
+							sub.startedAt ?? at,
+							attempt.inputs == null ? null : JSON.stringify(attempt.inputs),
+							attempt.outputs == null ? null : JSON.stringify(attempt.outputs),
+						],
+					);
+				}
+			}
 		}
 		for (const node of nodes) {
 			taskIds[node.id] = [];
@@ -136,7 +202,7 @@ export async function seedRunIo(
 	} finally {
 		await client.end();
 	}
-	return { run, tasks: taskIds };
+	return { run, tasks: taskIds, chains };
 }
 
 /**

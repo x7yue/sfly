@@ -24,7 +24,7 @@ import { type Preflight, preflightWarnings } from "../runs/preflight.js";
 import { rawScenario } from "../runs/raw-scenario.js";
 import { TRIGGER_RESOLVE_TOTAL_BYTES } from "../runs/resolve-limits.js";
 import { listRuns } from "../runs/run-list.js";
-import { getRunView, readTaskIo } from "../runs/run-read.js";
+import { getRunView, readChainParams, readTaskIo } from "../runs/run-read.js";
 import { secretLeafWarnings } from "../runs/secret-leaf-warnings.js";
 import { presetSecretsToResolve, triggerInputs } from "../runs/secret-plan.js";
 import { secretSizePreflight } from "../runs/secret-size-preflight.js";
@@ -64,6 +64,14 @@ export function registerRunRoutes(
 	contractRoute(app, runsApi.taskIo, async ({ params }, reply) => {
 		return (
 			(await readTaskIo(deps.db, params.id)) ?? sendError(reply, 404, "not_found", "task not found")
+		);
+	});
+
+	// 一个链实例的参数全文（运行视图里被省略的大参数在这里取）：和任务的输入输出一样，访问检查按运行所在的项目。
+	contractRoute(app, runsApi.chainParams, async ({ params }, reply) => {
+		return (
+			(await readChainParams(deps.db, params.id, params.chain)) ??
+			sendError(reply, 404, "not_found", "chain not found")
 		);
 	});
 

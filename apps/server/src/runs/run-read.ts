@@ -1,6 +1,7 @@
 import { nodeNameBeforeId, subflowName } from "@sfly/orchestration";
 import {
 	type AttemptView,
+	type ChainParamsView,
 	type CurrentAction,
 	failuresInOrder,
 	isActiveStatus,
@@ -147,8 +148,10 @@ export interface RunChain<A extends RunAttempt = RunAttempt> {
 	async_node_id: string | null;
 	depth: number;
 	status: ChainStatus;
-	/** 链的参数，已打码。 */
-	params: Record<string, unknown>;
+	/** 链的参数：已打码；大到被省略时是 null（视图里写空对象），大小在 `paramsBytes`。 */
+	params: Record<string, unknown> | null;
+	/** 数据库里存着的参数的大小（JSON 文本的字节数，打码之前）；没有参数时为 null。 */
+	paramsBytes: number | null;
 	startedAt: Date;
 	endedAt: Date | null;
 	nodes: RunNode<A>[];
@@ -223,8 +226,9 @@ export async function readRuns(
 }
 
 /** 一个 jsonb 列存着的 JSON 文本的字节数（打码之前）；列是 NULL 时为 NULL。 */
-const bytesOf = (column: typeof tasks.inputs | typeof tasks.outputs) =>
-	sql<number | null>`octet_length(${column}::text)`;
+const bytesOf = (
+	column: typeof tasks.inputs | typeof tasks.outputs | typeof chainInstances.params,
+) => sql<number | null>`octet_length(${column}::text)`;
 
 /**
  * 每个任务的输入、输出存着的大小，在一个 `lateral` 子查询里只算一次：大小要把 jsonb 转成文本才量得出（量过：60 个任务各 2 个 1 MB 的值，
@@ -236,8 +240,16 @@ const taskIoSizesJoin = sql`(select ${bytesOf(tasks.inputs)} as inputs_bytes, ${
 const inputsBytesOf = sql<number | null>`${TASK_IO_SIZES}.inputs_bytes`;
 const outputsBytesOf = sql<number | null>`${TASK_IO_SIZES}.outputs_bytes`;
 
-/** 这个 jsonb 列的内容：大小（{@link taskIoSizesJoin} 里算好的）不超过 {@link RUN_VIEW_IO_VALUE_LIMIT_BYTES} 才读出来，更大的读成 NULL。 */
-const smallOnly = (column: typeof tasks.inputs | typeof tasks.outputs, bytes: SQL<number | null>) =>
+/** 每个链实例的参数存着的大小，在一个 `lateral` 子查询里只算一次（同 {@link taskIoSizesJoin}）。`chain_instances` 必须是外面查询的表。 */
+const CHAIN_PARAMS_SIZES = sql.identifier("chain_params_sizes");
+const chainParamsSizesJoin = sql`(select ${bytesOf(chainInstances.params)} as params_bytes limit 1) as ${CHAIN_PARAMS_SIZES}`;
+const chainParamsBytesOf = sql<number | null>`${CHAIN_PARAMS_SIZES}.params_bytes`;
+
+/** 这个 jsonb 列的内容：大小（{@link taskIoSizesJoin}、{@link chainParamsSizesJoin} 里算好的）不超过 {@link RUN_VIEW_IO_VALUE_LIMIT_BYTES} 才读出来，更大的读成 NULL。 */
+const smallOnly = (
+	column: typeof tasks.inputs | typeof tasks.outputs | typeof chainInstances.params,
+	bytes: SQL<number | null>,
+) =>
 	sql<Record<
 		string,
 		unknown
@@ -266,9 +278,22 @@ async function readByIds(
 		.where(inArray(runs.id, ids));
 	if (rows.length === 0) return new Map();
 	const found = rows.map((r) => r.run.id);
+	// 链实例的参数（#735）：大小在 SQL 里量一次（同 {@link taskIoSizesJoin} 的理由：jsonb 转成文本才量得出，量一次就够），
+	// 写入时打码的运行（#505）参数大到不会内联时不从数据库读出来（视图里只给大小，见 {@link ChainRunView.params_omitted_bytes}）。
+	// 读取时才打码的运行不行：那时要从链实例的参数里认出 secret 值（{@link secretValues}），省略了参数就打不出码，
+	// 所以它们总是读整份参数；参数再大，视图里也只给大小（{@link IoBudget} 照样按大小判）。
 	const chains = await db
-		.select()
+		.select({
+			...getTableColumns(chainInstances),
+			paramsBytes: chainParamsBytesOf,
+			params: sql<Record<
+				string,
+				unknown
+			> | null>`case when not ${runs.maskedOnWrite} or ${chainParamsBytesOf} <= ${RUN_VIEW_IO_VALUE_LIMIT_BYTES} then ${chainInstances.params} end`,
+		})
 		.from(chainInstances)
+		.innerJoin(runs, eq(runs.id, chainInstances.runId))
+		.crossJoinLateral(chainParamsSizesJoin)
 		.where(inArray(chainInstances.runId, found))
 		.orderBy(asc(chainInstances.depth), asc(chainInstances.startedAt), asc(chainInstances.id));
 
@@ -370,6 +395,48 @@ async function readTaskIoIn(db: Db | Tx, taskId: string): Promise<TaskIoView | u
 }
 
 /**
+ * 一个链实例的参数全文（`GET /runs/:id/chains/:chain/params`，运行视图里被省略的大参数在这里取）：打码走和运行视图同一条路
+ * （这次运行此刻的 secret 值，{@link masker}）；链实例不存在、不在这个运行里时为 undefined。这份内容没有上限：整份参数由场景和触发的人决定
+ * （运行视图里只给大小），读的人明确要的就是它。
+ */
+export async function readChainParams(
+	db: Db | Tx,
+	runId: string,
+	chainInstanceId: string,
+): Promise<ChainParamsView | undefined> {
+	if (!isUuid(runId) || !isUuid(chainInstanceId)) return undefined;
+	// 内容、标记、链实例参数在同一个快照里读（#503 的后台迁移在中间提交时，不会把读到的原文当成已打码的返回）。
+	return inSnapshot(db, (snapshot) =>
+		readChainParamsIn(snapshot, runId.toLowerCase(), chainInstanceId.toLowerCase()),
+	);
+}
+
+async function readChainParamsIn(
+	db: Db | Tx,
+	runId: string,
+	chainInstanceId: string,
+): Promise<ChainParamsView | undefined> {
+	const [row] = await db
+		.select({ chainId: chainInstances.chainId, params: chainInstances.params })
+		.from(chainInstances)
+		.where(and(eq(chainInstances.id, chainInstanceId), eq(chainInstances.runId, runId)));
+	if (!row) return undefined;
+	const [version] = await db
+		.select({ document: orchestrationVersions.document, maskedOnWrite: runs.maskedOnWrite })
+		.from(runs)
+		.innerJoin(orchestrationVersions, eq(orchestrationVersions.id, runs.orchestrationVersionId))
+		.where(eq(runs.id, runId));
+	if (!version) return undefined;
+	if (version.maskedOnWrite) return { chain_instance_id: chainInstanceId, params: row.params };
+	const chains = await db
+		.select({ chainId: chainInstances.chainId, params: chainInstances.params })
+		.from(chainInstances)
+		.where(eq(chainInstances.runId, runId));
+	const mask = masker(version.document, secretValues(version.document, chains).withBudget());
+	return { chain_instance_id: chainInstanceId, params: mask.params(row.chainId, row.params) };
+}
+
+/**
  * 一个节点最后一次有错误的尝试的错误（打码后，同运行视图里尝试的 `error`）；没有时为 null。只查这个节点的任务行（一条查询），
  * 不读整个运行的输入和输出：运行通知在运行结束的事务里取第一个失败的节点的失败原因，要的只是这一条。
  * 打码用调用方手里同一次读取的 `secrets`（{@link RunRead.secrets}，运行绑定的版本里声明为 secret 的参数在各链里的值），由调用方包成
@@ -466,7 +533,11 @@ export function nodeNameIn(
 }
 
 type RunRow = typeof runs.$inferSelect;
-type ChainRow = typeof chainInstances.$inferSelect;
+/** 链实例行（{@link readByIds} 的链查询）：参数大到不读出来时 `params` 是 null，大小总在 `paramsBytes`。 */
+type ChainRow = Omit<typeof chainInstances.$inferSelect, "params"> & {
+	params: Record<string, unknown> | null;
+	paramsBytes: number | null;
+};
 interface TaskRowBase {
 	runId: string;
 	chainInstanceId: string;
@@ -596,7 +667,15 @@ function assemble<T extends TaskRowBase, A extends RunAttempt, R extends RunRead
 		// 写入时打码的运行（#505）写进库的已经打过码，读取时不再打。
 		const mask = masker(
 			document,
-			run.maskedOnWrite ? NO_SECRETS : secretValues(document, runChains).withBudget(),
+			run.maskedOnWrite
+				? NO_SECRETS
+				: secretValues(
+						document,
+						// 读取时才打码的运行总是读整份参数（{@link readByIds} 的链查询），这里不会是 null。
+						runChains.flatMap((chain) =>
+							chain.params === null ? [] : [{ chainId: chain.chainId, params: chain.params }],
+						),
+					).withBudget(),
 		);
 		const nodesOf = planOf(version);
 		const chains = runChains.map(
@@ -608,7 +687,8 @@ function assemble<T extends TaskRowBase, A extends RunAttempt, R extends RunRead
 				async_node_id: chain.asyncNodeId,
 				depth: chain.depth,
 				status: chain.status,
-				params: mask.params(chain.chainId, chain.params),
+				params: chain.params === null ? null : mask.params(chain.chainId, chain.params),
+				paramsBytes: chain.paramsBytes,
 				startedAt: chain.startedAt,
 				endedAt: chain.endedAt,
 				nodes: nodesOf(chain.chainId).map((node) => {
@@ -794,42 +874,48 @@ function runView(read: RunReadFull, waits: ReadonlyMap<string, AgentWait>): RunV
 					forced_at: iso(run.cancelForcedAt),
 				}
 			: null,
-		chains: read.chains.map((chain) => ({
-			id: chain.id,
-			chain_id: chain.chain_id,
-			name: chain.subflow_name ?? null,
-			parent_chain_instance_id: chain.parent_chain_instance_id,
-			async_node_id: chain.async_node_id,
-			depth: chain.depth,
-			status: chain.status,
-			params: chain.params,
-			started_at: chain.startedAt.toISOString(),
-			ended_at: iso(chain.endedAt),
-			nodes: chain.nodes.map((node) => {
-				const attempts = node.attempts.map((a) => attemptView(a, waits, budget));
-				const last = attempts.at(-1);
-				const lastDetail = node.attempts.at(-1);
-				// 节点层的输出是最后一次尝试输出的又一份：那次尝试的输出被省略时它也被省略（同样的大小）；内联着时，
-				// 这一份也要放进合计（放不下就只给大小）。
-				const output: IoPlaced =
-					last && lastDetail
-						? last.outputs_omitted_bytes !== null
-							? { value: null, omittedBytes: last.outputs_omitted_bytes }
-							: budget.place(last.outputs, lastDetail.outputsBytes)
-						: { value: null, omittedBytes: null };
-				return {
-					node_id: node.node_id,
-					display_name: node.display_name,
-					kind: node.kind,
-					status: node.status,
-					agent: node.agent,
-					outputs: output.value,
-					outputs_omitted_bytes: output.omittedBytes,
-					error: last?.error ?? null,
-					attempts,
-				};
-			}),
-		})),
+		chains: read.chains.map((chain) => {
+			// 链实例的参数先放（契约里写明的顺序：每条链先它自己的参数），再放这条链上的节点。
+			const params = budget.place(chain.params, chain.paramsBytes);
+			return {
+				id: chain.id,
+				chain_id: chain.chain_id,
+				name: chain.subflow_name ?? null,
+				parent_chain_instance_id: chain.parent_chain_instance_id,
+				async_node_id: chain.async_node_id,
+				depth: chain.depth,
+				status: chain.status,
+				// 契约只增不改：被省略时给空对象（判断只看 `params_omitted_bytes`）。
+				params: params.value ?? {},
+				params_omitted_bytes: params.omittedBytes,
+				started_at: chain.startedAt.toISOString(),
+				ended_at: iso(chain.endedAt),
+				nodes: chain.nodes.map((node) => {
+					const attempts = node.attempts.map((a) => attemptView(a, waits, budget));
+					const last = attempts.at(-1);
+					const lastDetail = node.attempts.at(-1);
+					// 节点层的输出是最后一次尝试输出的又一份：那次尝试的输出被省略时它也被省略（同样的大小）；内联着时，
+					// 这一份也要放进合计（放不下就只给大小）。
+					const output: IoPlaced =
+						last && lastDetail
+							? last.outputs_omitted_bytes !== null
+								? { value: null, omittedBytes: last.outputs_omitted_bytes }
+								: budget.place(last.outputs, lastDetail.outputsBytes)
+							: { value: null, omittedBytes: null };
+					return {
+						node_id: node.node_id,
+						display_name: node.display_name,
+						kind: node.kind,
+						status: node.status,
+						agent: node.agent,
+						outputs: output.value,
+						outputs_omitted_bytes: output.omittedBytes,
+						error: last?.error ?? null,
+						attempts,
+					};
+				}),
+			};
+		}),
 	};
 }
 

@@ -5,6 +5,8 @@
 // 直接写库种一个运行（60 个任务，每个任务的输入、输出各是 1000000 个字符），再读它。
 // 硬性断言：响应体不超过 2 MiB（内联上限 1 MiB 加上视图本身），事件流里第一条 `run` 事件也是；被省略的内容用 `GET /tasks/:id/io`
 // 取回来和种进去的一样。
+// 子流程实例的参数是同一个形状（#735）：再种一个运行，30 个子流程实例各有 1 MiB 的参数（写入时打码的运行，大参数不从数据库读出来），
+// 响应体同样不超过 2 MiB（内联的参数和输入输出用同一个合计），被省略的参数用 `GET /runs/:id/chains/:chain/params` 取回来和种进去的一样。
 // 读一次的耗时是软目标（p95，没达到照实写）；读的过程中同时发出的小请求的最长等待只记录、不比目标：它量到的是探测方法自己的延迟，
 // 和大读无关（没有并发的大读时同样的小请求也要等差不多久；审查用别的客户端直接请求只要 1 毫秒）。事件循环被占住多久的正经量法在
 // 控制面进程里量（#736）。控制面的内存增长也只记录。
@@ -21,6 +23,9 @@ import { sampleProcess, sleep } from "../stack.js";
 const TASKS = 60;
 /** 每个任务的输入、输出各多少个字符（接近每个值 1 MiB 的上限）。 */
 const VALUE_CHARS = 1_000_000;
+/** 子流程实例的个数和每个实例参数的字符数（#735）。 */
+const CHAINS = 30;
+const PARAM_CHARS = 1_000_000;
 const READS = 5;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -131,6 +136,72 @@ async function seedRun(databaseUrl: string, tasks: number, chars: number): Promi
 	return run;
 }
 
+/**
+ * 种一个已经结束的运行：主链什么都没有，`chains` 个子流程实例各有一次参数（`chars` 个字符），写入时打码（#505，现在的运行都是）。
+ * 要的是「运行里有这么多这么大的子流程实例参数」。
+ */
+async function seedSubflowRun(databaseUrl: string, chains: number, chars: number): Promise<string> {
+	const scenario = randomUUID();
+	const version = randomUUID();
+	const run = randomUUID();
+	const entry = randomUUID();
+	const at = "2026-01-01T00:00:00Z";
+	const document = {
+		default_agent: "agent-a",
+		nodes: [
+			{ id: "entry", kind: "entry", params: [] },
+			...Array.from({ length: chains }, (_, i) => ({
+				id: `sub${i + 1}`,
+				kind: "subflow_entry",
+				name: `子流程 ${i + 1}`,
+				params: [],
+			})),
+		],
+		edges: [],
+		packages: { stub: "1.0.0" },
+		annotations: [],
+	};
+	const client = new pg.Client({ connectionString: databaseUrl });
+	await client.connect();
+	try {
+		await client.query(
+			`insert into agents (name, project_id, info, status, registered_at, last_seen_at)
+			values ('agent-a', 'default', '{"agent_version":"0.5.0","os":"linux","arch":"x86_64","slots":2}', 'offline', $1, $1)
+			on conflict (project_id, name) do nothing`,
+			[at],
+		);
+		await client.query(
+			"insert into orchestrations (id, project_id, name, description, head_version, created_at) values ($1, 'default', '子流程实例参数大小', '', 1, $2)",
+			[scenario, at],
+		);
+		await client.query(
+			`insert into orchestration_versions (id, orchestration_id, number, document, author, created_at)
+			values ($1, $2, 1, $3, '性能测试', $4)`,
+			[version, scenario, JSON.stringify(document), at],
+		);
+		await client.query(
+			`insert into runs (id, orchestration_id, orchestration_version_id, project_id, triggered_by, params, status, started_at, ended_at, masked_on_write)
+			values ($1, $2, $3, 'default', '性能测试', '{}', 'success', $4, $4, true)`,
+			[run, scenario, version, at],
+		);
+		await client.query(
+			`insert into chain_instances (id, run_id, chain_id, depth, params, status, started_at, ended_at)
+			values ($1, $2, 'entry', 0, '{}', 'success', $3, $3)`,
+			[entry, run, at],
+		);
+		await client.query(
+			`insert into chain_instances (id, run_id, chain_id, depth, params, status, started_at, ended_at, parent_chain_instance_id, async_node_id)
+			select gen_random_uuid(), $1, 'sub' || g, 1, jsonb_build_object('text', repeat('p', $2::int)), 'success',
+				$3::timestamptz + (g || ' seconds')::interval, $3::timestamptz + (g || ' seconds')::interval, $4, 'entry'
+			from generate_series(1, $5::int) g`,
+			[run, chars, at, entry, chains],
+		);
+	} finally {
+		await client.end();
+	}
+	return run;
+}
+
 export default definePerfItem({
 	id: "run-view-size",
 	title: "运行视图的大小有上界（60 个任务各有 1 MiB 的输入输出）",
@@ -145,7 +216,10 @@ export default definePerfItem({
 		ctx.defer(() => server.stop());
 		const big = await seedRun(database.url, TASKS, VALUE_CHARS);
 		const small = await seedRun(database.url, 1, 100);
-		ctx.log(`种了一个运行：${TASKS} 个任务，输入、输出各 ${VALUE_CHARS} 个字符`);
+		const subflows = await seedSubflowRun(database.url, CHAINS, PARAM_CHARS);
+		ctx.log(
+			`种了一个运行：${TASKS} 个任务，输入、输出各 ${VALUE_CHARS} 个字符；另一个运行：${CHAINS} 个子流程实例，参数各 ${PARAM_CHARS} 个字符`,
+		);
 
 		// 预热。
 		const warmup = await server.fetch(`/runs/${big}`);
@@ -177,6 +251,33 @@ export default definePerfItem({
 			await prober;
 			bodyBytes = Math.max(bodyBytes, body.byteLength);
 			stalls.push(Math.max(...probes));
+		}
+
+		// 子流程实例的参数（#735）：读一次视图、量响应体，再取第一个和最后一个被省略的参数的全 text。
+		let subflowBodyBytes = 0;
+		let subflowMismatched = 0;
+		for (let i = 0; i < READS; i++) {
+			const response = await server.fetch(`/runs/${subflows}`);
+			if (!response.ok) throw new Error(`读运行视图：HTTP ${response.status}`);
+			subflowBodyBytes = Math.max(subflowBodyBytes, (await response.arrayBuffer()).byteLength);
+		}
+		const subflowView = (await (await server.fetch(`/runs/${subflows}`)).json()) as {
+			chains: Array<{ id: string; chain_id: string; params_omitted_bytes: number | null }>;
+		};
+		const subflowChains = subflowView.chains.filter((c) => c.chain_id !== "entry");
+		if (subflowChains.length !== CHAINS) {
+			throw new Error(`运行视图里有 ${subflowChains.length} 个子流程实例，种进去的是 ${CHAINS} 个`);
+		}
+		for (const chain of [subflowChains[0], subflowChains.at(-1)]) {
+			if (!chain) {
+				subflowMismatched++;
+				continue;
+			}
+			const full = (await (
+				await server.fetch(`/runs/${subflows}/chains/${chain.id}/params`)
+			).json()) as { params: { text?: string } };
+			if (full.params.text !== "p".repeat(PARAM_CHARS)) subflowMismatched++;
+			if (chain.params_omitted_bytes === null) subflowMismatched++;
 		}
 
 		// 事件流里的第一条 `run`：连上时推送一整份视图（前面有 `retry:`、`time` 等块，按空行分块，量 `event: run` 的那一块）。
@@ -252,6 +353,21 @@ export default definePerfItem({
 				check: hard(">=", 1),
 			},
 			{
+				id: "subflow_body_bytes",
+				label: `运行视图的响应体（${CHAINS} 个子流程实例各有 ${PARAM_CHARS} 个字符的参数）`,
+				value: subflowBodyBytes,
+				unit: "B",
+				check: hard("<=", MAX_BODY_BYTES),
+			},
+			{
+				id: "subflow_mismatch",
+				label:
+					"子流程实例的参数（第一个和最后一个被省略的）取回全文后和种进去的不一样的个数，以及没被省略的个数",
+				value: subflowMismatched,
+				unit: "个",
+				check: hard("<=", 0),
+			},
+			{
 				id: "read_p95_ms",
 				label: "读一次运行视图的耗时（p95）",
 				value: read?.p95 ?? 0,
@@ -272,6 +388,7 @@ export default definePerfItem({
 			measurements,
 			notes: [
 				`读 ${READS} 次，响应体最大 ${(bodyBytes / 1048576).toFixed(2)} MiB；改之前同样的运行是 172 MB、读一次 1.15 秒、事件循环一次被占住 338 毫秒（#633）。`,
+				`子流程实例的参数：${CHAINS} 个实例各有 ${PARAM_CHARS} 个字符时响应体最大 ${(subflowBodyBytes / 1048576).toFixed(2)} MiB；改之前同样形状的运行一次响应 30 MB（#735）。`,
 			],
 		};
 	},

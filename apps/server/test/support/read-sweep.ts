@@ -13,7 +13,24 @@ export interface SweepIds {
 	run: string;
 	task: string;
 	preset: string;
+	/** 链实例（`/runs/:id/chains/:chain/params`）；不给就从运行视图里取第一个链实例。 */
+	chain?: string;
 }
+
+/** 读不到链实例时用的 ID：格式对、读不到，走拒绝的那一路。 */
+const MISSING_CHAIN = "00000000-0000-4000-8000-00000000dead";
+
+/**
+ * 路径里有链实例的接口用哪个 ID：给了就用；没给就从运行视图里取第一个链实例（运行读不到时用 {@link MISSING_CHAIN}）。
+ * 取真的那个，这个出口才会真的读出内容交给 `check`，否则只查了个 404。
+ */
+const chainOf = async (cp: TestControlPlane, ids: SweepIds): Promise<string> => {
+	if (ids.chain) return ids.chain;
+	const res = await cp.fetch(`/runs/${ids.run}`);
+	if (res.status !== 200) return MISSING_CHAIN;
+	const view = (await res.json()) as { chains?: Array<{ id?: string }> };
+	return view.chains?.[0]?.id ?? MISSING_CHAIN;
+};
 
 /** 路径参数填什么：看路径的前缀和参数名；没见过的组合直接报错，新接口要在这里补上取值。 */
 const fillPath = (path: string, ids: SweepIds) =>
@@ -40,6 +57,8 @@ const fillPath = (path: string, ids: SweepIds) =>
 			// 简单索引里的包（PEP 503）；路径里的项目（`/projects/:project/…`）。
 			package: "stub",
 			project: "default",
+			// 链实例（`/runs/:id/chains/:chain/params`）：由 {@link chainOf} 取真的那个。
+			chain: ids.chain ?? MISSING_CHAIN,
 		};
 		const found = others[name];
 		if (found === undefined) {
@@ -69,9 +88,10 @@ export async function sweepReads(
 			def.effect === "read" && def.method === "GET" && !("kind" in def && def.kind === "stream"),
 	);
 	expect(reads.length).toBeGreaterThan(30);
+	const resolved = { ...ids, chain: await chainOf(cp, ids) };
 	let read = 0;
 	for (const def of reads) {
-		const path = fillPath(def.path, ids);
+		const path = fillPath(def.path, resolved);
 		const res = await cp.fetch(path, headers ? { headers } : undefined);
 		check(`GET ${path}`, await res.text(), res.status);
 		if (res.status === 200) read += 1;
