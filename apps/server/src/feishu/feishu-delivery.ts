@@ -74,10 +74,17 @@ export class FeishuDelivery {
 		},
 	) {}
 
-	/** 给每个有排队消息的机器人起一个投递循环（已经在投递的不重复起）；立即返回，不等投递。 */
-	wake(): void {
-		if (this.#closed) return;
-		this.#track(this.#start());
+	/**
+	 * 给每个有排队消息的机器人起一个投递循环（已经在投递的不重复起）。
+	 *
+	 * 返回的 Promise 在这一轮发现做完、循环都起好时完成：周期扫描等它，虚拟时钟推进到这一刻时查到的东西已经进了循环
+	 * （#419）。投递本身不在它里面：发请求是真实的网络往返（单次最多 10 秒），虚拟时钟推不动它，也不会替它挡着——
+	 * 周期扫描要是等某个机器人把这一轮发完，一个不响应的机器人就会挡住别的机器人的消息（ADR 0020）。
+	 * 要等投递有了结果，用 {@link idle}（关闭时）或者在测试里 `eventually`（#419）。
+	 */
+	wake(): Promise<void> {
+		if (this.#closed) return Promise.resolve();
+		return this.#track(this.#start());
 	}
 
 	/** 停止接受新的投递：投递循环发完手上这一条就结束。先于 {@link settle} 和 `FeishuClient.close()` 调用。 */
@@ -88,10 +95,14 @@ export class FeishuDelivery {
 	/**
 	 * 关闭时等还在路上的请求最多 `graceMs`（真实时间）：在这之内回来的结果照常记下。之后由 `FeishuClient.close()`
 	 * 中断剩下的，再 {@link idle}。
+	 *
+	 * 这里的宽限期不走注入的时钟：关闭路径在 `await settle(…)` 上等它到时，虚拟时钟只在测试推进时才走，
+	 * 关闭时没人推进就永远到不了（#419）。等的是已经发出去的请求在真实网络上来回，和业务时间无关。
 	 */
 	async settle(graceMs: number): Promise<void> {
 		let timer: NodeJS.Timeout | undefined;
 		const expired = new Promise<void>((resolve) => {
+			// biome-ignore lint/plugin/clock-seam: 关闭的宽限期是真实时间（#896）：关闭路径等它到时，虚拟时钟下没人推进就永远到不了
 			timer = setTimeout(resolve, graceMs);
 		});
 		try {
@@ -106,11 +117,13 @@ export class FeishuDelivery {
 		while (this.#running.size > 0) await Promise.allSettled([...this.#running]);
 	}
 
-	#track(work: Promise<void>): void {
+	/** 记进在跑的集合、等它结束，把它的结果交给 `onError`；返回这个被跟踪的 Promise（调用方要等它时用，见 {@link wake}）。 */
+	#track(work: Promise<void>): Promise<void> {
 		const tracked: Promise<void> = work
 			.catch(this.deps.onError)
 			.finally(() => this.#running.delete(tracked));
 		this.#running.add(tracked);
+		return tracked;
 	}
 
 	async #start(): Promise<void> {

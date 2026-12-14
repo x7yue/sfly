@@ -67,6 +67,7 @@ interface SourceQueue {
 }
 
 const defaultTimers: AuthSlotTimers = {
+	// biome-ignore lint/plugin/clock-seam: 这个对象就是给测试换掉计时器的接缝，默认值只能是真实的计时器
 	set: (callback, ms) => setTimeout(callback, ms).unref(),
 	clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
 };

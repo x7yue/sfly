@@ -408,6 +408,7 @@ export class ArtifactStore {
 					try {
 						for (;;) {
 							const timeout = new Promise<"idle">((resolve) => {
+								// biome-ignore lint/plugin/clock-seam: 等客户端上传数据的真实空闲超时，算的是网络传输的时间，不是控制面的业务时间
 								timer = setTimeout(() => resolve("idle"), idleMs);
 							});
 							const next = await Promise.race([iterator.next(), timeout]);

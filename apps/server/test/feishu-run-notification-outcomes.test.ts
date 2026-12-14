@@ -162,7 +162,7 @@ describe("运行通知入队的各种结果", () => {
 		const database = openDatabase(cp.database.url, () => {});
 		try {
 			const notifications = new EngineNotifications({
-				delivery: { wake: () => {} },
+				delivery: { wake: () => Promise.resolve() },
 				runUrl: () => undefined,
 				onError: (error, runId) => failed.push({ runId, code: codeOf(error) }),
 			});

@@ -192,6 +192,7 @@ export function openDatabase(
 			const outcome = await Promise.race([
 				endPool().then(() => "ended" as const),
 				new Promise<"timeout">((resolve) => {
+					// biome-ignore lint/plugin/clock-seam: 关闭连接池的真实等待超时，算的是数据库连接结束的时间
 					timer = setTimeout(() => resolve("timeout"), POOL_END_TIMEOUT_MS);
 				}),
 			]);

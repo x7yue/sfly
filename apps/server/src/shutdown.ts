@@ -42,6 +42,7 @@ export function installShutdown(options: {
 				clearTimeout(timer);
 				options.exit(code);
 			};
+			// biome-ignore lint/plugin/clock-seam: 关闭的保底计时器：到点强制退出进程，和业务时间、注入的时钟无关
 			const timer = setTimeout(() => {
 				options.logError(
 					`sfly: 关闭 ${Math.round(timeoutMs / 1000)} 秒还没有完成，不再等，以退出码 1 退出`,
