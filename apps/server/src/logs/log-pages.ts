@@ -22,6 +22,16 @@ export interface LogFilter {
 	sources?: ReadonlySet<LogLineView["source"]>;
 }
 
+/**
+ * 关键字搜索（#459）：不区分大小写的子串，**在打码之后的正文里找**，所以 secret 参数的原文搜不到
+ * （契约与取舍见 @sfly/schema 的 LogGrepQuery）。每个请求把关键字小写一次（{@link grepNeedle}），每行只比一次。
+ */
+export const grepNeedle = (grep: string): string => grep.toLowerCase();
+
+/** `text` 里有没有这个关键字；`needle` 是 {@link grepNeedle} 处理过的。 */
+export const grepMatches = (text: string, needle: string): boolean =>
+	text.toLowerCase().includes(needle);
+
 interface PageLimits {
 	limit: number;
 	filter: LogFilter;
@@ -34,6 +44,13 @@ interface PageLimits {
 	 * 不会因为忘了而把后来才成为 secret 的值原样读出去（#517）；确实不需要时传 `NO_LOG_MASK`。
 	 */
 	mask: LogMask;
+	/**
+	 * 只要正文里含这个关键字的行（{@link grepMatches}；见 @sfly/schema 的 LogGrepQuery），在打码之后判断。
+	 * 这一层只筛选、不带上下文：按运行合并的视图要在归并顺序上取上下文（run-log-pages.ts），单个任务的视图按文件顺序。
+	 */
+	grep?: string;
+	/** 每个匹配前后各几行上下文（只与 `grep` 一起用，默认 0）。 */
+	context?: number;
 }
 
 export type PageRequest =
@@ -84,6 +101,57 @@ export const SCAN_LIMIT = 8 * 1024 * 1024;
 const matches = (line: LogLineView, filter: LogFilter) =>
 	(!filter.levels || filter.levels.has(line.level)) &&
 	(!filter.sources || filter.sources.has(line.source));
+
+/**
+ * 一页里哪些行进结果（#459）：一行一行交给它，和读的方向无关——往回读时先读到的是显示上更晚的行，
+ * 所以里面的 pending 就是「这一行之后」的上下文，最后把结果反过来就是显示顺序。
+ *
+ * 没给关键字时照旧收下每一行，`full` 按行数算；给了关键字时 `limit` 数的是匹配的行，每个匹配带上前后各 `context` 行。
+ * 上下文重叠时（相邻的匹配、一行的前后都是匹配）按字节偏移去重。
+ */
+function grepper(
+	needle: string | undefined,
+	context: number,
+	lines: PagedLine[],
+): { add: (line: PagedLine) => void; full: (limit: number) => boolean } {
+	if (needle === undefined) {
+		return {
+			add: (line) => void lines.push(line),
+			full: (limit) => lines.length >= limit,
+		};
+	}
+	const seen = new Set<number>();
+	/** 读到的、还没确定是不是某个匹配的前置上下文的行；最多留 context 行。 */
+	const pending: PagedLine[] = [];
+	/** 还要跟着最新的匹配收下的上下文行数（读的方向上的「后面」）。 */
+	let afterLeft = 0;
+	let matched = 0;
+	const push = (line: PagedLine) => {
+		if (seen.has(line.offset)) return;
+		seen.add(line.offset);
+		lines.push(line);
+	};
+	return {
+		add: (line) => {
+			if (!grepMatches(line.text, needle)) {
+				if (afterLeft > 0) {
+					push(line);
+					afterLeft--;
+				} else if (context > 0) {
+					pending.push(line);
+					if (pending.length > context) pending.shift();
+				}
+				return;
+			}
+			for (const before of pending) push(before);
+			pending.length = 0;
+			push(line);
+			matched++;
+			afterLeft = context;
+		},
+		full: (limit) => matched >= limit && afterLeft === 0,
+	};
+}
 
 /** 打开的日志文件，和读它要用的量：完整行的总字节数、扫描上限、每次读取的字节数。 */
 interface Reader {
@@ -247,10 +315,13 @@ async function forward(
 	}
 	const start = pos;
 	const lines: PagedLine[] = [];
+	const needle = request.grep === undefined ? undefined : grepNeedle(request.grep);
+	const select = grepper(needle, request.context ?? 0, lines);
 	let pending: Buffer = Buffer.alloc(0);
 	let pendingAt = pos;
-	// 扫描量按已经切分出的完整行算，一行比上限还长时也读完它，保证每次都有进展。
-	const full = () => lines.length >= request.limit || pendingAt - start >= scanLimit;
+	// 扫描量按已经切分出的完整行算，一行比上限还长时也读完它，保证每次都有进展。给了关键字时 limit 数的是匹配的行，
+	// 最后一个匹配之后的上下文行也要读完。
+	const full = () => select.full(request.limit) || pendingAt - start >= scanLimit;
 	while (pos < size && !full()) {
 		const bytes = await read(handle, pos, Math.min(chunk, size - pos));
 		pos += bytes.length;
@@ -259,9 +330,9 @@ async function forward(
 			const nl = pending.indexOf(0x0a);
 			if (nl < 0) break;
 			const line = parse(pending.subarray(0, nl));
-			if (matches(line, request.filter)) {
-				lines.push({ offset: pendingAt, ...request.mask.line(line) });
-			}
+			// 关键字在打码之后的正文上判断：secret 的原文搜不到。
+			if (matches(line, request.filter))
+				select.add({ offset: pendingAt, ...request.mask.line(line) });
 			pendingAt += nl + 1;
 			pending = pending.subarray(nl + 1);
 			if (full()) break;
@@ -280,11 +351,14 @@ async function backward(
 		end = await lineStart(handle, end, chunk);
 	}
 	const found: PagedLine[] = [];
+	const needle = request.grep === undefined ? undefined : grepNeedle(request.grep);
+	// 往回读时先读到的是显示上更晚的行：选择器里的 pending 就成了「这一行之后」的上下文，结果反过来就是显示顺序。
+	const select = grepper(needle, request.context ?? 0, found);
 	let pos = end;
 	// pending 是 [pendingAt, pos 之后已读部分) 中还没切分的字节：它的开头可能是半行。
 	let pending: Buffer = Buffer.alloc(0);
 	let start = end;
-	const full = () => found.length >= request.limit || end - start >= scanLimit;
+	const full = () => select.full(request.limit) || end - start >= scanLimit;
 	while (start > 0 && !full()) {
 		const from = Math.max(0, pos - chunk);
 		const bytes = await read(handle, from, pos - from);
@@ -298,9 +372,8 @@ async function backward(
 			const lineFrom = nl + 1;
 			const line = parse(pending.subarray(lineFrom, lineEnd - 1));
 			start = pos + lineFrom;
-			if (matches(line, request.filter)) {
-				found.push({ offset: start, ...request.mask.line(line) });
-			}
+			// 同 forward：关键字在打码之后的正文上判断。
+			if (matches(line, request.filter)) select.add({ offset: start, ...request.mask.line(line) });
 			lineEnd = lineFrom;
 			if (lineEnd === 0 || full()) break;
 		}

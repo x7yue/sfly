@@ -105,14 +105,17 @@ export function registerLogRoutes(
 		}
 		const { limit, nodes: scope } = query;
 		const filter = levelFilter(query);
+		// 关键字搜索（#459）：服务端在打码之后的正文上匹配，limit 数的是匹配的行。
+		const grep =
+			query.grep === undefined ? undefined : { text: query.grep, context: query.context ?? 0 };
 		// 保留期清理开始之后按已过期回答，不再进入核对。
 		const cleared = isUuid(params.id) && (await deps.isPurged(params.id));
 		const page = isUuid(params.id)
 			? await deps.runLogs.page(
 					params.id,
 					after
-						? { direction: "forward", after, limit, filter, scope }
-						: { direction: "backward", before, limit, filter, scope },
+						? { direction: "forward", after, limit, filter, scope, grep }
+						: { direction: "backward", before, limit, filter, scope, grep },
 				)
 			: undefined;
 		if (!page) return sendError(reply, 404, "not_found", "run not found");
@@ -228,7 +231,7 @@ export function registerLogRoutes(
 		if (!info) return sendError(reply, 404, "not_found", "task not found");
 		const setOf = <T>(values: T[] | undefined) => (values ? new Set(values) : undefined);
 		const filter: LogFilter = { levels: setOf(query.level), sources: setOf(query.source) };
-		const { after, before, limit, at } = query;
+		const { after, before, limit, at, grep, context } = query;
 		// 保留期清理开始之后，日志显示已过期：不读文件，不带行和定位。
 		if (await deps.isPurged(info.runId)) return expiredTaskPage(params.id, info);
 		// 读取时按这次运行此刻的 secret 值再打一遍码（早于子流程创建写下的行，log-mask.ts）。
@@ -242,8 +245,8 @@ export function registerLogRoutes(
 			(await readLogPage(
 				info.file,
 				after !== undefined
-					? { direction: "forward", after, limit, filter, mask }
-					: { direction: "backward", before, limit, filter, mask },
+					? { direction: "forward", after, limit, filter, mask, grep, context }
+					: { direction: "backward", before, limit, filter, mask, grep, context },
 			));
 		// 读取期间清理开始了：同样只回过期。
 		if (await deps.isPurged(info.runId)) return expiredTaskPage(params.id, info);
