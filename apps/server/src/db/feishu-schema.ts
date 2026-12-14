@@ -22,6 +22,8 @@ import { runs, tasks } from "./run-schema.js";
  * 飞书机器人（ADR 0020）：按名称唯一，创建后不能改名。Webhook 地址相当于一个凭据，加密存放在 `webhook_sealed`（#503，和项目密钥
  * 同一把钥匙，src/feishu/webhook-vault.ts）；`webhook_url` 是升级前存的明文，启动时搬成密文后置空，两列恰好有一列有值。
  * 接口不返回完整地址，界面和日志里只有打码的形式（src/feishu/webhook-url.ts）。
+ * `signature_sealed` 是机器人开启「签名校验」时登记的签名密钥（#478，同样加密存放，附加数据带着 `:signature`）：可空，
+ * 为空就是这个机器人没开签名校验；接口只返回有没有设置过，不返回密钥本身。
  * `last_delivery_*` 是最近一次投递（每发一次请求记一次，重试也算，丢弃不算）的控制面时间、是否送达和失败的原因（中文），
  * 管理页显示它；记在机器人上，不随投递记录的保留期清理。
  */
@@ -36,6 +38,8 @@ export const feishuBots = pgTable(
 			.references(() => projects.id),
 		webhookUrl: text("webhook_url"),
 		webhookSealed: bytea("webhook_sealed"),
+		/** 签名校验的密钥（#478），加密存放；为空时这个机器人没有开签名校验。 */
+		signatureSealed: bytea("signature_sealed"),
 		createdAt: timestamptz("created_at").notNull(),
 		lastDeliveryAt: timestamptz("last_delivery_at"),
 		lastDeliveryOk: boolean("last_delivery_ok"),

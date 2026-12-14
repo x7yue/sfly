@@ -3,12 +3,15 @@ import { type FeishuBotView, feishuBotsApi } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FEISHU_REQUEST_TIMEOUT_MS } from "../src/feishu/feishu-client.js";
 import { failureFromError } from "../src/feishu/feishu-failure.js";
+import { feishuSignature } from "../src/feishu/signature.js";
 import { ApiClient } from "./support/api-client.js";
 import { actAs } from "./support/credentials.js";
 import { type FakeFeishu, startFakeFeishu } from "./support/fake-feishu.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const SECRET = "tok-4f9a8c71-e2b0-43d6-9a55-0a1b2c3d4e5f";
+/** 签名密钥（#478）：只在写入时出现，任何响应里都不能有它。 */
+const SIGNATURE_SECRET = "sfly-signature-2f7c9a41";
 
 describe("飞书机器人的登记和测试消息", () => {
 	let cp: TestControlPlane;
@@ -152,7 +155,7 @@ describe("飞书机器人的登记和测试消息", () => {
 			const before = await api.createFeishuBot("压测群", feishu.webhookUrl("old"));
 			const res = await patch("压测群", { webhook_url: feishu.webhookUrl("new") });
 			expect(res.status).toBe(200);
-			const after = feishuBotsApi.replaceWebhook.response.parse(await res.json());
+			const after = feishuBotsApi.update.response.parse(await res.json());
 			expect(after.name).toBe("压测群");
 			expect(after.created_at).toBe(before.created_at);
 			expect(after.webhook_url).not.toBe(before.webhook_url);
@@ -318,7 +321,7 @@ describe("飞书机器人的登记和测试消息", () => {
 				return result;
 			};
 
-			it("19021：开启了签名校验，sfly 不支持", async () => {
+			it("19021：没有登记签名密钥，而群里的机器人开启了签名校验——提示去登记", async () => {
 				const result = await failure({
 					code: 19021,
 					msg: "sign match fail or timestamp is not within one hour from current time",
@@ -326,9 +329,25 @@ describe("飞书机器人的登记和测试消息", () => {
 				expect(result.feishu_code).toBe(19021);
 				expect(result.http_status).toBe(200);
 				expect(result.message).toContain("签名校验");
-				expect(result.message).toContain("sfly 不支持");
-				expect(result.next_step).toContain("关键词");
+				expect(result.next_step).toContain("签名密钥");
+				expect(result.next_step).toContain("机器人管理页");
 				expect(result.next_step).toContain("IP 白名单");
+			});
+
+			it("19021：登记了密钥还失败——提示密钥不对，或者控制面的时间和标准时间差得太多", async () => {
+				await api.createFeishuBot("签名群", feishu.webhookUrl("signed"), SIGNATURE_SECRET);
+				feishu.reply({
+					code: 19021,
+					msg: "sign match fail or timestamp is not within one hour from current time",
+				});
+				const result = await testResult("签名群");
+				expect(result.ok).toBe(false);
+				expect(result.feishu_code).toBe(19021);
+				expect(result.message).toContain("签名不对");
+				expect(result.message).toContain("一小时");
+				expect(result.next_step).toContain("重新设置一次签名密钥");
+				expect(result.next_step).toContain("时钟");
+				expect(JSON.stringify(result)).not.toContain(SIGNATURE_SECRET);
 			});
 
 			it("19022：控制面的出口 IP 不在白名单里", async () => {
@@ -431,6 +450,78 @@ describe("飞书机器人的登记和测试消息", () => {
 			expect(result.message).toContain("超时");
 			expect(result.next_step).toContain("防火墙");
 			expect(feishu.requests).toHaveLength(1);
+		});
+	});
+
+	describe("签名密钥只写不返回（#478）", () => {
+		/** 假飞书收到的最后一个请求是不是用这个密钥签的（按请求体里的时间戳重算，和飞书校验的方式一样）。 */
+		const signedWith = (secret: string) => {
+			const sent = feishu.requests.at(-1);
+			const json = sent?.json as { timestamp: string; sign: string };
+			return json.sign === feishuSignature(secret, new Date(Number(json.timestamp) * 1000)).sign;
+		};
+
+		it("新增时带上密钥：视图只说「已设置」，返回里没有密钥原值", async () => {
+			const res = await api.post("/projects/default/feishu-bots", {
+				name: "签名群",
+				webhook_url: feishu.webhookUrl("signed"),
+				signature_secret: SIGNATURE_SECRET,
+			});
+			expect(res.status).toBe(201);
+			const created = (await res.json()) as FeishuBotView;
+			expect(created.signature).toBe(true);
+			expect(JSON.stringify(created)).not.toContain(SIGNATURE_SECRET);
+			const bots = await list();
+			expect(bots[0]?.signature).toBe(true);
+			expect(JSON.stringify(bots)).not.toContain(SIGNATURE_SECRET);
+		});
+
+		it("不带密钥登记：视图是「未设置」", async () => {
+			const created = await api.createFeishuBot("普通群", feishu.webhookUrl());
+			expect(created.signature).toBe(false);
+		});
+
+		it("只改 Webhook 地址时密钥沿用原值：测试消息还是用原来的密钥签的", async () => {
+			await api.createFeishuBot("签名群", feishu.webhookUrl("old"), SIGNATURE_SECRET);
+			const res = await patch("签名群", { webhook_url: feishu.webhookUrl("new") });
+			expect(res.status).toBe(200);
+			expect(feishuBotsApi.update.response.parse(await res.json()).signature).toBe(true);
+			expect((await testResult("签名群")).ok).toBe(true);
+			expect(feishu.requests.at(-1)?.path).toBe("/open-apis/bot/v2/hook/new");
+			expect(signedWith(SIGNATURE_SECRET)).toBe(true);
+		});
+
+		it("只改密钥：之后的测试消息用新密钥签；返回里没有新密钥", async () => {
+			await api.createFeishuBot("签名群", feishu.webhookUrl(), SIGNATURE_SECRET);
+			const next = "another-signature-secret";
+			const res = await patch("签名群", { signature_secret: next });
+			expect(res.status).toBe(200);
+			expect(await res.text()).not.toContain(next);
+			expect((await testResult("签名群")).ok).toBe(true);
+			expect(signedWith(next)).toBe(true);
+			expect(signedWith(SIGNATURE_SECRET)).toBe(false);
+		});
+
+		it("密钥不合法时 400，信息是中文", async () => {
+			await api.createFeishuBot("签名群", feishu.webhookUrl());
+			const bad = async (secret: string) => {
+				const res = await patch("签名群", { signature_secret: secret });
+				expect(res.status, secret).toBe(400);
+				const { error } = (await res.json()) as { error: { code: string; message: string } };
+				expect(error.code).toBe("invalid_request");
+				return error.message;
+			};
+			expect(await bad("   ")).toContain("签名密钥不能为空");
+			expect(await bad("a b")).toContain("空白");
+			expect(await bad("x".repeat(257))).toContain("256");
+		});
+
+		it("替换什么也不填时 400，说明要改哪一项", async () => {
+			await api.createFeishuBot("签名群", feishu.webhookUrl());
+			const res = await patch("签名群", {});
+			expect(res.status).toBe(400);
+			const { error } = (await res.json()) as { error: { code: string; message: string } };
+			expect(error.message).toContain("Webhook 地址或签名密钥");
 		});
 	});
 });

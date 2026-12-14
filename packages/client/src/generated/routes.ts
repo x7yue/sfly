@@ -16,6 +16,7 @@ import type {
 	EditOperations,
 	FeishuBotScenario,
 	FeishuBotView,
+	FeishuSignatureSecret,
 	FeishuTestResult,
 	FeishuWebhookUrl,
 	FocusEditView,
@@ -272,6 +273,11 @@ export interface Api {
 					name: NewFeishuBotName;
 					/** 飞书自定义机器人的 Webhook 地址（相当于一个凭据，响应里是打码的）。 */
 					webhook_url: FeishuWebhookUrl;
+					/**
+					 * 机器人开了「签名校验」时登记的签名密钥（相当于一个凭据，响应里只返回有没有设置过）。
+					 * 不填就是不开启：发请求时不带时间戳和签名。
+					 */
+					signature_secret?: FeishuSignatureSecret;
 				};
 			},
 			FeishuBotView
@@ -279,10 +285,10 @@ export interface Api {
 		/**
 		 * `PATCH /projects/:project/feishu-bots/:name`
 		 *
-		 * 替换 Webhook 地址。名称创建后不能修改：请求里带 `name` 返回 400 `name_immutable`。
-		 * 机器人不存在 404 `not_found`。
+		 * 修改机器人的凭据：替换 Webhook 地址、换成新的签名密钥，至少给一项；没给的沿用原值（只改签名密钥时不用重填看不到的地址）。
+		 * 名称创建后不能修改：请求里带 `name` 返回 400 `name_immutable`。机器人不存在 404 `not_found`。
 		 */
-		replaceWebhook: Endpoint<
+		update: Endpoint<
 			{
 				params: {
 					project: string;
@@ -290,8 +296,10 @@ export interface Api {
 					name: string;
 				};
 				body: {
-					/** 新的 Webhook 地址（相当于一个凭据，响应里是打码的）。 */
-					webhook_url: FeishuWebhookUrl;
+					/** 新的 Webhook 地址（相当于一个凭据，响应里是打码的）；不填沿用原值。 */
+					webhook_url?: FeishuWebhookUrl;
+					/** 新的签名密钥（相当于一个凭据，响应里只返回有没有设置过）；不填沿用原值。 */
+					signature_secret?: FeishuSignatureSecret;
 				};
 			},
 			FeishuBotView
@@ -1389,7 +1397,7 @@ export const routes = {
 	feishuBots: {
 		list: { method: "GET", path: "/projects/:project/feishu-bots", kind: "endpoint" },
 		create: { method: "POST", path: "/projects/:project/feishu-bots", kind: "endpoint" },
-		replaceWebhook: { method: "PATCH", path: "/projects/:project/feishu-bots/:name", kind: "endpoint" },
+		update: { method: "PATCH", path: "/projects/:project/feishu-bots/:name", kind: "endpoint" },
 		references: { method: "GET", path: "/projects/:project/feishu-bots/:name/references", kind: "endpoint" },
 		remove: { method: "DELETE", path: "/projects/:project/feishu-bots/:name", kind: "endpoint" },
 		test: { method: "POST", path: "/projects/:project/feishu-bots/:name/test", kind: "endpoint" },

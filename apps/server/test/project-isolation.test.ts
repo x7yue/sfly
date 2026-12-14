@@ -98,7 +98,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 			null,
 		);
 		const bot = `bot-${tag}`;
-		await bots.create(project, bot, `https://open.feishu.cn/hook/${tag}`);
+		await bots.create(project, bot, `https://open.feishu.cn/hook/${tag}`, null);
 		return { scenario: scenario.id, run, agent, pkg, bot };
 	}
 
@@ -273,7 +273,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		expect((await bots.get(DEFAULT_PROJECT, a.bot))?.name).toBe("bot-a");
 		expect(await bots.get(DEFAULT_PROJECT, b.bot)).toBeUndefined();
 		expect(
-			await bots.replaceWebhookUrl(DEFAULT_PROJECT, b.bot, "https://open.feishu.cn/hook/x"),
+			await bots.update(DEFAULT_PROJECT, b.bot, { webhookUrl: "https://open.feishu.cn/hook/x" }),
 		).toBeUndefined();
 		expect(await bots.remove(DEFAULT_PROJECT, b.bot)).toBe(false);
 		// 项目乙的机器人没有被改、没有被删。
@@ -305,10 +305,12 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 	});
 
 	it("节点包和飞书机器人的名字都是项目内唯一（#502）：另一个项目里可以登记同名的机器人、发布同名同版本的包；同一个项目里重名被拒绝", async () => {
-		expect(await bots.create(OTHER, "bot-a", "https://open.feishu.cn/hook/dup")).toMatchObject({
+		expect(
+			await bots.create(OTHER, "bot-a", "https://open.feishu.cn/hook/dup", null),
+		).toMatchObject({
 			kind: "created",
 		});
-		expect(await bots.create(OTHER, "bot-a", "https://open.feishu.cn/hook/dup2")).toEqual({
+		expect(await bots.create(OTHER, "bot-a", "https://open.feishu.cn/hook/dup2", null)).toEqual({
 			kind: "name_taken",
 		});
 		expect((await bots.get(DEFAULT_PROJECT, "bot-a"))?.webhookUrl).not.toBe(
@@ -693,7 +695,7 @@ function omittedProjectDoesNotCompile(deps: {
 	// @ts-expect-error 漏传项目
 	void deps.hub.attach("agent-a", {} as never, {} as never);
 	// @ts-expect-error 漏传项目
-	void deps.bots.replaceWebhookUrl("bot", "https://example.com");
+	void deps.bots.update("bot", { webhookUrl: "https://example.com" });
 	// @ts-expect-error 漏传项目
 	void deps.engine.updateNow("agent-a");
 	// @ts-expect-error 漏传项目

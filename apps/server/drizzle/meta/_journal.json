@@ -414,6 +414,13 @@
       "when": 1796784256074,
       "tag": "0058_task_run_id",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797271624347,
+      "tag": "0059_feishu_signature_sealed",
+      "breakpoints": true
     }
   ]
 }

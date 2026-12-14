@@ -13,7 +13,12 @@ import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/stat
 import { Page, PageHeader, Panel } from "#/components/page";
 import { StatusPill } from "#/components/status";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
-import { DeleteBotDialog, RegisterBotDialog, ReplaceWebhookDialog } from "#/feishu-bots/dialogs";
+import {
+	DeleteBotDialog,
+	RegisterBotDialog,
+	ReplaceWebhookDialog,
+	SignatureDialog,
+} from "#/feishu-bots/dialogs";
 import { testResultCodes } from "#/feishu-bots/test-result";
 import { apiQuery, callApi } from "#/lib/api";
 import { DELIVERY, FEISHU_BOT_SETUP, PAGE } from "#/lib/copy";
@@ -39,7 +44,7 @@ const botRowPrimary = (name: string) =>
 	document.querySelector<HTMLElement>(`[data-bot="${CSS.escape(name)}"] [data-list-primary]`);
 
 /**
- * 飞书机器人管理页（ADR 0020）：登记、替换 Webhook 地址、删除、发送测试消息；
+ * 飞书机器人管理页（ADR 0020、ADR 0037）：登记、替换 Webhook 地址、设置签名密钥、删除、发送测试消息；
  * 每个机器人显示最近一次投递的时间和结果，以及积压（还在排队的消息）的条数，定时重新查询。
  * 这四个操作都要项目的「管理」范围（#1074）：没有的人只看列表，不显示操作和测试结果一列。
  */
@@ -70,14 +75,14 @@ function FeishuBotsPage() {
 			<Panel>
 				<QueryView
 					query={bots}
-					loading={<TableSkeleton columns={7} />}
+					loading={<TableSkeleton columns={8} />}
 					errorTitle="无法加载飞书机器人"
 					isEmpty={(d) => d.bots.length === 0}
 					empty={
 						<EmptyState
 							icon={<BotIcon />}
 							title="还没有登记飞书机器人"
-							description={`${FEISHU_BOT_SETUP.add}通知由控制面直接发给飞书，Agent 不需要访问外网。${FEISHU_BOT_SETUP.noSignature}`}
+							description={`${FEISHU_BOT_SETUP.add}通知由控制面直接发给飞书，Agent 不需要访问外网。${FEISHU_BOT_SETUP.signature}`}
 						>
 							{manage && (
 								<Button variant="primary" onClick={() => setRegistering(true)}>
@@ -106,6 +111,7 @@ function BotTable({ bots, manage }: { bots: FeishuBotView[]; manage: boolean }) 
 				<TableRow>
 					<TableHead width="fit">名称</TableHead>
 					<TableHead width="fit">Webhook 地址</TableHead>
+					<TableHead width="fit">签名</TableHead>
 					<TableHead>最近投递</TableHead>
 					<TableHead width="fit">积压</TableHead>
 					<TableHead width="fit">登记时间</TableHead>
@@ -129,6 +135,7 @@ function BotTable({ bots, manage }: { bots: FeishuBotView[]; manage: boolean }) 
 function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 	const project = useProject();
 	const [replacing, setReplacing] = useState(false);
+	const [signing, setSigning] = useState(false);
 	const [deleting, setDeleting] = useState(false);
 	// 测试结果只在这个页面里显示：不经过发送队列，也不保存。
 	const test = useMutation({
@@ -142,6 +149,9 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 			</TableCell>
 			<TableCell width="fit" className="font-mono text-xs text-fg-2">
 				{bot.webhook_url}
+			</TableCell>
+			<TableCell width="fit" className="text-xs">
+				<SignatureState configured={bot.signature} />
 			</TableCell>
 			<TableCell className="text-xs">
 				<LastDelivery delivery={bot.last_delivery} />
@@ -178,6 +188,9 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 							<Button size="sm" variant="ghost" onClick={() => setReplacing(true)}>
 								替换地址
 							</Button>
+							<Button size="sm" variant="ghost" onClick={() => setSigning(true)}>
+								{bot.signature ? "替换签名" : "设置签名"}
+							</Button>
 							<Button size="sm" variant="ghost" onClick={() => setDeleting(true)}>
 								删除
 							</Button>
@@ -186,6 +199,12 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 							bot={bot}
 							open={replacing}
 							onOpenChange={setReplacing}
+							onReplaced={() => test.reset()}
+						/>
+						<SignatureDialog
+							bot={bot}
+							open={signing}
+							onOpenChange={setSigning}
 							onReplaced={() => test.reset()}
 						/>
 						<DeleteBotDialog bot={bot} open={deleting} onOpenChange={setDeleting} />
@@ -216,6 +235,18 @@ function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
 				</div>
 			)}
 		</div>
+	);
+}
+
+/**
+ * 有没有登记签名密钥（#478）：接口只给这个，不给密钥本身。登记了的机器人每次发消息都带时间戳和签名，
+ * 飞书群里开了「签名校验」时它才收得到。
+ */
+function SignatureState({ configured }: { configured: boolean }) {
+	return configured ? (
+		<span className="text-fg-2">已设置</span>
+	) : (
+		<span className="text-fg-3">未设置</span>
 	);
 }
 

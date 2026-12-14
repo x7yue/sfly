@@ -221,7 +221,7 @@ describe("API 客户端的写操作", () => {
 				).toEqual(["看板群"]);
 
 				const params = { project: "default", name: "看板群" };
-				const replaced = await client.feishuBots.replaceWebhook({
+				const replaced = await client.feishuBots.update({
 					params,
 					body: { webhook_url: feishu.webhookUrl("b") },
 				});

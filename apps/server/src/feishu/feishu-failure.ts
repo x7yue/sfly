@@ -29,12 +29,13 @@ interface KnownCode {
 	retryable?: true;
 }
 
-/** 飞书自定义机器人的错误码（见 {@link DOCS}）。 */
+/** 这次请求有没有带签名（机器人登记了签名密钥）：19021 的下一步按它分开写（#478）。 */
+export interface FailureContext {
+	signed: boolean;
+}
+
+/** 飞书自定义机器人的错误码（见 {@link DOCS}）；19021 要看 {@link FailureContext}，在 {@link fromCode} 里分开写。 */
 const KNOWN_CODES: Record<number, KnownCode> = {
-	19021: {
-		reason: "飞书群里的机器人开启了签名校验，sfly 不支持签名校验",
-		nextStep: "在飞书群的机器人设置里关闭「签名校验」，改用「自定义关键词」或「IP 白名单」。",
-	},
 	19022: {
 		reason: "控制面的出口 IP 不在飞书群里这个机器人的 IP 白名单里",
 		nextStep:
@@ -57,8 +58,40 @@ const KNOWN_CODES: Record<number, KnownCode> = {
 	},
 };
 
+/**
+ * 19021：飞书不认这次请求的签名。两种情况分开说（#478）：没登记密钥时是「去登记」；登记了还失败，是密钥不对或者控制面的
+ * 时间和标准时间差得太多（飞书只接受一小时以内的偏差）。
+ */
+function signatureFailure(httpStatus: number, signed: boolean): FeishuFailure {
+	return signed
+		? {
+				kind: "feishu_code",
+				code: 19021,
+				httpStatus,
+				reason: "飞书不认这次请求的签名：签名不对，或者控制面的时间和标准时间相差超过一小时",
+				nextStep:
+					"先在机器人管理页重新设置一次签名密钥，核对它是飞书群里这个机器人开启「签名校验」时的那一串；密钥没错时检查控制面的时钟（NTP 同步）。",
+				retryable: false,
+			}
+		: {
+				kind: "feishu_code",
+				code: 19021,
+				httpStatus,
+				reason: "飞书群里的机器人开启了「签名校验」，控制面发请求时没有带签名",
+				nextStep:
+					"在机器人管理页给这个机器人设置签名密钥（飞书群里机器人的「签名校验」下面那一串），或者关掉签名校验改用「自定义关键词」或「IP 白名单」。",
+				retryable: false,
+			};
+}
+
 /** 飞书返回了错误码（HTTP 状态码不一定是 200：9499 对应 400）。 */
-function fromCode(code: number, msg: string, httpStatus: number): FeishuFailure {
+function fromCode(
+	code: number,
+	msg: string,
+	httpStatus: number,
+	context: FailureContext,
+): FeishuFailure {
+	if (code === 19021) return signatureFailure(httpStatus, context.signed);
 	const known = KNOWN_CODES[code];
 	if (known) {
 		return {
@@ -101,9 +134,10 @@ function parseFeishuBody(text: string): { code: number; msg: string } | undefine
 export function failureFromResponse(
 	httpStatus: number,
 	bodyText: string,
+	context: FailureContext,
 ): FeishuFailure | undefined {
 	const body = parseFeishuBody(bodyText);
-	if (body && body.code !== 0) return fromCode(body.code, body.msg, httpStatus);
+	if (body && body.code !== 0) return fromCode(body.code, body.msg, httpStatus, context);
 	const success = httpStatus >= 200 && httpStatus < 300;
 	if (success && body) return undefined;
 	if (success) {

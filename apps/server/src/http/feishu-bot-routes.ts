@@ -1,6 +1,7 @@
 import { feishuBotsApi } from "@sfly/schema";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { noteAdminDone } from "../auth/access-result.js";
+import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { scenariosReferencingBot } from "../feishu/bot-references.js";
 import {
@@ -10,6 +11,7 @@ import {
 	toTestResult,
 } from "../feishu/feishu-bots.js";
 import type { FeishuClient } from "../feishu/feishu-client.js";
+import { signedBody } from "../feishu/signature.js";
 import { pathProject } from "../projects/project-id.js";
 import { contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
@@ -18,14 +20,14 @@ const notFound = (reply: FastifyReply, name: string) =>
 	sendError(reply, 404, "not_found", `飞书机器人「${name}」不存在`);
 
 /**
- * 飞书机器人 API（契约见 @sfly/schema 的 feishuBotsApi，ADR 0020）：登记、列表、替换 Webhook 地址、
+ * 飞书机器人 API（契约见 @sfly/schema 的 feishuBotsApi，ADR 0020）：登记、列表、修改 Webhook 地址或签名密钥、
  * 删除之前列出引用它的场景、删除（它还没投递的消息被丢弃），以及直接同步发一条测试消息。
- * 接口返回的 Webhook 地址一律是打码后的；每个机器人带着最近一次投递和积压的条数。
+ * 接口返回的 Webhook 地址一律是打码后的，签名密钥只返回有没有设置过；每个机器人带着最近一次投递和积压的条数。
  * 项目从路径里取（`/projects/:project/feishu-bots`，#488）；引用列表只列这个项目里的场景。
  */
 export function registerFeishuBotRoutes(
 	app: FastifyInstance,
-	{ bots, client, db }: { bots: FeishuBots; client: FeishuClient; db: Db },
+	{ bots, client, db, clock }: { bots: FeishuBots; client: FeishuClient; db: Db; clock: Clock },
 ): void {
 	contractRoute(app, feishuBotsApi.list, async ({ params }) => {
 		const [list, backlogs] = await Promise.all([
@@ -36,7 +38,12 @@ export function registerFeishuBotRoutes(
 	});
 
 	contractRoute(app, feishuBotsApi.create, async ({ params, body }, reply, raw) => {
-		const result = await bots.create(pathProject(params), body.name, body.webhook_url);
+		const result = await bots.create(
+			pathProject(params),
+			body.name,
+			body.webhook_url,
+			body.signature_secret ?? null,
+		);
 		if (result.kind === "name_taken") {
 			return sendError(
 				reply,
@@ -52,13 +59,18 @@ export function registerFeishuBotRoutes(
 			.send(toFeishuBotView(bot, await bots.backlog(pathProject(params), bot.name)));
 	});
 
-	contractRoute(app, feishuBotsApi.replaceWebhook, async ({ params, body }, reply, raw) => {
-		const bot = await bots.replaceWebhookUrl(pathProject(params), params.name, body.webhook_url);
+	contractRoute(app, feishuBotsApi.update, async ({ params, body }, reply, raw) => {
+		const bot = await bots.update(pathProject(params), params.name, {
+			webhookUrl: body.webhook_url,
+			signatureSecret: body.signature_secret,
+		});
 		if (!bot) return notFound(reply, params.name);
-		await noteAdminDone(raw.access, () => ({
-			kind: "feishu_bot_webhook_replaced",
-			name: params.name,
-		}));
+		if (body.webhook_url !== undefined) {
+			await noteAdminDone(raw.access, () => ({
+				kind: "feishu_bot_webhook_replaced",
+				name: params.name,
+			}));
+		}
 		return toFeishuBotView(bot, await bots.backlog(pathProject(params), params.name));
 	});
 
@@ -76,7 +88,15 @@ export function registerFeishuBotRoutes(
 	contractRoute(app, feishuBotsApi.test, async ({ params }, reply, raw) => {
 		const bot = await bots.get(pathProject(params), params.name);
 		if (!bot) return notFound(reply, params.name);
-		const result = toTestResult(await client.send(bot.webhookUrl, testMessage(bot.name)));
+		// 测试消息和队列里的消息走同一处签名（#478）：登记了签名密钥就现算时间戳和签名。
+		const body = testMessage(bot.name);
+		const result = toTestResult(
+			await client.send(
+				bot.webhookUrl,
+				bot.signatureSecret === null ? body : signedBody(body, bot.signatureSecret, clock.now()),
+				{ signed: bot.signatureSecret !== null },
+			),
+		);
 		await noteAdminDone(raw.access, () => ({
 			kind: "feishu_bot_tested",
 			name: bot.name,

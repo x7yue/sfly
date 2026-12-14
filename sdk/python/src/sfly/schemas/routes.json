@@ -5509,6 +5509,9 @@
                 "webhook_url": {
                   "type": "string"
                 },
+                "signature": {
+                  "type": "boolean"
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time",
@@ -5554,6 +5557,7 @@
               "required": [
                 "name",
                 "webhook_url",
+                "signature",
                 "created_at",
                 "last_delivery",
                 "backlog"
@@ -5607,6 +5611,12 @@
             "minLength": 1,
             "maxLength": 2048,
             "description": "飞书自定义机器人的 Webhook 地址（相当于一个凭据，响应里是打码的）。"
+          },
+          "signature_secret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "机器人开了「签名校验」时登记的签名密钥（相当于一个凭据，响应里只返回有没有设置过）。\n不填就是不开启：发请求时不带时间戳和签名。"
           }
         },
         "required": [
@@ -5623,6 +5633,10 @@
           "webhook_url": {
             "type": "string",
             "description": "打码后的 Webhook 地址：只露出开头和结尾。完整地址不通过任何接口返回。"
+          },
+          "signature": {
+            "type": "boolean",
+            "description": "有没有登记签名密钥（飞书群的机器人开了「签名校验」时登记的那串字符）。密钥本身不通过任何接口返回。"
           },
           "created_at": {
             "type": "string",
@@ -5671,12 +5685,18 @@
         "required": [
           "name",
           "webhook_url",
+          "signature",
           "created_at",
           "last_delivery",
           "backlog"
         ]
       },
       "notes": [
+        {
+          "part": "body",
+          "path": "signature_secret",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：签名密钥不能含空白字符"
+        },
         {
           "part": "body",
           "path": "webhook_url",
@@ -5704,10 +5724,10 @@
       "path": "/projects/:project/feishu-bots/:name",
       "key": [
         "feishu-bots",
-        "replace-webhook"
+        "update"
       ],
       "kind": "endpoint",
-      "summary": "替换一个飞书机器人的 Webhook 地址",
+      "summary": "修改一个飞书机器人的 Webhook 地址或签名密钥",
       "effect": "write",
       "resource": {
         "kind": "feishu_bot",
@@ -5740,12 +5760,15 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2048,
-            "description": "新的 Webhook 地址（相当于一个凭据，响应里是打码的）。"
+            "description": "新的 Webhook 地址（相当于一个凭据，响应里是打码的）；不填沿用原值。"
+          },
+          "signature_secret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "新的签名密钥（相当于一个凭据，响应里只返回有没有设置过）；不填沿用原值。"
           }
         },
-        "required": [
-          "webhook_url"
-        ],
         "additionalProperties": false
       },
       "response": {
@@ -5757,6 +5780,10 @@
           "webhook_url": {
             "type": "string",
             "description": "打码后的 Webhook 地址：只露出开头和结尾。完整地址不通过任何接口返回。"
+          },
+          "signature": {
+            "type": "boolean",
+            "description": "有没有登记签名密钥（飞书群的机器人开了「签名校验」时登记的那串字符）。密钥本身不通过任何接口返回。"
           },
           "created_at": {
             "type": "string",
@@ -5805,12 +5832,18 @@
         "required": [
           "name",
           "webhook_url",
+          "signature",
           "created_at",
           "last_delivery",
           "backlog"
         ]
       },
       "notes": [
+        {
+          "part": "body",
+          "path": "signature_secret",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：签名密钥不能含空白字符"
+        },
         {
           "part": "body",
           "path": "webhook_url",
@@ -5820,6 +5853,11 @@
           "part": "body",
           "path": "webhook_url",
           "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Webhook 地址必须是 http 或 https 地址"
+        },
+        {
+          "part": "body",
+          "path": "",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：要改 Webhook 地址或签名密钥，至少填一项"
         }
       ]
     },

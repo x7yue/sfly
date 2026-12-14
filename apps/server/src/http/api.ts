@@ -393,7 +393,7 @@ export function buildHttpApi({
 		adminActions: new AdminActionLog({ db: database.db }),
 	});
 	registerDashboardRoutes(app, { db: database.db, clock, hub, queries: metricQueries });
-	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db });
+	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db, clock });
 	registerSecretRoutes(app, { secrets: projectSecrets });
 	registerOrchestrationRoutes(app, {
 		db: database.db,
