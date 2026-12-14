@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { PROJECTS, scopesText } from "#/lib/copy";
+import { useProjects } from "#/lib/project";
 
 type Done = NonNullable<AdminActionView["done"]>;
 
@@ -21,6 +22,10 @@ const SCENARIO_SETTING_LABEL = {
  * 密钥名、令牌名、机器人名、包名）按字段表、登录名、Agent 名按单行的不可信文字显示；场景、运行链到它的页面。
  */
 export function DoneText({ project, done }: { project: string; done: Done }): ReactNode {
+	const projects = useProjects();
+	/** 副本可能在别的项目（#930）：按项目标识取显示名，取不到就显示标识本身（两者都是成员写的，按字段表显示）。 */
+	const projectName = (id: string) =>
+		projects.data?.projects.find((item) => item.id === id)?.display_name ?? id;
 	const login = (name: string) => <UntrustedText text={name} mode="line" />;
 	const agent = (name: string) => (
 		<>
@@ -33,12 +38,14 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 		</>
 	);
 	const role = (r: keyof typeof PROJECTS.role) => PROJECTS.role[r];
-	const scenarioLink = (id: string, name: string) => (
-		<Link to="/p/$project/orchestrations/$id" params={{ project, id }} className={LINK}>
+	const scenarioLink = (id: string, name: string, at = project) => (
+		<Link to="/p/$project/orchestrations/$id" params={{ project: at, id }} className={LINK}>
 			<MemberText field="scenario.name" text={name} />
 		</Link>
 	);
-	const scenario = (id: string, name: string) => <>场景「{scenarioLink(id, name)}」</>;
+	const scenario = (id: string, name: string, at = project) => (
+		<>场景「{scenarioLink(id, name, at)}」</>
+	);
 	const preset = (name: string) => (
 		<>
 			运行预设「
@@ -160,13 +167,23 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 				</>
 			);
 		}
-		case "scenario_copied":
+		case "scenario_copied": {
+			// 记录写在源项目，副本可能在目标项目（#930）：链接按副本所在的项目拼，提到别的项目时写出是哪个。
+			const elsewhere = done.copy_project !== project;
 			return (
 				<>
 					复制了{scenario(done.scenario_id, done.name)}，副本是
-					{scenario(done.copy_id, done.copy_name)}
+					{scenario(done.copy_id, done.copy_name, done.copy_project)}
+					{elsewhere && (
+						<>
+							（在项目「
+							<MemberText field="project.display_name" text={projectName(done.copy_project)} />
+							」里）
+						</>
+					)}
 				</>
 			);
+		}
 		case "scenario_archived":
 			return <>归档了{scenario(done.scenario_id, done.name)}</>;
 		case "scenario_unarchived":

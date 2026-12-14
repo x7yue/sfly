@@ -132,13 +132,14 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 		from_name: z.string().nullable(),
 		changed: z.array(z.enum(["name", "description", "run_notification", "focus_items"])),
 	}),
-	/** 复制了场景：源场景和副本。 */
+	/** 复制了场景：源场景和副本。`copy_project` 是副本所在的项目（同项目复制时就是记录所在的项目，#930）。 */
 	z.object({
 		kind: z.literal("scenario_copied"),
 		scenario_id: z.string(),
 		name: z.string(),
 		copy_id: z.string(),
 		copy_name: z.string(),
+		copy_project: ProjectIdText,
 	}),
 	/** 归档了场景。 */
 	z.object({ kind: z.literal("scenario_archived"), scenario_id: z.string(), name: z.string() }),

@@ -15336,7 +15336,7 @@
         "copy"
       ],
       "kind": "endpoint",
-      "summary": "复制一个场景",
+      "summary": "复制一个场景（可以复制到别的项目）",
       "effect": "write",
       "resource": {
         "kind": "scenario",
@@ -15363,6 +15363,10 @@
           "name": {
             "type": "string",
             "minLength": 1
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
           }
         },
         "required": [
@@ -18940,6 +18944,10 @@
                             },
                             "copy_name": {
                               "type": "string"
+                            },
+                            "copy_project": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
                             }
                           },
                           "required": [
@@ -18947,7 +18955,8 @@
                             "scenario_id",
                             "name",
                             "copy_id",
-                            "copy_name"
+                            "copy_name",
+                            "copy_project"
                           ]
                         },
                         {
