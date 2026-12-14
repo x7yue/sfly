@@ -436,7 +436,12 @@ async fn a_result_is_not_resent_beyond_the_send_limit() {
     ledger.finish(result("a", 1));
     // 同一条连接里第一次发出，算一次。
     assert_eq!(sent(&ledger).await, ("a".into(), 1));
-    for round in 1..MAX_RESULT_SENDS {
+    // 上界写死，不跟着 MAX_RESULT_SENDS 走：常量被改大时测试要在这里失败（下面的断言），
+    // 而不是跟着常量转上亿次（评审实测把它改成 u32::MAX 时跑了 13 分钟）。
+    // 经一个变量再断言：clippy 的 assertions_on_constants 只认常量表达式，这里要的正是「常量改大就失败」。
+    let limit = MAX_RESULT_SENDS;
+    assert!(limit <= 20, "上限改大时这个测试也要跟着改");
+    for round in 1..limit.min(20) {
         ledger.hello();
         let (resent, given_up) = ledger.resend();
         assert_eq!(resent.len(), 1, "第 {round} 次重连");

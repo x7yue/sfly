@@ -119,4 +119,84 @@ describe("控制面拒收一条任务结果（#1231）", () => {
 		expect(nacks()).toEqual([]);
 		expect(acked(task.taskId)).toBe(false);
 	});
+
+	it("保存失败是永久、记失败是暂时（数据库繁忙）：按暂时处理——不回 Nack、关流重发，不丢这条结果", async () => {
+		// 保存结果的那条更新（status = success）永久失败，紧接着记失败的那条（status = failed）因为数据库
+		// 连接数满（53300）暂时失败。判据是后者：结果是有效的，重发还有机会，不能 Nack 丢掉（#1231 审阅）。
+		const { task } = await assigned();
+		await db.query(`
+			create or replace function sfly_test_reject() returns trigger language plpgsql as $$
+			begin
+				if new.status = 'success' then
+					raise exception 'injected write failure';
+				end if;
+				raise exception 'too many connections' using errcode = '53300';
+			end $$;
+			create trigger sfly_test_reject before update on tasks
+				for each row when (new.id = '${task.taskId}' and new.status in ('success', 'failed'))
+				execute function sfly_test_reject();`);
+		agent.send({
+			case: "result",
+			value: {
+				taskId: task.taskId,
+				attempt: task.attempt,
+				status: TaskStatus.SUCCESS,
+				outputsJson: JSON.stringify({ v: 1 }),
+			},
+		});
+
+		await eventually(() => expect(agent.ended).toBe(true));
+		expect(nacks()).toEqual([]);
+		expect(acked(task.taskId)).toBe(false);
+	});
+
+	it("保存结果本身暂时失败（数据库连接数满）：关流重发，不把它记成 node_error", async () => {
+		// 结果有效，只是这次写库碰上 53300：记成 node_error 的话默认 retries = 0，运行就停在这里，
+		// 一条本来能保存的结果丢了（#1231 审阅）。应当不回 Ack、关流，由 Agent 重连后重发。
+		const { runId, task } = await assigned();
+		await rejectTaskUpdates(`new.id = '${task.taskId}' and new.status = 'success'`, "53300");
+		agent.send({
+			case: "result",
+			value: {
+				taskId: task.taskId,
+				attempt: task.attempt,
+				status: TaskStatus.SUCCESS,
+				outputsJson: JSON.stringify({ v: 1 }),
+			},
+		});
+
+		await eventually(() => expect(agent.ended).toBe(true));
+		expect(nacks()).toEqual([]);
+		expect(acked(task.taskId)).toBe(false);
+		// 没有记成失败：任务仍在运行，等它重连重发、或者按 heartbeat 少了它判 agent_lost。
+		expect((await api.node(runId, "a")).status).toBe("running");
+	});
+
+	it("回 Nack 之后的那次心跳把这条尝试记成离手（released_at）", async () => {
+		const { task } = await assigned();
+		await rejectTaskUpdates(`new.id = '${task.taskId}'`);
+		agent.send({
+			case: "result",
+			value: {
+				taskId: task.taskId,
+				attempt: task.attempt,
+				status: TaskStatus.SUCCESS,
+				outputsJson: JSON.stringify({ v: 1 }),
+			},
+		});
+		await eventually(() => expect(nacks()).toHaveLength(1));
+		// Nack 的那一刻数据库写不进去：这条尝试还没记成离手。
+		const released = () =>
+			db
+				.query<{ released_at: Date | null }>("select released_at from tasks where id = $1", [
+					task.taskId,
+				])
+				.then(({ rows }) => rows[0]?.released_at);
+		expect(await released()).toBeNull();
+
+		// 放掉触发器，下一次心跳（不再上报这个任务）再记。
+		await db.query("drop trigger sfly_test_reject on tasks");
+		await agent.heartbeat([]);
+		await eventually(async () => expect(await released()).toBeInstanceOf(Date));
+	});
 });

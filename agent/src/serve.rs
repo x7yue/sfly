@@ -71,11 +71,12 @@ pub(super) async fn serve(
     };
     let (resent, given_up) = runtime.ledger.resend();
     // 一直不被接受的结果不能无限重连重发（#1231）：到了重发上限的已经不在台账里，任务不再出现在心跳里，
-    // 控制面按连续两次心跳都没有上报判 agent_lost、照重试配置重跑。前缀固定，便于搜索。
+    // 控制面按连续两次心跳都没有上报判 agent_lost；重试配置不是 0 的话会重新排队（默认不重试）。
+    // 前缀固定，便于搜索。
     for given in given_up {
         eprintln!(
             "result send limit: task {} attempt {}: rejected {} times without an ack, not sent again; \
-             the control plane will fail the task as agent_lost and retry it",
+             the control plane will fail the task as agent_lost and retry it only if the node has retries",
             given.task_id, given.attempt, given.sends
         );
     }

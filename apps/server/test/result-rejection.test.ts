@@ -18,8 +18,30 @@ describe("保存任务结果失败是不是暂时的", () => {
 			Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }),
 		],
 		["连接被中断", Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })],
+		["连接数用完（53 开头）", dbError("53300")],
+		["磁盘满（53 开头）", dbError("53100")],
+		["内存不够（53 开头）", dbError("53200")],
+		["只读（主备切换）", dbError("25006")],
 		["借不到连接", new BorrowTimeoutError()],
 		["外层包着的", new Error("Failed query: update tasks", { cause: dbError("40001") })],
+	])("%s：暂时", (_name, error) => {
+		expect(classifyResultError(error)).toBe("transient");
+	});
+
+	it.each([
+		["连接突然断掉（pg 抛的，没有 code）", new Error("Connection terminated unexpectedly")],
+		[
+			"连接已经出过错（pg 抛的，没有 code）",
+			new Error("Client has encountered a connection error and is not queryable"),
+		],
+		["连接已关闭（pg 抛的，没有 code）", new Error("Client was closed and is not queryable")],
+		["连接正常结束（pg 抛的，没有 code）", new Error("Connection terminated")],
+		[
+			"drizzle 包着 pg 的连接错误（外层没有 code）",
+			new Error("Failed query: update tasks set …", {
+				cause: new Error("Connection terminated unexpectedly"),
+			}),
+		],
 	])("%s：暂时", (_name, error) => {
 		expect(classifyResultError(error)).toBe("transient");
 	});

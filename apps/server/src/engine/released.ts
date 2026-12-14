@@ -118,6 +118,33 @@ export class Releases {
 		return this.#releaseUnlisted(step, agent, held, true);
 	}
 
+	/**
+	 * 控制面拒收了一条结果（Nack，#1231）：这条尝试也算离手（Agent 已经把它从台账里拿掉，之后不会再报）。
+	 * Nack 的那一刻数据库正写不进去，所以调用方记在内存里，等下一次心跳的事务再交给这里；返回处理过的尝试，
+	 * 由调用方从事务提交之后的待记清单里拿掉。重新连上时 Hello 已经把它算作离手（不在列表里），不必再来这里。
+	 */
+	async nacked(step: Step, agent: AgentRef, refs: readonly AttemptRef[]): Promise<string[]> {
+		const done: string[] = [];
+		for (const ref of refs) {
+			done.push(keyOf(ref));
+			if (!isUuid(ref.taskId)) continue;
+			const released = await step.tx
+				.update(tasks)
+				.set({ releasedAt: step.now })
+				.where(
+					and(
+						eq(tasks.id, ref.taskId),
+						eq(tasks.attempt, ref.attempt),
+						tasksOf(agent),
+						isNull(tasks.releasedAt),
+					),
+				)
+				.returning({ runId: tasks.runId });
+			if (released.length > 0) await this.#settle(step, released);
+		}
+		return done;
+	}
+
 	/** 运行刚结束：每次尝试都已离手就删除副本。 */
 	async runEnded(step: Step, runId: string): Promise<void> {
 		await this.#settle(step, [{ runId }]);

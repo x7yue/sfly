@@ -1709,6 +1709,9 @@ export const AckSchema: GenMessage<Ack> = /*@__PURE__*/
  * 直接结束这条流，Agent 重连后照常重发；重发的次数由 Agent 自己的上限兜住（`agent/src/ledger.rs` 的
  * `MAX_RESULT_SENDS`），到上限后同样丢掉并记日志。分类的判据在 `apps/server/src/engine/result-rejection.ts`。
  * 旧版本的 Agent 不认识这条消息，收到就当未知消息丢掉（prost 把它放进未知字段，`serve` 的兜底分支忽略），不会崩。
+ * 但旧 Agent 因此不会把结果从台账里拿掉：它继续把这条结果报在心跳里，控制面照常续约，任务就一直停在运行中
+ * （这正是 #1231 之前的样子）。控制面知道对方的版本（Hello 的 agent_version），要按版本改成「旧 Agent 不给
+ * Nack、照旧关流」时可以据此判断；现在没有按版本分支，行为以这里为准（docs/SEMANTICS.md §3.3）。
  *
  * @generated from message sfly.agent.v1.Nack
  */
