@@ -69,6 +69,15 @@ describe("asStoredJson：和 PostgreSQL 的 jsonb 读回来的一致", () => {
 		expect(asStoredJson(null)).toBeNull();
 	});
 
+	it("超出能表示的范围的数规整成 null，和库里存的一样（#737）", async () => {
+		// 请求体里的 `1e400` 被 JSON.parse 成无穷大，写进 jsonb 的是 null
+		const parsed = JSON.parse('{"a": 1e400, "b": [1e400, 1]}');
+		expect(parsed.a).toBe(Number.POSITIVE_INFINITY);
+		const stored = asStoredJson(parsed);
+		expect(stored).toEqual({ a: null, b: [null, 1] });
+		await same(parsed);
+	});
+
 	it("键是 __proto__ 时是对象自己的属性，读回来也一样", async () => {
 		const value = JSON.parse('{"__proto__": {"b": 1, "a": 2}, "c": 3}');
 		const stored = asStoredJson(value) as Record<string, unknown>;

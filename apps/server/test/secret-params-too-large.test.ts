@@ -542,6 +542,59 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 			});
 		}, 60_000);
 
+		it("大常量和主链参数的引用混在同一个映射值里：常量那部分算进改不了的值，参数给什么都超限（#737）", async () => {
+			await withSecretLimits({ automatonChars: LIMIT }, async () => {
+				const constant = fake("mixed", 40_001);
+				const id = await fixedScenario({}, { report: constant + "-${{ params.main }}" });
+				const preflight = await preflightOf(id);
+				// 常量自己就超了：参数给 `main` 什么都改不了，和只有常量时一样是阻断项
+				expect(codes(preflight.problems)).toEqual([CODE]);
+				expect(preflight.problems[0]?.node_id).toBe("sub");
+				expect(preflight.problems[0]?.message).toContain("改场景");
+				for (const main of ["tiny", "x".repeat(2000)]) {
+					const error = await rejected(await api.trigger(id, { main }));
+					expect(codes(error.details)).toEqual([CODE]);
+					expect(error.message).toContain("改场景");
+				}
+				expect(await runsOf(id)).toEqual([]);
+				expect(leakedFragments(JSON.stringify(preflight), [constant])).toEqual([]);
+			});
+		}, 60_000);
+
+		it("每个来源都不到上限 1% 时阻断项也带节点 ID：命令行据此给出改场景（#737）", async () => {
+			await withSecretLimits({ automatonChars: LIMIT }, async () => {
+				// 200 个来源，每个 200 个字符：合计 4 万，超过上限，但每个都不到上限的 1%（300），一个也列不出来
+				const names = Array.from({ length: 200 }, (_, i) => `p${i}`);
+				const id = await api.orchestrationWith(
+					orchestration(
+						[
+							[
+								{ id: "entry", kind: "entry", params: [secret("main")] },
+								spawn("spawn", Object.fromEntries(names.map((name) => [name, fake(name, 200)]))),
+							],
+							[
+								{
+									id: "sub",
+									kind: "subflow_entry",
+									name: "汇报",
+									params: names.map((name) => secret(name)),
+								},
+								echo("s1"),
+							],
+						],
+						[["spawn", "sub"]],
+					),
+				);
+				const preflight = await preflightOf(id);
+				expect(codes(preflight.problems)).toEqual([CODE]);
+				expect(preflight.problems[0]?.node_id).toBe("sub");
+				expect(preflight.problems[0]?.message).toContain(
+					"每个参数都不大，是个数多：共 200 个 secret 参数",
+				);
+				expect(preflight.problems[0]?.message).toContain("改场景");
+			});
+		}, 60_000);
+
 		it("子流程的值取自主链的参数（触发时给得了别的值）、取自前面节点的输出：不算改不了的值；主链默认值太大是警告，不是阻断项", async () => {
 			await withSecretLimits({ automatonChars: LIMIT }, async () => {
 				const id = await api.orchestrationWith(

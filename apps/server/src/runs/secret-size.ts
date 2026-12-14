@@ -109,7 +109,8 @@ export function secretSizeProblem(
 	return {
 		code: SECRET_PARAMS_TOO_LARGE,
 		message: [first, second, advice(scope)].join("\n"),
-		...(scope.kind === "fixed" && listed[0] ? { node_id: listed[0].nodeId } : {}),
+		// 改不了的值总要带节点：列不出来（每个来源都不到上限的 1%）时取最大的那个，命令行据此给出「改场景」（#737）。
+		...(scope.kind === "fixed" && sources[0] ? { node_id: sources[0].nodeId } : {}),
 		...(scope.kind === "defaults"
 			? { origin: { kind: "defaults" as const, preset_ids: scope.presetIds } }
 			: {}),
@@ -126,15 +127,32 @@ export function secretValueList(chains: readonly KnownParams[]): unknown[] {
 
 /**
  * 触发时改不了的 secret 值：子流程里由异步任务节点传的常量、子流程入口节点自己的默认值（和只由它们算出来的值）。
- * 主链的入口参数、引用了主链入口参数的映射，触发时都可以换，不在这里：算的时候主链一个参数也不给，
- * 引用了入口参数的映射就解析不出来，不算。
+ * 主链的入口参数本身触发时都可以换，不在这里；但主链参数的引用可能和常量混在同一个映射值里
+ * （`"<大常量>-${{ params.t }}"`、对象里一个键是常量、另一个键引用参数）：不给参数就解析不出来，常量那部分就漏掉了。
+ * 所以把主链参数当成最小的值算一遍（{@link minimalMainParams}）：这样得到的是一定不比实际小的值，
+ * 它还超限就是参数给什么都改不了，要改场景（#737）。
  */
 function fixedSecretChains(
 	plan: RunPlan,
 	budget: ResolveBudget,
 	meter?: KnownMeter,
 ): KnownParams[] {
-	return knownParams(plan, {}, budget, meter).filter(({ chain }) => chain !== plan.main);
+	return knownParams(plan, minimalMainParams(plan), budget, meter).filter(
+		({ chain }) => chain !== plan.main,
+	);
+}
+
+/**
+ * 主链入口参数的最小值：字符串和 JSON 用 `""`，数字用 `0`，布尔用 `true`（内嵌引用的文字是 `""`、`0`、`true`，
+ * 都不比别的值长）。只用来给改不了的值求下限，不是任何一次真实的触发会用到的值。
+ */
+function minimalMainParams(plan: RunPlan): Record<string, unknown> {
+	return Object.fromEntries(
+		plan.main.entry.params.map((declaration): [string, unknown] => [
+			declaration.name,
+			declaration.type === "number" ? 0 : declaration.type === "boolean" ? true : "",
+		]),
+	);
 }
 
 /**
