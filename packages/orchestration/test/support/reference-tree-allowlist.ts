@@ -78,6 +78,12 @@ export const ALLOW: readonly AllowEntry[] = [
 	{ file: "packages/schema/src/package-metadata.ts", rule: "RT", text: '"__proto__"', count: 1 },
 	{ file: "packages/schema/src/utf8-bytes.ts", rule: "RG", text: "globalThis", count: 1 },
 	{
+		file: "apps/server/src/auth/admin-done-routes.ts",
+		rule: "RE",
+		text: "SCOPE_LABELS[scope]",
+		count: 1,
+	},
+	{
 		file: "apps/server/src/auth/scoped-access.ts",
 		rule: "RE",
 		text: "SCOPE_LABELS[needed]",

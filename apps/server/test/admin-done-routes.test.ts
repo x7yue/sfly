@@ -8,9 +8,17 @@ import {
 	ADMIN_DONE_BY_ROUTE,
 	ADMIN_DONE_EXEMPT,
 	ADMIN_DONE_KINDS,
+	ADMIN_DONE_OUTSIDE_ROUTES,
 	checkAdminDoneRoutes,
 	isProjectWrite,
 } from "../src/auth/admin-done-routes.js";
+
+/** 三张表一起传给检查：用例只换其中一张，构造「表里写了不该写的一项」。 */
+const tables = {
+	byRoute: ADMIN_DONE_BY_ROUTE,
+	exempt: ADMIN_DONE_EXEMPT,
+	outside: ADMIN_DONE_OUTSIDE_ROUTES,
+};
 
 const route = (method: string, path: string): RouteDef => {
 	const found = httpContract.find((def) => def.method === method && def.path === path);
@@ -50,6 +58,38 @@ describe("平台管理员的操作的写法覆盖到每个属于项目的写接�
 		);
 		expect(checkAdminDoneRoutes(without)).toEqual([
 			"ADMIN_DONE_BY_ROUTE 里的 POST /orchestrations/:id/archive 不是契约里属于项目的写接口：接口改名、删掉或者改成了只读，把这一项改掉或删掉",
+		]);
+	});
+
+	// #1150：放行表本身也要核对——放行的必须真的是平台管理员走不到的项目写接口。
+	it("ADMIN_DONE_EXEMPT 放行了平台管理员走得到的写接口：报出来", () => {
+		const added = {
+			...route("POST", "/orchestrations/:id/archive"),
+			path: "/orchestrations/:id/pin",
+		};
+		const exempt = {
+			...ADMIN_DONE_EXEMPT,
+			"POST /orchestrations/:id/pin": "看起来只有 Agent 能写",
+		};
+		expect(checkAdminDoneRoutes([...httpContract, added], { ...tables, exempt })).toEqual([
+			expect.stringMatching(
+				/^ADMIN_DONE_EXEMPT 放行了 POST \/orchestrations\/:id\/pin：不是平台管理员走不到的接口.*范围表.*编辑.*ADMIN_DONE_BY_ROUTE/,
+			),
+		]);
+	});
+
+	// #1150：表外的这一类是「不是属于项目的写接口、却也记『做了什么』」的，写接口不能放在这里。
+	it("ADMIN_DONE_OUTSIDE_ROUTES 里的一项是契约里属于项目的写接口：报出来", () => {
+		const outside = { "PATCH /projects/:project": ["project_created", "member_added"] } as const;
+		expect(checkAdminDoneRoutes(httpContract, { ...tables, outside })).toEqual([
+			"ADMIN_DONE_OUTSIDE_ROUTES 里的 PATCH /projects/:project 是契约里属于项目的写接口：写进 ADMIN_DONE_BY_ROUTE（平台管理员走不到的写进 ADMIN_DONE_EXEMPT），不在表外的这一类里",
+		]);
+	});
+
+	it("ADMIN_DONE_OUTSIDE_ROUTES 里的接口改名或删掉了：报出那一项", () => {
+		const outside = { "POST /projects/legacy": ["project_created", "member_added"] } as const;
+		expect(checkAdminDoneRoutes(httpContract, { ...tables, outside })).toEqual([
+			"ADMIN_DONE_OUTSIDE_ROUTES 里的 POST /projects/legacy 不在契约里：接口改名或者删掉了，把这一项改掉或删掉",
 		]);
 	});
 });
