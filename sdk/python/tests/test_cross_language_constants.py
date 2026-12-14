@@ -7,7 +7,7 @@ import math
 import re
 from pathlib import Path
 
-from sfly import context, runner
+from sfly import context, feishu, runner
 from sfly.capabilities.errors import Kind
 from sfly.cli import run_logs, run_query, run_view, scan
 
@@ -73,6 +73,13 @@ def test_builtin_node_types_are_named_the_way_the_console_names_them() -> None:
     # 包节点在命令行里写 `包名/节点名`，不用种类名。
     del console["package"]
     assert run_view._BUILTIN_TYPES == console
+
+
+def test_feishu_signature_bytes_is_the_one_the_control_plane_reserves() -> None:
+    # 控制面按这个数从 20 KB 里扣出组装预算（#478），SDK 本地调试按同一个数截断正文：
+    # 两边各留一份实现，谁改了自己那份而没改另一份时这里失败。
+    ts = _ts("packages/orchestration/src/feishu-message.ts", "FEISHU_SIGNATURE_BYTES")
+    assert feishu.SIGNATURE_BYTES == ts
 
 
 def test_call_error_kinds_are_the_ones_the_agent_replies_with() -> None:
