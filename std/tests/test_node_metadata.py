@@ -16,7 +16,8 @@
 wait_log_line 等节点等它就绪」）、输出 `pid` 和 `log_file` 的说明（指向 0.4.0 已经删除的节点）。
 #575 有意把这三处改成指向留下的 `stop_process` 和辅助函数，夹具跟着改了：生成之后把这三处换成
 `std/src/sfly_std/start_process.py` 里现在的写法。以后改说明，夹具和「标准节点」页
-（`docs/guide/standard-nodes.md`）一起改。
+（`docs/guide/standard-nodes.md`）一起改。输出的 `order`（声明顺序，#335）是扫现在源码时补上的，
+生成 0.3.0 时还没有这个字段。
 """
 
 from __future__ import annotations

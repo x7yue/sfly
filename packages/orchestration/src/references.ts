@@ -8,6 +8,7 @@ import {
 } from "@sfly/schema";
 import { stringLeaves } from "./bounded-recursion.js";
 import { devRefreshHint } from "./dev-node-types.js";
+import { orderedFields } from "./input-tables.js";
 import { described, type MessagePart, named, nodeNameParts, say } from "./message-parts.js";
 import { findReferences } from "./reference-scan.js";
 import {
@@ -131,12 +132,13 @@ function outputTable(
 	}
 	const type = nodeTypeLookup(doc, catalog)(node);
 	if (!type) return undefined;
-	let table = outputTables.get(type.outputs.properties);
+	let table = outputTables.get(type.outputs);
 	if (!table) {
-		const keys = Object.keys(type.outputs.properties);
+		// 按 outputs.order（声明的顺序）列；旧节点包没有 order 时保持 properties 的键序。
+		const keys = orderedFields(type.outputs).map(([name]) => name);
 		const set = new Set(keys);
 		table = { keys, has: (key) => set.has(key) };
-		outputTables.set(type.outputs.properties, table);
+		outputTables.set(type.outputs, table);
 	}
 	return table;
 }

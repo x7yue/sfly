@@ -98,7 +98,8 @@
 					"description": "产物 stderr.txt（完整的标准错误）的引用；save_output 为 false 时是空值"
 				}
 			},
-			"required": ["exit_code", "stdout", "stderr", "stdout_file", "stderr_file"]
+			"required": ["exit_code", "stdout", "stderr", "stdout_file", "stderr_file"],
+			"order": ["exit_code", "stdout", "stderr", "stdout_file", "stderr_file"]
 		},
 		"metrics": [],
 		"charts": []
@@ -175,7 +176,8 @@
 					"description": "日志文件的绝对路径：交给自己节点里的 wait_for_log_line、follow_log_file，或者转成 Path 后交给 ctx.artifacts.save(名称, Path(log_file))"
 				}
 			},
-			"required": ["pid", "log_file"]
+			"required": ["pid", "log_file"],
+			"order": ["pid", "log_file"]
 		},
 		"metrics": [],
 		"charts": []
@@ -227,7 +229,8 @@
 					"description": "进程的退出码：被信号终止时为 128 + 信号值（SIGTERM 为 143，被 SIGKILL 强制杀掉为 137）；拿不到时为 null"
 				}
 			},
-			"required": ["was_running", "exit_code"]
+			"required": ["was_running", "exit_code"],
+			"order": ["was_running", "exit_code"]
 		},
 		"metrics": [],
 		"charts": []
