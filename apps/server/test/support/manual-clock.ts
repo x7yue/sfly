@@ -26,6 +26,7 @@ interface VirtualTimer {
  * 不这么做「推进两天」会把 20 毫秒一次的扫描跑上百万次。
  *
  * 到期回调不能反过来等另一个定时器触发（扫描、投递都不是这么写的）；那样两边会互相等。
+ * 某个回调抛错时，`advance` 就停在那一步：到这之前的定时器跑过、后面的没跑，时钟停在那一步的时刻，不回溯。
  */
 export class ManualClock implements Clock {
 	#now: number;

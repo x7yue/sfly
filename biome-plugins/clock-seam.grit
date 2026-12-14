@@ -7,6 +7,9 @@ language js
 // 确实需要墙上时间或真实等待的地方（日志时间戳、数据库连接池的等待、进程退出兜底）在这一行的上一行写
 // `// biome-ignore lint/plugin/clock-seam: <原因>`。
 //
+// 另一类例外是「测试能换掉的计时器对象」的默认值（`options.timers`、握手/鉴权/探测各自的计时器接口）：
+// 接缝就是那个对象本身，测试传自己的实现进去，默认值只能是真实的计时器。这些在默认值那一行写同样的注释。
+//
 // 清单（报出的诊断以 `[名字]` 开头；每一种在 biome-plugins/fixtures/clock-seam/hit/ 里至少有一个样例）：
 //   `[date-now]`             `Date.now(…)`
 //   `[new-date]`             `new Date()`：无参调用

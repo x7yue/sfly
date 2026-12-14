@@ -100,7 +100,8 @@ export class TaskNotifications {
 		);
 		if (!outcome) return;
 		const { problem } = outcome;
-		if (problem === undefined) this.deps.delivery.wake();
+		// 不等投递：通知的处理不堵在飞书请求上，周期扫描接着看。
+		if (problem === undefined) void this.deps.delivery.wake();
 		else
 			await this.deps.logs.appendSystem(
 				notification.taskId,

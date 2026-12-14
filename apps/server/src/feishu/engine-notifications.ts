@@ -114,9 +114,9 @@ export class EngineNotifications {
 		}
 	}
 
-	/** step 的事务提交之后：唤醒投递。 */
+	/** step 的事务提交之后：唤醒投递（不等这一轮，投递照常在后台进行）。 */
 	async committed(pending: PendingNotifications): Promise<void> {
-		if (pending.queued) this.deps.delivery.wake();
+		if (pending.queued) void this.deps.delivery.wake();
 	}
 }
 

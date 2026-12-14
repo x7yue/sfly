@@ -801,8 +801,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			fail("feishu sweep"),
 		),
 	];
-	// 重启前还在排队的消息接着投递。
-	feishuDelivery.wake();
+	// 重启前还在排队的消息接着投递。不等这一轮：启动不堵在投递上，周期扫描和入队后的唤醒都会接着看。
+	void feishuDelivery.wake();
 
 	/** 关闭只做一次：重复调用（收到几个停止信号）拿到同一个结果，不再去关已经关了的东西（第二次关连接池会拒绝）。 */
 	let closing: Promise<void> | undefined;

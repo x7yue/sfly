@@ -71,7 +71,8 @@ it("开始关闭时投递循环正停在查机器人上：查询回来之后不�
 		},
 	});
 
-	delivery.wake();
+	// 不等这一轮：投递循环停在查机器人上，要等它 paused 放行才结束。
+	void delivery.wake();
 	await eventually(() => expect(lookups).toBe(1));
 	delivery.close();
 	const settled = delivery.settle(3000);

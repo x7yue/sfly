@@ -27,6 +27,7 @@
   控制面的「现在几点」和「到点做某事」都从注入的 `Clock` 取；测试用 `apps/server/test/support/manual-clock.ts` 的 `ManualClock`，
   `{ timers: "virtual" }` 时 `await clock.advance(…)` 返回时，这段时间里到期的事情（扫描、超时处理、它们触发的数据库写入）已经做完，
   不需要把生产间隔调小再 `eventually` 轮询。规则在 `biome-plugins/clock-seam.grit`，确实要墙上时间的在那一行写 `// biome-ignore lint/plugin/clock-seam: <原因>`。
+  测试能换掉的计时器对象（`options.timers` 之类的接口）的默认值也是同一类例外：接缝就是这个对象本身，默认值只能是真实的计时器。
   靠判断：哪些等待其实是在等控制面的定时扫描，要看被测代码用的是哪个时钟。
 - **断言路径时用真实路径。** 命令行和被测代码输出的是 resolve 过的路径，临时目录经过符号链接（macOS 的 `/tmp`、`/var`）时和 `tmpdir()` 不同：
   建临时目录后 `realpath` 一次，再拿它拼路径。控制面的测试用 `apps/server/test/support/temp-dir.ts` 的 `makeTempDir`，直接调 `mkdtemp` 由 `biome-plugins/test-temp-dir.grit` 拦下。

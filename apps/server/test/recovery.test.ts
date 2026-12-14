@@ -151,7 +151,7 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 		/**
 		 * 断线之后推进到租约到期前一秒：任务还是 dispatched，没有被判失联。只靠「推进满一个租约之后
 		 * 失败了」分不出「断线就立即判」和「等满一个租约才判」；有这一步才分得出（#508）。
-		 * 扫描每 20 毫秒跑一次（test-control-plane.ts 的 sweepIntervalMs），等 150 毫秒它跑过好几次。
+		 * 推进满一个租约时窗口末尾的那次扫描（test-control-plane.ts 的 sweepIntervalMs）已经跑过。
 		 */
 		const stillPreparingJustBeforeTheLeaseEnds = async (runId: string) => {
 			// 推进到租约到期前一秒：窗口末尾的那次扫描已经跑过（虚拟定时器），任务还是 dispatched。
