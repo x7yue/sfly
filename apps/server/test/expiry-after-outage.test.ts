@@ -5,7 +5,9 @@
 // BorrowTimeoutError 失败）。时间只由手动时钟推进；扫描每 20 毫秒跑一次（test-control-plane.ts 的 sweepIntervalMs）。
 //
 // 「读不到的那一段」从第一次读库真的失败起算，所以需要时由用例自己跑一轮扫描（`unreadable()`）把起点钉在某个时刻；
-// 恢复之后哪一轮第一次读得到不定（连接池里还有断开的连接），不按固定时长等，而是等租约在库里真的被往后推了。
+// 断开之前先跑一轮读得到的扫描（`cleanRound()`），把启动阶段偶发失败记下的起点清掉——手动时钟在推进之前一直是 t=0，
+// 不清的话顺延量会把数据库还好的那 25 秒也算进去。恢复之后哪一轮第一次读得到不定（连接池里还有断开的连接），
+// 不按固定时长等，而是等租约在库里真的被往后推了。
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient, type RunView } from "./support/api-client.js";
 import { queryRows } from "./support/assign-size-fixture.js";
@@ -96,6 +98,15 @@ describe("读不到数据库过后顺延租约（#646）", () => {
 		await expect(sweep()).rejects.toThrow();
 	};
 
+	/**
+	 * 读得到的时候先跑一轮，把之前记下的「读不到」清掉（恢复后的第一轮无论如何都会清）。手动时钟在推进之前一直是 t=0，
+	 * 启动阶段偶发的借连接超时（借连接的上限在这里只有 100 毫秒）也会记成「从 t=0 起读不到」：不清掉的话，
+	 * 顺延量会从 t=0 算起，把数据库还好的那 25 秒也算进去。
+	 */
+	const cleanRound = async () => {
+		await expect(sweep()).resolves.toBeTypeOf("number");
+	};
+
 	/** 这次运行里节点 a 第 `attempt` 次尝试的租约到期时刻（毫秒）。直接读库：断连、卡住时也读得到。 */
 	const leaseOf = async (runId: string, attempt: number) => {
 		const [row] = await queryRows<{ lease_expires_at: Date | null }>(
@@ -136,6 +147,7 @@ describe("读不到数据库过后顺延租约（#646）", () => {
 
 		// t=25 秒断开：租约（派发时的 t=0 + 30 秒）在这之后 5 秒到期。断开之后跑一轮扫描，从这一刻起读不到。
 		clock.advance(25 * SECOND);
+		await cleanRound();
 		await proxy?.outage();
 		await unreadable();
 		// 断连期间时间照走：t=45 秒，租约早已到期，但判不了。
@@ -157,6 +169,7 @@ describe("读不到数据库过后顺延租约（#646）", () => {
 		const leasedFor = await leaseOf(runId, 1);
 
 		clock.advance(25 * SECOND);
+		await cleanRound();
 		await proxy?.outage();
 		await unreadable();
 		// 断连 100 秒（超过两个租约）：t=125 秒。
@@ -176,6 +189,7 @@ describe("读不到数据库过后顺延租约（#646）", () => {
 		// t=25 秒数据库卡住：连接能建立、一直不回话。之后每一轮扫描都借不到连接（BorrowTimeoutError），
 		// 判不了到期。BorrowBusyError 是它的子类，走的是同一个 isBorrowTimeout 判定。
 		clock.advance(25 * SECOND);
+		await cleanRound();
 		proxy?.stall();
 		// 这一轮借连接 100 毫秒后失败，从这一刻起读不到。
 		await unreadable();
@@ -193,6 +207,7 @@ describe("读不到数据库过后顺延租约（#646）", () => {
 		const leasedFor = await leaseOf(runId, 1);
 
 		clock.advance(25 * SECOND);
+		await cleanRound();
 		proxy?.stall();
 		await unreadable();
 		clock.advance(20 * SECOND); // t=45
