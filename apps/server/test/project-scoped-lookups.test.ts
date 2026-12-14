@@ -137,6 +137,10 @@ describe("按项目找 Agent 和节点包（保存、检查、局部编辑、预
 			expect(rows[0]?.status).toBe("offline");
 		});
 	};
+	/**
+	 * Agent 换了项目：产品没有改 Agent 所属项目的路径（登记记录按「项目 + 名字」随连接建立，接口不改它），
+	 * 只有升级前的竞争留下过这种状态（#492、#502）。这几条用例要的就是这种产品写不出来的数据，故意不走接口。
+	 */
 	const moveAgent = (name: string, project: string) =>
 		sql.query("update agents set project_id = $2 where name = $1", [name, project]);
 	let alphaAdmin: Record<string, string> = {};
@@ -161,12 +165,12 @@ describe("按项目找 Agent 和节点包（保存、检查、局部编辑、预
 		expect(res.status, `${project}/${name} ${await res.clone().text()}`).toBe(201);
 	};
 
-	/** 新建一个场景（在默认项目里或 `alpha` 里）、存下文档，返回场景 ID 和保存时的警告。 */
+	/** 新建一个场景（在默认项目里或 `alpha` 里，走按项目的接口）、存下文档，返回场景 ID 和保存时的警告。 */
 	const scenario = async (doc: unknown, project = "default") => {
-		const id = await api.createOrchestration(`场景 ${Math.random().toString(36).slice(2, 8)}`);
-		if (project !== "default") {
-			await sql.query("update orchestrations set project_id = $2 where id = $1", [id, project]);
-		}
+		const id = await api.createOrchestration(
+			`场景 ${Math.random().toString(36).slice(2, 8)}`,
+			project,
+		);
 		return { id, warnings: await save(id, doc) };
 	};
 	const save = async (id: string, doc: unknown): Promise<Problem[]> => {

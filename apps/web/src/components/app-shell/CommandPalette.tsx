@@ -17,6 +17,7 @@ import {
 	RadioIcon,
 	RotateCcwIcon,
 	SaveIcon,
+	SearchIcon,
 	TicketIcon,
 	WorkflowIcon,
 } from "lucide-react";
@@ -316,6 +317,7 @@ const PAGE_COMMAND_ICON: Record<PaletteShortcutId, LucideIcon> = {
 	"monitor-errors-only": ListFilterIcon,
 	"monitor-follow-live": RadioIcon,
 	"monitor-zoom-node": CrosshairIcon,
+	"monitor-log-search": SearchIcon,
 	"monitor-rerun": RotateCcwIcon,
 	"monitor-cancel": CircleStopIcon,
 	"canvas-save": SaveIcon,

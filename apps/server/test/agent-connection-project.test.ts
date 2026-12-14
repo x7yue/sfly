@@ -104,7 +104,7 @@ describe("连接的项目", () => {
 		const api = new ApiClient(cp);
 		const agent = await connect("agent-a", await issue(ALPHA, "agent-a"));
 		expect((await row("agent-a"))?.project_id).toBe("alpha");
-		// 以前竞争留下的状态：登记记录在默认项目，连接是 alpha 凭据的。
+		// 坏数据：产品没有改 Agent 登记项目的路径，这是升级前竞争留下的状态（#502），写不出来，故意不走接口。
 		await db.query("update agents set project_id = 'default' where name = 'agent-a'");
 		const id = await api.orchestrationWith({
 			default_agent: "agent-a",

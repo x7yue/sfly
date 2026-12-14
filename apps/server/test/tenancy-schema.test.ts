@@ -375,6 +375,7 @@ describe("运行的项目恒等于它的场景的项目", () => {
 		const scenario = await addScenario("move-from");
 		const run = await addRun(scenario.scenario, scenario.version, "move-from");
 
+		// 坏数据：产品没有改场景所属项目的路径，这里试的就是库直接 update 进不一致的数据时约束拦下来的行为，故意不走接口。
 		await expect(
 			client.query("update orchestrations set project_id = 'move-to' where id = $1", [
 				scenario.scenario,
@@ -393,6 +394,7 @@ describe("运行的项目恒等于它的场景的项目", () => {
 		await addProject("free-to");
 		const scenario = await addScenario("free-from");
 
+		// 坏数据：同上，产品没有改场景所属项目的路径，这里守的是约束只管运行和场景一致、不会顺手拦掉改写本身。
 		await client.query("update orchestrations set project_id = 'free-to' where id = $1", [
 			scenario.scenario,
 		]);

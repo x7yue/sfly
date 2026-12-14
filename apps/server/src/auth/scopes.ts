@@ -79,6 +79,13 @@ export const MEMBER_READS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * 定位到的资源只被读、写落在请求体指定的另一个项目上的写接口（#930：复制场景到别的项目）：访问检查按定位到的资源
+ * 所在的（源）项目要求「读」；写去哪里、在那里要什么范围，处理函数读到请求体之后才检查（`onRequest` 里读不到请求体）。
+ * 键是 `方法 路径`（`routeKey` 的写法）。
+ */
+export const READ_LOCATED_WRITES: ReadonlySet<string> = new Set(["POST /orchestrations/:id/copy"]);
+
+/**
  * 这个接口的写是不是只有人能做（范围表里的 `humanOnly`，ADR 0032）：在「范围够」之上再加一道「凭据必须是人」——
  * 只有登录的用户和个人令牌（它是用户本人的凭据，命令行和 API 客户端用）算人，别的凭据一律不行（项目令牌是服务账号，
  * 没有用户；新种类的凭据默认也不行）。`humanOnly` 每一行都要写（布尔），新的资源类别漏写过不了
@@ -109,6 +116,11 @@ export function requiredScope(route: {
 }): Scope | null {
 	if (route.effect === "read") {
 		if (MEMBER_READS.has(`${route.method} ${route.path}`)) return "read";
+		const row: ScopeRow = SCOPE_TABLE[route.resource.kind];
+		return row.read ?? "read";
+	}
+	// 只读定位到的资源、写落在请求体指定的项目里的接口（{@link READ_LOCATED_WRITES}）：源项目里要能读。
+	if (READ_LOCATED_WRITES.has(`${route.method} ${route.path}`)) {
 		const row: ScopeRow = SCOPE_TABLE[route.resource.kind];
 		return row.read ?? "read";
 	}

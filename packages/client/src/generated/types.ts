@@ -1337,6 +1337,8 @@ export interface LogPageQuery {
 	 * 响应的 `locate` 写明那一刻的位置和有没有正好对应的行。不能与 before、after 同时给。
 	 */
 	at?: Timestamp;
+	grep?: string;
+	context?: number;
 }
 
 /**
@@ -2051,6 +2053,8 @@ export interface ProgressEvent {
 	progress: TaskProgressView;
 }
 
+export type ProjectIdText = string;
+
 /** 路径里的项目（`/projects/:project/…`，ADR 0029「项目从请求的哪里来」）：项目不存在时控制面回 404。 */
 export interface ProjectParams {
 	project: string;
@@ -2430,10 +2434,17 @@ export type RunLogNodesParam = string;
  *
  * 范围（`nodes`）和级别（`level`）在服务端执行，游标只对同一组范围和级别有效：换了范围或级别要从最新一页重新读
  * （新纳入范围的任务不在游标里，往前翻会漏掉它们）。
+ *
+ * 关键字（`grep`，`LogGrepQuery`）也在服务端执行，在打码之后的正文上匹配；`limit` 数的是匹配的行，一页的 `lines`
+ * 是这些匹配加上每个匹配前后的上下文（按合并顺序取），所以可能比 `limit` 多，甚至（一页里没有匹配时）为空。
+ * 游标同样只对同一组范围、级别和关键字有效。
  */
 export interface RunLogPage {
 	run_id: string;
-	/** 往前翻页时是游标之前（不给游标时是全部）的最后 limit 行，往后接续时是游标之后的前 limit 行，按上面的顺序。 */
+	/**
+	 * 往前翻页时是游标之前（不给游标时是全部）的最后 limit 行，往后接续时是游标之后的前 limit 行，按上面的顺序。
+	 * 给了 `grep` 时是匹配的行和它们的上下文，按合并顺序，同一个匹配的上下文不会重复出现。
+	 */
 	lines: RunLogLine[];
 	/** 读这一页之前的行：下一次往前翻页的 before。 */
 	before: string;
@@ -2476,6 +2487,8 @@ export interface RunLogPageQuery {
 	nodes?: RunLogNodesParam;
 	/** 只要这些级别的日志，逗号分隔（例如 `warn,error`）；不给是全部级别。 */
 	level?: string;
+	grep?: string;
+	context?: number;
 }
 
 /**

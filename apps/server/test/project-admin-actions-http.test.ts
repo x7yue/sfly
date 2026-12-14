@@ -410,6 +410,7 @@ describe("平台管理员的操作记录", () => {
 					name: "夜间回归 2",
 					copy_id: copy,
 					copy_name: "夜间回归-副本",
+					copy_project: "iota",
 				},
 			],
 			["POST /orchestrations/:id/presets", 201, { kind: "preset_created", ...of, name: "压测 A" }],

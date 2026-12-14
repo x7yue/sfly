@@ -38,11 +38,8 @@ async function dragZoom(page: Page, from: number, to: number) {
 }
 
 /** 运行结束：probe 与 verify 都失败（两个失败的节点，主链在前、子流程在后），cleanup 成功。 */
-async function failedRun(
-	controlPlane: Parameters<typeof runningScenario>[0],
-	connectAgent: E2eFixtures["connectAgent"],
-	clock: Parameters<typeof runningScenario>[2],
-) {
+async function failedRun(...scenarioArgs: Parameters<typeof runningScenario>) {
+	const [controlPlane, connectAgent, clock] = scenarioArgs;
 	const running = await runningScenario(controlPlane, connectAgent, clock);
 	const { agent, tasks } = running;
 	await agent.fail(tasks.probe as AssignedTask, "TimeoutError: probe 超时", ErrorKind.NODE_ERROR);
@@ -877,6 +874,7 @@ test("命令面板「当前页面」列出此刻可用的快捷键，选「取�
 	await expect(palette.getByRole("combobox", { name: "命令" })).toBeFocused();
 	await expect(pageGroup.getByRole("option")).toHaveText([
 		/^只看 ERROR \/ 恢复级别E$/,
+		/^搜索日志\/$/,
 		/^取消运行 \/ 强制终止C$/,
 	]);
 	await expect(pageGroup.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
@@ -897,6 +895,7 @@ test("命令面板「当前页面」列出此刻可用的快捷键，选「取�
 	await expect(pageGroup.getByRole("option")).toHaveText([
 		/^只看 ERROR \/ 恢复级别E$/,
 		/^回到实时 \/ 重置时间范围L$/,
+		/^搜索日志\/$/,
 		/^取消运行 \/ 强制终止C$/,
 	]);
 	await page.keyboard.type("实时");
@@ -920,6 +919,7 @@ test("命令面板「当前页面」：已结束的失败运行是下一个失�
 		/^下一个失败的节点F$/,
 		/^只看 ERROR \/ 恢复级别E$/,
 		/^缩放到所选节点Z$/,
+		/^搜索日志\/$/,
 		/^再次运行R$/,
 	]);
 

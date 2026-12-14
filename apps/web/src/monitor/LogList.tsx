@@ -103,6 +103,9 @@ export function LogList<L extends LogLineView>({
 	onOrigin,
 	paging,
 	reveal,
+	spot,
+	mark = "",
+	onFirstRow,
 	marked,
 	onPick,
 	timeKind,
@@ -118,6 +121,17 @@ export function LogList<L extends LogLineView>({
 	paging: LogPaging;
 	/** 定位到某一刻；不给时是普通的日志列表。正好对应的行被时间范围过滤掉时，不高亮也不标「这一刻」。 */
 	reveal?: LogReveal<L>;
+	/**
+	 * 滚到这一行（新的 `id` 时）：搜索时跳到某个匹配（`center`），清除搜索后回到开始搜索时的位置
+	 * （`start`，那一行本来就贴着视口顶部）。行不在已加载的行里时什么也不做。
+	 * 默认滚过去并标出来；`mark` 为 false 时只滚、不标出——清除搜索后把开始搜索时的位置放回顶部，
+	 * 那里没有「在这里」的意思。
+	 */
+	spot?: { id: unknown; key: string; align?: "center" | "start"; mark?: boolean };
+	/** 正文里要高亮的关键字（搜索时）；不给时不高亮。 */
+	mark?: string;
+	/** 视口里第一行的键变了时报告（搜索开始前记下它，清除搜索后回到这里）。 */
+	onFirstRow?: (key: string | null) => void;
 	/** 标记的行的键。 */
 	marked: string | null;
 	onPick: (line: L) => void;
@@ -231,6 +245,25 @@ export function LogList<L extends LogLineView>({
 	const firstLine = rows[firstShown]?.line ? rows[firstShown] : rows[firstShown + 1];
 	const tabStop = stopRendered ? stopKey : firstLine?.line ? firstLine.key : null;
 
+	/** 视口里第一行的键：搜索开始前记下它，清除搜索后从这里滚回来。 */
+	const firstRow = firstLine?.key ?? null;
+	const onFirstRowRef = useRef(onFirstRow);
+	onFirstRowRef.current = onFirstRow;
+	useLayoutEffect(() => {
+		onFirstRowRef.current?.(firstRow);
+	}, [firstRow]);
+
+	/** 已经滚动到的那一次 `spot`。 */
+	const spotted = useRef<unknown>(undefined);
+	useLayoutEffect(() => {
+		if (!spot || spotted.current === spot.id) return;
+		const index = rows.findIndex((r) => r.key === spot.key);
+		if (index < 0) return;
+		spotted.current = spot.id;
+		follow.current = false;
+		virtualizer.scrollToIndex(index, { align: spot.align ?? "center" });
+	}, [spot, rows, virtualizer]);
+
 	useLayoutEffect(() => {
 		const index = pendingFocus.current;
 		if (index === null) return;
@@ -320,7 +353,11 @@ export function LogList<L extends LogLineView>({
 							data-level={line.level}
 							data-source={line.source}
 							data-marked={marked === row.key || undefined}
-							data-located={placed?.highlight === row.key || undefined}
+							data-located={
+								placed?.highlight === row.key ||
+								(spot?.key === row.key && spot.mark !== false) ||
+								undefined
+							}
 							aria-current={placed?.highlight === row.key ? "location" : undefined}
 							role="button"
 							tabIndex={row.key === tabStop ? 0 : -1}
@@ -425,7 +462,7 @@ export function LogList<L extends LogLineView>({
 										↳
 									</span>
 								)}
-								<UntrustedText mode="text" text={line.text} />
+								<UntrustedText mode="text" text={line.text} mark={mark} />
 							</span>
 						</div>
 					);

@@ -7,7 +7,8 @@
 // - 发送队列（别的项目的消息先于退避和限速的判断被丢弃；机器人换项目、删了又在别的项目登记、请求在途时被删，
 //   都不会发给别的项目的地址、不会回写到别的机器人上）；
 // - 管理接口按名字操作别的项目的机器人，和不存在的整份响应相同。
-// 真实控制面和数据库，假的飞书 Webhook 服务；请求都发在默认项目的路径下，别的项目的资源用库里的一条 `update` 造出来。
+// 真实控制面和数据库，假的飞书 Webhook 服务；场景按项目的接口建在各自的项目里，只有机器人换项目（升级迁移、
+// 手工改库才会这样，产品写不出来）和没有经过引擎的运行用库里的语句造出来。
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
@@ -118,14 +119,14 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 		feishu.requests.filter((r) => r.path === `/open-apis/bot/v2/hook/${token}`);
 	const clock = () => cp.clock as ManualClock;
 
-	/** 库里造一个运行：project 里的场景（不经过引擎）。 */
+	/** 库里造一个运行：project 里的场景（场景按项目的接口建；运行不经过引擎）。 */
 	let runs = 0;
 	const fakeRun = async (project: string) => {
 		const scenario = await api.orchestrationWith(
 			chain([node("a", "alerts", "plain")]),
 			`造 ${++runs}`,
+			project,
 		);
-		await sql.query("update orchestrations set project_id = $2 where id = $1", [scenario, project]);
 		const id = `00000000-0000-4000-8000-${String(runs).padStart(12, "0")}`;
 		await sql.query(
 			`insert into runs (id, orchestration_id, orchestration_version_id, project_id, triggered_by, params, status, started_at, ended_at)
@@ -484,8 +485,7 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 		const agent = await FakeAgent.connect(cp.grpcUrl, { name, token: credential });
 		agents.push(agent);
 		const alphaScenario = async (doc: unknown, name: string) => {
-			const id = await api.createOrchestration(name);
-			await sql.query("update orchestrations set project_id = 'alpha' where id = $1", [id]);
+			const id = await api.createOrchestration(name, "alpha");
 			await api.saveVersion(id, doc);
 			return id;
 		};

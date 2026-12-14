@@ -20,6 +20,10 @@ export const isAlertLevel = (level: (typeof LOG_LEVELS)[number]): level is Alert
 	(ALERT_LOG_LEVELS as readonly string[]).includes(level);
 export const LOG_SOURCES = ["stdout", "stderr", "sdk", "agent", "system"] as const;
 export const MAX_LOG_PAGE_LINES = 1000;
+/** 关键字搜索的关键字最多几个字符（UTF-16 字符数；文档里写的是「字符」）。 */
+export const MAX_LOG_GREP_CHARS = 200;
+/** 每个匹配前后各最多几行上下文（#459）。 */
+export const MAX_LOG_GREP_CONTEXT = 20;
 
 /**
  * 一行日志，带两种时间（ADR 0018）。日志文件是 JSONL，每行就是这个对象（字段顺序也相同：页面按它算字节偏移）；
@@ -52,6 +56,24 @@ const ByteOffset = z.coerce.number().int().min(0);
 /** 查询参数：空字符串等于没给。 */
 const blankAsMissing = <S extends z.ZodType>(schema: S) =>
 	z.preprocess((v) => (v === "" ? undefined : v), schema.optional());
+
+/**
+ * 关键字搜索（#459）：任务日志和按运行合并的日志都用这一组参数。
+ *
+ * - `grep`：关键字，**在打码之后的正文里找**（secret 参数的值已经替换成掩码，原文搜不到）。不区分大小写（按 Unicode 的小写映射比较），
+ *   按字面匹配、不是正则（`e.*r` 找的就是这四个字符本身），最长 {@link MAX_LOG_GREP_CHARS} 个字符：正则的编译和回溯没有上界，
+ *   而这里一页要扫几兆字节。
+ * - `context`：每个匹配前后各要几行上下文（默认 0，最多 {@link MAX_LOG_GREP_CONTEXT} 行）；只在给了 `grep` 时才有意义，不给 `grep` 时给了是参数错误。
+ *   上下文行同样受 `nodes` 和 `level` 筛选：不匹配筛选的行根本不进入候选，所以「匹配前 2 行」指的是筛选后的前 2 行。
+ *
+ * 筛选在服务端执行，可以和级别、节点、游标一起用；`limit` 数的是**匹配的行**，所以一页的 `lines` 可能比 `limit` 多
+ * （每个匹配带上的上下文），最多少 `limit × (2 × context + 1)` 行。哪些行是匹配由读的人按同一规则（不区分大小写的子串）自己判断：
+ * 行本身没有多带字段。翻页时上下文只在本页扫描到的范围里取，页边界上的上下文可能少几行。
+ */
+export const LogGrepQuery = z.object({
+	grep: blankAsMissing(z.string().min(1).max(MAX_LOG_GREP_CHARS)),
+	context: blankAsMissing(z.coerce.number().int().min(0).max(MAX_LOG_GREP_CONTEXT)),
+});
 /** 只要这些级别，逗号分隔。 */
 const LevelsParam = blankAsMissing(csv(LOG_LEVELS));
 
@@ -72,12 +94,19 @@ export const LogPageQuery = z
 		 * 响应的 `locate` 写明那一刻的位置和有没有正好对应的行。不能与 before、after 同时给。
 		 */
 		at: blankAsMissing(Timestamp),
+		...LogGrepQuery.shape,
 	})
 	.refine((q) => q.before === undefined || q.after === undefined, {
 		message: "before 与 after 不能同时给",
 	})
 	.refine((q) => q.at === undefined || (q.before === undefined && q.after === undefined), {
 		message: "at 不能与 before、after 同时给",
+	})
+	.refine((q) => q.at === undefined || q.grep === undefined, {
+		message: "at 不能与 grep 同时给（定位一次读的是那一刻前后的行，按关键字筛选时找不到那一刻）",
+	})
+	.refine((q) => q.context === undefined || q.grep !== undefined, {
+		message: "context 只能与 grep 一起给",
 	});
 
 /**
@@ -192,9 +221,13 @@ export const RunLogPageQuery = z
 		limit: z.coerce.number().int().min(1).max(MAX_LOG_PAGE_LINES).default(200),
 		...RunLogScopeQuery.shape,
 		...RunLogLevelQuery.shape,
+		...LogGrepQuery.shape,
 	})
 	.refine((q) => q.before === undefined || q.after === undefined, {
 		message: "before 与 after 不能同时给",
+	})
+	.refine((q) => q.context === undefined || q.grep !== undefined, {
+		message: "context 只能与 grep 一起给",
 	});
 
 /**
@@ -208,10 +241,17 @@ export const RunLogPageQuery = z
  *
  * 范围（`nodes`）和级别（`level`）在服务端执行，游标只对同一组范围和级别有效：换了范围或级别要从最新一页重新读
  * （新纳入范围的任务不在游标里，往前翻会漏掉它们）。
+ *
+ * 关键字（`grep`，{@link LogGrepQuery}）也在服务端执行，在打码之后的正文上匹配；`limit` 数的是匹配的行，一页的 `lines`
+ * 是这些匹配加上每个匹配前后的上下文（按合并顺序取），所以可能比 `limit` 多，甚至（一页里没有匹配时）为空。
+ * 游标同样只对同一组范围、级别和关键字有效。
  */
 export const RunLogPage = z.object({
 	run_id: z.string(),
-	/** 往前翻页时是游标之前（不给游标时是全部）的最后 limit 行，往后接续时是游标之后的前 limit 行，按上面的顺序。 */
+	/**
+	 * 往前翻页时是游标之前（不给游标时是全部）的最后 limit 行，往后接续时是游标之后的前 limit 行，按上面的顺序。
+	 * 给了 `grep` 时是匹配的行和它们的上下文，按合并顺序，同一个匹配的上下文不会重复出现。
+	 */
 	lines: z.array(RunLogLine),
 	/** 读这一页之前的行：下一次往前翻页的 before。 */
 	before: RunLogCursor,

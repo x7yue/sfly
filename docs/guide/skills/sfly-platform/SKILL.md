@@ -49,7 +49,7 @@ description: 用 sfly 命令行操作 sfly 平台：联调节点包（在本机 
    | 退出码 | 含义 | 下一步 |
    |---|---|---|
    | 0 | 运行成功 | 核对结果（见下），符合预期就完成 |
-   | 1 | 运行失败 | 读摘要里失败节点的错误（节点自己出错时「错误：」下面有一行「出错位置：模块.函数 第 N 行」，先看这一行指到的那一行节点代码）、日志尾部和失败的动作，不够再 `uv run sfly run logs <运行> --failed`、`uv run sfly run actions <运行> --failed`；改代码或场景，回到第 5 步 |
+   | 1 | 运行失败 | 读摘要里失败节点的错误（节点自己出错时「错误：」下面有一行「出错位置：模块.函数 第 N 行」，先看这一行指到的那一行节点代码）、日志尾部和失败的动作，不够再 `uv run sfly run logs <运行> --failed`（找特定的说法加 `--grep 关键字 --context 2`，不区分大小写，在打码后的正文上搜）、`uv run sfly run actions <运行> --failed`；改代码或场景，回到第 5 步 |
    | 2 | 命令本身出错 | 按 stderr 里的「下一步」纠正（参数、预检问题、连不上控制面） |
    | 3 | 运行被取消 | 摘要写明了是谁取消的；把情况告诉用户，由用户决定是否再运行 |
    | 124 | 等待超时 | 运行仍在继续；`uv run sfly run wait <运行>` 接着等 |
@@ -99,5 +99,5 @@ description: 用 sfly 命令行操作 sfly 平台：联调节点包（在本机 
 - **按结果发通知的场景**：要在运行结束时按结果通知，在链尾加一个汇总节点（节点包里有用 `RunState` 类型声明了输入的节点，例如「运行汇总」）：always 节点，放在链的最后（要看到某个子流程的最终结果就放在停止这个子流程的节点之后），它的 `RunState` 输入填 `${{ run.state }}`（画布加节点时预填；命令行改文档时自己写，只能整值写，不能夹在文字里）。读运行状态的 JSON 用 `uv run sfly run show <运行> --state`。
 - **超时或被中断之后先确认**：运行还在继续。`uv run sfly run list --scenario <联调副本>` 找到它，`uv run sfly run wait <运行>` 接着等；再次 `run start` 会再触发一次运行。
 - **取消**：`uv run sfly run cancel <运行>` 用于你自己触发、参数有误或不再需要的运行；别人触发的运行留给他们自己。
-- **输出太长时**：`uv run sfly run logs <运行> --all <文件>` 存成 JSONL 文件再用 grep 找；需要精确字段时加 `--json`。加了 `--json`，stdout 只有 JSON，「还有 N 条没有显示」「前面还有日志，用 --before 继续读」这类截断提示写在 stderr：stdout 和 stderr 都读，免得以为已经看全。
+- **输出太长时**：先在控制面找，`uv run sfly run logs <运行> --grep 关键字 --context 2 --tail 50`；要把整个运行（或 `--failed`、`--node` 限定的部分）交给别的工具搜时，`uv run sfly run logs <运行> --all <文件>` 存成 JSONL 文件再用 grep 找；需要精确字段时加 `--json`。加了 `--json`，stdout 只有 JSON，「还有 N 条没有显示」「前面还有日志，用 --before 继续读」这类截断提示写在 stderr：stdout 和 stderr 都读，免得以为已经看全。
 - **命令没有覆盖的操作**：`uv run sfly api --list` 列出全部接口（效果列写明只读还是有副作用，有副作用的先确认再调用），`uv run sfly api --describe <METHOD> <路径>` 看一个接口的请求和响应字段，`uv run sfly api <METHOD> <路径>` 调用。

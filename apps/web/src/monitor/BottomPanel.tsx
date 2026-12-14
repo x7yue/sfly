@@ -8,8 +8,16 @@ import {
 	type RunView,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { DownloadIcon, XIcon } from "lucide-react";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { ChevronDownIcon, ChevronUpIcon, DownloadIcon, SearchIcon, XIcon } from "lucide-react";
+import {
+	type KeyboardEvent,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { type ActionFilter, NO_FILTER } from "#/actions/action-details";
 import { actionCount } from "#/actions/action-table";
 import { useActionSummary } from "#/actions/use-task-actions";
@@ -24,6 +32,7 @@ import { nodeNameParts } from "#/lib/run-names";
 import { shortcutText } from "#/lib/shortcuts";
 import { fixed, joinParts, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList } from "@/components/ui/tabs";
 import { Truncate } from "@/components/ui/truncate";
 import { ActionsTab } from "./ActionsTab";
@@ -124,6 +133,188 @@ export function BottomPanel({
 	const taskLogs = useTaskLogs(reading && attempt ? attempt.task_id : null, levels, scope.locate);
 	const runLogs = useRunLogs(reading && !node ? run.id : null, mergedScope, levels);
 	const collapsed = !panelOpen(scope, hasNoLogs(attempt ? taskLogs : runLogs, levelFiltered));
+	// 日志搜索：匹配在服务端做（只回来匹配的行；在打码之后的正文上匹配，secret 原文搜不到），
+	// 普通的读取器同时留着、不卸载：搜索时列表换成匹配行，清除搜索换回来，已经加载的行还在，再滚回开始搜索时的位置。
+	const [searchText, setSearchText] = useState("");
+	/** 提交过的搜索词（按过回车）：空串是没有在搜索。 */
+	const [grep, setGrep] = useState("");
+	const searching = grep !== "";
+	const searchBox = useRef<HTMLInputElement>(null);
+	const [wantSearchFocus, setWantSearchFocus] = useState(false);
+	const searchTaskLogs = useTaskLogs(
+		searching && reading && attempt ? attempt.task_id : null,
+		levels,
+		null,
+		grep,
+	);
+	const searchRunLogs = useRunLogs(
+		searching && reading && !node ? run.id : null,
+		mergedScope,
+		levels,
+		grep,
+	);
+	const searchLogs = attempt ? searchTaskLogs : searchRunLogs;
+	/** 已加载的匹配行的键，按时间先后（列表里的顺序）：时间范围的过滤与 LogsView 相同。 */
+	const matchKeys = useMemo(() => {
+		const inside = (l: LogLineView) =>
+			!zoom ||
+			(l.time !== null && Date.parse(l.time) >= zoom.start && Date.parse(l.time) <= zoom.end);
+		return attempt
+			? searchTaskLogs.lines.filter(inside).map(seqKey)
+			: searchRunLogs.lines.filter(inside).map(runLineKey);
+	}, [attempt, searchTaskLogs.lines, searchRunLogs.lines, zoom]);
+	/**
+	 * 当前那一处匹配是哪次搜索选中的：搜索词变了、或匹配行不在了（级别、范围变了）时回到已加载的最后
+	 * 一处（最新的一处）——日志面板本来就停在末尾，搜索从这里往回找；往前读回更早的匹配时这一处不会跟着变。
+	 */
+	const [cursor, setCursor] = useState<{ grep: string; key: string } | null>(null);
+	const current =
+		grep === "" || matchKeys.length === 0
+			? null
+			: cursor?.grep === grep && matchKeys.includes(cursor.key)
+				? cursor.key
+				: (matchKeys.at(-1) ?? null);
+	/** 要求列表滚到某一行（新的 `id` 时）：跳到某一处匹配，或清除搜索后回到开始搜索时的位置。 */
+	const [spot, setSpot] = useState<{
+		id: number;
+		key: string;
+		align?: "center" | "start";
+		/** false：只滚过去、不标出这一行（清除搜索后回到原来的位置，那里没有「在这里」的意思）。 */
+		mark?: boolean;
+	} | null>(null);
+	const spotId = useRef(0);
+	const scrollTo = useCallback((key: string, align: "center" | "start" = "center", mark = true) => {
+		spotId.current += 1;
+		setSpot({ id: spotId.current, key, align, mark });
+	}, []);
+	/** 开始搜索时视口的第一行：清除搜索后回到这里。 */
+	const restoreAt = useRef<string | null>(null);
+	/** 列表报上来的视口第一行。 */
+	const firstRow = useRef<string | null>(null);
+	const onFirstRow = useCallback((key: string | null) => {
+		firstRow.current = key;
+	}, []);
+	/** 往前翻匹配时记下原来的第一处：更早的匹配读回来以后跳到它前面那一处。 */
+	const pendingOlder = useRef<string | null>(null);
+	// 换了任务、尝试或范围：搜索词留着（在另一个节点上找同一个词也说得通），「开始搜索时的位置」作废。
+	const sourceKey = `${attempt?.task_id ?? ""}\u0000${run.id}\u0000${mergedScope?.join("\u0000") ?? ""}`;
+	const source = useRef(sourceKey);
+	if (source.current !== sourceKey) {
+		source.current = sourceKey;
+		restoreAt.current = null;
+		pendingOlder.current = null;
+	}
+	// 选定了某一处匹配就滚到它（开始搜索时是已加载的第一处）。
+	useEffect(() => {
+		if (current !== null) scrollTo(current);
+	}, [current, scrollTo]);
+	// 更早的匹配读回来了：跳到原来的第一处之前那一处。
+	useEffect(() => {
+		const anchor = pendingOlder.current;
+		if (anchor === null) return;
+		const at = matchKeys.indexOf(anchor);
+		if (at > 0) {
+			pendingOlder.current = null;
+			setCursor({ grep, key: matchKeys[at - 1] });
+			return;
+		}
+		// 更早的匹配已经没有了：不再等，停在原处。
+		if (!searchLogs.hasOlder) pendingOlder.current = null;
+	}, [matchKeys, grep, searchLogs.hasOlder]);
+	/** 在匹配之间走一步：`1` 往后（更晚），`-1` 往前（更早）；到头回绕。往前到了已加载的第一处时先读更早的匹配。 */
+	const moveMatch = useCallback(
+		(step: 1 | -1) => {
+			if (matchKeys.length === 0) return;
+			const at = current === null ? -1 : matchKeys.indexOf(current);
+			if (step === 1) {
+				const next = at + 1;
+				setCursor({ grep, key: next < matchKeys.length ? matchKeys[next] : matchKeys[0] });
+				return;
+			}
+			if (at > 0) {
+				setCursor({ grep, key: matchKeys[at - 1] });
+				return;
+			}
+			if (at === 0 && searchLogs.hasOlder) {
+				pendingOlder.current = matchKeys[0];
+				searchLogs.loadOlder();
+				return;
+			}
+			setCursor({ grep, key: matchKeys[matchKeys.length - 1] });
+		},
+		[matchKeys, current, grep, searchLogs.hasOlder, searchLogs.loadOlder],
+	);
+	const clearSearch = useCallback(() => {
+		setSearchText("");
+		setGrep("");
+		setCursor(null);
+		pendingOlder.current = null;
+		const back = restoreAt.current;
+		restoreAt.current = null;
+		// 换回普通的日志，把开始搜索时视口顶部的那一行放回顶部；只滚不标出（那里没有「在这里」的意思）。
+		if (back !== null) scrollTo(back, "start", false);
+	}, [scrollTo]);
+	/** 提交输入框里的搜索词：只在从没搜索时记下视口的第一行，改了词再搜仍回到开始搜索时的位置。 */
+	const submitSearch = useCallback(() => {
+		const text = searchText.trim();
+		if (text === "") {
+			clearSearch();
+			return;
+		}
+		if (!searching) restoreAt.current = firstRow.current;
+		setSearchText(text);
+		setCursor(null);
+		setGrep(text);
+	}, [searchText, searching, clearSearch]);
+	const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+		if (e.key === "Escape") {
+			// Esc 只清搜索，不交给页面（页面上的 Esc 是取消选中节点）。
+			e.preventDefault();
+			e.stopPropagation();
+			clearSearch();
+			return;
+		}
+		if (e.key === "Enter") {
+			e.preventDefault();
+			// 已经在搜同一个词：回车往后（更晚）翻、Shift+回车往前翻；否则提交输入框里的词。
+			if (searching && searchText.trim() === grep) moveMatch(e.shiftKey ? -1 : 1);
+			else submitSearch();
+			return;
+		}
+		if (e.key === "ArrowDown" && searching) {
+			e.preventDefault();
+			moveMatch(1);
+			return;
+		}
+		if (e.key === "ArrowUp" && searching) {
+			e.preventDefault();
+			moveMatch(-1);
+		}
+	};
+	// 匹配个数的说法：当前是第几处 / 已加载的几处；更早的匹配还没读回来时带 `+`。
+	const matchCount = current === null ? -1 : matchKeys.indexOf(current) + 1;
+	const countText = !searching
+		? null
+		: !searchLogs.loaded
+			? "…"
+			: matchKeys.length === 0
+				? "没有匹配"
+				: `${formatInteger(matchCount)} / ${formatInteger(matchKeys.length)}${searchLogs.hasOlder ? "+" : ""}`;
+	// 「/」打开日志搜索：切到日志页签、展开面板，焦点放进搜索框。
+	useShortcut("monitor-log-search", () => {
+		if (tab !== "logs") actions.report({ type: "tab", tab: "logs" });
+		if (collapsed) actions.report({ type: "panel", open: true });
+		setWantSearchFocus(true);
+	});
+	// 搜索框要等面板展开后的那一轮渲染才有：有了再聚焦，没有就等下一轮。
+	useEffect(() => {
+		if (!wantSearchFocus) return;
+		const box = searchBox.current;
+		if (!box) return;
+		setWantSearchFocus(false);
+		box.focus();
+		box.select();
+	});
 	/** E 切到只看 ERROR 之前的级别：再按一次恢复。 */
 	const levelBeforeErrors = useRef<MinLevel>("all");
 	useShortcut("monitor-errors-only", () => {
@@ -241,6 +432,69 @@ export function BottomPanel({
 									options={MIN_LEVELS}
 									onChange={(v) => setMinLevel(v as MinLevel)}
 								/>
+								{/* 收起时不读日志、也没有输入框（「/」会先展开面板）；选中节点还没有尝试时没有日志可搜。 */}
+								{!collapsed && (attempt || !node) && (
+									<search className="flex flex-none items-center gap-1">
+										<span className="relative flex items-center">
+											<SearchIcon
+												aria-hidden
+												className="pointer-events-none absolute left-1.5 size-3 text-fg-3"
+											/>
+											<Input
+												ref={searchBox}
+												type="text"
+												value={searchText}
+												onChange={(e) => setSearchText(e.target.value)}
+												onKeyDown={onSearchKeyDown}
+												aria-label="搜索日志（不区分大小写，在打码后的正文里匹配）"
+												title={`搜索日志（${shortcutText("monitor-log-search")}）；回车下一处，Shift+回车上一处，Esc 清除并回到原处`}
+												placeholder="搜索日志"
+												spellCheck={false}
+												autoComplete="off"
+												className="h-6 w-36 py-0 pl-6 text-xs"
+											/>
+										</span>
+										{countText !== null && (
+											<output
+												data-testid="log-search-count"
+												className="whitespace-nowrap text-xs text-fg-3"
+											>
+												{countText}
+											</output>
+										)}
+										<button
+											type="button"
+											aria-label="上一个匹配（Shift+回车）"
+											title="上一处匹配（Shift+回车或 ↑）"
+											disabled={current === null}
+											onClick={() => moveMatch(-1)}
+											className="grid size-5.5 place-items-center rounded-md text-fg-3 enabled:hover:bg-raised-2 enabled:hover:text-fg-1 disabled:opacity-40"
+										>
+											<ChevronUpIcon aria-hidden className="size-3.5" />
+										</button>
+										<button
+											type="button"
+											aria-label="下一个匹配（回车）"
+											title="下一处匹配（回车或 ↓）"
+											disabled={current === null}
+											onClick={() => moveMatch(1)}
+											className="grid size-5.5 place-items-center rounded-md text-fg-3 enabled:hover:bg-raised-2 enabled:hover:text-fg-1 disabled:opacity-40"
+										>
+											<ChevronDownIcon aria-hidden className="size-3.5" />
+										</button>
+										{searching && (
+											<button
+												type="button"
+												aria-label="清除搜索，回到开始搜索时的位置（Esc）"
+												title="清除搜索（Esc）"
+												onClick={clearSearch}
+												className="grid size-5.5 place-items-center rounded-md text-fg-3 hover:bg-raised-2 hover:text-fg-1"
+											>
+												<XIcon aria-hidden className="size-3.5" />
+											</button>
+										)}
+									</search>
+								)}
 								{(attempt || !node) && (
 									<a
 										className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
@@ -279,11 +533,14 @@ export function BottomPanel({
 								<TaskLogsTab
 									key={attempt.task_id}
 									attempt={attempt}
-									logs={taskLogs}
-									moment={scope.locate}
-									filtered={levelFiltered}
+									logs={searching ? searchTaskLogs : taskLogs}
+									moment={searching ? null : scope.locate}
+									filtered={levelFiltered || searching}
 									timeKind={logTimeKind}
 									day={run.started_at}
+									mark={searching ? grep : undefined}
+									spot={spot ?? undefined}
+									onFirstRow={onFirstRow}
 								/>
 							) : node ? (
 								<Hint>{noAttempt(node)}</Hint>
@@ -292,11 +549,14 @@ export function BottomPanel({
 									key={run.id}
 									run={run}
 									filter={filter}
-									logs={runLogs}
-									filtered={levelFiltered}
+									logs={searching ? searchRunLogs : runLogs}
+									filtered={levelFiltered || searching}
 									timeKind={logTimeKind}
 									day={run.started_at}
 									onOrigin={showOrigin}
+									mark={searching ? grep : undefined}
+									spot={spot ?? undefined}
+									onFirstRow={onFirstRow}
 								/>
 							))}
 						{tab === "actions" &&
@@ -440,6 +700,9 @@ function TaskLogsTab({
 	filtered,
 	timeKind,
 	day,
+	mark,
+	spot,
+	onFirstRow,
 }: {
 	attempt: AttemptView;
 	logs: TaskLogs;
@@ -448,6 +711,9 @@ function TaskLogsTab({
 	filtered: boolean;
 	timeKind: LogTimeKind;
 	day: string;
+	mark?: string;
+	spot?: { id: unknown; key: string } | null;
+	onFirstRow?: (key: string | null) => void;
 }) {
 	const reveal = useMemo<LogReveal<LoadedLine> | undefined>(() => {
 		if (!logs.located || !moment) return undefined;
@@ -464,6 +730,9 @@ function TaskLogsTab({
 			logs={logs}
 			reveal={reveal}
 			lineKey={seqKey}
+			mark={mark}
+			spot={spot}
+			onFirstRow={onFirstRow}
 			truncated={logs.truncated ? MESSAGE.logTruncated : null}
 			fileProblem={
 				logs.fileProblem === "missing"
@@ -494,6 +763,9 @@ function RunLogsTab({
 	timeKind,
 	day,
 	onOrigin,
+	mark,
+	spot,
+	onFirstRow,
 }: {
 	run: RunView;
 	/** 图表工作区的节点筛选；null 是全部节点。 */
@@ -503,6 +775,9 @@ function RunLogsTab({
 	timeKind: LogTimeKind;
 	day: string;
 	onOrigin: (line: RunLogLine) => void;
+	mark?: string;
+	spot?: { id: unknown; key: string } | null;
+	onFirstRow?: (key: string | null) => void;
 }) {
 	const origin = useCallback((line: RunLogLine) => logOrigin(run, line), [run]);
 	// 节点名、子流程名是成员写的：每个任务的来源各自分段，列表用固定的「、」连起来（#714）。
@@ -517,6 +792,9 @@ function RunLogsTab({
 			lineKey={runLineKey}
 			origin={origin}
 			onOrigin={onOrigin}
+			mark={mark}
+			spot={spot}
+			onFirstRow={onFirstRow}
 			truncated={
 				truncated.length > 0 ? (
 					<>
@@ -541,6 +819,9 @@ function LogsView<L extends LogLineView>({
 	lineKey,
 	origin,
 	onOrigin,
+	mark,
+	spot,
+	onFirstRow,
 	truncated,
 	fileProblem,
 	filtered,
@@ -562,6 +843,12 @@ function LogsView<L extends LogLineView>({
 	origin?: (line: L) => TextPart[];
 	/** 选中这一行的来源节点；不给时来源节点名不能点。 */
 	onOrigin?: (line: L) => void;
+	/** 正文里要高亮的关键字（搜索时）；不给时不高亮。 */
+	mark?: string;
+	/** 滚到这一行并标出来（搜索跳到某一处、清除搜索回到原处）。 */
+	spot?: { id: unknown; key: string } | null;
+	/** 视口第一行变了时报告（搜索开始前记下来，清除后回到这里）。 */
+	onFirstRow?: (key: string | null) => void;
 	/** 截断提示；没有截断时为 null。合并视图里拼着节点名，调用方经 `UntrustedParts` 给。 */
 	truncated: ReactNode;
 	/** 日志文件不在了、变短了的说明（#721）；没有问题时为 null。有问题又没有行时，空态说的是文件的问题，不是「没有日志输出」。 */
@@ -656,6 +943,9 @@ function LogsView<L extends LogLineView>({
 						onOrigin={onOrigin}
 						paging={logs}
 						reveal={reveal}
+						spot={spot ?? undefined}
+						mark={mark}
+						onFirstRow={onFirstRow}
 						marked={marked}
 						timeKind={timeKind}
 						day={day}

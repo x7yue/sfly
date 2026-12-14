@@ -1,13 +1,13 @@
 import { domainKey, type OrchestrationBase, orchestrationsApi } from "@sfly/schema";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { UntrustedText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { ACTION, scenarioCreatedLabel } from "#/lib/copy";
-import { member } from "#/lib/member-fields";
-import { useProject } from "#/lib/project";
+import { member, memberPlain } from "#/lib/member-fields";
+import { useProject, useProjects } from "#/lib/project";
 import { fixed } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 
 /**
@@ -50,6 +51,7 @@ function NameDescriptionDialog({
 	onOpen,
 	onSubmit,
 	returnFocus,
+	children,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -65,6 +67,8 @@ function NameDescriptionDialog({
 	onSubmit: (values: { name: string; description: string }) => void;
 	/** 关闭后焦点回到的元素（从菜单里打开时，菜单项已经不在了）。 */
 	returnFocus?: React.RefObject<HTMLElement | null> | undefined;
+	/** 名称和说明之后的额外字段（复制场景的目标项目）。 */
+	children?: React.ReactNode;
 }) {
 	const [name, setName] = useState(initialName);
 	const [text, setText] = useState(initialDescription ?? "");
@@ -121,6 +125,7 @@ function NameDescriptionDialog({
 								)}
 							</FormField>
 						)}
+						{children}
 						{error !== null && error !== undefined && <FormAlert>{errorText(error)}</FormAlert>}
 					</DialogBody>
 					<DialogFooter>
@@ -174,7 +179,7 @@ export function NewScenarioDialog({
 	);
 }
 
-/** 复制场景：输入新名称；说明和最新版本的链路一起复制。 */
+/** 复制场景：输入新名称、选目标项目（只列我有「编辑」的项目）；说明和最新版本的链路一起复制。 */
 export function CopyScenarioDialog({
 	scenario,
 	open,
@@ -186,16 +191,31 @@ export function CopyScenarioDialog({
 	onOpenChange: (open: boolean) => void;
 	returnFocus?: React.RefObject<HTMLElement | null>;
 }) {
+	const here = useProject();
+	const projects = useProjects();
 	const invalidate = useInvalidateScenarios();
+	// 只列我有「编辑」的项目（和服务端一样看角色与令牌的范围）；清单没读到、或只有当前这一个可编辑的项目时没有可选项，
+	// 目标就是当前项目，不显示选择框。当前项目没有「编辑」（只读的源项目）时默认落到第一个可编辑的项目：读得到就能复制出去。
+	const options = useMemo(
+		() => (projects.data?.projects ?? []).filter((item) => item.scopes.includes("edit")),
+		[projects.data],
+	);
+	const defaultTarget =
+		options.some((item) => item.id === here) || options.length === 0 ? here : options[0]?.id;
+	const [target, setTarget] = useState(defaultTarget);
+	useEffect(() => {
+		if (open && defaultTarget !== undefined) setTarget(defaultTarget);
+	}, [open, defaultTarget]);
 	const copy = useMutation({
-		mutationFn: (name: string) =>
-			callApi(orchestrationsApi.copy, { params: { id: scenario.id }, body: { name } }),
+		mutationFn: (body: { name: string; project?: string }) =>
+			callApi(orchestrationsApi.copy, { params: { id: scenario.id }, body }),
 		onSuccess: async (copied) => {
 			onOpenChange(false);
 			notify.success([fixed`已复制为「`, member("scenario.name", copied.name), fixed`」`]);
 			await invalidate();
 		},
 	});
+	const showTarget = options.length > 1 || (options.length === 1 && options[0]?.id !== here);
 	return (
 		<NameDescriptionDialog
 			open={open}
@@ -215,8 +235,37 @@ export function CopyScenarioDialog({
 			error={copy.error}
 			onOpen={copy.reset}
 			returnFocus={returnFocus}
-			onSubmit={({ name }) => copy.mutate(name)}
-		/>
+			onSubmit={({ name }) =>
+				copy.mutate(target === undefined || target === here ? { name } : { name, project: target })
+			}
+		>
+			{showTarget && (
+				<FormField
+					label="目标项目"
+					help={
+						target === here
+							? undefined
+							: "场景里引用的 Agent、节点包、飞书机器人和项目密钥按目标项目检查：缺的会在复制后提示，运行时拦下；项目密钥只复制名字，值不会带过去。"
+					}
+				>
+					{(control) => (
+						<NativeSelect
+							{...control}
+							value={target ?? here}
+							onChange={(e) => setTarget(e.target.value)}
+						>
+							{options.map((item) => (
+								<NativeSelectOption key={item.id} value={item.id}>
+									{item.display_name === item.id
+										? memberPlain("project.id", item.id)
+										: `${memberPlain("project.display_name", item.display_name)}（${memberPlain("project.id", item.id)}）`}
+								</NativeSelectOption>
+							))}
+						</NativeSelect>
+					)}
+				</FormField>
+			)}
+		</NameDescriptionDialog>
 	);
 }
 
