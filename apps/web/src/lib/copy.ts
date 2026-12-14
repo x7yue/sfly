@@ -495,6 +495,29 @@ export const AGENT_DISABLE = {
 	},
 } as const;
 
+/**
+ * 注销一台 Agent 的确认框（Agent 管理页，#1272）。和「停用」的差别是这里的重点：停用保留登记行和凭据、随时可以恢复；
+ * 注销不可恢复、名字立即释放。会发生什么按接口文档写准（`packages/schema/src/http/agents.ts` 的 `deregister`，
+ * 和命令行的 `sfly agent deregister` 是同一个接口）。
+ */
+export const AGENT_DEREGISTER = {
+	title: "注销",
+	effect: "注销会断开它现在的连接、吊销它全部的 Agent 凭据、删掉登记。这个操作不可恢复。",
+	/** 和「停用」的差别，确认框里逐条写。 */
+	differences: {
+		irreversible:
+			"不可恢复：停用保留登记和凭据、随时可以恢复；注销之后，只能拿新签发的 Agent 凭据重新登记。",
+		name: "名字立即释放：新 Agent 可以用这个名字立刻登记，之后同名的登记算一台新 Agent。",
+		history: "运行记录、事件和审计照常保留：它们只记名字，注销不删历史。",
+		running: (count: number) =>
+			`它现在有 ${count} 个任务在执行：连接断开后这些任务按 Agent 失联处理，租约到期后以 agent_lost 失败，配置了重试的节点重新排队。`,
+		idle: "它现在没有任务在执行。",
+	},
+	/** 配着共享令牌的部署里，那台机器会立刻用共享令牌把名字登记回来（登记成一台新 Agent）。 */
+	reconnect:
+		"注销之后，还配着共享令牌的机器会马上用共享令牌把名字登记回去（登记成一台新 Agent）。要让它彻底离开，先停用它再注销，或撤掉它能用的共享令牌。",
+} as const;
+
 /** 已请求取消、还在等待任务结束与清理的运行（故事 70：不显示成「运行中」）。 */
 export const CANCELLING_LABEL = "取消中";
 /** 清理期间再次取消，正在强制终止。 */
