@@ -18,8 +18,7 @@ export function sealWebhookUrl(key: Buffer, project: string, name: string, url: 
 }
 
 /** 签名密钥的附加数据：在机器人身份末尾多一层，和 Webhook 地址的密文互不通用。 */
-const signatureAad = (project: string, name: string) =>
-	`${webhookAad(project, name)}:signature`;
+const signatureAad = (project: string, name: string) => `${webhookAad(project, name)}:signature`;
 
 /** 加密项目 `project` 里机器人 `name` 的签名密钥，存进 `signature_sealed`。 */
 export function sealSignatureSecret(
