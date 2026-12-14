@@ -77,8 +77,8 @@ export class ApiClient {
 		return (await res.json()) as T;
 	}
 
-	async createOrchestration(name: string): Promise<string> {
-		const res = await this.post("/projects/default/orchestrations", { name });
+	async createOrchestration(name: string, project = "default"): Promise<string> {
+		const res = await this.post(`/projects/${project}/orchestrations`, { name });
 		expect(res.status).toBe(201);
 		return ((await res.json()) as { id: string }).id;
 	}
@@ -103,8 +103,8 @@ export class ApiClient {
 	}
 
 	/** 保存一份文档为新编排的第一个版本，返回编排 ID。 */
-	async orchestrationWith(document: unknown, name = "test"): Promise<string> {
-		const id = await this.createOrchestration(name);
+	async orchestrationWith(document: unknown, name = "test", project = "default"): Promise<string> {
+		const id = await this.createOrchestration(name, project);
 		await this.saveVersion(id, document);
 		return id;
 	}

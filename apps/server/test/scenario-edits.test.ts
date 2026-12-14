@@ -9,9 +9,9 @@ import {
 	uniqueNodeId,
 } from "@sfly/orchestration";
 import { orchestrationsApi, type StoredOrchestrationDocument } from "@sfly/schema";
-import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ACCESS_NOT_FOUND_MESSAGE } from "../src/auth/access-guard.js";
+import type { ProjectId } from "../src/projects/project-id.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -486,10 +486,15 @@ describe("场景的局部编辑", () => {
 		});
 
 		it("包名写错时的线索按项目收窄：别的项目的已发布包、别的项目的 Agent 上的开发版本都不列出来", async () => {
-			// 别的项目里的已发布包和 Agent（接口的路径还不带项目，直接改库把它们放进项目 other）。
-			await publishPackage(cp, "secret-kit", "1.0.0", { scan: [] });
+			// 别的项目里的已发布包和 Agent：项目、包都走接口，Agent 用那个项目的凭据连上。
+			const created = await api.post("/projects", { id: "other", display_name: "other" });
+			expect(created.status, await created.clone().text()).toBe(201);
+			await publishPackage(cp, "secret-kit", "1.0.0", { scan: [] }, { project: "other" });
+			const token = (await cp.current.agentCredentials.issue("other" as ProjectId, "agent-other"))
+				.token;
 			const other = await FakeAgent.connect(cp.grpcUrl, {
 				name: "agent-other",
+				token,
 				devPackages: [
 					{
 						name: "hidden-dev",
@@ -520,19 +525,13 @@ describe("场景的局部编辑", () => {
 					},
 				],
 			});
-			const pool = new pg.Pool({ connectionString: cp.database.url, max: 1 });
 			try {
 				await eventually(async () => {
 					const { agents } = await api.getJson<{
 						agents: Array<{ name: string; status: string }>;
-					}>("/projects/default/agents");
+					}>("/projects/other/agents");
 					expect(agents.find((a) => a.name === "agent-other")?.status).toBe("online");
 				});
-				await pool.query(
-					"insert into projects (id, display_name, created_at) values ('other', 'other', now()) on conflict do nothing",
-				);
-				await pool.query("update node_packages set project_id = 'other' where name = 'secret-kit'");
-				await pool.query("update agents set project_id = 'other' where name = 'agent-other'");
 				const id = await scenario("报错-包名-别的项目");
 				for (const typo of ["secret-ki", "hidden-de"]) {
 					const error = await problemOf(
@@ -558,7 +557,6 @@ describe("场景的局部编辑", () => {
 				expect(here.message).toContain("相近的包：local-probe");
 			} finally {
 				await other.disconnect();
-				await pool.end();
 			}
 		});
 

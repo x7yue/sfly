@@ -137,8 +137,13 @@ export async function publishPackage(
 	name: string,
 	version: string,
 	nodes: NodeSpecs,
+	options: { project?: string; headers?: Record<string, string> } = {},
 ): Promise<void> {
 	const archive = nodePackageArchive(name, version, nodes);
-	const res = await cp.fetch("/projects/default/packages", publishInit(archive));
+	const init = publishInit(archive);
+	const res = await cp.fetch(`/projects/${options.project ?? "default"}/packages`, {
+		...init,
+		headers: { ...(init.headers as Record<string, string>), ...options.headers },
+	});
 	if (res.status !== 201) throw new Error(`publish ${name}@${version}: ${await res.text()}`);
 }

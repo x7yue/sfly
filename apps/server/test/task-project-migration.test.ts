@@ -94,6 +94,7 @@ describe("升级：任务记下运行所在的项目（#502）", () => {
 
 	it("组合外键：任务的项目和运行的项目不一致时写不进去（插入、改项目都被拒绝）", async () => {
 		const alpha = ids("alpha");
+		// 坏数据：产品没有改任务所属项目的路径，这里试的就是库直接写进不一致的数据时约束拦下来的行为，故意不走接口。
 		await expect(
 			query("update tasks set project_id = 'default' where id = $1", [alpha.task]),
 		).rejects.toThrow(/tasks_run_project_fk/);

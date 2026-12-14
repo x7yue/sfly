@@ -33,8 +33,9 @@ import { Mutex } from "../src/util/mutex.js";
 import { ApiClient } from "./support/api-client.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { ManualClock } from "./support/manual-clock.js";
-import { packageArchive, packageMetadata, publishPackage } from "./support/package-archive.js";
+import { nodePackageArchive, packageArchive, packageMetadata } from "./support/package-archive.js";
 import { sealedWebhook } from "./support/sealed-webhook.js";
+import { publishIntoPublicProject } from "./support/std-package.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
@@ -613,20 +614,19 @@ describe("标准节点包升级后在公共项目里：默认项目的接口照�
 
 	it("包列表、详情、归档下载（Agent 装包走这一条）和控制台的「开始使用」都和升级前一样", async () => {
 		const api = new ApiClient(cp);
-		await publishPackage(cp, "sfly-std", "0.1.0", { shell: ["stdout"] });
+		// 和升级迁移 0037 之后的状态一样：标准节点包在公共项目里（迁移本身在 users-projects-migration.test.ts 里测）。
+		await publishIntoPublicProject(
+			cp,
+			nodePackageArchive("sfly-std", "0.1.0", { shell: ["stdout"] }),
+			{
+				name: "sfly-std",
+				version: "0.1.0",
+			},
+		);
 		const before = await (
-			await api.get("/projects/default/packages/sfly-std/versions/0.1.0/archive")
+			await api.get("/projects/public/packages/sfly-std/versions/0.1.0/archive")
 		).arrayBuffer();
 		expect(before.byteLength).toBeGreaterThan(0);
-
-		// 升级：迁移把 sfly-std 的已发布版本放进公共项目（0031）。
-		const client = new pg.Client({ connectionString: cp.database.url });
-		await client.connect();
-		try {
-			await client.query("update node_packages set project_id = 'public' where name = 'sfly-std'");
-		} finally {
-			await client.end();
-		}
 
 		const list = await api.getJson<{ packages: { name: string }[] }>("/projects/default/packages");
 		expect(list.packages.map((p) => p.name)).toEqual(["sfly-std"]);
