@@ -159,6 +159,7 @@ const NO_BODY = new Set([
 	"DELETE /projects/:project/agents/:name/credentials/:id",
 	"POST /projects/:project/agents/:name/disable",
 	"POST /projects/:project/agents/:name/enable",
+	"DELETE /projects/:project/agents/:name",
 	"DELETE /projects/:project/dev-agents/:name",
 ]);
 

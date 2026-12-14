@@ -166,11 +166,11 @@ describe("响应的 zod schema", () => {
 		const withResponse = C.httpContract.filter((def) => "response" in def);
 		const withEvents = C.httpContract.filter((def) => "events" in def);
 		const events = withEvents.flatMap((def) => Object.keys((def as { events: object }).events));
-		expect(C.httpContract.length).toBe(114);
-		expect(withResponse.length).toBe(96);
+		expect(C.httpContract.length).toBe(115);
+		expect(withResponse.length).toBe(97);
 		expect(withEvents.length).toBe(4);
 		expect(events.length).toBe(10);
-		expect(responseParts.length).toBe(96 + 10);
+		expect(responseParts.length).toBe(97 + 10);
 	});
 
 	it("检查本身认得每一种构造", () => {
@@ -274,7 +274,7 @@ describe("随 SDK 打包的路由清单里的响应", () => {
 		const fromManifest = shipped.routes.map((r) => `${r.method} ${r.path}`).sort();
 		const fromContract = C.httpContract.map(routeOf).sort();
 		expect(fromManifest).toEqual(fromContract);
-		expect(shipped.routes.length).toBe(114);
+		expect(shipped.routes.length).toBe(115);
 	});
 
 	it("显式的响应个数钉住", () => {
