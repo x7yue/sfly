@@ -24,8 +24,8 @@ import type { TimeRange } from "./timeline-model";
  *   和别的动作挤在同一桶里就是分不开，这些桶连成密度带，按每桶的个数分三档。
  * - 密度带上失败的动作画红色竖线、少见名称的子动作画白色竖线，每桶每种至多一个；标记画小旗，少见名称的每桶一面，
  *   常见名称的挤在一起时隔开 {@link FLAG_PX} 才再画一面。
- * - 只计数的段画成斜纹；最新一页不是全部明细时，没读到的那些只知道个数，平均分到尝试开始到最早读到的那条之间，
- *   并进密度带。
+ * - 只计数的段画成斜纹；最新一页不是全部明细时，没读到的那些只知道个数，平均分到没读过的时段里（尝试开始到最早读到
+ *   的那条之间，去掉放大后按窗口读过的），并进密度带——只有平均数据的桶画成点状、悬停写明实际分布不知道。
  * - 完全在范围外的不画，跨过边缘的裁到范围里。
  */
 
@@ -66,6 +66,11 @@ export interface TrackSource {
 	details: readonly ActionDetailView[];
 	/** 最新一页里最早一条的开始（毫秒）；最新一页就是全部明细时为 null。 */
 	loadedFrom: number | null;
+	/**
+	 * 放大到一段时间时，按这个窗口读到的区间（毫秒）：从最早读到的那条（读完了整个窗口时是窗口的起点）到窗口的终点；
+	 * 没有按窗口读过时为 null。这段的明细都读到了，没读到的只算它以外的时段（#379）。
+	 */
+	windowRead: { from: number; until: number } | null;
 	/** 读到的页里控制面兜底的只计数的段。 */
 	controlPlanePeriods: readonly CountOnlyPeriod[];
 	/** 尝试开始执行的时刻（毫秒）。 */
@@ -148,12 +153,31 @@ export interface TrackOverview {
 	rare: string[];
 	/** 标记的个数。 */
 	marks: number;
+	/**
+	 * 有的时段只读到了个数、没有读到明细（{@link TrackSource.windowRead} 以外没读到的那些），画出来是平均分布：
+	 * 实际分布不知道。读屏名称里要说出来。
+	 */
+	unread: boolean;
 }
 
 interface Spread {
 	start: number;
 	end: number;
 	count: number;
+}
+
+/** [start, end) 里没有读到的区间：去掉按窗口读过的那一段（`read` 为空时就是整段）。 */
+function unreadGaps(
+	start: number,
+	end: number,
+	read: TrackSource["windowRead"],
+): { start: number; end: number }[] {
+	if (end <= start) return [];
+	if (read === null || read.until <= start || read.from >= end) return [{ start, end }];
+	const gaps: { start: number; end: number }[] = [];
+	if (read.from > start) gaps.push({ start, end: Math.min(read.from, end) });
+	if (read.until < end) gaps.push({ start: Math.max(read.until, start), end });
+	return gaps.filter((g) => g.end > g.start);
 }
 
 interface PreparedTrack {
@@ -278,6 +302,7 @@ export function prepareTracks(sources: readonly TrackSource[]): PreparedTracks {
 		failed: 0,
 		rare: [],
 		marks: 0,
+		unread: false,
 	};
 	const rareChildren: TrackItem[] = [];
 	const runningTop: TrackItem[] = [];
@@ -319,8 +344,18 @@ export function prepareTracks(sources: readonly TrackSource[]): PreparedTracks {
 				// 没读到的是最新一页之前的；这个名称只计数以后只有失败的有明细，都已经读到了。
 				const capped = n.capped_at === null ? Number.POSITIVE_INFINITY : Date.parse(n.capped_at);
 				const end = Math.min(source.loadedFrom, capped);
-				if (end > source.startedAt) {
-					spread[nameTrack(n.name)].push({ start: source.startedAt, end, count: missing });
+				// 放大后按窗口读过的时段也读到了，不算没读到（#379）。
+				const gaps = unreadGaps(source.startedAt, end, source.windowRead);
+				const total = gaps.reduce((ms, g) => ms + (g.end - g.start), 0);
+				if (total <= 0) continue;
+				overview.unread = true;
+				for (const g of gaps) {
+					spread[nameTrack(n.name)].push({
+						start: g.start,
+						end: g.end,
+						// 没读到的个数按没读到的时长分：每段每毫秒多少和全程平均一样。
+						count: (missing * (g.end - g.start)) / total,
+					});
 				}
 			}
 		}

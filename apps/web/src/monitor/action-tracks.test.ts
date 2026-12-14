@@ -132,6 +132,7 @@ function source(parts: Partial<TrackSource> = {}): TrackSource {
 		summary: summary(),
 		details: [],
 		loadedFrom: null,
+		windowRead: null,
 		controlPlanePeriods: [],
 		startedAt: T0,
 		endedAt: null,
@@ -449,6 +450,53 @@ describe("最新一页不是全部明细时", () => {
 		expect(tracks.child.band.at(-1)?.to).toBeCloseTo(0.57, 2);
 		expect(dense(tracks.child)).toBeCloseTo(0.52, 2);
 		expect(tracks.child.countOnly).toEqual([{ from: 0.575, to: 0.75 }]);
+	});
+
+	it("放大后按窗口读过的时段不再平均铺开，只有平均数据的带另有标记（#379）", () => {
+		// 同上，但放大到 -8s 到 -7s 时按窗口读过了：那 1 秒的明细都读到了（一个都没有），没读到的只剩前后两段。
+		const s = source({
+			summary: summary({
+				total: 40_000,
+				reported: 30_000,
+				names: [count("下单", 40_000, { reported: 30_000 })],
+			}),
+			details: Array.from({ length: 400 }, (_, i) => action(i + 3, 1_000 + i)),
+			loadedFrom: T0 + 1_000,
+			startedAt: T0 - 9_000,
+			windowRead: { from: T0 - 8_000, until: T0 - 7_000 },
+		});
+		const prepared = prepareTracks([s]);
+		expect(prepared.tracks.child.spread.map((g) => [g.start - T0, g.end - T0])).toEqual([
+			[-9_000, -8_000],
+			[-7_000, 1_000],
+		]);
+		expect(prepared.overview.unread).toBe(true);
+		// 读到的那 1 秒里没有带：放大看这一段是空的，不是满的。
+		const read = layoutOf([s], view(-8_000, -7_000, -7_000));
+		expect(read.child.band).toEqual([]);
+		// 没读到的两段还是平均分布的带，标成只有平均数据。
+		const gap = layoutOf([s], view(-9_000, -8_000, -8_000));
+		expect(gap.child.band.length).toBeGreaterThan(0);
+		expect(gap.child.band.every((r) => r.unread)).toBe(true);
+	});
+
+	it("窗口读完整个没读到的范围以后没有平均分布的带，读屏名称也不再说实际分布不知道", () => {
+		// 明细只有 1000ms 起的那一条；更早的按窗口读过（没有动作），没有没读到的时段了。
+		const s = source({
+			summary: summary({
+				total: 40_000,
+				reported: 30_000,
+				names: [count("下单", 40_000, { reported: 30_000 })],
+			}),
+			details: [action(3, 1_000)],
+			loadedFrom: T0 + 1_000,
+			startedAt: T0 - 9_000,
+			windowRead: { from: T0 - 9_000, until: T0 + 1_000 },
+		});
+		const prepared = prepareTracks([s]);
+		expect(prepared.tracks.child.spread).toEqual([]);
+		expect(prepared.overview.unread).toBe(false);
+		expect(layoutOf([s], view(-9_000, -1_000, -1_000)).child.band).toEqual([]);
 	});
 });
 

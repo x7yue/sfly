@@ -33,8 +33,13 @@ const FAILED = `失败的${TERM.action}`;
 const RARE = `少见的${TERM.action}`;
 /** 轨道只是概览，逐个查看看底部面板「动作」页签里的表：可访问名称和没读到明细的说明共用这一句。 */
 const SEE_TABLE = `逐个查看见下方${TERM.action}表`;
-/** 没读到的明细：时间线只读每次尝试最新的一页（和失败的、少见的），更早的只知道个数（use-action-tracks.ts）。 */
-const UNREAD = `这段的明细没有读进时间线，按个数平均画；${SEE_TABLE}`;
+/**
+ * 没读到的明细：时间线只读每次尝试最新的一页（和失败的、少见的），更早的只知道个数。放大以后按窗口读过的时段读到了，
+ * 剩下的这些只知道个数、按平均画（#379）。
+ */
+const UNREAD = `这段只读到了个数，没有读到明细，实际分布不知道（按个数平均画）；${SEE_TABLE}`;
+/** 可访问名称、图例里说的「只读到个数」，和悬停提示里的「实际分布不知道」是同一件事。 */
+const UNREAD_SHORT = "实际分布不知道";
 
 /** 只计数的段：浅斜纹，45°（排队段的灰色斜纹是 135°，在节点行上）。 */
 const HATCH =
@@ -44,6 +49,11 @@ const BAND_LEVEL: Record<BandRun["level"], string> = {
 	2: "bg-border-strong/70",
 	3: "bg-border-strong",
 };
+/**
+ * 只有平均数据的密度带：点状加虚线边，和实心的三档、45° 的只计数都分得开——这一段实际分布不知道（#379）。
+ */
+const BAND_UNREAD =
+	"border border-dashed border-border-strong/70 bg-border-strong/10 bg-[radial-gradient(var(--border-strong)_0.9px,transparent_0.9px)] [background-size:4px_4px]";
 /**
  * 一条条画出来的动作：已结束的中性灰，进行中、失败的按状态表（执行中是淡底加 signal-line 描边）。高度都一样，
  * 不按状态分高低（docs/DESIGN-SYSTEM.md §6.1「动作轨道」）。
@@ -134,8 +144,12 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 				<i
 					key={`b${r.from}`}
 					data-band={r.level}
+					data-unread={r.unread || undefined}
 					title={r.unread ? UNREAD : undefined}
-					className={cn("absolute top-2 h-2.5", BAND_LEVEL[r.level])}
+					className={cn(
+						"absolute top-2 h-2.5 rounded-[2px]",
+						r.unread ? BAND_UNREAD : BAND_LEVEL[r.level],
+					)}
 					style={place(r.from, r.to)}
 				/>
 			))}
@@ -221,6 +235,8 @@ function tracksLabel(name: TextPart[], o: TrackOverview): TextPart[] {
 	if (o.failed > 0) parts.push(`${formatInteger(o.failed)} 个${FAILED}`);
 	if (o.rare.length > 0) parts.push(`${RARE}${quoted(o.rare, 5)}`);
 	if (o.marks > 0) parts.push(`${formatInteger(o.marks)} 个${TERM.mark}`);
+	// 有的时段只有个数、没有明细：说清楚那里的实际分布不知道（#379）。
+	if (o.unread) parts.push(`有的时段只读到了个数，${UNREAD_SHORT}`);
 	const body =
 		parts.length > 0 ? parts.join("；") : `共 ${formatInteger(o.actions)} 个${TERM.action}`;
 	// 动作名（节点写的）上面已经各自写成纯文字；节点名是成员写的，各自一段。
@@ -243,6 +259,11 @@ export function ActionLegend({ tracks }: { tracks: readonly PreparedTracks[] }) 
 			NODE_ACTIONS.countOnly,
 			<b key="c" className={cn("inline-block h-2.5 w-3.5 rounded-[2px]", HATCH)} />,
 			has((o) => o.countOnly.length > 0),
+		],
+		[
+			UNREAD_SHORT,
+			<b key="u" className={cn("inline-block h-2.5 w-3.5 rounded-[2px]", BAND_UNREAD)} />,
+			has((o) => o.unread),
 		],
 		[
 			FAILED,

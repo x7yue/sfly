@@ -11,7 +11,7 @@ import { type QueryKey, useQueries, useQueryClient } from "@tanstack/react-query
 import { useEffect, useMemo, useRef } from "react";
 import { failedTotal } from "#/actions/action-filter";
 import { summaryQuery } from "#/actions/use-task-actions";
-import { apiQuery } from "#/lib/api";
+import { apiQuery, callApi } from "#/lib/api";
 import { STATUS_POLL_MS } from "#/lib/polling";
 import { useRefetchWhenPollingStops } from "#/lib/use-refetch-when-polling-stops";
 import {
@@ -22,9 +22,15 @@ import {
 	type TrackSource,
 } from "./action-tracks";
 import { nodeKey } from "./node-ref";
+import type { TimeRange } from "./timeline-model";
 
 /** 少见的名称最多单独读几种（个数少的先读）；更多的只在最新一页里有。 */
 const RARE_PAGES = 10;
+/**
+ * 放大到一段时间时，每次尝试按窗口最多读几页（{@link MAX_ACTION_PAGE} 条一页）。更早的没读到，只知道个数，
+ * 时间线上画成平均分布的带，写明实际分布不知道（#379）。
+ */
+const WINDOW_PAGES = 4;
 
 interface Started {
 	/** 节点的键（node-ref.ts 的 nodeKey）。 */
@@ -32,7 +38,15 @@ interface Started {
 	attempt: AttemptView & { started_at: string };
 }
 
-type PageQuery = { limit: number; failed?: "true"; name?: string };
+type PageQuery = {
+	limit: number;
+	failed?: "true";
+	name?: string;
+	before?: string;
+	/** 放大到一段时间时：只要与 [from, until) 有交集的明细（ISO 时间）。 */
+	from?: string;
+	until?: string;
+};
 
 /** 一次尝试除了最新一页还要读的页：失败的、每种少见的名称。 */
 function extraPagesOf(summary: ActionSummaryView): { query: PageQuery; version: string }[] {
@@ -59,10 +73,43 @@ function extraPagesOf(summary: ActionSummaryView): { query: PageQuery; version: 
 const pageQuery = (taskId: string, query: PageQuery) =>
 	apiQuery(actionsApi.page, { params: { id: taskId }, query });
 
+/** 放大到一段时间时，读这个窗口里的一次尝试的明细：从新到旧最多 {@link WINDOW_PAGES} 页。 */
+async function readWindowPages(taskId: string, view: TimeRange): Promise<ActionPage[]> {
+	const from = new Date(view.start).toISOString();
+	const until = new Date(view.end).toISOString();
+	const pages: ActionPage[] = [];
+	let before: string | undefined;
+	for (let i = 0; i < WINDOW_PAGES; i++) {
+		const page = await callApi(actionsApi.page, {
+			params: { id: taskId },
+			query: { limit: MAX_ACTION_PAGE, from, until, ...(before === undefined ? {} : { before }) },
+		});
+		if (page.expired) return pages;
+		pages.push(page);
+		before = page.before ?? undefined;
+		if (before === undefined) break;
+	}
+	return pages;
+}
+
+/**
+ * 按窗口读到的区间：从最早读到的那条（读完整个窗口时是窗口的起点）到窗口的终点。没有读到（或运行已过保留期）时为 null，
+ * 这时没读到的只知道个数。
+ */
+function windowReadOf(pages: readonly ActionPage[], view: TimeRange): TrackSource["windowRead"] {
+	const last = pages.at(-1);
+	if (last === undefined) return null;
+	if (last.before === null) return { from: view.start, until: view.end };
+	const oldest = last.actions.at(-1);
+	if (oldest === undefined) return null;
+	return { from: Math.max(view.start, Date.parse(oldest.started_at)), until: view.end };
+}
+
 /**
  * 时间线上的动作轨道要用的数据（use-task-actions.ts 之外的另一个读者）：展开的链上每个开始执行过的包节点的每次尝试读一份摘要
  * （和底部面板共用缓存，执行中每 {@link STATUS_POLL_MS} 重读，结束时再读一次），有动作的再读最新一页明细
  * （{@link MAX_ACTION_PAGE} 条，明细不多时就是全部）；最新一页不是全部时，再读失败的一页和每种少见名称的一页。
+ * 放大到一段时间（`view`）时，与它相交的尝试再按这个窗口读明细：画出来的是动作的真实位置，没读到的时段不再画满（#379）。
  * 不连推送：每个有动作的节点一条 SSE 会占满浏览器对同源的连接数（polling.ts）。摘要里相关的计数变了才重读对应的页，
  * 所以执行中、动作很多的节点约每 5 秒重读一次最新一页。返回每个有动作的节点（nodeKey）合好的轨道数据。
  */
@@ -70,6 +117,8 @@ export function useActionTracks(
 	run: RunView,
 	/** 展开了节点的链：只给看得见的节点读（汇总模式下一个都不读）。 */
 	open: (chain: Pick<ChainRunView, "id">) => boolean,
+	/** 看的范围：放大了（不是整个运行）时按它读窗口里的明细；看全程时为 null。 */
+	view: TimeRange | null,
 ): ReadonlyMap<string, PreparedTracks> {
 	const queryClient = useQueryClient();
 	const openIds = run.chains
@@ -125,6 +174,30 @@ export function useActionTracks(
 		})),
 	});
 
+	// 放大到一段时间时，与窗口相交的尝试按窗口读明细（#379）：一次读到底，几页算一个查询。
+	const windowed =
+		view === null
+			? []
+			: withActions.filter(
+					({ attempt }) =>
+						Date.parse(attempt.started_at) < view.end &&
+						(attempt.ended_at === null || Date.parse(attempt.ended_at) >= view.start),
+				);
+	const windowKey = (taskId: string) =>
+		["action-window", taskId, view?.start ?? 0, view?.end ?? 0] as const;
+	const windows = useQueries({
+		queries: windowed.map(({ attempt }) => ({
+			queryKey: windowKey(attempt.task_id),
+			queryFn: () => (view === null ? [] : readWindowPages(attempt.task_id, view)),
+			staleTime: Number.POSITIVE_INFINITY,
+		})),
+	});
+	const windowPages = new Map<string, readonly ActionPage[]>();
+	windowed.forEach(({ attempt }, i) => {
+		const pages = windows[i]?.data;
+		if (pages !== undefined) windowPages.set(attempt.task_id, pages);
+	});
+
 	// 尝试结束时再读一次摘要（之后不再定时重读）：结束时的那一份正在做的为空。
 	useRefetchWhenPollingStops(
 		started
@@ -143,6 +216,11 @@ export function useActionTracks(
 		const status = started.find((s) => s.attempt.task_id === owner)?.attempt.status;
 		const { queryKey } = pageQuery(owner, query);
 		pageVersions.set(JSON.stringify(queryKey), { key: queryKey, version: `${status}|${version}` });
+	}
+	for (const { attempt, summary } of windowed) {
+		const queryKey = windowKey(attempt.task_id);
+		const version = `${attempt.status}|${summary.total}|${summary.recent[0]?.id ?? ""}|${summary.running.length}`;
+		pageVersions.set(JSON.stringify(queryKey), { key: queryKey, version });
 	}
 	const versionKey = [...pageVersions.entries()].map(([k, v]) => `${k}=${v.version}`).join("\n");
 	const seenVersions = useRef(new Map<string, string>());
@@ -167,14 +245,16 @@ export function useActionTracks(
 				e.owner === attempt.task_id ? [extraResults[j]?.data] : [],
 			),
 		].filter((p): p is ActionPage => p !== undefined && !p.expired);
+		const win = (windowPages.get(attempt.task_id) ?? []).filter((p) => !p.expired);
 		const source: TrackSource = {
 			taskId: attempt.task_id,
 			summary,
-			details: pages.flatMap((p) => p.actions),
+			details: [...pages, ...win].flatMap((p) => p.actions),
 			loadedFrom:
 				page?.before == null
 					? null
 					: Date.parse(page.actions.at(-1)?.started_at ?? attempt.started_at),
+			windowRead: view === null ? null : windowReadOf(win, view),
 			controlPlanePeriods: pages.flatMap((p) =>
 				p.count_only.filter((c) => c.reason === "control_plane"),
 			),
@@ -184,7 +264,7 @@ export function useActionTracks(
 		const entry = byNode.get(node) ?? { sources: [], deps: [] };
 		byNode.set(node, entry);
 		entry.sources.push(source);
-		entry.deps.push(summary, attempt.ended_at, ...pages);
+		entry.deps.push(summary, attempt.ended_at, ...pages, ...win);
 	});
 	const out = new Map<string, PreparedTracks>();
 	for (const [node, { sources, deps }] of byNode) {

@@ -114,7 +114,8 @@ export function Timeline({
 		});
 	};
 
-	const tracks = useActionTracks(run, isOpen);
+	// 放大到一段时间时按看的窗口读明细（#379）；看全程时不读窗口，还是最新一页加失败、少见的几页。
+	const tracks = useActionTracks(run, isOpen, zoom === null ? null : range);
 	const tracksOf = (chain: Pick<ChainRunView, "id">, nodeId: string) =>
 		tracks.get(nodeKey({ chainInstanceId: chain.id, nodeId }));
 	// 图例只列这次运行里出现了的种类（#809）：区段的状态取全部节点（收起的链也算），动作轨道取读到的那些节点。

@@ -44,7 +44,8 @@ export interface ActionNameCount {
  * 一个任务（一次尝试）的一页明细，按开始时间从新到旧（开始时间相同时 ID 大的在前）。
  *
  * 一页的范围：从这一页最早的那条明细（读到最早一页时是任务的开头）到游标（最新一页时是现在），`count_only`
- * 是起点（`from`）落在这个范围里的只计数的段，所以一直往前翻，每一段正好出现一次。
+ * 是起点（`from`）落在这个范围里的只计数的段，所以一直往前翻，每一段正好出现一次。给了 `from` / `until` 时
+ * 这个范围是窗口里还没翻到的部分：从这一页最早的明细（最后一页是窗口的起点 `from`）到游标（第一页是窗口的终点 `until`）。
  */
 export interface ActionPage {
 	task_id: string;
@@ -74,6 +75,13 @@ export interface ActionPageQuery {
 	name?: string;
 	/** true：只要失败的动作（没有标记）。 */
 	failed?: string;
+	/**
+	 * 只看与 [from, until) 这段时间有交集的明细：起点早于 until，并且结束不早于 from（还没结束的动作按任务的
+	 * 结束时间算，任务还在执行时一直算作进行中）。时间线放大到一段时间时按窗口读，画出来的是动作的真实位置。
+	 * 不给时读全部，和以前一样。
+	 */
+	from?: Timestamp;
+	until?: Timestamp;
 }
 
 /**

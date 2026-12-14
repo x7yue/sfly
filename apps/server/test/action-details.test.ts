@@ -289,6 +289,41 @@ describe("动作明细", () => {
 		expect((await pageRes("not-a-task")).status).toBe(404);
 	});
 
+	it("时间范围：只有与窗口有交集的明细（起点早于 until、结束不早于 from，没结束的算进行中），在窗口里接着往前翻；不传时读全部", async () => {
+		const agent = await connect();
+		const { task } = await start(agent);
+		agent.actions(task, [
+			// 1 在窗口前开始、跨进窗口；2 整个在窗口前；3 在窗口里；4 在窗口终点开始；5 在窗口后；6 一直在做。
+			agent.actionStart(1, "下单", T0 + 500),
+			agent.actionEnd(1, "success", T0 + 2_500),
+			agent.actionStart(2, "撤单", T0 + 1_000),
+			agent.actionEnd(2, "success", T0 + 1_100),
+			agent.actionStart(3, "下单", T0 + 2_000),
+			agent.actionEnd(3, "success", T0 + 2_100),
+			agent.actionStart(4, "撤单", T0 + 3_000),
+			agent.actionEnd(4, "success", T0 + 3_100),
+			agent.actionStart(5, "下单", T0 + 4_000),
+			agent.actionStart(6, "下单", T0 + 200),
+		]);
+		await agent.sync();
+
+		const from = iso(T0 + 1_500);
+		const until = iso(T0 + 3_000);
+		expect(ids(await page(task.taskId, { from, until }))).toEqual([3, 1, 6]);
+		// 不传时和以前一样：读全部，不分窗口。
+		expect(ids(await page(task.taskId))).toEqual([5, 4, 3, 2, 1, 6]);
+		// 窗口里接着往前翻：游标之后的页还是同一个窗口。
+		const pages = await allPages(task.taskId, { from, until, limit: 1 });
+		expect(pages.map(ids)).toEqual([[3], [1], [6]]);
+		expect(pages.map((p) => p.before === null)).toEqual([false, false, true]);
+		// 两个参数可以只给一个；from 晚于 until 时 400。还在做的 6 一直算作进行中，所以只给 from 时也算在窗口里。
+		expect(ids(await page(task.taskId, { from: until }))).toEqual([5, 4, 6]);
+		expect(ids(await page(task.taskId, { until: from }))).toEqual([2, 1, 6]);
+		const bad = await pageRes(task.taskId, { from: until, until: from });
+		expect(bad.status).toBe(400);
+		expect(await bad.json()).toMatchObject({ error: { code: "invalid_request" } });
+	});
+
 	describe("只计数的段", () => {
 		/** 每秒开始一个动作（T0+1s … T0+9s），名称轮流：奇数秒「下单」，偶数秒「撤单」；动作 2、6 失败。 */
 		const nineActions = (agent: FakeAgent, task: AssignedTask) => {
