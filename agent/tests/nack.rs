@@ -53,9 +53,16 @@ async fn a_nacked_result_is_not_sent_again_after_reconnecting() {
 
     cp.end_session();
     let hello = cp.hello(1).await;
-    assert!(
-        hello.running_tasks.is_empty(),
-        "被拒收的任务不再出现在 Hello 的手上任务里：{:?}",
+    // 被拒收的 task-nacked 不再报到；task-marker 的结果一直没被 Ack，照旧算手上（重连后要重发）。
+    let held: Vec<(&str, u32)> = hello
+        .running_tasks
+        .iter()
+        .map(|task| (task.task_id.as_str(), task.attempt))
+        .collect();
+    assert_eq!(
+        held,
+        [("task-marker", 1)],
+        "被拒收的任务不再出现在 Hello 的手上任务里，还没 Ack 的照旧报：{:?}",
         hello.running_tasks
     );
     // 重连后先重发没 Ack 的结果：task-marker 会再来一次，task-nacked 不会。
