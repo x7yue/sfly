@@ -760,8 +760,9 @@ test("机架头部：凭据提示排在名称、版本后面（不把名称推�
 	connectAgent,
 }) => {
 	await signInAsAdmin(context, controlPlane);
-	await connectAgent({ name: "agent-shared", agentVersion: "1.2.3" });
-	await setAuthKind(controlPlane, "agent-shared", "shared");
+	const hello = { name: "agent-shared", agentVersion: "1.2.3" };
+	const connected = await connectAgent(hello);
+	await setAuthKind(controlPlane, connected, hello, "shared");
 	await page.goto("/agents");
 	const header = rack(page, "agent-shared").locator("header");
 	await expect(header.locator('[data-slot="auth-notice"]')).toContainText("用共享令牌连接");

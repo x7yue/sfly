@@ -220,11 +220,13 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	connectAgent,
 	clock,
 }) => {
-	for (const name of ["agent-own", "agent-shared", "agent-none", "agent-stopped"]) {
-		await connectAgent({ name, os: "linux", arch: "x86_64", slots: 2 });
-	}
-	await setAuthKind(controlPlane, "agent-shared", "shared");
-	await setAuthKind(controlPlane, "agent-none", "none");
+	const helloFor = (name: string) => ({ name, os: "linux", arch: "x86_64", slots: 2 });
+	const shared = await connectAgent(helloFor("agent-shared"));
+	const none = await connectAgent(helloFor("agent-none"));
+	await connectAgent(helloFor("agent-own"));
+	await connectAgent(helloFor("agent-stopped"));
+	await setAuthKind(controlPlane, shared, helloFor("agent-shared"), "shared");
+	await setAuthKind(controlPlane, none, helloFor("agent-none"), "none");
 	clock.advance(90_000);
 	await setAgentDisabled(controlPlane, "agent-stopped", true);
 

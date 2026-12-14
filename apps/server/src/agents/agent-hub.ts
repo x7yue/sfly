@@ -387,8 +387,17 @@ export class AgentHub {
 
 	/** 当前在线（已推送 Welcome，含准备环境中）的连接。 */
 	connection(agent: AgentRef): AgentConnection | undefined {
+		const conn = this.#live(agent);
+		return conn?.welcomed ? conn : undefined;
+	}
+
+	/**
+	 * 登记表里这台 Agent 现在的那条连接（还没关闭），不要求推过 Welcome。管理读取用它代替库里的登记资料（#1139）：
+	 * 同名替换时 {@link attach} 先把新登记提交进库、再发布连接，这之间库比内存新，读取不能先看到新登记。
+	 */
+	#live(agent: AgentRef): AgentConnection | undefined {
 		const conn = this.#connections.get(agentKey(agent));
-		return conn && !conn.closed && conn.welcomed ? conn : undefined;
+		return conn && !conn.closed ? conn : undefined;
 	}
 
 	/** 在线 Agent 开始准备环境的控制面时间（这次连接推送 Welcome 的时刻）；已准备好或离线时为 undefined。 */
@@ -436,7 +445,7 @@ export class AgentHub {
 				clockOffsetMeasuredAt: offset.measuredAt,
 			};
 			// 再确认、登记记录的写入和「这次握手还有效吗」的检查在同一个事务里，检查是提交之前的最后一步：失效就抛错回滚，库里的身份和资料
-			// （版本、端点、能力、认证方式、时钟）保持原样，管理页（读库、不取登记锁）读不到没登记成功的连接。检查通过，提交出去的就是
+			// （版本、端点、能力、认证方式、时钟）保持原样，管理页读不到没登记成功的连接。检查通过，提交出去的就是
 			// 一个合法登记的连接：它马上发布（提交和发布之间没有别的检查，也没有第二次写库）；提交的等待期间才失效的，网关在
 			// `attach` 返回后发现握手失效，走现有的下线路径（`detach`），和「登记好的连接马上断开」一样，不再把写之前的那一行写回去。
 			await engineTransaction(this.deps.db, async (tx) => {
@@ -633,24 +642,29 @@ export class AgentHub {
 			project,
 			rows.flatMap((row) => (row.info.install ? [row.info.install.task_id] : [])),
 		);
-		return rows.map(
-			({
-				info: { install, dev_packages, update, capabilities, peer, source_address, ...info },
-				...row
-			}) => ({
+		return rows.map((row) => {
+			// 有活着的连接时，登记资料以它为准（#1139）：同名替换时库里已经提交了新连接的资料、内存还没换，管理读取不能先看到它。
+			// 连接上不记的（安装状态、更新状态、已安装的节点包、dev 包、最近一次心跳的时间）照旧读库。
+			const conn = this.#live({ project, name: row.name });
+			const { install, update } = row.info;
+			const { agent_version, os, arch, slots, capabilities, peer, source_address } =
+				conn?.info ?? row.info;
+			const info = { agent_version, os, arch, slots };
+			// 早于 #5 注册的记录没有 installed_packages。
+			const installed = row.info.installed_packages ?? [];
+			return {
 				name: row.name,
 				status: row.status,
-				// 早于 #5 注册的记录没有 installed_packages。
-				info: { ...info, installed_packages: info.installed_packages ?? [] },
+				info: { ...info, installed_packages: installed },
 				last_seen_at: row.lastSeenAt.toISOString(),
 				preparing_since: this.preparingSince({ project, name: row.name })?.toISOString() ?? null,
 				clock_offset: clockOffsetView(row.clockOffsetMs, row.clockOffsetMeasuredAt),
-				installed_packages: info.installed_packages ?? [],
+				installed_packages: installed,
 				install:
 					install && install.task_id !== "" && !ownInstalls.has(install.task_id)
 						? { package: "", version: "", state: install.state, task_id: "" }
 						: (install ?? null),
-				dev_packages: (dev_packages ?? []).map((p) => ({
+				dev_packages: (row.info.dev_packages ?? []).map((p) => ({
 					...p,
 					metadata: devMetadataWithDefaultCharts(p.metadata),
 				})),
@@ -660,10 +674,10 @@ export class AgentHub {
 				update: update ?? NO_UPDATE,
 				capabilities: capabilities ?? [],
 				endpoint: agentEndpoint({ peer, source_address }),
-				auth_kind: row.lastAuthKind,
+				auth_kind: conn?.auth.kind ?? row.lastAuthKind,
 				disabled_at: row.disabledAt?.toISOString() ?? null,
-			}),
-		);
+			};
+		});
 	}
 
 	/**
