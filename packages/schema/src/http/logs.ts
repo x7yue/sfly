@@ -37,6 +37,8 @@ export const LogLineView = z.object({
 	level: z.enum(LOG_LEVELS),
 	/** secret 参数的值已替换成掩码。 */
 	text: z.string(),
+	/** 同一行的后一段（超长行被拆开时，#739）：这一行接在前一段后面。没有拆开的行、旧行没有这个键。 */
+	continues: z.boolean().optional(),
 });
 
 /** 逗号分隔的取值列表（请求侧解析成数组）。 */

@@ -1254,6 +1254,8 @@ export interface LogLineView {
 	level: "debug" | "info" | "warn" | "error";
 	/** secret 参数的值已替换成掩码。 */
 	text: string;
+	/** 同一行的后一段（超长行被拆开时，#739）：这一行接在前一段后面。没有拆开的行、旧行没有这个键。 */
+	continues?: boolean;
 }
 
 /**
@@ -1295,6 +1297,8 @@ export interface LogPage {
 		level: "debug" | "info" | "warn" | "error";
 		/** secret 参数的值已替换成掩码。 */
 		text: string;
+		/** 同一行的后一段（超长行被拆开时，#739）：这一行接在前一段后面。没有拆开的行、旧行没有这个键。 */
+		continues?: boolean;
 		offset: number;
 	}[];
 	/** 本页扫描范围 [start, end)：往前翻页用 `before=start`，往后翻页用 `after=end`。 */
@@ -2395,6 +2399,8 @@ export interface RunLogLine {
 	level: "debug" | "info" | "warn" | "error";
 	/** secret 参数的值已替换成掩码。 */
 	text: string;
+	/** 同一行的后一段（超长行被拆开时，#739）：这一行接在前一段后面。没有拆开的行、旧行没有这个键。 */
+	continues?: boolean;
 	task_id: string;
 	chain_instance_id: string;
 	/** 所在子流程的名称（与运行视图里链的 name 相同）；主链为 null。 */

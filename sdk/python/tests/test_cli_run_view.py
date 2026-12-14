@@ -18,9 +18,11 @@ from sfly.cli.run_view import (
     RUN_STATUS_LABEL,
     UNNAMED_SUBFLOW,
     format_duration,
+    format_log_line,
     node_type_label,
     queue_wait_text,
 )
+from sfly.cli.safe_text import seal
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -254,3 +256,19 @@ def test_removed_fields_with_content_follows_the_control_plane_rule() -> None:
     ]
     for document in documents:
         assert removed_fields_with_content(document) == []
+
+
+def test_a_continuing_piece_of_a_split_line_marks_that_it_follows_the_previous_line() -> None:
+    # #739：同一条超长行拆出的后一段时间相同，不再重复时间、级别和节点，用 ↳ 标出它接的是上一行。
+    first = {
+        "time": "12:00:00",
+        "agent_time": None,
+        "level": "info",
+        "text": "前一段",
+        "continues": False,
+    }
+    second = {**first, "text": "后一段", "continues": True}
+    assert seal(format_log_line(first, "链:节点")) == "12:00:00 info  链:节点 ⟦前一段⟧"
+    assert seal(format_log_line(second, "链:节点")) == "  ↳ ⟦后一段⟧"
+    # 摘要里缩进的日志也按同样的缩进写。
+    assert seal(format_log_line(second, "链:节点", indent="    ")) == "      ↳ ⟦后一段⟧"

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::clock;
 use crate::proto::{LogLevel, LogSource};
@@ -32,6 +33,7 @@ pub(super) async fn read_pipe(
         chunk.push(Pending {
             before: line.before,
             after: line.after,
+            continues: line.continues,
             time_unix_ms: at.agent_time_ms,
             monotonic_ms: at.monotonic_ms,
             source,
@@ -126,6 +128,8 @@ pub struct Line {
     pub before: String,
     /// 超长行被拆开时：同一行里后一段开头的最多 [`SPLIT_CONTEXT_BYTES`] 字节（最后一段和没有拆开的行是空串）。
     pub after: String,
+    /// 这一段是不是接在同一行的前一段后面（第一段和没有拆开的行是 false）：控制面写进日志文件、控制台和命令行据此标出「接上一条」。
+    pub continues: bool,
 }
 
 /// 按换行拆分字节流；去掉行尾的 `\r`，过长（超过 [`MAX_LINE_BYTES`] 字节）的行拆开。公开只是为了基准测试（benches/telemetry.rs）。
@@ -172,6 +176,43 @@ fn boundary_at_or_after(bytes: &[u8], pos: usize) -> usize {
     pos
 }
 
+/// 拆开的位置落在**字素簇**的边界上（UAX #29）：先是字符边界，再往前退到字素簇的边界，基字符和它的组合字符
+/// （例如 `e` 和 U+0301）、连着零宽连接符的序列不会被拆到两段里（#739）。`pos` 超出 `bytes` 时是末尾。
+///
+/// 分段要看切点**后面**的字符：组合字符、零宽连接符都在切点之后，只看 `bytes[..cut]` 会把它们当成独立的字素簇。
+/// 末尾正好断在半个字符上时（读到一半）用前面完整的部分；切点本身看不全时（不合法或看不全的 UTF-8）保持字符边界，
+/// 和以前一样。一个字素簇比这次能看到的都长时（几千字节的零宽连接符序列）也只能保持字符边界，但那时没有别的位置可选。
+fn grapheme_boundary_at_or_before(bytes: &[u8], pos: usize) -> usize {
+    let cut = boundary_at_or_before(bytes, pos);
+    let text = match std::str::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => {
+            let end = error.valid_up_to();
+            if end < cut {
+                return cut;
+            }
+            // 末尾的半个字符丢掉；不是合法的 UTF-8 时不按字素簇退。
+            match std::str::from_utf8(&bytes[..end]) {
+                Ok(text) => text,
+                Err(_) => return cut,
+            }
+        }
+    };
+    let mut boundary = 0;
+    for (start, grapheme) in text.grapheme_indices(true) {
+        if start >= cut {
+            break;
+        }
+        let end = start + grapheme.len();
+        if end <= cut {
+            boundary = end;
+        }
+        // 否则这一个字素簇跨过了 `cut`：退到它的开头（`boundary` 保持上一条的末尾）。
+    }
+    // 第一个字素簇就跨过了切点（比一段还长）：没有更早的边界可选，按字符边界切，保证往前推进。
+    if boundary == 0 { cut } else { boundary }
+}
+
 fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -200,15 +241,17 @@ impl LineSplitter {
         }
     }
 
-    /// 交出当前这一行的第一段（`partial` 比一段长）：文字不超过 [`MAX_LINE_BYTES`] 字节、落在字符边界上，
+    /// 交出当前这一行的一段（`partial` 比一段长）：文字不超过 [`MAX_LINE_BYTES`] 字节、落在字素簇的边界上，
     /// 带上前一段的结尾和后面的开头。
     fn emit_piece(&mut self, emit: &mut impl FnMut(Line)) {
-        let cut = boundary_at_or_before(&self.partial, MAX_LINE_BYTES);
+        let cut = grapheme_boundary_at_or_before(&self.partial, MAX_LINE_BYTES);
         let after_end = boundary_at_or_before(&self.partial, cut + SPLIT_CONTEXT_BYTES);
         emit(Line {
             text: lossy(&self.partial[..cut]),
             before: lossy(&self.before),
             after: lossy(&self.partial[cut..after_end]),
+            // `before` 是这一行的前一段结尾的上下文：非空就说明前面还有一段。
+            continues: !self.before.is_empty(),
         });
         let tail_start = boundary_at_or_after(
             &self.partial[..cut],
@@ -235,6 +278,7 @@ impl LineSplitter {
             text: lossy(&self.partial),
             before: lossy(&self.before),
             after: String::new(),
+            continues: !self.before.is_empty(),
         });
         self.partial.clear();
         self.before.clear();
