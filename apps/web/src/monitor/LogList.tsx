@@ -122,10 +122,12 @@ export function LogList<L extends LogLineView>({
 	/** 定位到某一刻；不给时是普通的日志列表。正好对应的行被时间范围过滤掉时，不高亮也不标「这一刻」。 */
 	reveal?: LogReveal<L>;
 	/**
-	 * 滚到这一行并标出来（新的 `id` 时）：搜索时跳到某个匹配（`center`），清除搜索后回到开始搜索时的位置
+	 * 滚到这一行（新的 `id` 时）：搜索时跳到某个匹配（`center`），清除搜索后回到开始搜索时的位置
 	 * （`start`，那一行本来就贴着视口顶部）。行不在已加载的行里时什么也不做。
+	 * 默认滚过去并标出来；`mark` 为 false 时只滚、不标出——清除搜索后把开始搜索时的位置放回顶部，
+	 * 那里没有「在这里」的意思。
 	 */
-	spot?: { id: unknown; key: string; align?: "center" | "start" };
+	spot?: { id: unknown; key: string; align?: "center" | "start"; mark?: boolean };
 	/** 正文里要高亮的关键字（搜索时）；不给时不高亮。 */
 	mark?: string;
 	/** 视口里第一行的键变了时报告（搜索开始前记下它，清除搜索后回到这里）。 */
@@ -351,7 +353,11 @@ export function LogList<L extends LogLineView>({
 							data-level={line.level}
 							data-source={line.source}
 							data-marked={marked === row.key || undefined}
-							data-located={placed?.highlight === row.key || spot?.key === row.key || undefined}
+							data-located={
+								placed?.highlight === row.key ||
+								(spot?.key === row.key && spot.mark !== false) ||
+								undefined
+							}
 							aria-current={placed?.highlight === row.key ? "location" : undefined}
 							role="button"
 							tabIndex={row.key === tabStop ? 0 : -1}

@@ -95,6 +95,8 @@ test("斜杠聚焦搜索框，回车搜索：只显示匹配的行并高亮匹�
 	await expect(count(page)).toHaveCount(0);
 	await expect(logs.locator("mark[data-log-match]")).toHaveCount(0);
 	await expect(logs.getByRole("button", { name: new RegExp(anchor) })).toBeInViewport();
+	// 恢复回去的那一行只滚到位、不标出来：搜索已清，没有「就在这里」那一行。
+	await expect(logs.locator("[data-located]")).toHaveCount(0);
 
 	// 搜索框还在：换个词，没有匹配时写明。
 	await page.keyboard.type("zzz");
@@ -141,12 +143,22 @@ test("匹配多于一页：计数带「+」，读回更早的匹配后这一处�
 	await page.keyboard.press("Enter");
 	await expect(count(page)).toHaveText("300 / 300+");
 
-	// 读回更早的 100 处（列表顶部照常可以点「加载更早的日志」）：匹配全了，计数变成 400 处里的第 400 处
-	// （当前这一处还是第 400 行，只是列表停在顶部，它这时不在渲染范围里）。
-	await logs.getByRole("button", { name: /加载更早的日志/ }).click();
-	await expect(count(page)).toHaveText("400 / 400");
+	// 列表顶部照常提供读取更早的入口（搜索时也不隐藏）。这里不点它：列表停在底部时它在视口外，
+	// 点之前的 scrollIntoView 会先触发滚动、自动加载更早的匹配，入口随即卸载，那次点击永远等不到。
+	// 改为检查入口在，然后把列表滚到顶部，等更早的 100 处真的读回来（计数从 300+ 变成 400 处里的第 400 处；
+	// 当前这一处还是第 400 行，只是列表停在顶部，它这时不在渲染范围里）。
+	const older = logs.getByRole("button", { name: /加载更早的日志/ });
+	await expect(older).toBeVisible();
+	await expect(async () => {
+		await logs.evaluate((el) => {
+			el.scrollTop = 0;
+		});
+		await expect(count(page)).toHaveText("400 / 400", { timeout: 1_000 });
+	}).toPass();
 
-	// 回到键盘上继续往前翻：从第 400 行往前是第 399 行。
+	// 回到键盘上继续往前翻：从第 400 行往前是第 399 行。先把焦点移出搜索框（滚列表不会动焦点，
+	// 而「/」在输入框里只会打出一个字符），再用「/」回到搜索框。
+	await searchBox(page).blur();
 	await page.keyboard.press("/");
 	await expect(searchBox(page)).toBeFocused();
 	await page.keyboard.press("Shift+Enter");

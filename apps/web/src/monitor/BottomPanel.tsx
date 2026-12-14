@@ -179,11 +179,13 @@ export function BottomPanel({
 		id: number;
 		key: string;
 		align?: "center" | "start";
+		/** false：只滚过去、不标出这一行（清除搜索后回到原来的位置，那里没有「在这里」的意思）。 */
+		mark?: boolean;
 	} | null>(null);
 	const spotId = useRef(0);
-	const scrollTo = useCallback((key: string, align: "center" | "start" = "center") => {
+	const scrollTo = useCallback((key: string, align: "center" | "start" = "center", mark = true) => {
 		spotId.current += 1;
-		setSpot({ id: spotId.current, key, align });
+		setSpot({ id: spotId.current, key, align, mark });
 	}, []);
 	/** 开始搜索时视口的第一行：清除搜索后回到这里。 */
 	const restoreAt = useRef<string | null>(null);
@@ -249,8 +251,8 @@ export function BottomPanel({
 		pendingOlder.current = null;
 		const back = restoreAt.current;
 		restoreAt.current = null;
-		// 换回普通的日志，把开始搜索时视口顶部的那一行放回顶部。
-		if (back !== null) scrollTo(back, "start");
+		// 换回普通的日志，把开始搜索时视口顶部的那一行放回顶部；只滚不标出（那里没有「在这里」的意思）。
+		if (back !== null) scrollTo(back, "start", false);
 	}, [scrollTo]);
 	/** 提交输入框里的搜索词：只在从没搜索时记下视口的第一行，改了词再搜仍回到开始搜索时的位置。 */
 	const submitSearch = useCallback(() => {
