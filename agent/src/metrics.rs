@@ -22,6 +22,9 @@ use crate::proto::{MetricBatch, MetricPoint};
 
 /// 断开期间默认最多排队的指标点数（所有任务合计）。
 pub const DEFAULT_METRIC_QUEUE_POINTS: usize = 500_000;
+/// 这个上限最多能配到多少：一个点连标签在内存在一百多字节量级，一千万个点约一到两 GB；再大就不是「断开期间排一下队」，
+/// 而是把 Agent 的内存撑爆的写法了（#1227）。
+pub const MAX_METRIC_QUEUE_POINTS: usize = 10_000_000;
 /// 合并排队的批次时，一批最多的点数。
 const MAX_BATCH_POINTS: usize = 10_000;
 /// 一秒结束后再等这么多秒才发出它的点：在一秒最后时刻读到、下一秒才处理的事件仍并入那一秒，
