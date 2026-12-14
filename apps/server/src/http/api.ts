@@ -36,6 +36,7 @@ import type { ClientTarball } from "../downloads/client-tarballs.js";
 import type { Engine } from "../engine/engine.js";
 import type { FeishuBots } from "../feishu/feishu-bots.js";
 import type { FeishuClient } from "../feishu/feishu-client.js";
+import type { FeishuDelivery } from "../feishu/feishu-delivery.js";
 import { RunLogs } from "../logs/run-log-pages.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import type { MetricQueries } from "../metrics/metric-queries.js";
@@ -121,6 +122,8 @@ export interface HttpApiDeps {
 	/** 飞书机器人与向飞书发请求的客户端（src/feishu/，ADR 0020）。 */
 	feishuBots: FeishuBots;
 	feishu: FeishuClient;
+	/** 投递：删除或换地址之前先暂停它（#1170）。 */
+	feishuDelivery: Pick<FeishuDelivery, "pause">;
 	/** 项目密钥（src/secrets/project-secrets.ts，#503）。 */
 	projectSecrets: ProjectSecrets;
 	/** 前端构建产物（src/http/web-app.ts）；不设置时不提供页面。 */
@@ -207,6 +210,7 @@ export function buildHttpApi({
 	docs,
 	feishuBots,
 	feishu,
+	feishuDelivery,
 	projectSecrets,
 	webApp,
 	corsOrigins,
@@ -393,7 +397,13 @@ export function buildHttpApi({
 		adminActions: new AdminActionLog({ db: database.db }),
 	});
 	registerDashboardRoutes(app, { db: database.db, clock, hub, queries: metricQueries });
-	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db, clock });
+	registerFeishuBotRoutes(app, {
+		bots: feishuBots,
+		client: feishu,
+		db: database.db,
+		clock,
+		delivery: feishuDelivery,
+	});
 	registerSecretRoutes(app, { secrets: projectSecrets });
 	registerOrchestrationRoutes(app, {
 		db: database.db,
