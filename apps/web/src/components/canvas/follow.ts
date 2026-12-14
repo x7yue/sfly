@@ -110,6 +110,11 @@ export function followViewport(frame: FollowFrame): Viewport | null {
 	};
 }
 
+/** 两个视口是不是同一个位置：程序平移结束后的落点用它和框选目标比（1px 是浏览器 transform 的浮点误差）。 */
+export function sameViewport(a: Viewport, b: Viewport): boolean {
+	return Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.zoom - b.zoom) <= 0.001;
+}
+
 /**
  * 镜头在 `viewport` 时，画布坐标里的 `rect` 是不是整个在可见区域（`size` 扣掉四周悬浮控件占住的 `area`）里；
  * 差 1px 以内算在里面（缩放后的坐标有小数）。跟随执行判断要不要重新框、改名时判断要不要把节点移进来都用它。
