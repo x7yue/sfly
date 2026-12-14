@@ -7,12 +7,15 @@ import { endpoint, ProjectParams, Timestamp } from "./contract.js";
  *
  * 每个机器人属于一个项目，有名称和 Webhook 地址：名称在项目内唯一（两个项目可以各有一个同名的，#502）、创建后不能修改；Webhook 地址相当于一个凭据，
  * 只存在控制面的数据库里，接口返回的一律是打码后的形式（只露出开头和结尾），修改时只能整个替换。
+ * 开启了「签名校验」的机器人另外登记一个签名密钥（#478）：接口只写不读，响应里只有有没有设置过（`signature`），修改时不填就沿用原值。
  */
 
 /** 机器人名称的长度上限（字符数）。 */
 export const FEISHU_BOT_NAME_MAX = 64;
 /** Webhook 地址的长度上限（字符数）。 */
 export const WEBHOOK_URL_MAX = 2048;
+/** 签名密钥的长度上限（字符数）：飞书生成的是 32 位的字母和数字，留足余量。 */
+export const SIGNATURE_SECRET_MAX = 256;
 
 const HttpUrl = z.url({ protocol: /^https?$/ });
 
@@ -46,6 +49,17 @@ export const FeishuWebhookUrl = z
 	.refine(isHttpUrl, "Webhook 地址必须是 http 或 https 地址");
 
 /**
+ * 签名密钥（#478）：非空、不含空白字符。飞书机器人设置里开启「签名校验」时给出的那串字符，被当作凭据对待：
+ * 只写不读，接口里只有有没有设置过。
+ */
+export const FeishuSignatureSecret = z
+	.string()
+	.trim()
+	.min(1, "签名密钥不能为空")
+	.max(SIGNATURE_SECRET_MAX, `签名密钥不能超过 ${SIGNATURE_SECRET_MAX} 个字符`)
+	.refine((value) => !/\s/.test(value), "签名密钥不能含空白字符");
+
+/**
  * 一个机器人最近一次投递（ADR 0020）：控制面每向飞书发一次请求记一次（重试也算，丢弃不算），所以一条消息正在重试时，
  * 这里已经是失败。
  */
@@ -62,6 +76,8 @@ export const FeishuBotView = z.object({
 	name: z.string(),
 	/** 打码后的 Webhook 地址：只露出开头和结尾。完整地址不通过任何接口返回。 */
 	webhook_url: z.string(),
+	/** 有没有登记签名密钥（飞书群的机器人开了「签名校验」时登记的那串字符）。密钥本身不通过任何接口返回。 */
+	signature: z.boolean(),
 	created_at: Timestamp,
 	/** 最近一次投递；还没有投递过时为 null。 */
 	last_delivery: FeishuLastDelivery.nullable(),
@@ -134,26 +150,37 @@ export const feishuBotsApi = {
 			name: NewFeishuBotName,
 			/** 飞书自定义机器人的 Webhook 地址（相当于一个凭据，响应里是打码的）。 */
 			webhook_url: FeishuWebhookUrl,
+			/**
+			 * 机器人开了「签名校验」时登记的签名密钥（相当于一个凭据，响应里只返回有没有设置过）。
+			 * 不填就是不开启：发请求时不带时间戳和签名。
+			 */
+			signature_secret: FeishuSignatureSecret.optional(),
 		}),
 		response: FeishuBotView,
 	}),
 	/**
-	 * 替换 Webhook 地址。名称创建后不能修改：请求里带 `name` 返回 400 `name_immutable`。
-	 * 机器人不存在 404 `not_found`。
+	 * 修改机器人的凭据：替换 Webhook 地址、换成新的签名密钥，至少给一项；没给的沿用原值（只改签名密钥时不用重填看不到的地址）。
+	 * 名称创建后不能修改：请求里带 `name` 返回 400 `name_immutable`。机器人不存在 404 `not_found`。
 	 */
-	replaceWebhook: endpoint({
+	update: endpoint({
 		method: "PATCH",
 		path: "/projects/:project/feishu-bots/:name",
-		summary: "替换一个飞书机器人的 Webhook 地址",
+		summary: "修改一个飞书机器人的 Webhook 地址或签名密钥",
 		effect: "write",
 		resource: { kind: "feishu_bot", target: { params: "name" } },
 		client: true,
-		key: ["feishu-bots", "replace-webhook"],
+		key: ["feishu-bots", "update"],
 		params: NameParams,
-		body: z.strictObject({
-			/** 新的 Webhook 地址（相当于一个凭据，响应里是打码的）。 */
-			webhook_url: FeishuWebhookUrl,
-		}),
+		body: z
+			.strictObject({
+				/** 新的 Webhook 地址（相当于一个凭据，响应里是打码的）；不填沿用原值。 */
+				webhook_url: FeishuWebhookUrl.optional(),
+				/** 新的签名密钥（相当于一个凭据，响应里只返回有没有设置过）；不填沿用原值。 */
+				signature_secret: FeishuSignatureSecret.optional(),
+			})
+			.refine((body) => body.webhook_url !== undefined || body.signature_secret !== undefined, {
+				message: "要改 Webhook 地址或签名密钥，至少填一项",
+			}),
 		requestError: ({ body }) =>
 			typeof body === "object" && body !== null && "name" in body
 				? {

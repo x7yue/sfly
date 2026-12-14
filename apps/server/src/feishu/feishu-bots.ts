@@ -8,15 +8,23 @@ import type { ProjectId } from "../projects/project-id.js";
 import { discardNote, logDiscards } from "./discards.js";
 import type { FeishuSendResult } from "./feishu-client.js";
 import { maskWebhookUrl } from "./webhook-url.js";
-import { openWebhookUrl, sealWebhookUrl } from "./webhook-vault.js";
+import {
+	openSignatureSecret,
+	openWebhookUrl,
+	sealSignatureSecret,
+	sealWebhookUrl,
+} from "./webhook-vault.js";
 
 /**
  * 一个飞书机器人（ADR 0020）。`webhookUrl` 是解开的完整地址（相当于凭据，库里加密存放，`webhook-vault.ts`），只在控制面内部
- * 用来发请求；对外一律用 {@link toFeishuBotView} 打码。
+ * 用来发请求；对外一律用 {@link toFeishuBotView} 打码。`signatureSecret` 是解开的签名密钥（#478）：为 null 时这个机器人没有开
+ * 签名校验，发请求时不带时间戳和签名；同样只在控制面内部用来算签名，对外只说有没有设置过。
  */
 export interface FeishuBot {
 	name: string;
 	webhookUrl: string;
+	/** 签名校验的密钥；没有设置过时为 null。 */
+	signatureSecret: string | null;
 	createdAt: Date;
 	/** 最近一次投递（每发一次请求记一次）；还没有投递过时为 null。 */
 	lastDelivery: { at: Date; ok: boolean; message: string | null } | null;
@@ -24,10 +32,14 @@ export interface FeishuBot {
 
 export type CreateFeishuBotResult = { kind: "created"; bot: FeishuBot } | { kind: "name_taken" };
 
-/** 接口返回的形式：Webhook 地址打码；`backlog` 是这个机器人还在排队的消息条数。 */
+/**
+ * 接口返回的形式：Webhook 地址打码；`backlog` 是这个机器人还在排队的消息条数。
+ * 签名密钥只给出有没有设置过（`signature`），和地址一样不返回原值。
+ */
 export const toFeishuBotView = (bot: FeishuBot, backlog: number): FeishuBotView => ({
 	name: bot.name,
 	webhook_url: maskWebhookUrl(bot.webhookUrl),
+	signature: bot.signatureSecret !== null,
 	created_at: bot.createdAt.toISOString(),
 	last_delivery: bot.lastDelivery && {
 		at: bot.lastDelivery.at.toISOString(),
@@ -65,6 +77,7 @@ type FeishuBotRow = typeof feishuBots.$inferSelect;
 const toBot = (key: Buffer, row: FeishuBotRow): FeishuBot => ({
 	name: row.name,
 	webhookUrl: openWebhookUrl(key, row),
+	signatureSecret: openSignatureSecret(key, row),
 	createdAt: row.createdAt,
 	lastDelivery:
 		row.lastDeliveryAt === null || row.lastDeliveryOk === null
@@ -124,11 +137,15 @@ export class FeishuBots {
 		return (await this.backlogs(project)).get(name) ?? 0;
 	}
 
-	/** 在这个项目里登记机器人；这个项目里已有同名的机器人时返回 name_taken（别的项目里有同名的不影响，#502）。 */
+	/**
+	 * 在这个项目里登记机器人；这个项目里已有同名的机器人时返回 name_taken（别的项目里有同名的不影响，#502）。
+	 * `signatureSecret` 为 null 表示不登记签名密钥（机器人没有开签名校验，#478）。
+	 */
 	async create(
 		project: ProjectId,
 		name: string,
 		webhookUrl: string,
+		signatureSecret: string | null,
 	): Promise<CreateFeishuBotResult> {
 		const [row] = await this.deps.db
 			.insert(feishuBots)
@@ -136,6 +153,10 @@ export class FeishuBots {
 				name,
 				projectId: project,
 				webhookSealed: sealWebhookUrl(this.deps.key, project, name, webhookUrl),
+				signatureSealed:
+					signatureSecret === null
+						? null
+						: sealSignatureSecret(this.deps.key, project, name, signatureSecret),
 				createdAt: this.deps.clock.now(),
 			})
 			.onConflictDoNothing()
@@ -143,17 +164,35 @@ export class FeishuBots {
 		return row ? { kind: "created", bot: toBot(this.deps.key, row) } : { kind: "name_taken" };
 	}
 
-	/** 整个替换 Webhook 地址；机器人不存在或属于别的项目时返回 undefined。 */
-	async replaceWebhookUrl(
+	/**
+	 * 修改机器人的凭据（#478）：给了 `webhookUrl` 就整个替换地址（页面看不到原值，只能整个替换），给了 `signatureSecret`
+	 * 就换成新的签名密钥；没给的沿用原值（所以只改签名密钥时不用重填地址，也不改变「有没有设置过签名密钥」）。
+	 * 机器人不存在或属于别的项目时返回 undefined。
+	 */
+	async update(
 		project: ProjectId,
 		name: string,
-		webhookUrl: string,
+		change: { webhookUrl?: string; signatureSecret?: string },
 	): Promise<FeishuBot | undefined> {
 		const [row] = await this.deps.db
 			.update(feishuBots)
 			.set({
-				webhookSealed: sealWebhookUrl(this.deps.key, project, name, webhookUrl),
-				webhookUrl: null,
+				...(change.webhookUrl === undefined
+					? {}
+					: {
+							webhookSealed: sealWebhookUrl(this.deps.key, project, name, change.webhookUrl),
+							webhookUrl: null,
+						}),
+				...(change.signatureSecret === undefined
+					? {}
+					: {
+							signatureSealed: sealSignatureSecret(
+								this.deps.key,
+								project,
+								name,
+								change.signatureSecret,
+							),
+						}),
 			})
 			.where(and(eq(feishuBots.projectId, project), eq(feishuBots.name, name)))
 			.returning();

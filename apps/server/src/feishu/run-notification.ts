@@ -75,7 +75,8 @@ function clipReason(text: string): string {
 /**
  * 运行通知的卡片：header 是标题，颜色和副标题表示结果；body 依次是附加说明（有的话）、场景名、运行编号、触发人，
  * 第一个失败的节点（所在的链和节点）、失败原因、出错位置（有失败的节点时；出错位置没有时不写）；最后是「查看运行」按钮（有链接时）。
- * 请求体超过 20 KB 时截断附加说明（{@link fitCard}），其余都不动；截了还放不下返回 `too_large`。
+ * 请求体超过组装预算（线上上限 20 KB 扣掉 79 字节签名余量，{@link fitCard}）时截断附加说明，
+ * 其余都不动；截了还放不下时返回 `too_large`。
  */
 export function runNotificationCard(facts: RunNotificationFacts) {
 	const result = RESULT[facts.status];
@@ -201,6 +202,7 @@ export async function prepareRunNotification(
 		await record("机器人已删除");
 		return undefined;
 	}
+	// 卡片按扣掉签名余量（#478）的预算组装；截了还放不下同样判「超过上限」。
 	const card = runNotificationCard({
 		title: scenario.runNotifyTitle || scenario.name,
 		status,
@@ -212,7 +214,7 @@ export async function prepareRunNotification(
 		runUrl: input.runUrl,
 	});
 	if ("error" in card) {
-		await record(`卡片超过飞书 ${FEISHU_BODY_LIMIT_LABEL} 的上限`);
+		await record(`卡片超过飞书 ${FEISHU_BODY_LIMIT_LABEL} 扣掉签名余量后的上限`);
 		return undefined;
 	}
 	return {

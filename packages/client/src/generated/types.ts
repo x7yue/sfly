@@ -983,6 +983,8 @@ export interface FeishuBotView {
 	name: string;
 	/** 打码后的 Webhook 地址：只露出开头和结尾。完整地址不通过任何接口返回。 */
 	webhook_url: string;
+	/** 有没有登记签名密钥（飞书群的机器人开了「签名校验」时登记的那串字符）。密钥本身不通过任何接口返回。 */
+	signature: boolean;
 	created_at: Timestamp;
 	/** 最近一次投递；还没有投递过时为 null。 */
 	last_delivery: FeishuLastDelivery | null;
@@ -1002,6 +1004,12 @@ export interface FeishuLastDelivery {
 	/** 没送达时的中文原因和下一步（Webhook 地址已打码）；送达时为 null。 */
 	message: string | null;
 }
+
+/**
+ * 签名密钥（#478）：非空、不含空白字符。飞书机器人设置里开启「签名校验」时给出的那串字符，被当作凭据对待：
+ * 只写不读，接口里只有有没有设置过。
+ */
+export type FeishuSignatureSecret = string;
 
 /** 「发送测试消息」的结果；失败也是 200，结果在 `ok` 里。 */
 export interface FeishuTestResult {

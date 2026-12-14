@@ -172,6 +172,42 @@ describe("ctx.notify：节点在执行中途发飞书通知", () => {
 		expect(text.endsWith('…（已截断）<at user_id="all">所有人</at>')).toBe(true);
 	});
 
+	it("文本恰好 20401 字节照常发出，加上签名正好 20 KB", async () => {
+		const SIGNED = "tok-signed-5a2d8c31";
+		await api.createFeishuBot("signed", feishu.webhookUrl(SIGNED), "signature-secret-for-limit");
+		const { task } = await start("signed");
+
+		// 文本消息的请求体其余部分是 41 字节：20360 个 'a' 正好 20401，投递时再加时间戳和签名的 79 字节。
+		notify(runner, task, { bot: "signed", text: "a".repeat(20_360) });
+		await eventually(() => expect(feishu.requests).toHaveLength(1));
+		const request = feishu.requests[0];
+		expect(Buffer.byteLength(request?.body ?? "", "utf8")).toBe(20 * 1024);
+		expect((request?.json as { content: { text: string } }).content.text).toBe("a".repeat(20_360));
+	});
+
+	it("原始消息多 1 字节（超过 20401）就不发送，原因里写清扣掉的 79 字节", async () => {
+		const SIGNED = "tok-signed-9e14b7d2";
+		await api.createFeishuBot("signed", feishu.webhookUrl(SIGNED), "signature-secret-for-limit");
+		const { task } = await start("signed");
+
+		notify(runner, task, {
+			bot: "signed",
+			message: { msg_type: "text", content: { text: "a".repeat(20_361) } },
+		});
+		const warning = await logLine(task.taskId, (l) => l.level === "warn");
+		expect(warning.source).toBe("system");
+		expect(warning.text).toContain("ctx.notify 的消息没有发送：");
+		expect(warning.text).toContain("19.9 KB");
+		expect(warning.text).toContain("扣掉签名余量（79 字节）后的上限");
+
+		// 恰好放得下的照常发出：飞书只收到这一条。
+		notify(runner, task, {
+			bot: "signed",
+			message: { msg_type: "text", content: { text: "a".repeat(20_360) } },
+		});
+		await eventually(() => expect(feishu.requests).toHaveLength(1));
+	});
+
 	it("文本含 NUL：换成 U+FFFD 后照常发送（发送队列存不下 NUL）", async () => {
 		const { task } = await start();
 		notify(runner, task, { bot: "ops", text: "a\u0000b" });

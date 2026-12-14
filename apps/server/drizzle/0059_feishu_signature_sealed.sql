@@ -1,0 +1,1 @@
+ALTER TABLE "feishu_bots" ADD COLUMN "signature_sealed" "bytea";

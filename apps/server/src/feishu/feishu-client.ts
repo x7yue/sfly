@@ -33,11 +33,15 @@ export class FeishuClient {
 		this.#timeoutMs = options.feishuRequestTimeoutMs ?? FEISHU_REQUEST_TIMEOUT_MS;
 	}
 
-	/** `body` 是完整的飞书请求体（`msg_type` 和 `content`），原样序列化成 JSON 发出。 */
+	/**
+	 * `body` 是完整的飞书请求体（`msg_type` 和 `content`），原样序列化成 JSON 发出。机器人登记了签名密钥时，
+	 * 调用方已经把这次的时间戳和签名算好放进去了（`signature.ts`，ADR 0037）；`signed` 说明有没有带签名，
+	 * 只用来把飞书的 19021 翻译成对应的下一步。
+	 */
 	async send(
 		webhookUrl: string,
 		body: object,
-		{ timeoutMs = this.#timeoutMs }: { timeoutMs?: number } = {},
+		{ timeoutMs = this.#timeoutMs, signed = false }: { timeoutMs?: number; signed?: boolean } = {},
 	): Promise<FeishuSendResult> {
 		const timeout = AbortSignal.timeout(timeoutMs);
 		try {
@@ -47,7 +51,7 @@ export class FeishuClient {
 				body: JSON.stringify(body),
 				signal: AbortSignal.any([timeout, this.#closing.signal]),
 			});
-			const failure = failureFromResponse(res.status, await readText(res));
+			const failure = failureFromResponse(res.status, await readText(res), { signed });
 			return failure ? { ok: false, failure } : { ok: true, httpStatus: res.status };
 		} catch (error) {
 			return {

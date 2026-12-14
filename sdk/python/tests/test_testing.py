@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from polling import wait_for
 
+from sfly import feishu
 from sfly.testing import run_node
 
 STUB_SRC = Path(__file__).resolve().parents[3] / "testdata" / "stub-package" / "src"
@@ -581,11 +582,12 @@ def test_notifications_carry_the_bot_and_the_request_body_and_nothing_is_sent() 
     ids=["ascii", "cjk", "emoji", "escaped"],
 )
 @pytest.mark.parametrize("at_all", [False, True])
-def test_a_body_over_20_kb_has_its_text_truncated_like_on_the_control_plane(
+def test_a_body_over_the_assembly_budget_has_its_text_truncated_like_on_the_control_plane(
     text: str, at_all: bool
 ) -> None:
     # 与控制面的文本格式相同（apps/server/src/feishu/messages.ts）：请求体（紧凑 JSON 的
-    # UTF-8 字节数）不超过 20 KB，正文尽量多地保留，末尾接「…（已截断）」，「@所有人」仍在最后。
+    # UTF-8 字节数）不超过组装上限（20 KB 扣掉签名余量的 79 字节，#478），正文尽量多地保留，
+    # 末尾接「…（已截断）」，「@所有人」仍在最后。
     import json
 
     from sfly_stub import notify
@@ -595,20 +597,20 @@ def test_a_body_over_20_kb_has_its_text_truncated_like_on_the_control_plane(
     assert result.status == "success", result.error
     [notification] = result.notifications
     size = len(json.dumps(notification.body, ensure_ascii=False, separators=(",", ":")).encode())
-    assert 20 * 1024 - 16 < size <= 20 * 1024
+    assert feishu.BODY_BUDGET_BYTES - 16 < size <= feishu.BODY_BUDGET_BYTES
     sent = notification.body["content"]["text"]
     tail = "…（已截断）" + ('<at user_id="all">所有人</at>' if at_all else "")
     assert sent.endswith(tail)
     assert text.startswith(sent[: -len(tail)])
 
 
-def test_a_body_of_exactly_20_kb_is_not_truncated() -> None:
+def test_a_body_of_exactly_the_assembly_budget_is_not_truncated() -> None:
     import json
 
     from sfly_stub import notify
 
     overhead = len(json.dumps({"msg_type": "text", "content": {"text": ""}}, separators=(",", ":")))
-    exact = "a" * (20 * 1024 - overhead)
+    exact = "a" * (feishu.BODY_BUDGET_BYTES - overhead)
     result = run_node(notify, {"bot": "ops", "text": exact})
 
     assert [n.body["content"]["text"] for n in result.notifications] == [exact]
@@ -691,15 +693,16 @@ def test_a_raw_message_is_recorded_exactly_as_given(message: dict[str, object]) 
     assert [line for line in result.logs if line.level == "warn"] == []
 
 
-def test_a_raw_message_of_exactly_20_kb_is_sent_and_is_not_truncated() -> None:
+def test_a_raw_message_of_exactly_the_assembly_budget_is_sent_and_is_not_truncated() -> None:
     import json
 
     from sfly_stub import notify_message
 
     frame = {"msg_type": "text", "content": {"text": ""}}
     overhead = len(json.dumps(frame, ensure_ascii=False, separators=(",", ":")).encode())
-    exact = {"msg_type": "text", "content": {"text": "字" * ((20 * 1024 - overhead) // 3)}}
-    exact["content"]["text"] += "a" * ((20 * 1024 - overhead) % 3)  # type: ignore[index]
+    budget = feishu.BODY_BUDGET_BYTES - overhead
+    exact = {"msg_type": "text", "content": {"text": "字" * (budget // 3)}}
+    exact["content"]["text"] += "a" * (budget % 3)  # type: ignore[index]
 
     result = run_node(notify_message, {"bot": "ops", "message": exact})
 
@@ -715,7 +718,7 @@ def test_a_raw_message_of_exactly_20_kb_is_sent_and_is_not_truncated() -> None:
         ({"content": {"text": "x"}}, "msg_type"),
         ({"msg_type": "audio", "content": {}}, "msg_type"),
         ({"msg_type": 1, "content": {}}, "msg_type"),
-        ({"msg_type": "text", "content": {"text": "a" * (20 * 1024)}}, "20 KB"),
+        ({"msg_type": "text", "content": {"text": "a" * (feishu.BODY_BUDGET_BYTES + 1)}}, "20 KB"),
         ({"msg_type": "text", "content": {"text": "字" * 7_000}}, "20 KB"),
     ],
     ids=[
@@ -795,7 +798,7 @@ def test_card_messages_equal_what_the_canvas_markdown_card_sends() -> None:
     ]
 
 
-def test_a_card_over_20_kb_is_recorded_with_its_markdown_truncated() -> None:
+def test_a_card_over_the_assembly_budget_is_recorded_with_its_markdown_truncated() -> None:
     import json
 
     from sfly_stub import notify_card
@@ -806,7 +809,7 @@ def test_a_card_over_20_kb_is_recorded_with_its_markdown_truncated() -> None:
 
     [notification] = result.notifications
     size = len(json.dumps(notification.body, ensure_ascii=False, separators=(",", ":")).encode())
-    assert 20 * 1024 - 3 < size <= 20 * 1024
+    assert feishu.BODY_BUDGET_BYTES - 3 < size <= feishu.BODY_BUDGET_BYTES
     sent = notification.body["card"]["body"]["elements"][0]["content"]
     assert sent.endswith("…（已截断）")
     assert ("测" * 10_000).startswith(sent.removesuffix("…（已截断）"))

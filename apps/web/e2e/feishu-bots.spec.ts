@@ -15,8 +15,8 @@ import {
 
 const SECRET = "tok-4f9a8c71-e2b0-43d6-9a55-0a1b2c3d4e5f";
 
-// 表格各列的位置：名称、Webhook 地址、最近投递、积压、登记时间、测试结果、操作。
-const CELL = { webhook: 1, lastDelivery: 2, backlog: 3, testResult: 5 } as const;
+// 表格各列的位置：名称、Webhook 地址、签名（#478）、最近投递、积压、登记时间、测试结果（管理范围才有）、操作。
+const CELL = { webhook: 1, signature: 2, lastDelivery: 3, backlog: 4, testResult: 6 } as const;
 
 const row = (page: import("@playwright/test").Page, name: string) =>
 	page
@@ -33,7 +33,7 @@ test("还没有机器人时显示空状态和登记入口；侧边栏、快捷�
 	await expect(page.getByRole("heading", { name: "飞书机器人", exact: true })).toBeVisible();
 	const empty = page.getByRole("region", { name: "还没有登记飞书机器人" });
 	await expect(empty).toContainText("Agent 不需要访问外网");
-	await expect(empty).toContainText("不支持签名校验");
+	await expect(empty).toContainText("安全设置推荐选「签名校验」");
 
 	await page.goto("/p/default");
 	// `goto` 在 load 事件就返回了，应用这时还没有渲染（#app 是空的，页面在等第一次渲染）；这时按的键没有人接，
@@ -196,7 +196,7 @@ test("发送测试消息失败：飞书的错误码翻译成中文原因和下�
 			{ code: 19021 },
 			[
 				"测试失败",
-				"sfly 不支持签名校验",
+				"飞书群里的机器人开启了「签名校验」",
 				"下一步：",
 				"改用「自定义关键词」或「IP 白名单」",
 				"飞书错误码 19021",

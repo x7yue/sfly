@@ -16,6 +16,7 @@ import type { FeishuBots } from "./feishu-bots.js";
 import type { FeishuClient } from "./feishu-client.js";
 import type { FeishuFailure } from "./feishu-failure.js";
 import { botKey } from "./feishu-queue.js";
+import { signedBody } from "./signature.js";
 
 type MessageRow = typeof feishuMessages.$inferSelect;
 
@@ -42,6 +43,8 @@ function describeFailure({ reason, nextStep, code }: FeishuFailure): string {
  * - 每个机器人每秒最多发 5 个请求、每分钟最多 100 个（重试也算）；按请求有了结果（响应回来、失败或超时）的时刻计数，
  *   因为飞书按收到请求的时刻数，那一刻落在发出和响应回来之间。
  * - 单个机器人排队的消息超过 1000 条时，丢弃最旧的。
+ * - 机器人登记了签名密钥时（飞书群里开了「签名校验」，#478、ADR 0037），每次发送前按那次发送的控制面时间现算时间戳和签名，
+ *   放进请求体顶层；队列里存的请求体不含这两个字段，重试时按那次的时间重新算。
  * - 退避、期限和限速都按控制面时间（注入的时钟，ADR 0018）算，没有定时器：到点与否在每次唤醒时判断。
  *   排好的下一次尝试记在队列里（`next_attempt_at`），控制面重启之后继续按它算。
  * - 最终的结果（送达、失败、丢弃）写成发起这条消息的任务的一条日志：送达是 info，失败或丢弃是 warning；
@@ -218,7 +221,14 @@ export class FeishuDelivery {
 		// 这时才发出的请求如果赶不上宽限期被中断，飞书可能已经收到，重启后又重复（#896）。
 		if (this.#closed) return false;
 
-		const result = await this.deps.client.send(bot.webhookUrl, message.body);
+		// 签名按这次发送的控制面时间现算（#478）：队列里存的请求体不带时间戳和签名，重试时自然是新的时间。
+		const body =
+			bot.signatureSecret === null
+				? message.body
+				: signedBody(message.body, bot.signatureSecret, this.deps.clock.now());
+		const result = await this.deps.client.send(bot.webhookUrl, body, {
+			signed: bot.signatureSecret !== null,
+		});
 		const at = this.deps.clock.now();
 		this.#limiter.record(key, at.getTime());
 		// 被关闭中断的请求不记结果：不知道飞书收没收到，留在队列里，重启后接着投递。别的结果（包括关闭之后、中断之前回来的）

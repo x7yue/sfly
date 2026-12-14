@@ -62,6 +62,8 @@
 		// Python 的依赖和命令行：apps/server 的脚本和测试调用它。
 		"uv",
 		// 重型命令排队：install-script.test.ts 调用它。
-		"flock"
+		"flock",
+		// 独立实现重算签名：feishu-signature.test.ts 用它的 HMAC-SHA256 复核期望值，证明期望值不是被测实现自证。
+		"openssl"
 	]
 }
