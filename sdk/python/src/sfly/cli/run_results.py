@@ -12,7 +12,7 @@ import argparse
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from sfly.cli.client import segment
+from sfly.cli.client import ApiError, Client, segment
 from sfly.cli.output import add_limit_option, format_table, more_note
 from sfly.cli.run_logs import RunIndex, RunNode, select
 from sfly.cli.run_view import (
@@ -309,16 +309,38 @@ def _render_action_task(index: RunIndex, row: Mapping[str, Any], *, failed_only:
     return "\n".join(lines)
 
 
+def _run_summaries(client: Client, run_id: str) -> dict[str, Mapping[str, Any]] | None:
+    """这次运行里各任务的动作摘要，按运行一次读出（`GET /runs/<运行>/actions/summary`）：
+    查询次数与任务数无关。没有记录过动作的任务不在结果里。控制面比命令行旧、没有这个接口时
+    为 None（退回逐个任务读）。"""
+    try:
+        batch = client.get(f"/runs/{segment(run_id)}/actions/summary")
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        return None
+    return {task["task_id"]: task["summary"] for task in batch["tasks"]}
+
+
 def _actions(session: Session, args: argparse.Namespace) -> None:
     client = session.client
     run_id = resolve_run(client, args.run)
     run = fetch_run(client, run_id)
     index = RunIndex.of(run)
     tasks = _tasks(index, _wanted(index, args.node))
+    # 按运行一次读出全部任务的摘要；旧控制面没有这个接口时（None）逐个任务读。
+    summaries = _run_summaries(client, run_id)
 
     rows: list[dict[str, Any]] = []
     for node, attempt in tasks:
-        summary = client.get(f"/tasks/{segment(attempt['task_id'])}/actions/summary")
+        summary = (
+            client.get(f"/tasks/{segment(attempt['task_id'])}/actions/summary")
+            if summaries is None
+            else summaries.get(attempt["task_id"])
+        )
+        if summary is None:
+            # 没有记录过动作的任务不在批量结果里：和逐个任务的接口返回的空摘要一样，不列出来。
+            continue
         if args.failed and not (summary["recent_failed"] or _failed_names(summary)):
             continue
         if summary["total"] == 0 and not summary["capped"]:

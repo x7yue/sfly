@@ -292,6 +292,23 @@ export const ActionChunk = z.object({
 	actions: z.array(ActionDetailView),
 });
 
+/** 一次运行里一个任务（一次尝试）的动作摘要，带上任务 id：看它属于哪个节点用运行视图（`GET /runs/:id`）。 */
+export const RunTaskActionSummary = z.object({
+	/** 任务 id（运行视图各次尝试的 `task_id`）。 */
+	task_id: z.string(),
+	/** 这个任务的摘要，和 `GET /tasks/:id/actions/summary` 的形状、口径相同（同样按运行此刻的 secret 值打码）。 */
+	summary: ActionSummaryView,
+});
+
+/**
+ * 一次运行里各任务的动作摘要：一次读出，`sfly run actions` 不再对每个任务各发一次请求。
+ * 只列记录过动作的任务（没有记录过动作的任务和 `GET /tasks/:id/actions/summary` 返回的空摘要一样，不在里面）。
+ */
+export const RunActionSummaries = z.object({
+	/** 按任务创建（排队）的先后。 */
+	tasks: z.array(RunTaskActionSummary),
+});
+
 export const actionsApi = {
 	/** 一个任务（一次尝试）的动作摘要；没有记录过动作的任务返回各项为空的摘要，任务不存在时 404。 */
 	summary: endpoint({
@@ -304,6 +321,22 @@ export const actionsApi = {
 		key: ["actions", "summary"],
 		params: IdParams,
 		response: ActionSummaryView,
+	}),
+	/**
+	 * 一次运行里各任务的动作摘要，一次读出（查询次数与任务数无关），`sfly run actions` 用它代替逐个任务的
+	 * `GET /tasks/:id/actions/summary`。只列记录过动作的任务；名称、字段和失败原因按这次运行此刻的 secret 值打码
+	 * （和运行摘要的 `failed_actions` 同一个函数）。运行不存在时 404。
+	 */
+	runSummary: endpoint({
+		method: "GET",
+		path: "/runs/:id/actions/summary",
+		summary: "读一次运行里各任务的动作摘要（一次查询，含最近的失败）",
+		effect: "read",
+		resource: { kind: "run", target: { params: "id" } },
+		client: true,
+		key: ["actions", "runSummary"],
+		params: IdParams,
+		response: RunActionSummaries,
 	}),
 	/**
 	 * 一个任务（一次尝试）的明细，按开始时间从新到旧分页，可以按名称、只看失败筛选；返回落在这一页范围里的只计数的段。
@@ -350,6 +383,8 @@ export type RunningActionView = z.infer<typeof RunningActionView>;
 export type EndedActionView = z.infer<typeof EndedActionView>;
 export type ActionNameCount = z.infer<typeof ActionNameCount>;
 export type ActionSummaryView = z.infer<typeof ActionSummaryView>;
+export type RunTaskActionSummary = z.infer<typeof RunTaskActionSummary>;
+export type RunActionSummaries = z.infer<typeof RunActionSummaries>;
 export type CurrentAction = z.infer<typeof CurrentAction>;
 export type ActionMarkDetail = z.infer<typeof ActionMarkDetail>;
 export type ActionRecordDetail = z.infer<typeof ActionRecordDetail>;
