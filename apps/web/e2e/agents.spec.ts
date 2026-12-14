@@ -481,6 +481,40 @@ test.describe("注销（#1272）", () => {
 		await expect(rack(page, "agent-kept")).toBeVisible();
 	});
 
+	test("手上有任务时，确认框写它有几个任务在执行、这些任务会按失联处理", async ({
+		page,
+		controlPlane,
+		connectAgent,
+	}) => {
+		await publishPackage(controlPlane);
+		const agent = await connectAgent({
+			name: "agent-doomed",
+			slots: 1,
+			installedPackages: [{ name: "demo-checks", version: "1.2.0" }],
+		});
+		// 一个任务占着唯一的槽位，但它先不回报结果：确认框要写「有 N 个任务在执行」那支。
+		const scenario = await createScenario(controlPlane, "巡检", scenarioUsing("agent-doomed"));
+		await triggerRun(controlPlane, scenario);
+		await agent.nextAssign();
+
+		await page.goto("/agents");
+		// 页面每 5 秒重新读一次 Agent 列表：读到这个任务占着槽位之后再打开确认框。
+		await expect(rack(page, "agent-doomed")).toContainText("1 / 1 占用", { timeout: 15_000 });
+		await deregisterButton(page, "agent-doomed").click();
+		const dialog = page.getByRole("dialog", { name: /注销 agent-doomed/ });
+		const task = dialog.locator('[data-slot="deregister-task"]');
+		await expect(task).toContainText("它现在有 1 个任务在执行");
+		await expect(task).toContainText("连接断开后这些任务按 Agent 失联处理");
+		await expect(task).toContainText("agent_lost");
+		await expect(task).toContainText("重试");
+
+		// 取消：任务还在跑，Agent 还在。
+		await dialog.getByRole("button", { name: "取消" }).click();
+		await expect(dialog).toHaveCount(0);
+		await expect(rack(page, "agent-doomed")).toBeVisible();
+		await expect(rack(page, "agent-doomed")).toContainText("1 / 1 占用");
+	});
+
 	test("注销是管理操作：只读成员看不到（按页面所在项目的范围，#499）", async ({
 		page,
 		context,
