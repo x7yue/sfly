@@ -286,6 +286,7 @@ async function readByIds(
 		.select({
 			...getTableColumns(chainInstances),
 			paramsBytes: chainParamsBytesOf,
+			// 这是读路径的优化，不是对外语义：视图里给不给参数只看大小（`params_omitted_bytes`），和有没有从数据库读出来无关。
 			params: sql<Record<
 				string,
 				unknown

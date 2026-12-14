@@ -10,7 +10,7 @@ import { openDatabase } from "../src/db/database.js";
 import { getRunView } from "../src/runs/run-read.js";
 import { countingProxy } from "./support/counting-proxy.js";
 import { publishPackage } from "./support/package-archive.js";
-import { seedRunIo, storedAs, writtenBytes } from "./support/seed-run-io.js";
+import { incompressibleAs, seedRunIo, storedAs, writtenBytes } from "./support/seed-run-io.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const VALUE_LIMIT = 16 * 1024;
@@ -264,11 +264,13 @@ describe("运行视图里子流程实例的参数：照输入输出同样处理"
 	});
 
 	it("写入时打码的运行：大的参数不从数据库读出来（读视图时数据库发来的字节远小于存着的），视图只给大小", async () => {
+		// 参数用压不动的随机内容（`incompressibleAs`）：重复串会被 PostgreSQL 的 TOAST 压掉，「存着 2 MB」要真的是 2 MB，
+		// 才量得出读视图时有没有把它读出来。
 		const { run, chains } = await seedRunIo(cp, [], {
 			maskedOnWrite: true,
 			subflows: Array.from({ length: 20 }, (_, i) => ({
 				name: `sub${String(i + 1).padStart(2, "0")}`,
-				params: storedAs(100_000),
+				params: incompressibleAs(100_000),
 				startedAt: at(i),
 			})),
 		});

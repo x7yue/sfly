@@ -139,6 +139,9 @@ async function seedRun(databaseUrl: string, tasks: number, chars: number): Promi
 /**
  * 种一个已经结束的运行：主链什么都没有，`chains` 个子流程实例各有一次参数（`chars` 个字符），写入时打码（#505，现在的运行都是）。
  * 要的是「运行里有这么多这么大的子流程实例参数」。
+ *
+ * 参数是重复的字符，PostgreSQL 会压缩存储；这里不影响结论：响应大小按存着的大小（`octet_length(params::text)`，逻辑长度）判，
+ * 写入时打码的运行在视图里根本不读这份参数，读全文时数据库解压后返回的仍是 `chars` 个字符，断言比的也是这个。
  */
 async function seedSubflowRun(databaseUrl: string, chains: number, chars: number): Promise<string> {
 	const scenario = randomUUID();

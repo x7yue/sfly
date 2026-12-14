@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { ApiClient } from "./api-client.js";
 import type { TestControlPlane } from "./test-control-plane.js";
@@ -212,6 +212,21 @@ export async function seedRunIo(
 export function storedAs(bytes: number): { text: string } {
 	if (bytes < 12) throw new Error("最小的是 12 个字节");
 	return { text: "x".repeat(bytes - 12) };
+}
+
+/**
+ * 和 {@link storedAs} 同样大小、同样形状，但内容**压不动**：`text` 是 base64 的随机字节，`jsonb` 的文本正好是 `bytes` 个字节。
+ * `storedAs` 的重复串会被 PostgreSQL 的 TOAST 压掉（200,000 个字节实测只占 23,480 个），「存着 2 MB」就不是真的存了 2 MB；
+ * 要量「大的内容有没有从数据库读出来」，种进去的必须是库里、线上都真有那么大的值。
+ */
+export function incompressibleAs(bytes: number): { text: string } {
+	if (bytes < 12) throw new Error("最小的是 12 个字节");
+	const length = bytes - 12;
+	return {
+		text: randomBytes(Math.ceil((length * 3) / 4))
+			.toString("base64")
+			.slice(0, length),
+	};
 }
 
 /** 一个值写进响应的字节数（紧凑的 JSON：冒号后面没有空格）。 */
