@@ -15,7 +15,7 @@ import type {
 	RunningTaskView,
 } from "@sfly/schema";
 import { MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { engineTransaction, isBusy } from "../db/engine-waits.js";
@@ -24,6 +24,7 @@ import {
 	type AgentInfo,
 	type AgentStatus,
 	type AgentUpdateInfo,
+	agentCredentials,
 	agents,
 	type CapabilityInfo,
 	type ConnectionInfo,
@@ -730,6 +731,52 @@ export class AgentHub {
 				conn.close();
 				this.#installs.forget(conn);
 				this.#forget(conn);
+			}
+			return result;
+		});
+	}
+
+	/**
+	 * 注销一台 Agent（#777）：在一个事务里吊销它全部有效的 Agent 凭据、删掉登记行，提交后断开内存里的连接（不论当初用哪种方式认证），
+	 * 名字立即释放给新登记的 Agent。历史记录不删：运行记录、事件只记名字；凭据只打吊销标记，保留前缀和哈希供审计、排障。
+	 *
+	 * 和 {@link attach}、{@link closeByCredentials} 串行在同一个锁里：注销的写库在前，带凭据的重连再确认时看到已吊销，
+	 * 旧方式 / 共享令牌的连接登记时看到没有这一行（可以重新登记——这是管理员明确的选择）；已经在内存里的连接在这里断开。
+	 * 同名替换（#1139）的语义不变：这里只处理这个项目 + 名字的一个 key。没有这台 Agent（已经注销、或从来不属于这个项目）返回 `not_found`。
+	 */
+	deregister(project: ProjectId, name: string): Promise<"deregistered" | "not_found"> {
+		return this.deps.mutex.run(async () => {
+			const key = agentKey({ project, name });
+			const conn = this.#connections.get(key);
+			const result = await engineTransaction(this.deps.db, async (tx) => {
+				const [row] = await tx
+					.select({ name: agents.name })
+					.from(agents)
+					.where(and(eq(agents.name, name), eq(agents.projectId, project)));
+				if (!row) return "not_found" as const;
+				// 只标记吊销：凭据的行留着，审计和排障还要看它；同一个事务里删登记行，所以不存在「行删了、凭据还能用」的窗口。
+				await tx
+					.update(agentCredentials)
+					.set({ revokedAt: this.deps.clock.now() })
+					.where(
+						and(
+							eq(agentCredentials.projectId, project),
+							eq(agentCredentials.agentName, name),
+							eq(agentCredentials.kind, "agent"),
+							isNull(agentCredentials.revokedAt),
+						),
+					);
+				await tx.delete(agents).where(agentIs({ project, name }));
+				return "deregistered" as const;
+			});
+			if (result === "deregistered") {
+				// 名字释放了：版本太旧被拒的缓存也一起丢掉，新登记的 Agent 按自己上报的版本重新判断。
+				this.#belowMinimum.delete(key);
+				if (conn) {
+					conn.close();
+					this.#installs.forget(conn);
+					this.#forget(conn);
+				}
 			}
 			return result;
 		});

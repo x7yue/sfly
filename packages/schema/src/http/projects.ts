@@ -192,6 +192,8 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("agent_disabled"), agent: z.string() }),
 	/** 恢复了停用的 Agent。 */
 	z.object({ kind: z.literal("agent_enabled"), agent: z.string() }),
+	/** 注销了 Agent（断开连接、吊销凭据、释放名字）。 */
+	z.object({ kind: z.literal("agent_deregistered"), agent: z.string() }),
 	/** 注册了自己的开发 Agent（名字由控制面生成）。 */
 	z.object({ kind: z.literal("dev_agent_registered"), agent: z.string() }),
 	/** 吊销了开发 Agent 的凭据。 */

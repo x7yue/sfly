@@ -348,6 +348,28 @@ export const agentsApi = {
 		params: AgentNameParams,
 		response: z.undefined(),
 	}),
+	/**
+	 * 注销一台 Agent（#777）：断开当前连接、吊销它全部的 Agent 凭据、删掉登记行，名字立即释放给新登记的 Agent
+	 * （换一台机器用同一个名字，或在共享令牌 / 旧方式下重连）。
+	 *
+	 * 和停用的差别：停用保留登记行和凭据——名字仍然属于这一台，随时可以恢复；注销释放名字、不可恢复，之后同名的登记算一台新 Agent。
+	 * 历史不跟着消失：运行记录、事件只记名字，照常可读；凭据只打吊销标记，不删除，审计里记一条注销。
+	 *
+	 * 要「管理」范围。没有这台 Agent（已经注销过，或者这个名字从来不在这个项目里）是 404 `not_found`，重复注销不会伪装成成功。
+	 * 正连着的 Agent 被断开，它手上的任务按失联处理（`agent_lost`，租约到期后重试）。
+	 */
+	deregister: endpoint({
+		method: "DELETE",
+		path: "/projects/:project/agents/:name",
+		summary: "注销一台 Agent（断开连接、吊销凭据、释放名字；历史记录保留）",
+		effect: "write",
+		resource: { kind: "agent", target: { params: "name" } },
+		removes: true,
+		client: false,
+		key: ["agents", "deregister"],
+		params: AgentNameParams,
+		response: z.undefined(),
+	}),
 };
 
 /** 开发 Agent 名字里「主机」那一段：小写字母、数字、连字符，不以连字符开头或结尾；整个名字另有总长上限。 */

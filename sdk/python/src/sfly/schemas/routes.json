@@ -2955,6 +2955,43 @@
       "notes": []
     },
     {
+      "method": "DELETE",
+      "path": "/projects/:project/agents/:name",
+      "key": [
+        "agents",
+        "deregister"
+      ],
+      "kind": "endpoint",
+      "summary": "注销一台 Agent（断开连接、吊销凭据、释放名字；历史记录保留）",
+      "effect": "write",
+      "resource": {
+        "kind": "agent",
+        "target": {
+          "params": "name"
+        }
+      },
+      "removes": true,
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Agent 名称。"
+          }
+        },
+        "required": [
+          "project",
+          "name"
+        ]
+      },
+      "notes": []
+    },
+    {
       "method": "GET",
       "path": "/tasks/:id/artifacts",
       "key": [
@@ -18641,6 +18678,22 @@
                             "kind": {
                               "type": "string",
                               "const": "agent_enabled"
+                            },
+                            "agent": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "agent_deregistered"
                             },
                             "agent": {
                               "type": "string"
