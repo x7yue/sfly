@@ -6115,6 +6115,16 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "description": "定位到这个时刻（控制面时间）：返回包含那一刻的一页，前后各取一半（不足的一侧由另一侧补满），\n响应的 `locate` 写明那一刻的位置和有没有正好对应的行。不能与 before、after 同时给。"
+          },
+          "grep": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "context": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20
           }
         }
       },
@@ -6300,6 +6310,26 @@
         },
         {
           "part": "query",
+          "path": "",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：at 不能与 before、after 同时给"
+        },
+        {
+          "part": "query",
+          "path": "",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：at 不能与 grep 同时给（定位一次读的是那一刻前后的行，按关键字筛选时找不到那一刻）"
+        },
+        {
+          "part": "query",
+          "path": "context",
+          "reason": "含转换（transform、preprocess、pipe），JSON Schema 只描述转换前的输入，转换后的约束由控制面校验"
+        },
+        {
+          "part": "query",
+          "path": "grep",
+          "reason": "含转换（transform、preprocess、pipe），JSON Schema 只描述转换前的输入，转换后的约束由控制面校验"
+        },
+        {
+          "part": "query",
           "path": "at",
           "reason": "含转换（transform、preprocess、pipe），JSON Schema 只描述转换前的输入，转换后的约束由控制面校验"
         },
@@ -6326,7 +6356,7 @@
         {
           "part": "query",
           "path": "",
-          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：at 不能与 before、after 同时给"
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：context 只能与 grep 一起给"
         }
       ]
     },
@@ -6546,6 +6576,16 @@
           "level": {
             "type": "string",
             "description": "只要这些级别的日志，逗号分隔（例如 `warn,error`）；不给是全部级别。"
+          },
+          "grep": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "context": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20
           }
         }
       },
@@ -6670,7 +6710,7 @@
                 "task_started_at"
               ]
             },
-            "description": "往前翻页时是游标之前（不给游标时是全部）的最后 limit 行，往后接续时是游标之后的前 limit 行，按上面的顺序。"
+            "description": "往前翻页时是游标之前（不给游标时是全部）的最后 limit 行，往后接续时是游标之后的前 limit 行，按上面的顺序。\n给了 `grep` 时是匹配的行和它们的上下文，按合并顺序，同一个匹配的上下文不会重复出现。"
           },
           "before": {
             "type": "string",
@@ -6800,6 +6840,21 @@
       "notes": [
         {
           "part": "query",
+          "path": "",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：before 与 after 不能同时给"
+        },
+        {
+          "part": "query",
+          "path": "context",
+          "reason": "含转换（transform、preprocess、pipe），JSON Schema 只描述转换前的输入，转换后的约束由控制面校验"
+        },
+        {
+          "part": "query",
+          "path": "grep",
+          "reason": "含转换（transform、preprocess、pipe），JSON Schema 只描述转换前的输入，转换后的约束由控制面校验"
+        },
+        {
+          "part": "query",
           "path": "level",
           "reason": "含转换（transform、preprocess、pipe），JSON Schema 只描述转换前的输入，转换后的约束由控制面校验"
         },
@@ -6821,7 +6876,7 @@
         {
           "part": "query",
           "path": "",
-          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：before 与 after 不能同时给"
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：context 只能与 grep 一起给"
         }
       ]
     },

@@ -194,6 +194,73 @@ describe("完整日志", () => {
 		expect(((await bad.json()) as { error: { code: string } }).error.code).toBe("invalid_request");
 	});
 
+	it("关键字：只返回正文含关键字的行（不区分大小写、纯子串），每个匹配带上前后各几行上下文；与级别组合", async () => {
+		const { agent, task } = await setup();
+		const texts = ["boot", "Connecting", "Error: timeout", "retry", "done"];
+		agent.logs(
+			task,
+			texts.map((text, i) => ({ ...line(i + 1), text })),
+		);
+		await eventually(async () => expect((await page(task.taskId)).last_seq).toBe(5));
+
+		// 第 3 行是 warn 级别（line 按 debug/info/warn/error 轮换）。
+		const hits = await page(task.taskId, "grep=error&limit=100");
+		expect(hits.lines.map((l) => [l.seq, l.text])).toEqual([[3, "Error: timeout"]]);
+		expect((await page(task.taskId, "grep=ERROR&limit=100")).lines.map((l) => l.seq)).toEqual([3]);
+		// 纯子串，不是正则。
+		expect((await page(task.taskId, "grep=Err.*&limit=100")).lines).toEqual([]);
+
+		const context = await page(task.taskId, "grep=error&context=1&limit=100");
+		expect(context.lines.map((l) => l.seq)).toEqual([2, 3, 4]);
+		expect(context.lines.map((l) => l.text)).toEqual(["Connecting", "Error: timeout", "retry"]);
+		// 一页里最后一个匹配之后的上下文也读出来：limit 数的是匹配，不是行。
+		const wide = await page(task.taskId, "grep=error&context=2&limit=1");
+		expect(wide.lines.map((l) => l.seq)).toEqual([1, 2, 3, 4, 5]);
+
+		// 与级别组合：error 级别里没有含关键字的行。
+		expect((await page(task.taskId, "grep=error&level=error&limit=100")).lines).toEqual([]);
+		expect(
+			(await page(task.taskId, "grep=error&level=warn&limit=100")).lines.map((l) => l.seq),
+		).toEqual([3]);
+	});
+
+	it("关键字翻页：limit 数的是匹配的行，用 before 接着读到开头，不重复不漏", async () => {
+		const { agent, task } = await setup();
+		const texts = Array.from({ length: 60 }, (_, i) =>
+			i % 3 === 0 ? `hit ${i + 1}` : `plain ${i + 1}`,
+		);
+		agent.logs(
+			task,
+			texts.map((text, i) => ({ ...line(i + 1), text })),
+		);
+		await eventually(async () => expect((await page(task.taskId)).last_seq).toBe(60));
+
+		// hit 是第 1、4、7…58 行，共 20 个匹配。
+		const latest = await page(task.taskId, "grep=hit&limit=3");
+		expect(latest.lines.map((l) => l.seq)).toEqual([52, 55, 58]);
+		// before 用的是上一页扫描范围的起点，可能比第一行匹配还早：合起来才是全部匹配，且不重复。
+		const earlier = await page(task.taskId, `grep=hit&limit=100&before=${latest.start}`);
+		expect(earlier.lines.map((l) => l.seq)).toEqual([
+			1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46, 49,
+		]);
+		expect(earlier.start).toBe(0);
+	});
+
+	it("关键字参数不合法时 400：context 不能单独给或与 at 一起给，grep 最长 200 个字符", async () => {
+		const { agent, task } = await setup();
+		await write(agent, task, 3);
+		for (const bad of [
+			"context=2",
+			`grep=${"x".repeat(201)}`,
+			"grep=a&context=21",
+			`at=${encodeURIComponent("2026-01-01T00:00:00.000Z")}&grep=a`,
+		]) {
+			const res = await cp.fetch(`/tasks/${task.taskId}/logs?${bad}`);
+			expect(res.status, bad).toBe(400);
+			expect(await res.json(), bad).toMatchObject({ error: { code: "invalid_request" } });
+		}
+	});
+
 	it("先读历史再用 after_seq 接上实时流：不重复也不遗漏", async () => {
 		const { agent, task } = await setup();
 		await write(agent, task, 10);

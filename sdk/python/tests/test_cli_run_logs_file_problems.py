@@ -117,6 +117,8 @@ def _args(**over: Any) -> argparse.Namespace:
         "failed": False,
         "node": None,
         "level": None,
+        "grep": None,
+        "context": None,
         "before": None,
         "after": None,
         "tail": DEFAULT_TAIL,

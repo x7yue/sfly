@@ -187,6 +187,34 @@ describe("读日志时按运行此刻的 secret 值再打一遍码", () => {
 		expect(texts(jsonl(download))).toEqual(expectedTexts);
 	});
 
+	it("按关键字搜索（grep）在打码之后的正文上匹配：secret 的原文（含大小写变体）搜不到，掩码本身能搜到", async () => {
+		const { runId, sa, b } = await startRun(LATE_SECRET);
+		await createLateSubflow(runId, sa, b);
+		const search = async (path: string) => {
+			const res = await cp.fetch(path);
+			const body = await res.text();
+			expect(res.status, body).toBe(200);
+			expect(body).not.toContain(LATE);
+			return texts((JSON.parse(body) as Page).lines);
+		};
+
+		// 文件里是原文（上一条用例证明了），但搜索看到的是打码后的行：原文、大小写变体、半截都搜不到。
+		for (const grep of [LATE, LATE.toUpperCase(), LATE.slice(0, 12), "alice"]) {
+			const encoded = encodeURIComponent(grep);
+			expect(await search(`/tasks/${sa.taskId}/logs?grep=${encoded}`), grep).toEqual([]);
+			expect(await search(`/runs/${runId}/logs?grep=${encoded}`), grep).toEqual([]);
+		}
+
+		// 掩码自身能搜到，带上下文时也不把原文带出来（上下文是打码后的行）。
+		const mask = encodeURIComponent(MASK);
+		expect(await search(`/tasks/${sa.taskId}/logs?grep=${mask}&context=1&limit=10`)).toEqual(
+			expectedTexts,
+		);
+		expect(await search(`/runs/${runId}/logs?grep=${mask}&context=1&limit=10`)).toEqual(
+			expectedTexts,
+		);
+	});
+
 	it("实时推送：连上时补发的文件尾部（按任务）和已经写入的行（按运行）都是掩码；之后新写的行也是", async () => {
 		const { runId, sa, b } = await startRun(LATE_SECRET);
 		await createLateSubflow(runId, sa, b);

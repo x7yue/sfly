@@ -29,13 +29,15 @@ def _ts(path: str, name: str) -> int:
     return _constant(path, rf"^export const {name} = ([\d_ *]+);")
 
 
-def _query_maximum(path: str, field: str = "limit") -> int:
+def _query_bound(path: str, field: str, key: str) -> int:
     routes = json.loads(_source("sdk/python/src/sfly/schemas/routes.json"))["routes"]
     found = [r for r in routes if r["method"] == "GET" and r["path"] == path]
     assert found, f"routes.json 里没有 GET {path}：路由改了路径时，这里跟着改"
-    route = found[0]
-    maximum: int = route["query"]["properties"][field]["maximum"]
-    return maximum
+    return int(found[0]["query"]["properties"][field][key])
+
+
+def _query_maximum(path: str, field: str = "limit") -> int:
+    return _query_bound(path, field, "maximum")
 
 
 def test_output_limit_is_the_same_in_the_runner_the_agent_and_the_control_plane() -> None:
@@ -58,6 +60,9 @@ def test_page_limits_are_the_ones_the_control_plane_accepts() -> None:
     assert run_view._RUN_LOOKUP_LIMIT == _query_maximum("/projects/:project/runs")
     for path in ("/tasks/:id/logs", "/runs/:id/logs"):
         assert run_logs._MAX_PAGE_LINES == _query_maximum(path), path
+        # 关键字用 maxLength（字符串），上下文行数用 maximum（整数）。
+        assert run_logs._MAX_GREP_CHARS == _query_bound(path, "grep", "maxLength"), path
+        assert run_logs._MAX_CONTEXT == _query_maximum(path, "context"), path
 
 
 def test_builtin_node_types_are_named_the_way_the_console_names_them() -> None:
