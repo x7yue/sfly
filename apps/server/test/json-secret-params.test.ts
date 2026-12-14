@@ -914,10 +914,10 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 			}
 			await eventually(async () => expect((await api.run(runId)).status).toBe("failed"));
 			const run = await parsedRun(api, runId);
-			const text = JSON.stringify(run);
-			for (const leak of ["1e-6", "9.876543210987654e+19", "0.000025", "0.000001"]) {
+			// 运行视图里到处是随机 uuid，`{36}` 位的十六进制片段会撞上 "1e-6"（实测 …ac1e-6…），先摘掉标识再查值
+			const text = JSON.stringify(run).replace(/[0-9a-f-]{36}/gi, "<id>");
+			for (const leak of ["1e-6", "9.876543210987654e+19", "0.000025", "0.000001"])
 				expect(text, `运行视图里不能出现 ${leak}`).not.toContain(leak);
-			}
 			expect(run.params).toEqual({ tiny: MASK, mixed: MASK, list: MASK, rate: MASK });
 		});
 	}, 60_000);
