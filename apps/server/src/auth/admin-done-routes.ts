@@ -4,6 +4,7 @@
 // `test/project-admin-actions-http.test.ts` 的最后一条要求表里的每一对（接口、种类）都有用例真的写出来、写出来的也都在表里。
 import { AdminActionDone, type RouteDef } from "@sfly/schema";
 import { routeKey } from "./access-rules.js";
+import { requiredScope, SCOPE_LABELS } from "./scopes.js";
 
 export type AdminDoneKind = AdminActionDone["kind"];
 
@@ -78,17 +79,39 @@ export const ADMIN_DONE_KINDS: readonly AdminDoneKind[] = AdminActionDone.option
 	(option) => option.shape.kind.value,
 );
 
+/** 检查要对照的三张表；默认是上面这三张，用例可以换掉其中一张构造「表里写了不该写的一项」（#1150）。 */
+export interface AdminDoneTables {
+	byRoute: Readonly<Record<string, readonly AdminDoneKind[]>>;
+	exempt: Readonly<Record<string, string>>;
+	outside: Readonly<Record<string, readonly AdminDoneKind[]>>;
+}
+
 /**
- * 对照契约检查这张表（`test/admin-done-routes.test.ts` 对 `httpContract` 运行）：每个属于项目的写接口要么写了记哪几种，
- * 要么写明原因放行；表里的接口都还在契约里、是属于项目的写接口；契约的每一种都有地方记。报的每一条写明怎么改。
+ * 对照契约检查这三张表（`test/admin-done-routes.test.ts` 对 `httpContract` 运行）：
+ *
+ * - 每个属于项目的写接口要么在 `byRoute` 里写了记哪几种，要么在 `exempt` 里写明原因放行，不能两处都写、也不能都不写；
+ * - `byRoute`、`exempt` 里的接口都还在契约里、是属于项目的写接口（改名、删掉、改成只读都要改表）；
+ * - `exempt` 放行的确实不是平台管理员走得到的：范围表里它的写是 `null`，没有任何人和程序（令牌、登录）能写，只有 Agent 凭据能写
+ *   （`requiredScope` 为 `null`；「只有任务派给的那台 Agent 能上传」这一半是约定，由 `access-guard.test.ts`
+ *   「没有人和程序能调用的接口……403，管理员也不行」钉住）；
+ * - `outside` 里的接口都在契约里、都不是属于项目的写接口，也不在 `byRoute` 里；
+ * - 契约 `AdminActionDone` 的每一种都有地方记（`byRoute` 或 `outside`）。
+ *
+ * 表面上的执行和这里写的一致（每种都真的在接口做成之后调了 `noteAdminDone`）由 `project-admin-actions-http.test.ts`
+ * 的最后一条双向核对；报的每一条写明怎么改。
  */
 export function checkAdminDoneRoutes(
-	contract: readonly Pick<RouteDef, "method" | "path" | "effect" | "resource">[],
+	contract: readonly Pick<RouteDef, "method" | "path" | "effect" | "resource" | "creates">[],
+	tables: AdminDoneTables = {
+		byRoute: ADMIN_DONE_BY_ROUTE,
+		exempt: ADMIN_DONE_EXEMPT,
+		outside: ADMIN_DONE_OUTSIDE_ROUTES,
+	},
 ): string[] {
-	const byRoute: Readonly<Record<string, readonly AdminDoneKind[]>> = ADMIN_DONE_BY_ROUTE;
-	const exempt: Readonly<Record<string, string>> = ADMIN_DONE_EXEMPT;
+	const { byRoute, exempt, outside } = tables;
 	const problems: string[] = [];
-	const writes = new Set(contract.filter(isProjectWrite).map(routeKey));
+	const known = new Map(contract.map((def) => [routeKey(def), def]));
+	const writes = new Set([...known].filter(([, def]) => isProjectWrite(def)).map(([key]) => key));
 	for (const key of writes) {
 		if (key in byRoute && key in exempt) {
 			problems.push(`${key} 同时在 ADMIN_DONE_BY_ROUTE 和 ADMIN_DONE_EXEMPT 里：只留一处`);
@@ -113,12 +136,43 @@ export function checkAdminDoneRoutes(
 			}
 		}
 	}
+	// 表外的这一类记的是「不是属于项目的写接口、却也记『做了什么』」的（建项目）：写接口放在这里是放错了地方。
+	for (const key of Object.keys(outside)) {
+		if (!known.has(key)) {
+			problems.push(
+				`ADMIN_DONE_OUTSIDE_ROUTES 里的 ${key} 不在契约里：接口改名或者删掉了，把这一项改掉或删掉`,
+			);
+		} else if (writes.has(key)) {
+			problems.push(
+				`ADMIN_DONE_OUTSIDE_ROUTES 里的 ${key} 是契约里属于项目的写接口：` +
+					"写进 ADMIN_DONE_BY_ROUTE（平台管理员走不到的写进 ADMIN_DONE_EXEMPT），不在表外的这一类里",
+			);
+		} else if (key in byRoute) {
+			problems.push(
+				`${key} 同时写在 ADMIN_DONE_BY_ROUTE 和 ADMIN_DONE_OUTSIDE_ROUTES 里：只留一处`,
+			);
+		}
+	}
 	for (const [key, reason] of Object.entries(exempt)) {
 		if (reason.trim() === "") problems.push(`ADMIN_DONE_EXEMPT 里的 ${key} 没有写原因`);
 	}
+	// 放行的理由里能查的那一半：平台管理员走不到。范围表里写是 null 的接口没有任何人和程序（令牌、登录）能写，
+	// 只有 Agent 凭据能写；其余的（包括平台管理员在每个项目里都有的「管理」）平台管理员都走得到，不能放行。
+	for (const key of Object.keys(exempt)) {
+		const def = known.get(key);
+		if (def === undefined || !isProjectWrite(def)) continue;
+		const scope = requiredScope(def);
+		if (scope !== null) {
+			problems.push(
+				`ADMIN_DONE_EXEMPT 放行了 ${key}：不是平台管理员走不到的接口——范围表给它「${SCOPE_LABELS[scope]}」范围，` +
+					"平台管理员（和有这个范围的成员）能写它；只有没有任何人和程序（令牌、登录）能写的接口（范围表里写是 null，只给 Agent 凭据）才能放行，" +
+					"其余的写进 ADMIN_DONE_BY_ROUTE",
+			);
+		}
+	}
 	const recorded = new Set<string>([
 		...Object.values(byRoute).flat(),
-		...Object.values(ADMIN_DONE_OUTSIDE_ROUTES).flat(),
+		...Object.values(outside).flat(),
 	]);
 	for (const kind of ADMIN_DONE_KINDS) {
 		if (!recorded.has(kind)) {
