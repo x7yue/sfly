@@ -431,6 +431,78 @@ test.describe("凭据种类和停用（#492）", () => {
 	});
 });
 
+// 注销（#1272）：入口和「凭据」「停用」放一起，只有能管理的人看得到（同一个 `useCanAdminAgents`）。
+test.describe("注销（#1272）", () => {
+	/** 机架头部右侧的注销按钮（它的可访问名称带上 Agent 名字）。 */
+	const deregisterButton = (page: Page, name: string) =>
+		header(page, name).getByRole("button", { name: `注销 ${name}`, exact: true });
+
+	test("确认框写清和停用的差别；取消之后 Agent 还在，确认之后从列表消失", async ({
+		page,
+		connectAgent,
+	}) => {
+		await connectAgent({ name: "agent-doomed", slots: 2 });
+		await connectAgent({ name: "agent-kept", slots: 2 });
+		await page.goto("/agents");
+		await expect(rack(page, "agent-doomed")).toBeVisible();
+
+		await deregisterButton(page, "agent-doomed").click();
+		const dialog = page.getByRole("dialog", { name: /注销 agent-doomed/ });
+		await expect(dialog).toBeVisible();
+		// 和「停用」的差别逐条写：不可恢复、名字释放、历史保留、手上的任务按失联处理。
+		await expect(dialog.locator('[data-slot="deregister-irreversible"]')).toContainText(
+			"不可恢复：停用保留登记和凭据、随时可以恢复",
+		);
+		await expect(dialog.locator('[data-slot="deregister-name"]')).toContainText("名字立即释放");
+		await expect(dialog.locator('[data-slot="deregister-history"]')).toContainText(
+			"运行记录、事件和审计照常保留",
+		);
+		await expect(dialog.locator('[data-slot="deregister-task"]')).toHaveText(
+			"它现在没有任务在执行。",
+		);
+		await expect(dialog.locator('[data-slot="deregister-reconnect"]')).toContainText(
+			"共享令牌把名字登记回去",
+		);
+
+		// 取消：什么都不发生，重新读一次列表它还在。
+		await dialog.getByRole("button", { name: "取消" }).click();
+		await expect(dialog).toHaveCount(0);
+		await expect(rack(page, "agent-doomed")).toBeVisible();
+		await page.reload();
+		await expect(rack(page, "agent-doomed")).toBeVisible();
+
+		// 确认：从列表里消失（不做乐观更新，按重新读到的列表），别的 Agent 不受影响。
+		await deregisterButton(page, "agent-doomed").click();
+		await page.getByRole("dialog").getByRole("button", { name: "注销", exact: true }).click();
+		await expect(rack(page, "agent-doomed")).toHaveCount(0);
+		await expect(rack(page, "agent-kept")).toBeVisible();
+		await page.reload();
+		await expect(rack(page, "agent-doomed")).toHaveCount(0);
+		await expect(rack(page, "agent-kept")).toBeVisible();
+	});
+
+	test("注销是管理操作：只读成员看不到（按页面所在项目的范围，#499）", async ({
+		page,
+		context,
+		controlPlane,
+		connectAgent,
+	}) => {
+		await connectAgent({ name: "agent-doomed", slots: 2 });
+		await context.clearCookies();
+		await signInAs(context, controlPlane, { login: "viewer", role: "read_only" });
+		await page.goto("/p/default/agents");
+		await expect(rack(page, "agent-doomed")).toBeVisible();
+		await expect(deregisterButton(page, "agent-doomed")).toHaveCount(0);
+		// 同一个范围来源：「凭据」「停用」也看不到。
+		await expect(
+			header(page, "agent-doomed").getByRole("button", { name: "agent-doomed 的凭据" }),
+		).toHaveCount(0);
+		await expect(
+			header(page, "agent-doomed").getByRole("button", { name: "停用 agent-doomed" }),
+		).toHaveCount(0);
+	});
+});
+
 test("时钟偏差：Agent 时间比控制面快 613 天时显示，只差 1 秒时不显示，心跳测到新的偏差后更新", async ({
 	page,
 	connectAgent,
