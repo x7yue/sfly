@@ -166,6 +166,35 @@ interface Spread {
 	count: number;
 }
 
+/**
+ * 按窗口读到的一页，这里只用到两项（放窗口读的 {@link TrackSource.windowRead} 时用）。
+ */
+export interface ReadWindowPage {
+	/** 读更早的一页的游标；为 null 表示这一页已经读到了窗口里最早的一条。 */
+	before: string | null;
+	/** 这一页的明细，从新到旧。 */
+	actions: ReadonlyArray<{ started_at: string }>;
+}
+
+/**
+ * 按窗口读到的区间：从最早读到的那条（读完整个窗口时是窗口的起点）到窗口的终点。一页都没读到（或运行已过保留期）时为 null，
+ * 这时没读到的只知道个数。
+ *
+ * 最后一页的 `before` 是 null 才说明整个窗口都读过了；否则只知道「读到这一页最早的那条为止」。跨进窗口的动作起点在窗口之前，
+ * 所以起点不早于窗口起点。
+ */
+export function windowReadOf(
+	pages: readonly ReadWindowPage[],
+	view: TimeRange,
+): TrackSource["windowRead"] {
+	const last = pages.at(-1);
+	if (last === undefined) return null;
+	if (last.before === null) return { from: view.start, until: view.end };
+	const oldest = last.actions.at(-1);
+	if (oldest === undefined) return null;
+	return { from: Math.max(view.start, Date.parse(oldest.started_at)), until: view.end };
+}
+
 /** [start, end) 里没有读到的区间：去掉按窗口读过的那一段（`read` 为空时就是整段）。 */
 function unreadGaps(
 	start: number,

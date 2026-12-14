@@ -11,9 +11,11 @@ import { describe, expect, it } from "vitest";
 import {
 	layoutTracks,
 	prepareTracks,
+	type ReadWindowPage,
 	rareNames,
 	type TrackLayout,
 	type TrackSource,
+	windowReadOf,
 } from "./action-tracks";
 
 const T0 = Date.UTC(2026, 0, 1, 9, 0, 0);
@@ -139,6 +141,12 @@ function source(parts: Partial<TrackSource> = {}): TrackSource {
 		...parts,
 	};
 }
+
+/** 按窗口读的一页：读更早一页的游标，和这一页的明细起点（相对 T0，从新到旧）。 */
+const readPage = (before: string | null, ...starts: number[]): ReadWindowPage => ({
+	before,
+	actions: starts.map((start) => ({ started_at: at(start) })),
+});
 
 /** 1000px 宽的轨道，看 [from, to]（相对 T0 的毫秒）。 */
 const view = (from: number, to: number, now = to, width = 1000) => ({
@@ -497,6 +505,62 @@ describe("最新一页不是全部明细时", () => {
 		expect(prepared.tracks.child.spread).toEqual([]);
 		expect(prepared.overview.unread).toBe(false);
 		expect(layoutOf([s], view(-9_000, -1_000, -1_000)).child.band).toEqual([]);
+	});
+
+	it("按窗口只读到一半时，前面没读到的时段照样平均铺开（不因为读了几页就当整窗读完）", () => {
+		// 尝试从 -9s 起，最新一页只覆盖 1000ms 以后。放大到整个尝试后按窗口读，读了 4 页还没读完，
+		// 最后一页最早读到 3s：3s 之前那一段仍然只知道个数。
+		const s = source({
+			summary: summary({
+				total: 40_000,
+				reported: 30_000,
+				names: [count("下单", 40_000, { reported: 30_000 })],
+			}),
+			details: [action(3, 3_000), action(4, 4_500)],
+			loadedFrom: T0 + 5_000,
+			startedAt: T0 - 9_000,
+			windowRead: windowReadOf([readPage("a", 5_000, 4_500), readPage("b", 3_800, 3_000)], {
+				start: T0 - 9_000,
+				end: T0 + 6_000,
+			}),
+		});
+		const prepared = prepareTracks([s]);
+		expect(prepared.tracks.child.spread.map((g) => [g.start - T0, g.end - T0])).toEqual([
+			[-9_000, 3_000],
+		]);
+		expect(prepared.overview.unread).toBe(true);
+	});
+});
+
+describe("按窗口读到的区间（windowReadOf）", () => {
+	const WINDOW = { start: T0 + 1_000, end: T0 + 9_000 };
+	const whole = { from: WINDOW.start, until: WINDOW.end };
+
+	it("一页都没读到（或运行已过保留期）时是 null，不是整窗", () => {
+		expect(windowReadOf([], WINDOW)).toBeNull();
+	});
+
+	it("最后一页没有更早的明细时是整窗，翻了多页也是", () => {
+		expect(windowReadOf([readPage(null, 2_000, 5_000)], WINDOW)).toEqual(whole);
+		expect(
+			windowReadOf([readPage("a", 6_000, 8_000), readPage(null, 2_000, 5_000)], WINDOW),
+		).toEqual(whole);
+	});
+
+	it("最后一页还有更早的明细时，从这一页最早的那条算起", () => {
+		expect(
+			windowReadOf([readPage("a", 8_000, 6_000), readPage("b", 4_000, 3_500)], WINDOW),
+		).toEqual({ from: T0 + 3_500, until: WINDOW.end });
+	});
+
+	it("最早读到的那条早于窗口起点时退回窗口起点", () => {
+		// 跨进窗口的动作起点在窗口之前，但和窗口有交集，按窗口读会包含它。
+		expect(windowReadOf([readPage("a", 6_000), readPage("b", 900, 500)], WINDOW)).toEqual(whole);
+	});
+
+	it("读到的是空的和一页都没读要分开：服务端看了整窗没东西，算读完", () => {
+		expect(windowReadOf([readPage(null)], WINDOW)).toEqual(whole);
+		expect(windowReadOf([], WINDOW)).toBeNull();
 	});
 });
 

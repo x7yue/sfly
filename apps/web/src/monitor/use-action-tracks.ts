@@ -20,6 +20,7 @@ import {
 	RARE_MAX,
 	rareNames,
 	type TrackSource,
+	windowReadOf,
 } from "./action-tracks";
 import { nodeKey } from "./node-ref";
 import type { TimeRange } from "./timeline-model";
@@ -90,19 +91,6 @@ async function readWindowPages(taskId: string, view: TimeRange): Promise<ActionP
 		if (before === undefined) break;
 	}
 	return pages;
-}
-
-/**
- * 按窗口读到的区间：从最早读到的那条（读完整个窗口时是窗口的起点）到窗口的终点。没有读到（或运行已过保留期）时为 null，
- * 这时没读到的只知道个数。
- */
-function windowReadOf(pages: readonly ActionPage[], view: TimeRange): TrackSource["windowRead"] {
-	const last = pages.at(-1);
-	if (last === undefined) return null;
-	if (last.before === null) return { from: view.start, until: view.end };
-	const oldest = last.actions.at(-1);
-	if (oldest === undefined) return null;
-	return { from: Math.max(view.start, Date.parse(oldest.started_at)), until: view.end };
 }
 
 /**
