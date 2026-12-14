@@ -55,10 +55,14 @@ export function withPresetSecrets(plan: RunPlan, secrets: ReadonlySet<string>): 
  * 运行预设的视图（@sfly/schema 的 PresetView），对照最新版本入口参数的声明。所有接口返回的预设都经过这里：引用给出密钥名；
  * 普通值在参数现在声明为 secret（预设失效，`secret_value`）或已不在声明里（预设失效，`missing`）时打码：已不在声明里的参数之前可能
  * 声明过 secret，值已经遮住过，不能因为删掉声明又露出来。任何接口都不返回 secret 的原值。
+ *
+ * `warnings` 是保存时就能看见的提示（#702，`secret_params_too_large`：用它触发会被拒绝），由调用方按场景最新版本算好
+ * （`runs/secret-size-preflight.ts` 的 `secretSizeOfTrigger`，和预检、触发时同一个判断），不阻断保存。
  */
 export function toPresetView(
 	row: PresetRow,
 	declarations: readonly ParamDeclaration[],
+	warnings: readonly { code: string; message: string }[] = [],
 ): PresetView {
 	const refs = presetRefs(row);
 	const plain = new Set(declarations.filter((d) => !d.secret).map((d) => d.name));
@@ -76,6 +80,7 @@ export function toPresetView(
 		}),
 		status: problems.length === 0 ? "ok" : "invalid",
 		problems: problems.map((p) => ({ ...p, message: describePresetProblem(p, declarations) })),
+		warnings: warnings.map((w) => ({ code: w.code, message: w.message })),
 		updated_by: row.updatedBy,
 		updated_at: row.updatedAt.toISOString(),
 	};

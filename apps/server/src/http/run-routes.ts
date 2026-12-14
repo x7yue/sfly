@@ -15,19 +15,14 @@ import type { PresetStore } from "../presets/preset-store.js";
 import { entryParams } from "../presets/preset-validity.js";
 import { toPresetView } from "../presets/preset-view.js";
 import { DEFAULT_PROJECT } from "../projects/project-id.js";
-import {
-	defaultSecretNames,
-	secretRefUnknownProblems,
-	withRefDefaults,
-} from "../runs/default-secret-refs.js";
+import { secretRefUnknownProblems } from "../runs/default-secret-refs.js";
 import { type Preflight, preflightWarnings } from "../runs/preflight.js";
 import { rawScenario } from "../runs/raw-scenario.js";
 import { TRIGGER_RESOLVE_TOTAL_BYTES } from "../runs/resolve-limits.js";
 import { listRuns } from "../runs/run-list.js";
 import { getRunView, readTaskIo } from "../runs/run-read.js";
 import { secretLeafWarnings } from "../runs/secret-leaf-warnings.js";
-import { presetSecretsToResolve, triggerInputs } from "../runs/secret-plan.js";
-import { secretSizePreflight } from "../runs/secret-size-preflight.js";
+import { secretSizeOfTrigger, secretSizeSecretNames } from "../runs/secret-size-preflight.js";
 import { slotShortWarnings } from "../runs/slot-demand.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { Sse } from "../sse/sse.js";
@@ -102,30 +97,34 @@ export function registerRunRoutes(
 			};
 		}
 		// 这个版本（响应标的版本号）的原始文档和运行预设的原始行，一次预检只读一次。这次触发实际用的东西（计划、预设值和其中的 secret）
-		// 由触发准入用的同一个函数算出（`triggerInputs`），下面只展示它，不另外推。
+		// 由触发准入用的同一个函数算出，大小检查也用它（`secretSizeOfTrigger`）：整体给 `problems`、`warnings`，按预设分开给每个预设视图（#702）。
 		// 结构有问题的场景，预检的阻断项已经指出，这几项不再另算，预设按存下的值对照。
 		const raw = await rawScenario(deps.db, params.id, head.number);
 		const planned = raw ? planRun(raw.document) : undefined;
 		// 预设引用的密钥和默认值引用的密钥解出来的值只用来算大小和短值的警告（只给出个数和长度，#503）。
 		const secretValues =
 			raw && planned && !("errors" in planned)
-				? await deps.projectSecrets.values(deps.db, project, [
-						...presetSecretsToResolve(raw.presets),
-						...defaultSecretNames(planned),
-					])
+				? await deps.projectSecrets.values(
+						deps.db,
+						project,
+						secretSizeSecretNames(planned, raw.presets),
+					)
 				: undefined;
-		const triggered =
+		const secretSize =
 			raw && planned && !("errors" in planned) && secretValues
-				? triggerInputs(planned, raw.presets, secretValues)
+				? await secretSizeOfTrigger(
+						{ plan: planned, rows: raw.presets, secretValues },
+						new ResolveBudget(TRIGGER_RESOLVE_TOTAL_BYTES),
+					)
 				: undefined;
-		const inputs = triggered &&
-			secretValues && { ...triggered, plan: withRefDefaults(triggered.plan, secretValues) };
-		const secretSize = inputs
-			? await secretSizePreflight(inputs, new ResolveBudget(TRIGGER_RESOLVE_TOTAL_BYTES))
-			: { problems: [], warnings: [] };
-		// 预设按这次触发用到的部分给出：`stored` 里没有密钥的值。
+		const inputs = secretSize?.inputs;
+		// 预设按这次触发用到的部分给出：`stored` 里没有密钥的值；提示按预设分开（#702）。
 		const presets = (raw?.presets ?? []).map((row, i) =>
-			toPresetView({ ...row, ...(inputs?.presets[i]?.stored ?? {}) }, declarations),
+			toPresetView(
+				{ ...row, ...(inputs?.presets[i]?.stored ?? {}) },
+				declarations,
+				secretSize?.byPreset.get(row.id) ?? [],
+			),
 		);
 		return {
 			version: head.number,
@@ -133,7 +132,7 @@ export function registerRunRoutes(
 			problems: [
 				...(await deps.preflight(deps.db, project, head.document)),
 				...(await secretRefUnknownProblems(deps.db, project, head.document)),
-				...secretSize.problems,
+				...(secretSize?.problems ?? []),
 			],
 			warnings: [
 				...preflightWarnings(head.document),
@@ -142,7 +141,7 @@ export function registerRunRoutes(
 					: []),
 				...(await slotShortWarnings(deps.db, project, head.document)),
 				...(inputs ? secretLeafWarnings(inputs) : []),
-				...secretSize.warnings,
+				...(secretSize?.warnings ?? []),
 			],
 			packages: head.document.packages,
 			agents: (await referencedAgentStatus(deps.db, project, head.document)).map((agent) => ({

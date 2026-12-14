@@ -115,14 +115,17 @@ def locked_secret_given(
 
 
 def preset_view(preset: Preset) -> dict[str, Any]:
-    """`scenario show --json` 里的一个运行预设：控制面给的名称、说明、状态、失效原因和预设参数
-    （引用项目密钥的给出密钥名 `secret_ref`，没有值；其余给出值，secret 的已经打码）。"""
+    """`scenario show --json` 里的一个运行预设：控制面给的名称、说明、状态、失效原因、提示和预设参数
+    （引用项目密钥的给出密钥名 `secret_ref`，没有值；其余给出值，secret 的已经打码）。
+    提示（`warnings`，#702）是用它触发会被拒绝的原因（现在只有 secret 参数的值合计太大），
+    不阻止保存和使用；旧版本的控制面没有这个字段，读不到时是空列表。"""
     return {
         "id": preset["id"],
         "name": preset["name"],
         "description": preset["description"],
         "status": preset["status"],
         "problems": preset["problems"],
+        "warnings": preset.get("warnings") or [],
         "params": [_param_view(p) for p in preset["params"]],
     }
 
@@ -134,6 +137,11 @@ def render_presets(presets: Sequence[dict[str, Any]]) -> list[str]:
         usable = preset["status"] == "ok"
         state = "可用" if usable else f"已失效：{problems_text(preset['problems'])}"
         lines.append(f"  {preset['name']}  {state}")
+        # 提示（#702）不阻止使用，但用它触发会被拒绝：写在状态下面，和控制面给的说明一样分行。
+        for warning in preset.get("warnings") or []:
+            body = str(warning["message"]).splitlines() or [""]
+            lines.append(f"    提示：{body[0]}")
+            lines.extend(f"      {line}" for line in body[1:])
         if preset["description"]:
             # 预设的说明是别人写的：在不可信内容的标记以内（#425）。
             lines.append(f"    说明：{untrusted(preset['description'], indent='    ')}")

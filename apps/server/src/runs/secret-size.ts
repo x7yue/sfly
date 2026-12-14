@@ -17,7 +17,7 @@ import type { PreflightProblem } from "./preflight.js";
  * 的 `details`）；预检接口按场景里的默认值和运行预设给的是警告（触发时给了别的值就能触发）；触发时改不了的那部分值
  * 超限（{@link SecretSizeScope} 的 `fixed`）是阻断项。
  */
-const SECRET_PARAMS_TOO_LARGE = "secret_params_too_large";
+export const SECRET_PARAMS_TOO_LARGE = "secret_params_too_large";
 
 /** 说明里最多列出几个占得最多的参数。 */
 const LISTED = 5;

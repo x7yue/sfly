@@ -3,11 +3,22 @@ import { InputsTooLargeError, type ResolveBudget } from "@sfly/orchestration";
 import { jsonBytes } from "@sfly/schema";
 import type { RunPlan } from "../engine/chain.js";
 import { secretSetUncached } from "../logs/secrets.js";
-import { withPresetSecrets } from "../presets/preset-view.js";
+import { type PresetRow, withPresetSecrets } from "../presets/preset-view.js";
+import { defaultSecretNames, withRefDefaults } from "./default-secret-refs.js";
 import { type KnownMeter, knownParams } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
-import type { TriggerPreset } from "./secret-plan.js";
-import { fixedSecretSizeProblem, secretSizeProblem, secretValueList } from "./secret-size.js";
+import {
+	presetSecretsToResolve,
+	type TriggerInputs,
+	type TriggerPreset,
+	triggerInputs,
+} from "./secret-plan.js";
+import {
+	fixedSecretSizeProblem,
+	SECRET_PARAMS_TOO_LARGE,
+	secretSizeProblem,
+	secretValueList,
+} from "./secret-size.js";
 
 const PREFLIGHT_PRESET_SCAN_MAX = 64;
 
@@ -96,4 +107,81 @@ export async function secretSizePreflight(
 	);
 	const warnings = [...(fromDefaults ? [fromDefaults] : []), ...fromPresets];
 	return { problems: [], warnings };
+}
+
+/**
+ * 这次触发里大小检查要用到的项目密钥名（和触发准入同一个来源）：运行预设引用的，和 secret 参数默认值引用的。
+ * 调用方用它们从项目密钥取值，交给 {@link secretSizeOfTrigger}。
+ */
+export function secretSizeSecretNames(
+	plan: RunPlan,
+	presets: readonly Pick<PresetRow, "secretRefs">[],
+): string[] {
+	return [...new Set([...presetSecretsToResolve(presets), ...defaultSecretNames(plan)])];
+}
+
+/** 一次大小检查（{@link secretSizeOfTrigger}）的结果。 */
+export interface SecretSizeCheck {
+	/** 这次触发实际用的东西（预检的短值警告、预设视图的 `stored` 也从它来）。 */
+	inputs: TriggerInputs;
+	/** 触发时改不了的值超限：阻断项。 */
+	problems: PreflightProblem[];
+	/** 默认值和每个还能用的预设各算一次的警告（带 `origin`）。 */
+	warnings: PreflightProblem[];
+	/**
+	 * 每个预设要显示的警告（#702）：它自己的那一条（`origin.kind === "preset"`），加上默认值那一条
+	 * （`origin.kind === "defaults"`）里 `preset_ids` 列出的预设——它们的 secret 值和默认值完全相同，用它们触发用的也是默认值。
+	 * 列表多、超过扫描上限的预设没有条目（预检也不给它们警告）。
+	 */
+	byPreset: Map<string, PreflightProblem[]>;
+}
+
+/**
+ * 按这次触发实际用的值做一次大小检查（{@link secretSizePreflight}）：计划和预设值由触发准入用的同一个函数算出
+ * （{@link triggerInputs}、{@link withRefDefaults}），判断和触发时、运行里都是同一个。`secretValues` 是
+ * {@link secretSizeSecretNames} 列出的密钥解出来的值。
+ *
+ * 结果给预检接口整体用，也按预设分开给预设视图：保存、修改预设时就给出「用它触发会被拒绝」的提示（#702），不阻断保存。
+ */
+export async function secretSizeOfTrigger(
+	{
+		plan,
+		rows,
+		secretValues,
+		meter,
+	}: {
+		plan: RunPlan;
+		/** 场景的运行预设的原始行。 */
+		rows: readonly Pick<PresetRow, "id" | "name" | "values" | "secretRefs">[];
+		/** {@link secretSizeSecretNames} 列出的密钥解出来的值（项目里没有的不在里面）。 */
+		secretValues: ReadonlyMap<string, unknown>;
+		/** 测试用：算了多少。 */
+		meter?: KnownMeter;
+	},
+	budget: ResolveBudget,
+): Promise<SecretSizeCheck> {
+	const triggered = triggerInputs(plan, rows, secretValues);
+	// 默认值引用项目密钥的参数补上密钥的值（只在检查里用）：和预检、触发准入检查的是同一份值。
+	const inputs: TriggerInputs = {
+		plan: withRefDefaults(triggered.plan, secretValues),
+		presets: triggered.presets,
+	};
+	const { problems, warnings } = await secretSizePreflight(
+		{ plan: inputs.plan, presets: inputs.presets, meter },
+		budget,
+	);
+	const byPreset = new Map<string, PreflightProblem[]>();
+	const note = (id: string, problem: PreflightProblem) => {
+		const known = byPreset.get(id);
+		if (known) known.push(problem);
+		else byPreset.set(id, [problem]);
+	};
+	for (const warning of warnings) {
+		if (warning.code !== SECRET_PARAMS_TOO_LARGE) continue;
+		if (warning.origin?.kind === "preset") note(warning.origin.preset_id, warning);
+		else if (warning.origin?.kind === "defaults") {
+			for (const id of warning.origin.preset_ids) note(id, warning);
+		}
+	}
+	return { inputs, problems, warnings, byPreset };
 }

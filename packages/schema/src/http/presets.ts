@@ -82,6 +82,21 @@ export const PresetProblemView = z.object({
 	message: z.string(),
 });
 
+/**
+ * 预设视图里的一条提示（`warnings`，#702）：不阻止保存和使用这个预设，但用它触发会遇到的问题，保存时就能看见。
+ * 现在只有 `secret_params_too_large`（和预检的同一条、触发时的拒绝是同一个判断，见 `secretSizePreflight`）：
+ * 用这个预设触发（其余参数取默认值）时，所有 secret 参数的值合计超过上限，会被拒绝。
+ */
+export const PresetWarningView = z.object({
+	/** 给代码按种类分支用；要显示给人看，用 `message`。 */
+	code: z.string(),
+	/**
+	 * 写成给人看的说明，和预检里的同一条一样：分行写明原因（合计约多少、上限多少）、占得最多的参数和怎么办，
+	 * 只有取整的个数，不含任何值的片段。
+	 */
+	message: z.string(),
+});
+
 export const PresetView = z.object({
 	id: z.string(),
 	name: z.string(),
@@ -92,6 +107,11 @@ export const PresetView = z.object({
 	status: z.enum(["ok", "invalid"]),
 	/** 失效的原因，按参数名称排序；`status` 为 `ok` 时为空。 */
 	problems: z.array(PresetProblemView),
+	/**
+	 * 不阻止保存和使用的提示，正常时为空（#702）：用这个预设触发会被拒绝的原因。现在只有 secret 参数的值合计太大
+	 * （`secret_params_too_large`，见 {@link PresetWarningView}）。旧版本的控制面没有这个字段，读不到时当作没有提示。
+	 */
+	warnings: z.array(PresetWarningView).optional(),
 	/** 最后修改人的名字。 */
 	updated_by: z.string(),
 	/** 最后修改时间（控制面时间）。 */
@@ -142,7 +162,8 @@ export const PresetChanges = z
 export const presetsApi = {
 	/**
 	 * 场景的运行预设，按名称排序。每个预设的 `status` 和 `problems` 对照场景最新版本入口节点的参数声明：
-	 * 预设参数已不存在或保存的值不符合现在的类型时是失效的运行预设。场景不存在时 404 `not_found`。
+	 * 预设参数已不存在或保存的值不符合现在的类型时是失效的运行预设。`warnings` 是保存时就能看见的、用它触发会被拒绝的提示
+	 * （#702，见 {@link PresetWarningView}），不阻止使用。场景不存在时 404 `not_found`。
 	 */
 	list: endpoint({
 		method: "GET",
@@ -164,6 +185,7 @@ export const presetsApi = {
 	 * 名称要过名字的那张表（#714，和令牌的名称同一个判断），不合格时同样是 `invalid_preset`，问题指着 `name`、写明第几个字符；复制时的新名称
 	 * 同样，修改时只在改了名字时查（带着和现在一样的旧名字照样能改别的项）。
 	 * 名称在场景内已被占用时 409 `preset_name_taken`。场景不存在时 404 `not_found`。
+	 * 响应里的 `warnings` 同 `list`（#702）：用它触发会被拒绝时保存也能看见，但保存本身照旧成功。
 	 */
 	create: endpoint({
 		method: "POST",
@@ -243,5 +265,6 @@ export const presetsApi = {
 export type PresetChanges = z.infer<typeof PresetChanges>;
 export type PresetParamView = z.infer<typeof PresetParamView>;
 export type PresetProblemView = z.infer<typeof PresetProblemView>;
+export type PresetWarningView = z.infer<typeof PresetWarningView>;
 export type PresetView = z.infer<typeof PresetView>;
 export type PresetParamInput = z.infer<typeof PresetParamInput>;
