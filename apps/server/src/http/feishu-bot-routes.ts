@@ -11,6 +11,7 @@ import {
 	toTestResult,
 } from "../feishu/feishu-bots.js";
 import type { FeishuClient } from "../feishu/feishu-client.js";
+import type { FeishuDelivery } from "../feishu/feishu-delivery.js";
 import { signedBody } from "../feishu/signature.js";
 import { pathProject } from "../projects/project-id.js";
 import { contractRoute } from "./contract-route.js";
@@ -27,7 +28,20 @@ const notFound = (reply: FastifyReply, name: string) =>
  */
 export function registerFeishuBotRoutes(
 	app: FastifyInstance,
-	{ bots, client, db, clock }: { bots: FeishuBots; client: FeishuClient; db: Db; clock: Clock },
+	{
+		bots,
+		client,
+		db,
+		clock,
+		delivery,
+	}: {
+		bots: FeishuBots;
+		client: FeishuClient;
+		db: Db;
+		clock: Clock;
+		/** 删除和换地址之前先让它停下来（#1170）：接口返回时这个机器人的在途请求已经有结果。 */
+		delivery: Pick<FeishuDelivery, "pause">;
+	},
 ): void {
 	contractRoute(app, feishuBotsApi.list, async ({ params }) => {
 		const [list, backlogs] = await Promise.all([
@@ -60,10 +74,18 @@ export function registerFeishuBotRoutes(
 	});
 
 	contractRoute(app, feishuBotsApi.update, async ({ params, body }, reply, raw) => {
-		const bot = await bots.update(pathProject(params), params.name, {
-			webhookUrl: body.webhook_url,
-			signatureSecret: body.signature_secret,
-		});
+		// 先停下来改（#1170）：接口返回时这个机器人没有还在用旧地址的请求，恢复之后接的地址和签名密钥都是新的一份
+		// （地址和密钥本来就取自同一行，投递时一次读到）。
+		const resume = await delivery.pause(pathProject(params), params.name);
+		let bot: Awaited<ReturnType<FeishuBots["update"]>>;
+		try {
+			bot = await bots.update(pathProject(params), params.name, {
+				webhookUrl: body.webhook_url,
+				signatureSecret: body.signature_secret,
+			});
+		} finally {
+			resume();
+		}
 		if (!bot) return notFound(reply, params.name);
 		if (body.webhook_url !== undefined) {
 			await noteAdminDone(raw.access, () => ({
@@ -80,7 +102,16 @@ export function registerFeishuBotRoutes(
 	});
 
 	contractRoute(app, feishuBotsApi.remove, async ({ params }, reply, raw) => {
-		if (!(await bots.remove(pathProject(params), params.name))) return notFound(reply, params.name);
+		// 先停下来再删（#1170）：删除事务丢掉的全是真正没发出去的消息；删除返回时没有请求会再发往这个地址。
+		// 删除那一刻已经发出去的那一条收不回来，它的结果在删除之前就按实际记下了（送达不会被改成丢弃）。
+		const resume = await delivery.pause(pathProject(params), params.name);
+		let removed = false;
+		try {
+			removed = await bots.remove(pathProject(params), params.name);
+		} finally {
+			resume();
+		}
+		if (!removed) return notFound(reply, params.name);
 		await noteAdminDone(raw.access, () => ({ kind: "feishu_bot_removed", name: params.name }));
 		return reply.code(204).send();
 	});

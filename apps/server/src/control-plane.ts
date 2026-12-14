@@ -564,6 +564,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		docs,
 		feishuBots,
 		feishu,
+		feishuDelivery,
 		projectSecrets,
 		sseHeartbeatMs: options.sseHeartbeatMs,
 		logScanBytes: options.logScanBytes,

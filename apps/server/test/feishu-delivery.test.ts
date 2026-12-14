@@ -583,6 +583,62 @@ describe("投递的可靠性", () => {
 		});
 	});
 
+	describe("删除或换地址时正在发出的那一条（#1170）", () => {
+		/** 直接查某次运行留下的消息的状态，按入队顺序。 */
+		const statuses = async (runId: string): Promise<string[]> => {
+			const client = new pg.Client({ connectionString: cp.database.url });
+			await client.connect();
+			try {
+				const { rows } = await client.query(
+					"select status from feishu_messages where run_id = $1 order by seq",
+					[runId],
+				);
+				return rows.map((row) => row.status as string);
+			} finally {
+				await client.end();
+			}
+		};
+
+		it("删除时已经发出的那一条按真实结果记为已送达，只有还没发出的记为已丢弃，删除返回后不再发出请求", async () => {
+			// 第一条在假飞书那里慢 1 秒才回应：删除的时候它已经在路上，第二条还没发出。
+			feishu.reply({ delayMs: 1000 });
+			const sent = await send(["m1"]);
+			const waiting = await send(["m2"]);
+			await eventually(() => expect(feishu.requests).toHaveLength(1));
+
+			expect((await removeBot("ops")).status).toBe(204);
+
+			// 删除返回时：m1 的结果已经记下（它确实送达了，不能同时记为已丢弃），m2 没发出过（丢弃）。
+			expect(await statuses(sent.runId)).toEqual(["delivered"]);
+			expect(await statuses(waiting.runId)).toEqual(["discarded"]);
+			expect(feishu.requests).toHaveLength(1);
+			// 日志和库里的记录一致：送出去的那条是送达，不是「已丢弃：机器人已删除」。
+			const sentLines = (await logOf(sent.taskId)).map((l) => l.text);
+			expect(sentLines.some((text) => text.includes("已送达"))).toBe(true);
+			expect(sentLines.some((text) => text.includes("已丢弃"))).toBe(false);
+			expect((await logLine(waiting.taskId, warnOf("已丢弃：机器人已删除"))).text).toContain(
+				"「ops」",
+			);
+		});
+
+		it("换地址返回后，刚才在路上的那一条已经有结果（发往旧地址），之后排队的消息发往新地址", async () => {
+			feishu.reply({ delayMs: 1000 });
+			const sent = await send(["old-1"]);
+			const waiting = await send(["old-2"]);
+			await eventually(() => expect(feishu.requests).toHaveLength(1));
+
+			expect((await replaceWebhook("ops", feishu.webhookUrl("new-token"))).status).toBe(200);
+
+			// 换地址返回时它已经没有在途的请求：旧地址上那一条的结果在这里就记下了（不是返回之后才记）。
+			expect(await statuses(sent.runId)).toEqual(["delivered"]);
+			// 还没发的那条只发往新地址（恢复之后马上就发，可能在返回之前就到了，所以不按返回时的请求数断言）。
+			await eventually(() => expect(feishu.requests).toHaveLength(2));
+			expect(feishu.requests[0]?.path).toBe(`/open-apis/bot/v2/hook/${TOKEN}`);
+			expect(feishu.requests[1]?.path).toBe("/open-apis/bot/v2/hook/new-token");
+			await eventually(async () => expect(await statuses(waiting.runId)).toEqual(["delivered"]));
+		});
+	});
+
 	describe("管理页上的最近一次投递和积压条数", () => {
 		it("新登记的机器人：没有投递记录，积压为 0", async () => {
 			expect(await botView()).toMatchObject({ last_delivery: null, backlog: 0 });

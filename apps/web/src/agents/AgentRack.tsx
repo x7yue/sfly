@@ -34,7 +34,7 @@ import { Truncate } from "@/components/ui/truncate";
 
 /**
  * 一台 Agent 的机架面板（docs/ARCHITECTURE.md §7.2 的「Agent 管理」）：头部一行是状态、名称、版本、系统、对外地址和最后在线，状态后面跟着各种告警，
- * 右侧是用到它的场景数、「立即更新」和管理操作（凭据、停用 / 恢复，只有能管理的人看得到）；主体是槽位格，格子下面是排队的任务；底部是节点包与能力。
+ * 右侧是用到它的场景数、「立即更新」和管理操作（凭据、停用 / 恢复、注销，只有能管理的人看得到）；主体是槽位格，格子下面是排队的任务；底部是节点包与能力。
  * 接不了新任务的 Agent（已停用、离线、准备环境中、版本不一致或更新中，`acceptsTasks`）槽位不算空闲，所以不画空闲矮条、不写占用数。
  */
 export function AgentRack({
@@ -79,11 +79,14 @@ export function AgentRack({
 				<AuthNotice agent={agent} />
 				<span className="flex-1" />
 				<span className="text-xs text-fg-3">{agentUsedBy(agent.referencing_orchestrations)}</span>
-				{/* 立即更新是 Agent 的管理操作（「管理」范围）：没有的人不显示（服务端照样检查）。 */}
-				{canAdmin && canUpdateNow(agent) && (
-					<UpdateNowButton agent={agent} controlPlaneVersion={controlPlaneVersion} />
-				)}
-				<AgentAdminActions agent={agent} />
+				{/* 右侧的管理操作连成一组（#1272）：挤不下时整组折到下一行，不把「注销」单独留在上一行左边的空处。 */}
+				<span className="ml-auto flex shrink-0 items-center gap-x-3.5">
+					{/* 立即更新是 Agent 的管理操作（「管理」范围）：没有的人不显示（服务端照样检查）。 */}
+					{canAdmin && canUpdateNow(agent) && (
+						<UpdateNowButton agent={agent} controlPlaneVersion={controlPlaneVersion} />
+					)}
+					<AgentAdminActions agent={agent} />
+				</span>
 			</header>
 			{hasBody && (
 				<div className="flex flex-col gap-3 px-4 pt-3 pb-3.5">

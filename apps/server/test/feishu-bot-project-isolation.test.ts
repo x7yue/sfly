@@ -431,18 +431,21 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 		expect(await listed()).toBe(2);
 	});
 
-	it("请求在途时机器人被删除、同名的在别的项目重新登记：响应回来后不回写到新机器人的「最近一次投递」，消息仍是已丢弃", async () => {
+	it("请求在途时机器人被删除、同名的在别的项目重新登记：删除等这一条有了结果（按实际记为已送达），响应不会回写到新机器人的「最近一次投递」", async () => {
 		await api.createFeishuBot("ops-race", feishu.webhookUrl(RACE_OLD));
 		feishu.replyTo(RACE_OLD, { delayMs: 2500 });
 		const defaultRun = await fakeRun("default");
 		const seq = await enqueue("ops-race", defaultRun, "在途的消息");
 		await eventually(async () => expect(requestsTo(RACE_OLD).length).toBe(1));
+		// 删除会先等这一条有了结果（#1170）：它确实送达了，就按实际记为已送达，不再同时记成已丢弃。
 		expect((await api.delete("/projects/default/feishu-bots/ops-race")).status).toBe(204);
 		await createInAlpha("ops-race", feishu.webhookUrl(RACE_NEW));
 		await new Promise((r) => setTimeout(r, 3500));
 		const m = await message(seq);
 		const bot = await lastDelivery("ops-race");
-		expect(m.status).toBe("discarded");
+		expect(m.status).toBe("delivered");
+		// 已送达的消息不会再发一次。
+		expect(requestsTo(RACE_OLD).length).toBe(1);
 		expect(bot?.project_id).toBe("alpha");
 		expect(bot?.last_delivery_at).toBeNull();
 		expect(requestsTo(RACE_NEW)).toEqual([]);

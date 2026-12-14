@@ -56,11 +56,20 @@ function describeFailure({ reason, nextStep, code }: FeishuFailure): string {
  *   回来的结果照常记下，重启后不会再发（被中断的请求可能已经到了飞书，群里会出现两条一样的通知）。过了这段时间还没回来的
  *   才被中断（`FeishuClient.close()`）：被关闭中断的请求不记结果，消息留在队列里，重启后接着投递；飞书没有响应，
  *   不知道它收没收到，这种仍然可能重复。
+ * - 删除机器人、换 Webhook 地址之前先{@link pause}：等它正在发的那一条有了结果再改库，改完恢复。这样管理操作的接口返回时，
+ *   这个机器人没有在途的请求，也不会再有请求发往改之前的地址（#1170）。已经发出去的那一条收不回来，照实记下结果。
  */
 export class FeishuDelivery {
 	#closed = false;
 	/** 正在投递的机器人（{@link botKey}）。 */
 	readonly #draining = new Set<string>();
+	/** 正在跑的投递循环（{@link botKey}）：暂停时等它收尾。 */
+	readonly #loops = new Map<string, Promise<void>>();
+	/**
+	 * 暂停中的机器人（{@link botKey}）和暂停了几次（{@link pause}）：删除和换地址可能同时进行，按次数恢复。
+	 * 暂停期间不起新的投递循环，正在跑的那个发完手上这一条就结束。
+	 */
+	readonly #paused = new Map<string, number>();
 	/** 投递循环运行期间又有新消息入队的机器人：循环结束前要再看一遍。 */
 	readonly #again = new Set<string>();
 	readonly #running = new Set<Promise<void>>();
@@ -120,6 +129,31 @@ export class FeishuDelivery {
 		while (this.#running.size > 0) await Promise.allSettled([...this.#running]);
 	}
 
+	/**
+	 * 暂停这个机器人的投递，返回恢复的函数（#1170）：删除机器人、换 Webhook 地址这类改库的管理操作在改之前调用，
+	 * 改完恢复。返回之后这个机器人没有在途的请求，也不会起新的投递循环，直到恢复；正在发的那一条要等它有了结果
+	 * （单次请求最多 10 秒），结果照实记下。已经发出去的请求收不回来：它去的是发出去那一刻读到的地址。
+	 *
+	 * 恢复要放在 `finally` 里：改库失败时也不能把它一直停着。恢复的函数调用多次没有影响。
+	 */
+	async pause(project: ProjectId, name: string): Promise<() => void> {
+		const key = botKey(project, name);
+		this.#paused.set(key, (this.#paused.get(key) ?? 0) + 1);
+		// 等这个机器人的投递循环收尾就够了：暂停之后不会起新的循环（#start 跳过暂停的，循环自己也会在发完这一条后结束）。
+		await this.#loops.get(key);
+		let resumed = false;
+		return () => {
+			if (resumed) return;
+			resumed = true;
+			const holds = (this.#paused.get(key) ?? 1) - 1;
+			if (holds > 0) this.#paused.set(key, holds);
+			else {
+				this.#paused.delete(key);
+				void this.wake();
+			}
+		};
+	}
+
 	/** 记进在跑的集合、等它结束，把它的结果交给 `onError`；返回这个被跟踪的 Promise（调用方要等它时用，见 {@link wake}）。 */
 	#track(work: Promise<void>): Promise<void> {
 		const tracked: Promise<void> = work
@@ -136,10 +170,18 @@ export class FeishuDelivery {
 			.where(eq(feishuMessages.status, "queued"));
 		for (const bot of queued) {
 			const key = botKey(bot.project, bot.name);
+			// 暂停中（正在删除或换地址）：等恢复时的唤醒再看，别在这中间起循环。
+			if (this.#paused.has(key)) continue;
 			if (this.#draining.has(key)) this.#again.add(key);
 			else {
 				this.#draining.add(key);
-				this.#track(this.#drain(bot).finally(() => this.#draining.delete(key)));
+				const loop = this.#track(
+					this.#drain(bot).finally(() => {
+						this.#draining.delete(key);
+						this.#loops.delete(key);
+					}),
+				);
+				this.#loops.set(key, loop);
 			}
 		}
 	}
@@ -153,9 +195,10 @@ export class FeishuDelivery {
 		);
 	}
 
-	/** 一个机器人的投递循环：队首发不出去（在等退避或限速）时结束，下一次唤醒再看。 */
+	/** 一个机器人的投递循环：队首发不出去（在等退避、限速或暂停）时结束，下一次唤醒再看。 */
 	async #drain(bot: BotRef): Promise<void> {
-		while (!this.#closed) {
+		const key = botKey(bot.project, bot.name);
+		while (!this.#closed && !this.#paused.has(key)) {
 			await this.#discardOverflow(bot);
 			const [head] = await this.deps.db
 				.select()
@@ -164,9 +207,11 @@ export class FeishuDelivery {
 				.orderBy(asc(feishuMessages.seq))
 				.limit(1);
 			if (!head) {
-				if (this.#again.delete(botKey(bot.project, bot.name))) continue;
+				if (this.#again.delete(key)) continue;
 				return;
 			}
+			// 查队首的时候被暂停了：这一条还没发出，留给恢复之后的唤醒。
+			if (this.#paused.has(key)) return;
 			if (!(await this.#deliver(bot, head))) return;
 		}
 	}
@@ -306,8 +351,8 @@ export class FeishuDelivery {
 				.where(and(eq(feishuMessages.seq, message.seq), eq(feishuMessages.status, "queued")))
 				.returning({ seq: feishuMessages.seq });
 			if (!updated) return false;
-			// 按项目 + 名字回写。机器人在请求在途时被删除、又在同一个项目里重新登记：`FeishuBots.remove()` 在同一个事务里
-			// 已经把这条消息记为已丢弃，上面没改到行就返回了，回写不会落到新机器人上。
+			// 按项目 + 名字回写。删除和换地址的路由会先暂停投递、等这一条有了结果再改库（#1170），正常路径上这里不会
+			// 改到新的机器人；兜底仍然要挡住消息已经不在排队的情况（不在排队就不回写，见上）。
 			await tx
 				.update(feishuBots)
 				.set({

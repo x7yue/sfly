@@ -1,11 +1,12 @@
 // 跟随执行：镜头框住执行中的节点，只动镜头（#844 从 FlowCanvas.tsx 拆出，在原来的位置调用，副作用的先后不变）。
 import type { LayoutDocument } from "@sfly/orchestration";
+import type { Viewport } from "@xyflow/react";
 import { useReactFlow } from "@xyflow/react";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { ACTION } from "#/lib/copy";
 import { shortcutText } from "#/lib/shortcuts";
 import type { SfEdge, SfNode } from "./flow";
-import { createFrameScheduler, followViewport, framedInView } from "./follow";
+import { createFrameScheduler, followViewport, framedInView, sameViewport } from "./follow";
 import type { CanvasInsets } from "./geometry";
 import { VIEWPORT_MS, viewportDuration } from "./motion";
 
@@ -56,8 +57,14 @@ export function useFollowCamera({
 	areaRef.current = area;
 	/** 上一次框住的执行中节点：卡片长高后看它们还在不在可见区域里。 */
 	const framedRef = useRef<readonly string[] | null>(null);
+	/**
+	 * 跟随自己发起的这一次平移：目标视口，以及被中断后是不是已经补框过一次。
+	 * 平移途中点到画布或节点，d3-zoom 的 mousedown 会直接中断过渡（#382），这次平移就停在半路；
+	 * 中断会让平移的结束事件照常到来，拿它和这个目标比就知道有没有走到。
+	 */
+	const pendingRef = useRef<{ viewport: Viewport; retried: boolean } | null>(null);
 	const frameRunning = useCallback(
-		(duration: number, running = followRef.current?.running) => {
+		(duration: number, running = followRef.current?.running, retried = false) => {
 			if (!running) return;
 			const el = wrapper.current;
 			if (!el) return;
@@ -68,13 +75,49 @@ export function useFollowCamera({
 				area: areaRef.current,
 			});
 			framedRef.current = running;
+			pendingRef.current = viewport ? { viewport, retried } : null;
+			// 收尾（`finishFraming`）看的是 pendingRef：时长为 0 时结束事件是同步来的，所以先记目标再发起平移。
 			if (viewport) void flow.setViewport(viewport, { duration });
 		},
 		[flow, wrapper],
 	);
+	/**
+	 * 跟随自己那次平移的结束：落点就是目标，收尾；跟随已经不跟了（用户拖动、缩放或关掉了），收尾。
+	 * 半路被打断（#382）只在用户那一按一抬的抬起时补框：按下那一刻 d3-zoom 中断过渡的事件不带 sourceEvent，
+	 * 这时还看不出用户是要点一下还是要拖动。
+	 * 用户拖动这条路上，待办必须在判断落点之前清掉：拖动的第一下 onMove 就调 `stopFollowing`，那里同步清 pending，
+	 * 拖动结束的 onMoveEnd 到这里时 pending 已经是 null；这里再按「跟随还开着吗」清一遍。两处都清，才不会被当成
+	 * 「没落到目标」在用户拖完之后再框回去、抢走用户拖到的位置。清掉之后才轮到「要不要补框」这个判断。
+	 * 一次打断只补一次，补框再被打断也不再追。
+	 */
+	const finishFraming = useCallback(
+		(event: MouseEvent | TouchEvent | null, viewport: Viewport) => {
+			const pending = pendingRef.current;
+			if (!pending) return;
+			const current = followRef.current;
+			if (!current?.active || pending.retried || sameViewport(viewport, pending.viewport)) {
+				pendingRef.current = null;
+				return;
+			}
+			if (!event) return;
+			pendingRef.current = null;
+			frameRunning(viewportDuration(VIEWPORT_MS), current.running, true);
+		},
+		[frameRunning],
+	);
+	/**
+	 * 别的程序平移（适配视图、整理布局、键盘定位）要接管镜头：先注销跟随自己待收尾的那一次，
+	 * 否则它结束时会被当成「跟随被打断」抢回镜头。
+	 */
+	const forgetFraming = useCallback(() => {
+		pendingRef.current = null;
+	}, []);
 	const [announcement, setAnnouncement] = useState("");
 	/** 用户自己动镜头（拖动、缩放）或键盘选到视野外的节点：关闭跟随并告诉读屏用户怎么恢复。 */
 	const stopFollowing = useCallback((cause: "manual" | "keyboard") => {
+		// 跟随关了，跟随自己那次平移就不再需要收尾（平移还在跑的话照常跑完，落点不动）。
+		// 必须同步清：拖动结束的 onMoveEnd 是下一轮才来的，等它到了再清，就会先把镜头拽回执行中的节点。
+		pendingRef.current = null;
 		const current = followRef.current;
 		if (!current?.active) return;
 		current.onPause();
@@ -107,6 +150,7 @@ export function useFollowCamera({
 		}
 	}, [following, layout, flow, frameRunning, wrapper]);
 	useEffect(() => {
+		if (!following) pendingRef.current = null;
 		if (following) setAnnouncement("");
 	}, [following]);
 	const reframe = useCallback(
@@ -117,5 +161,5 @@ export function useFollowCamera({
 		},
 		[frameRunning],
 	);
-	return { announcement, stopFollowing, reframe };
+	return { announcement, stopFollowing, reframe, finishFraming, forgetFraming };
 }

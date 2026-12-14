@@ -7,6 +7,7 @@ import {
 	followViewport,
 	framedInView,
 	rectInView,
+	sameViewport,
 } from "./follow";
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -260,5 +261,18 @@ describe("什么时候框", () => {
 		expect(frame).not.toHaveBeenCalled();
 		schedule.update("b", frame);
 		expect(frame).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("落点是不是目标视口", () => {
+	it("差 1px 以内、缩放差 0.001 以内算到达", () => {
+		expect(sameViewport({ x: 100, y: 50, zoom: 0.8 }, { x: 100, y: 50, zoom: 0.8 })).toBe(true);
+		expect(sameViewport({ x: 101, y: 49, zoom: 0.8005 }, { x: 100, y: 50, zoom: 0.8 })).toBe(true);
+	});
+
+	it("停在半路（被打断）不算到达", () => {
+		expect(sameViewport({ x: 100, y: 50, zoom: 0.8 }, { x: 900, y: 50, zoom: 0.8 })).toBe(false);
+		expect(sameViewport({ x: 100, y: 50, zoom: 0.8 }, { x: 100, y: 60, zoom: 0.8 })).toBe(false);
+		expect(sameViewport({ x: 100, y: 50, zoom: 0.8 }, { x: 100, y: 50, zoom: 0.9 })).toBe(false);
 	});
 });
