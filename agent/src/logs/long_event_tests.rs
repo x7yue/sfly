@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -21,7 +22,7 @@ fn forwarder() -> (Forwarder, JoinHandle<Vec<AgentMessage>>) {
     let drain = tokio::spawn(async move {
         let mut got = Vec::new();
         while let Some(message) = rx.recv().await {
-            got.push(message);
+            got.push(message.into_message());
         }
         got
     });
@@ -341,10 +342,11 @@ async fn the_same_kind_of_dropped_line_warns_once_per_task_and_is_totalled_at_th
 /// 管道 `data` 读完之后 `read_events` 交出的全部块：内容接起来，丢弃的行（位置按接起来之后的内容算）。
 async fn read_all(data: &[u8]) -> (Vec<u8>, Vec<Dropped>) {
     let (tx, mut rx) = mpsc::channel(1024);
-    read_events(data, tx).await;
+    read_events(data, tx, Arc::new(Semaphore::new(EVENT_CHUNK_BYTES))).await;
     let mut bytes = Vec::new();
     let mut dropped = Vec::new();
-    while let Some(chunk) = rx.recv().await {
+    while let Some(held) = rx.recv().await {
+        let chunk = held.chunk;
         let base = bytes.len();
         dropped.extend(chunk.dropped.into_iter().map(|mut line| {
             line.at += base;
@@ -358,6 +360,41 @@ async fn read_all(data: &[u8]) -> (Vec<u8>, Vec<Dropped>) {
 /// 丢弃的行的（位置，字节数，原因）。
 fn shape(dropped: &[Dropped]) -> Vec<(usize, u64, DropReason)> {
     dropped.iter().map(|d| (d.at, d.size, d.reason)).collect()
+}
+
+/// 读这边按字节限住（#739）：预算用完时不再交出下一块，处理完（块被丢掉）才继续读。
+/// 处理跟不上时管道里的内容留在管道里，写满后节点的写入等待，不会全攒进 Agent。
+#[tokio::test]
+async fn read_events_holds_the_next_chunk_until_the_budget_is_free_again() {
+    // 每行约 1 KiB，共 200 KiB：每次读 64 KiB，读出来的每一块约 64 KiB、一共好几块。
+    let line = log_event(&"x".repeat(1024 - 64));
+    let mut data = Vec::new();
+    for _ in 0..200 {
+        data.extend_from_slice(&line);
+    }
+    let (tx, mut rx) = mpsc::channel(16);
+    // 预算只够一块。
+    let budget = Arc::new(Semaphore::new(64 * 1024));
+    let reader = tokio::spawn(async move { read_events(&data[..], tx, budget).await });
+
+    let first = rx.recv().await.expect("第一块");
+    assert!(first.chunk.bytes.len() <= 64 * 1024, "一块不超过一次读的量");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), rx.recv())
+            .await
+            .is_err(),
+        "预算用完，第二块要等第一块处理完"
+    );
+    // 处理完第一块（这里直接丢掉，一样把预算还回去），第二块马上来。
+    drop(first);
+    let second = tokio::time::timeout(Duration::from_millis(2000), rx.recv())
+        .await
+        .expect("还了预算之后继续读")
+        .expect("第二块");
+    assert!(!second.chunk.bytes.is_empty());
+    drop(second);
+    while rx.recv().await.is_some() {}
+    reader.await.unwrap();
 }
 
 #[tokio::test]

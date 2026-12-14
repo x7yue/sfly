@@ -159,6 +159,14 @@ export const SHORTCUTS = [
 		keys: "Z",
 		palette: true,
 	},
+	// 日志搜索（monitor/BottomPanel.tsx）：切到日志页签、展开面板，焦点放进搜索框。
+	{
+		id: "monitor-log-search",
+		group: "运行监控",
+		label: "搜索日志",
+		keys: "/",
+		palette: true,
+	},
 	{ id: "monitor-rerun", group: "运行监控", label: "再次运行", keys: "R", palette: true },
 	{
 		id: "monitor-cancel",
@@ -172,6 +180,14 @@ export const SHORTCUTS = [
 		id: "monitor-deselect",
 		group: "运行监控",
 		label: "取消选中节点",
+		keys: "Esc",
+		displayOnly: true,
+	},
+	// 日志搜索框里按 Esc：清除搜索，回到开始搜索时的位置（monitor/BottomPanel.tsx）。
+	{
+		id: "monitor-log-search-clear",
+		group: "运行监控",
+		label: "清除日志搜索",
 		keys: "Esc",
 		displayOnly: true,
 	},

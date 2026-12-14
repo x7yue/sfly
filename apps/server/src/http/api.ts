@@ -395,7 +395,12 @@ export function buildHttpApi({
 	registerDashboardRoutes(app, { db: database.db, clock, hub, queries: metricQueries });
 	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db });
 	registerSecretRoutes(app, { secrets: projectSecrets });
-	registerOrchestrationRoutes(app, { db: database.db, orchestrations });
+	registerOrchestrationRoutes(app, {
+		db: database.db,
+		orchestrations,
+		membership,
+		accessStore: { user: (id) => accessStore.user(id) },
+	});
 	registerPresetRoutes(app, { presets, orchestrations });
 	registerRunRoutes(app, {
 		db: database.db,

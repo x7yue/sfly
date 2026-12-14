@@ -11,6 +11,8 @@ import { expectNoUnsafeText, hostile, writtenOutOn } from "./untrusted-support";
 // 没有「管理」的人看不到这些操作。真实控制面，项目 beta 是每个用例自己建的。
 
 const PROJECT = "beta";
+/** 复制到别的项目时，副本所在的项目（#930）。 */
+const OTHER = "gamma";
 
 test.describe("项目设置", () => {
 	let accounts: TestAccounts;
@@ -294,6 +296,7 @@ test.describe("项目设置", () => {
 		await person("lead", "project_admin");
 		const S = "00000000-0000-4000-8000-00000000005c";
 		const C = "00000000-0000-4000-8000-0000000000c0";
+		const C2 = "00000000-0000-4000-8000-0000000000c2";
 		const R = "00000000-0000-4000-8000-00000000000a";
 		const sc = { scenario_id: S, scenario_name: "夜间回归" };
 		// 每一种一条：做了什么 → 页面上的那句话。
@@ -355,8 +358,21 @@ test.describe("项目设置", () => {
 					name: "夜间回归",
 					copy_id: C,
 					copy_name: "夜间回归-副本",
+					copy_project: PROJECT,
 				},
 				"复制了场景「夜间回归」，副本是场景「夜间回归-副本」",
+			],
+			// 复制到别的项目（#930）：链接指向副本所在的项目，文字里写出是哪个项目。
+			[
+				{
+					kind: "scenario_copied",
+					scenario_id: S,
+					name: "夜间回归",
+					copy_id: C2,
+					copy_name: "夜间回归-副本（别处）",
+					copy_project: OTHER,
+				},
+				"复制了场景「夜间回归」，副本是场景「夜间回归-副本（别处）」（在项目「丙组」里）",
 			],
 			[{ kind: "scenario_archived", scenario_id: S, name: "夜间回归" }, "归档了场景「夜间回归」"],
 			[
@@ -463,6 +479,14 @@ test.describe("项目设置", () => {
 			}));
 			await route.fulfill({ json: { actions, before: null } });
 		});
+		// 副本去的另一个项目：显示名和标识不同（证明用的是显示名），lead 是它的成员，项目列表里才看得到它。
+		await accounts.project(OTHER);
+		await accounts.member(OTHER, ids.lead as string, "read_only");
+		const root = await person("root", null, { admin: true });
+		const renamed = await call(controlPlane, root, "PATCH", `/projects/${OTHER}`, {
+			display_name: "丙组",
+		});
+		expect(renamed.status).toBe(200);
 		await signIn(context, controlPlane, "lead");
 		await page.goto(`/p/${PROJECT}/settings`);
 		const rows = records(page).locator("[data-admin-action]");
@@ -478,6 +502,14 @@ test.describe("项目设置", () => {
 		await expect(link("scenario_copied", "夜间回归-副本")).toHaveAttribute(
 			"href",
 			`/p/${PROJECT}/orchestrations/${C}`,
+		);
+		// 副本在别的项目：链接指向副本所在的项目（#930）。
+		const across = rows.nth(
+			cases.findIndex(([done]) => done.kind === "scenario_copied" && done.copy_project !== PROJECT),
+		);
+		await expect(across.getByRole("link", { name: "夜间回归-副本（别处）" })).toHaveAttribute(
+			"href",
+			`/p/${OTHER}/orchestrations/${C2}`,
 		);
 		await expect(link("run_triggered", "运行")).toHaveAttribute("href", `/p/${PROJECT}/runs/${R}`);
 		// 接口和资源收在提示里。

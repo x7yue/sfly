@@ -2,9 +2,11 @@
 
 use anyhow::{Context as _, bail};
 use tokio::sync::mpsc;
+use tokio_stream::StreamExt as _;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::Streaming;
 
+use crate::logs::Outgoing;
 use crate::proto::agent_gateway_client::AgentGatewayClient;
 use crate::proto::{
     AgentMessage, DevPackage, Hello, InstalledPackage, PeerEndpoint, RunningTask, ServerMessage,
@@ -19,8 +21,8 @@ pub const MAX_SERVER_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 /// 已完成握手的连接。
 pub struct Connection {
     pub welcome: Welcome,
-    /// 发往控制面的消息。
-    pub outbound: mpsc::Sender<AgentMessage>,
+    /// 发往控制面的消息（[`Outgoing`] 带着它占用的日志排队字节，传输层取走时才从排队上限里减）。
+    pub outbound: mpsc::Sender<Outgoing>,
     /// 控制面推送的消息。
     pub inbound: Streaming<ServerMessage>,
 }
@@ -75,7 +77,7 @@ pub async fn connect(config: &Config, content: HelloContent) -> anyhow::Result<C
     let (outbound, rx) = mpsc::channel(64);
     let now = clock::Reading::now();
     outbound
-        .send(AgentMessage {
+        .send(Outgoing::plain(AgentMessage {
             body: Some(agent_message::Body::Hello(Hello {
                 name: config.name.clone(),
                 token: config
@@ -95,12 +97,12 @@ pub async fn connect(config: &Config, content: HelloContent) -> anyhow::Result<C
                 capabilities: capabilities::reported(),
                 peer,
             })),
-        })
+        }))
         .await
         .context("queue hello")?;
 
     let mut inbound = client
-        .session(ReceiverStream::new(rx))
+        .session(ReceiverStream::new(rx).map(Outgoing::into_message))
         .await
         .context("open agent stream")?
         .into_inner();

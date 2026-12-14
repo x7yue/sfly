@@ -78,6 +78,8 @@ def _args(target: Path, **over: Any) -> argparse.Namespace:
         "failed": False,
         "node": None,
         "level": None,
+        "grep": None,
+        "context": None,
         "tail": DEFAULT_TAIL,
     }
     return argparse.Namespace(**{**options, **over})

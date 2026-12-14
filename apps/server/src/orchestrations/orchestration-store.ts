@@ -40,6 +40,12 @@ export type { OrchestrationView };
 export { DocumentRejected, STALE };
 
 /**
+ * 复制到别的项目时目标项目里已经有同名场景（含已归档的，#930）：名字在项目里不唯一（同一个项目里复制、新建都不查重），
+ * 但跨项目复制进去时撞名会让列表和搜索里出现两个一样的名字，拒绝（409 `name_taken`）。
+ */
+export const NAME_TAKEN = "name_taken" as const;
+
+/**
  * 一个场景版本的视图：场景文档离开存储层的唯一一处（{@link toVersionView}）。版本里没有 secret 的原值（secret 参数的默认值只能引用
  * 项目密钥，ADR 0034）；需要密钥的值的地方（引擎、触发准入、预检的实际值检查）自己解析引用。
  */
@@ -456,14 +462,24 @@ export class OrchestrationStore {
 
 	/**
 	 * 复制编排：新编排使用新名字，说明、运行通知设置、运行预设和关注项一起复制，源编排有版本时，以源编排最新版本的内容作为第 1 版（作者为复制的人）。
-	 * 关注项的最后修改记为复制的人（{@link copiedFocus}）。源编排不存在时返回 undefined；源预设引用的项目密钥刚被删掉时什么都不复制，
-	 * 返回 {@link SecretsGone}；源场景的最新版本不能成为新版本（超过大小上限等）时返回 {@link DocumentRejected}；版本冲突返回 {@link STALE}。
+	 * 关注项的最后修改记为复制的人（{@link copiedFocus}）。`target` 是副本所在的项目（#930，调用方已经确认在它有编辑），不写时是源编排所在的项目。
+	 * 源编排不存在时返回 undefined；源预设引用的项目密钥刚被删掉时什么都不复制，返回 {@link SecretsGone}；源场景的最新版本不能成为新版本
+	 * （超过大小上限等）时返回 {@link DocumentRejected}；版本冲突返回 {@link STALE}；复制到别的项目、目标项目里已有同名场景时
+	 * 返回 {@link NAME_TAKEN}（同一个项目里不查重）。
 	 */
 	async copy(
 		sourceId: string,
 		name: string,
 		actor: Actor,
-	): Promise<OrchestrationView | SecretsGone | DocumentRejected | typeof STALE | undefined> {
+		target?: ProjectId,
+	): Promise<
+		| OrchestrationView
+		| SecretsGone
+		| DocumentRejected
+		| typeof STALE
+		| typeof NAME_TAKEN
+		| undefined
+	> {
 		const copied = await untilFresh(async () => {
 			const read = await readSource(this.deps.db, sourceId);
 			if (!read) return undefined;
@@ -489,14 +505,24 @@ export class OrchestrationStore {
 					.for("share");
 				if (!source) return undefined;
 				if (source.headVersion !== read.scenario.headVersion) return STALE;
+				const targetProject = target ?? source.projectId;
+				// 名字在项目里不唯一（新建和同项目复制都不查重），跨项目复制进去时撞名才拒绝：已经有一个同名的（含已归档的），
+				// 列表和搜索里会出现两个一样的名字，而调用方在源项目里也看不到目标项目里的同名场景。
+				if (targetProject !== source.projectId) {
+					const [existing] = await tx
+						.select({ id: orchestrations.id })
+						.from(orchestrations)
+						.where(and(eq(orchestrations.projectId, targetProject), eq(orchestrations.name, name)))
+						.limit(1);
+					if (existing) return NAME_TAKEN;
+				}
 				const now = this.deps.clock.now();
 				const id = randomUUID();
 				const [row] = await tx
 					.insert(orchestrations)
 					.values({
 						id,
-						// 副本和源场景在同一个项目里。
-						projectId: source.projectId,
+						projectId: targetProject,
 						name,
 						description: source.description,
 						headVersion: head ? 1 : 0,
@@ -510,7 +536,8 @@ export class OrchestrationStore {
 					})
 					.returning();
 				if (head && cleared) {
-					await lockRefs(tx, source.projectId, head.document);
+					// 锁定副本所在项目的密钥：跨项目复制时文档里的引用按目标项目解析。
+					await lockRefs(tx, targetProject, head.document);
 					await insertVersion(
 						tx,
 						{
@@ -535,7 +562,12 @@ export class OrchestrationStore {
 				throw error;
 			});
 		});
-		if (copied === STALE || copied instanceof SecretsGone || copied instanceof DocumentRejected) {
+		if (
+			copied === STALE ||
+			copied === NAME_TAKEN ||
+			copied instanceof SecretsGone ||
+			copied instanceof DocumentRejected
+		) {
 			return copied;
 		}
 		return copied && this.#view(copied, this.deps.db);

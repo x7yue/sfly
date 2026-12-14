@@ -1064,14 +1064,14 @@ describe("运行通知", () => {
 			expect(await save(id, { bot: "ghost" })).toEqual(warn("ghost"));
 			expect(await save(id, { title: "夜间" })).toEqual(warn("ghost"));
 
-			await api.createFeishuBot("ops-alpha", feishu.webhookUrl("tok-alpha"));
-			const sql = new pg.Client({ connectionString: cp.database.url });
-			await sql.connect();
-			await sql.query(
-				"insert into projects (id, display_name, created_at) values ('alpha', '项目乙', now())",
-			);
-			await sql.query("update feishu_bots set project_id = 'alpha' where name = 'ops-alpha'");
-			await sql.end();
+			// 项目 alpha 和它里面的机器人按接口建：同一个名字在别的项目里登记时，本项目的场景看不到。
+			const created = await api.post("/projects", { id: "alpha", display_name: "项目乙" });
+			expect(created.status, await created.clone().text()).toBe(201);
+			const bot = await api.post("/projects/alpha/feishu-bots", {
+				name: "ops-alpha",
+				webhook_url: feishu.webhookUrl("tok-alpha"),
+			});
+			expect(bot.status, await bot.clone().text()).toBe(201);
 			expect(await save(id, { bot: "ops-alpha" })).toEqual(warn("ops-alpha"));
 
 			expect(await save(id, { bot: "ops" })).toEqual([]);

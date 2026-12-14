@@ -39,9 +39,11 @@ const BODY_LIMIT = 20 * 1024;
  */
 const networkLag = (clock: ManualClock, ...lags: number[]): Clock => ({
 	now: () => {
-		clock.advance(lags.shift() ?? 0);
+		void clock.advance(lags.shift() ?? 0);
 		return clock.now();
 	},
+	setTimeout: (callback, ms) => clock.setTimeout(callback, ms),
+	setInterval: (callback, ms) => clock.setInterval(callback, ms),
 });
 
 /** m1、m2、…：一批互相区分得开的文本。 */

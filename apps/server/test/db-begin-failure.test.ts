@@ -68,6 +68,9 @@ describe("BEGIN 失败不泄漏连接（#646）", () => {
 		expect(saved.status, await saved.clone().text()).toBe(201);
 		baseVersion += 1;
 		expect(await connections()).toBeGreaterThan(0);
+		// 断开之前的连接池总数：之后每轮都回到这里（泄漏的话每轮多一条，第 12 轮就超过池子上限 10）。
+		const baseline = cp.current.pool.totalCount;
+		expect(baseline).toBeGreaterThan(0);
 
 		for (let round = 0; round < ROUNDS; round++) {
 			proxy.arm(BEGIN, "terminate-backend", `begin-${round}`);
@@ -85,6 +88,8 @@ describe("BEGIN 失败不泄漏连接（#646）", () => {
 			// 借出去的连接都还回来了：泄漏的话每轮多一条，第 12 轮就是 12 条，池子上限 10，后面的请求连连接都借不到
 			// （#563：泄漏到 9 条之后请求和 /health 全超时）。库这一侧的条数做不到这个判断，见 checkedOut 的说明。
 			await eventually(() => expect(checkedOut()).toBe(0));
+			// 连接池的总数回到断开之前（丢掉的连接从池子的账上去掉了，下一条按需新建，不多留）。
+			await eventually(() => expect(cp.current.pool.totalCount).toBeLessThanOrEqual(baseline));
 			// 库这一侧的连接没有池子不认识的：所有后端都记在池子的账上（真正的泄漏在池子那一侧，这一条抓的是别的路子上
 			// 漏出去的连接——借出没还的连接池子仍然认识，所以这条自己不抓泄漏）。
 			await eventually(async () => {
@@ -95,6 +100,7 @@ describe("BEGIN 失败不泄漏连接（#646）", () => {
 		expect(proxy.fired).toHaveLength(ROUNDS);
 		// 12 轮之后借出去的连接是 0，库这一侧也没有池子不认识的连接。
 		expect(checkedOut()).toBe(0);
+		expect(cp.current.pool.totalCount).toBeLessThanOrEqual(baseline);
 		expect(await connections()).toBeLessThanOrEqual(cp.current.pool.totalCount);
 		// 20 个并发请求全部成功（泄漏到后面这条会超时，连 503 都没有——#563）。
 		const responses = await Promise.all(

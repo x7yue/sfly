@@ -65,11 +65,8 @@ describe("一台机器给两个项目用：两台 Agent 同时在线、各做各
 		expect(res.status).toBe(200);
 		return ((await res.json()) as { agents: { name: string }[] }).agents.map((a) => a.name);
 	};
-	const scenarioIn = async (project: string, document: unknown) => {
-		const id = await api.orchestrationWith(document, `${project} 的巡检`);
-		await sql.query("update orchestrations set project_id = $2 where id = $1", [id, project]);
-		return id;
-	};
+	const scenarioIn = async (project: string, document: unknown) =>
+		api.orchestrationWith(document, `${project} 的巡检`, project);
 	const download = (agent: FakeAgent, url: string) => fetch(url, { headers: agent.auth });
 	const archiveUrl = (project: string, pkg: string) =>
 		`${cp.httpUrl}/projects/${project}/packages/${pkg}/versions/1.0.0/archive`;
@@ -105,8 +102,13 @@ describe("一台机器给两个项目用：两台 Agent 同时在线、各做各
 			version: "1.0.0",
 		});
 		await publishPackage(cp, "tools-default", "1.0.0", { run: [] });
-		await publishPackage(cp, "tools-alpha", "1.0.0", { run: [] });
-		await sql.query("update node_packages set project_id = $1 where name = 'tools-alpha'", [ALPHA]);
+		await publishPackage(
+			cp,
+			"tools-alpha",
+			"1.0.0",
+			{ run: [] },
+			{ project: ALPHA, headers: admins[ALPHA] },
+		);
 	});
 	afterAll(async () => {
 		await Promise.all(agents.splice(0).map((a) => a.disconnect()));

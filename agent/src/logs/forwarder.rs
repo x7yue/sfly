@@ -18,8 +18,8 @@ use crate::time_jump;
 
 use super::channel::Telemetry;
 use super::events::{
-    DropReason, DropTotal, Dropped, Event, EventChunk, EventKind, detail, drop_total_warning,
-    sdk_level, sdk_time_ms, too_long_warning, unfinished_warning,
+    DropReason, DropTotal, Dropped, Event, EventChunk, EventKind, HeldChunk, detail,
+    drop_total_warning, sdk_level, sdk_time_ms, too_long_warning, unfinished_warning,
 };
 use super::lines::{Line, LineSplitter};
 use super::{
@@ -119,7 +119,7 @@ impl Forwarder {
     pub(super) async fn run(
         mut self,
         mut lines: mpsc::Receiver<Vec<Pending>>,
-        mut events: mpsc::Receiver<EventChunk>,
+        mut events: mpsc::Receiver<HeldChunk>,
         mut exited: oneshot::Receiver<()>,
     ) {
         let mut tick = tokio::time::interval(TICK);
@@ -133,7 +133,7 @@ impl Forwarder {
                     None => pipes_open = false,
                 },
                 chunk = events.recv(), if events_open => match chunk {
-                    Some(chunk) => self.events(&chunk).await,
+                    Some(held) => self.events(&held.chunk).await,
                     None => events_open = false,
                 },
                 _ = tick.tick() => {
@@ -152,7 +152,7 @@ impl Forwarder {
                     None => pipes_open = false,
                 },
                 chunk = events.recv(), if events_open => match chunk {
-                    Some(chunk) => self.events(&chunk).await,
+                    Some(held) => self.events(&held.chunk).await,
                     None => events_open = false,
                 },
                 () = tokio::time::sleep_until(deadline) => break,

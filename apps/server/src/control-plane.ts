@@ -30,7 +30,7 @@ import { systemClock } from "./clock.js";
 import { EnvSettingsError, numericOptionProblems } from "./config/env-settings.js";
 import { addressOptionProblems, gatewayUrlFrom } from "./config/url-setting.js";
 import type { ControlPlaneOptions } from "./control-plane-options.js";
-import { openDatabase } from "./db/database.js";
+import { openDatabase, type PoolUsage, poolUsage } from "./db/database.js";
 import { configureEngineWaits } from "./db/engine-waits.js";
 import { OrphanReaper, reaperConnection } from "./db/orphan-reaper.js";
 import { configureWriteLockTimeout } from "./db/write-waits.js";
@@ -105,7 +105,7 @@ export interface ControlPlane {
 	 * 连接池的借出和空闲计数（#646）：测试用它判断借出去的连接有没有还回来。借出没还的连接在数据库那一侧看起来和
 	 * 空闲连接一样（`begin` 失败之后连接上什么都没有），只有连接池自己分得出来。
 	 */
-	readonly pool: { readonly totalCount: number; readonly idleCount: number };
+	readonly pool: PoolUsage;
 	/**
 	 * 关闭控制面。**可以重复调用，第二次起拿到的是同一个 promise**（和第一次同时落定，不会比它先完成）：只关一次，不再去关已经关了的东西
 	 * （第二次关连接池会拒绝）。调用方不止一个（停止信号、致命错误之后的有序退出），谁先谁后都是同一个结果，不会有一方在另一方还没关完时
@@ -771,14 +771,21 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const sweeps = [
 		// 能力端口票据的公钥（#504）：管理命令轮换过、旧钥匙到了停用时间，推给在线的 Agent。
 		periodic(
+			clock,
 			every("peerKey", options.peerKeySweepIntervalMs),
 			peerKeyPublisher(peerTickets, hub, clock),
 			fail("peer key refresh"),
 		),
 		// 任务租约过期与排队超时（#15）。
-		periodic(every("sweep", options.sweepIntervalMs), () => engine.expireTasks(), fail("sweep")),
+		periodic(
+			clock,
+			every("sweep", options.sweepIntervalMs),
+			() => engine.expireTasks(),
+			fail("sweep"),
+		),
 		// 日志和产物的保留期清理（#18）；指标分区的提前创建与到期删除（#32）。
 		periodic(
+			clock,
 			every("retention", options.retentionSweepIntervalMs),
 			async () => {
 				await metricRetention.sweep().catch(fail("metric retention sweep"));
@@ -789,25 +796,28 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		),
 		// 历史运行的后台迁移（#503）。
 		periodic(
+			clock,
 			every("historyRuns", options.historyRunsSweepIntervalMs),
 			() => historyRuns.sweep(),
 			fail("history runs sweep"),
 		),
 		// 指标：写入攒了约 10 秒的当前段（#29）。
 		periodic(
+			clock,
 			every("metricFlush", options.metricFlushIntervalMs),
 			() => metrics.flushDue(),
 			fail("metric flush"),
 		),
 		// 飞书发送队列（ADR 0020）：消息入队时已经立即唤醒投递，这里兜底（控制面重启前入队的、投递循环出错退出的）。
 		periodic(
+			clock,
 			every("feishu", options.feishuSweepIntervalMs),
 			() => feishuDelivery.wake(),
 			fail("feishu sweep"),
 		),
 	];
-	// 重启前还在排队的消息接着投递。
-	feishuDelivery.wake();
+	// 重启前还在排队的消息接着投递。不等这一轮：启动不堵在投递上，周期扫描和入队后的唤醒都会接着看。
+	void feishuDelivery.wake();
 
 	/** 关闭只做一次：重复调用（收到几个停止信号）拿到同一个结果，不再去关已经关了的东西（第二次关连接池会拒绝）。 */
 	let closing: Promise<void> | undefined;
@@ -844,7 +854,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		engineMutex: mutex,
 		historyRuns,
 		retention,
-		pool: database.pool,
+		pool: poolUsage(database),
 		close: () => {
 			closing ??= close();
 			return closing;

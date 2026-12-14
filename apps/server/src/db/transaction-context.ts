@@ -256,6 +256,7 @@ function limitedConnect(
 		return undefined;
 	};
 	if (callback) {
+		// biome-ignore lint/plugin/clock-seam: 从连接池借连接的真实等待超时，算的是数据库连接的等待时间
 		timer = setTimeout(() => {
 			if (finish()) callback(new BorrowTimeoutError(), undefined, () => {});
 		}, ms);
@@ -291,6 +292,7 @@ function limitedConnect(
 		return undefined;
 	}
 	return new Promise<pg.PoolClient>((resolve, reject) => {
+		// biome-ignore lint/plugin/clock-seam: 从连接池借连接的真实等待超时，算的是数据库连接的等待时间
 		timer = setTimeout(() => {
 			if (finish()) reject(new BorrowTimeoutError());
 		}, ms);

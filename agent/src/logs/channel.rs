@@ -16,7 +16,9 @@ use crate::proto::{ActionSummary, AgentMessage, MetricBatch, agent_message};
 /// （断线期间结束的任务，控制面先收到结果、再收到它排队的日志和指标）。
 ///
 /// - 日志、通知（`Notification`）和动作明细（`ActionBatch`）：排队的字节数合计有上限，超出时丢弃新的日志批次
-///   （控制面按序号看到缺口）、新的动作明细批次和通知，其他消息照常排队；
+///   （控制面按序号看到缺口）、新的动作明细批次和通知，其他消息照常排队。上限算的是「还排着、或者已经交给待发通道
+///   但还没被传输层取走的字节数」（[`Outgoing`]）：待发通道（`Connection::outbound`）里排着的消息也占着内存，
+///   不一起算的话两边各有一份上界，加起来是两份（#739）；
 /// - 指标：批次本身放在有界的 [`MetricQueue`] 里（超出时丢弃最早的点），通道里只放一个占位，
 ///   轮到它时取出最早的指标批次——指标仍按发出顺序排在同一任务的结果之前；
 /// - 动作摘要：每个任务最多排着一份（[`Telemetry::send_action_summary`]），通道里放一个占位，轮到它时取出这个任务
@@ -40,6 +42,45 @@ enum Queued {
     Metrics,
     /// 取这个任务最新的一份动作摘要。
     ActionSummary(String),
+}
+
+/// 从 [`Telemetry`] 拿出来、要交给传输层的一条消息。
+///
+/// 日志、通知和动作明细的字节数从排进 [`Telemetry`] 起一直记在排队上限里，到传输层从待发通道（`Connection::outbound`）
+/// 把它取走（[`Outgoing::into_message`]）才减：待发通道里的消息仍然占着内存，只把「还没取出队列」算进上限的话，
+/// 队列和待发通道各有一份上界，合计是两份（#739）。发送失败、连接关掉时消息被丢弃，一样减掉。
+pub struct Outgoing {
+    message: AgentMessage,
+    held: Option<Held>,
+}
+
+/// 还没发出去的字节数，跟着消息走。
+struct Held {
+    queued: Arc<AtomicUsize>,
+    size: usize,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.queued.fetch_sub(self.size, Ordering::SeqCst);
+    }
+}
+
+impl Outgoing {
+    /// 不排进日志的排队上限的消息（心跳、结果、安装进度等）：它们本身很小，也不该因为日志的队列满了被丢掉。
+    pub fn plain(message: AgentMessage) -> Self {
+        Outgoing {
+            message,
+            held: None,
+        }
+    }
+
+    /// 拿出来交给传输层：从这时起不再占用排队上限。
+    pub fn into_message(self) -> AgentMessage {
+        let Outgoing { message, held } = self;
+        drop(held);
+        message
+    }
 }
 
 /// [`Telemetry`] 的接收端（Agent 主循环在连接上逐条发出）。
@@ -159,20 +200,26 @@ impl Telemetry {
 }
 
 impl TelemetryReceiver {
-    pub async fn recv(&mut self) -> Option<AgentMessage> {
+    pub async fn recv(&mut self) -> Option<Outgoing> {
         loop {
             match self.rx.recv().await? {
                 Queued::Message(size, message) => {
-                    self.queued.fetch_sub(size, Ordering::SeqCst);
-                    return Some(*message);
+                    // 字节数留在这个消息上（[`Outgoing`]），传输层取走时才减。
+                    return Some(Outgoing {
+                        message: *message,
+                        held: Some(Held {
+                            queued: self.queued.clone(),
+                            size,
+                        }),
+                    });
                 }
                 // 占位对应的批次可能已经因为超出上限被丢弃，或者被合并进了更早的一批。
                 Queued::Metrics => {
                     let batch = self.metrics.lock().ok().and_then(|mut q| q.pop());
                     if let Some(batch) = batch {
-                        return Some(AgentMessage {
+                        return Some(Outgoing::plain(AgentMessage {
                             body: Some(agent_message::Body::Metrics(batch)),
-                        });
+                        }));
                     }
                 }
                 Queued::ActionSummary(task_id) => {
@@ -182,9 +229,9 @@ impl TelemetryReceiver {
                         .ok()
                         .and_then(|mut pending| pending.remove(&task_id));
                     if let Some(summary) = summary {
-                        return Some(AgentMessage {
+                        return Some(Outgoing::plain(AgentMessage {
                             body: Some(agent_message::Body::ActionSummary(summary)),
-                        });
+                        }));
                     }
                 }
             }

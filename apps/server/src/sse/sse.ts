@@ -4,7 +4,7 @@ import {
 	CONTROL_PLANE_VERSION_HEADER,
 } from "@sfly/schema";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { Clock } from "../clock.js";
+import type { Clock, ClockTimer } from "../clock.js";
 import type { ProjectId } from "../projects/project-id.js";
 
 /** 一条 SSE 消息。data 按 JSON 序列化；id 会成为浏览器重连时的 `Last-Event-ID`。 */
@@ -121,7 +121,7 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 			}
 			const sendTime = () =>
 				res.write(formatMessage({ event: CONTROL_PLANE_TIME_EVENT, data: { time: time() } }));
-			let heartbeat: ReturnType<typeof setInterval> | undefined;
+			let heartbeat: ClockTimer | undefined;
 			// 响应头在核对（`verify`）通过、紧接着 `setup` 订阅数据源的时候才发：客户端收到响应头就算连上了（API 客户端的
 			// `onOpen`），这之后的事件一定送得到。先发响应头再核对的话，核对读库的这段时间里发布的事件（进度、指标增量）
 			// 没有订阅，丢了，而客户端以为已经连上（#832：client-events 的偶发；运行页连上时补读的指标序列也会漏掉这段时间的点）。
@@ -139,7 +139,7 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 				});
 				res.write(`retry: ${retryMs}\n\n`);
 				sendTime();
-				heartbeat = setInterval(sendTime, heartbeatMs);
+				heartbeat = clock.setInterval(sendTime, heartbeatMs);
 				heartbeat.unref();
 			};
 
@@ -155,7 +155,7 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 			const finish = () => {
 				if (closed) return;
 				closed = true;
-				clearInterval(heartbeat);
+				heartbeat?.clear();
 				open.delete(stream);
 				cleanup?.();
 				releaseWaiters();

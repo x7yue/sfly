@@ -113,7 +113,7 @@ export class ConnectionClock {
 	#pendingMs: number | undefined;
 
 	constructor(
-		private readonly clock: Clock,
+		private readonly clock: Pick<Clock, "now">,
 		hello: AgentClockReading,
 		helloReceivedAt: Date,
 	) {

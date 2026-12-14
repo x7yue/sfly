@@ -39,6 +39,27 @@ export interface Database {
 	close(): Promise<void>;
 }
 
+/**
+ * 连接池的使用计数（#646）：借出（`totalCount - idleCount`）和空闲各有多少条。测试用它判断借出去的连接有没有还回来——
+ * 借出没还的连接在数据库那一侧看起来和空闲连接一样（`begin` 失败之后连接上什么都没有），只有连接池自己分得出来。
+ */
+export interface PoolUsage {
+	readonly totalCount: number;
+	readonly idleCount: number;
+}
+
+/** 连接池的实时使用计数，读一次取一次。 */
+export function poolUsage(database: Pick<Database, "pool">): PoolUsage {
+	return {
+		get totalCount() {
+			return database.pool.totalCount;
+		},
+		get idleCount() {
+			return database.pool.idleCount;
+		},
+	};
+}
+
 /** 源码中的迁移目录；打包后的控制面由调用方指定（SFLY_MIGRATIONS_DIR）。 */
 export const defaultMigrationsDir = fileURLToPath(new URL("../../drizzle", import.meta.url));
 
@@ -192,6 +213,7 @@ export function openDatabase(
 			const outcome = await Promise.race([
 				endPool().then(() => "ended" as const),
 				new Promise<"timeout">((resolve) => {
+					// biome-ignore lint/plugin/clock-seam: 关闭连接池的真实等待超时，算的是数据库连接结束的时间
 					timer = setTimeout(() => resolve("timeout"), POOL_END_TIMEOUT_MS);
 				}),
 			]);
