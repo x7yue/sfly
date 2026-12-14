@@ -3,7 +3,7 @@
 // 和 #1139 的同名替换串行在同一个锁里：内存里那一个连接被断开，之后新登记（新凭据或旧方式）才能占用这个名字。
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
+import { DEFAULT_PROJECT, type ProjectId } from "../src/projects/project-id.js";
 import { ApiClient } from "./support/api-client.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
@@ -53,15 +53,17 @@ describe("注销 Agent", () => {
 		const { agents: list } = (await res.json()) as { agents: { name: string; status: string }[] };
 		return list.map((a) => a.name);
 	};
-	const credentialRows = async (name: string) =>
+	// 每个项目各算各的：同名 Agent 可以同时在两个项目里，注销只该动本项目的行和凭据。
+	const credentialRows = async (name: string, project = "default") =>
 		(
 			await db.query(
-				"select prefix, revoked_at from agent_credentials where agent_name = $1 order by created_at",
-				[name],
+				"select prefix, revoked_at from agent_credentials where project_id = $1 and agent_name = $2 order by created_at",
+				[project, name],
 			)
 		).rows as { prefix: string; revoked_at: Date | null }[];
-	const hasAgentRow = async (name: string) =>
-		((await db.query("select 1 from agents where name = $1", [name])).rowCount ?? 0) > 0;
+	const hasAgentRow = async (name: string, project = "default") =>
+		((await db.query("select 1 from agents where project_id = $1 and name = $2", [project, name]))
+			.rowCount ?? 0) > 0;
 
 	beforeEach(async () => {
 		cp = await startTestControlPlane({ agentToken: "s3cret" });
@@ -156,9 +158,54 @@ describe("注销 Agent", () => {
 		const alphaAdmin = bearer(await accounts.personalToken(alphaId));
 		await registerAgents(cp.database.url, ["agent-b"], "alpha");
 		expect((await del("/projects/default/agents/agent-b")).status).toBe(404);
-		expect(await hasAgentRow("agent-b")).toBe(true);
+		expect(await hasAgentRow("agent-b", "alpha")).toBe(true);
 		expect((await del("/projects/alpha/agents/agent-b", alphaAdmin)).status).toBe(204);
-		expect(await hasAgentRow("agent-b")).toBe(false);
+		expect(await hasAgentRow("agent-b", "alpha")).toBe(false);
+	});
+
+	it("两个项目同时各有一台同名 Agent：在 default 注销只吊销 default 的凭据、删 default 的登记行；alpha 那一台连接不断、凭据还能用", async () => {
+		await accounts.project("alpha");
+		const alphaId = await accounts.user("anna");
+		await accounts.member("alpha", alphaId, "project_admin");
+		const alphaAdmin = bearer(await accounts.personalToken(alphaId));
+		const alphaNames = async () => {
+			const res = await cp.fetch("/projects/alpha/agents", { headers: alphaAdmin });
+			const { agents: list } = (await res.json()) as { agents: { name: string }[] };
+			return list.map((a) => a.name);
+		};
+
+		// 两个项目各自的 agent-a：各有一行登记、各有一份有效凭据，同时在线。
+		const mine = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "agent-a");
+		const theirs = await cp.current.agentCredentials.issue("alpha" as ProjectId, "agent-a");
+		const mineAgent = await connect("agent-a", mine.token);
+		const theirsAgent = await FakeAgent.connect(cp.grpcUrl, {
+			name: "agent-a",
+			token: theirs.token,
+		});
+		agents.push(theirsAgent);
+		await eventually(async () => {
+			expect(await names()).toContain("agent-a");
+			expect(await alphaNames()).toContain("agent-a");
+		});
+
+		expect((await del("/projects/default/agents/agent-a")).status).toBe(204);
+
+		// default 那一台：连接断开、登记行删掉、凭据吊销。
+		await eventually(async () => expect(mineAgent.ended).toBe(true));
+		expect(await hasAgentRow("agent-a")).toBe(false);
+		expect((await credentialRows("agent-a")).map((c) => c.revoked_at !== null)).toEqual([true]);
+
+		// alpha 那一台原样：连接没断、登记行还在、凭据没被吊销；断开之后同一份凭据还能连上来。
+		expect(theirsAgent.ended).toBe(false);
+		expect(await hasAgentRow("agent-a", "alpha")).toBe(true);
+		expect(await credentialRows("agent-a", "alpha")).toEqual([
+			{ prefix: theirs.credential.prefix, revoked_at: null },
+		]);
+		await theirsAgent.disconnect();
+		const again = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", token: theirs.token });
+		agents.push(again);
+		expect(again.name).toBe("agent-a");
+		await eventually(async () => expect(await alphaNames()).toContain("agent-a"));
 	});
 
 	it("要「管理」：编辑者、只读、项目令牌都是 403；没有登录凭据、只有共享令牌是 401；不是项目成员是 404", async () => {

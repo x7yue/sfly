@@ -741,7 +741,8 @@ export class AgentHub {
 	 * 名字立即释放给新登记的 Agent。历史记录不删：运行记录、事件只记名字；凭据只打吊销标记，保留前缀和哈希供审计、排障。
 	 *
 	 * 和 {@link attach}、{@link closeByCredentials} 串行在同一个锁里：注销的写库在前，带凭据的重连再确认时看到已吊销，
-	 * 旧方式 / 共享令牌的连接登记时看到没有这一行（可以重新登记——这是管理员明确的选择）；已经在内存里的连接在这里断开。
+	 * 共享令牌的连接登记时看到没有这一行（可以重新登记——这是管理员明确的选择）；不带凭据的连接不能在一个空名字上
+	 * 重新登记（`AgentAuthenticator.#standing`），已经在内存里的连接在这里断开。
 	 * 同名替换（#1139）的语义不变：这里只处理这个项目 + 名字的一个 key。没有这台 Agent（已经注销、或从来不属于这个项目）返回 `not_found`。
 	 */
 	deregister(project: ProjectId, name: string): Promise<"deregistered" | "not_found"> {
