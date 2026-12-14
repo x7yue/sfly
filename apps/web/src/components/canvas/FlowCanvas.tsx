@@ -737,6 +737,8 @@ export function FlowCanvas({
 						focusRegion();
 					}}
 					// 有事件的移动是用户在拖动或滚轮缩放画布；程序平移（跟随、适配视图、定位节点）的事件是 null。
+					// stopFollowing 在这里同步清掉跟随待收尾的那次平移：拖动结束的 onMoveEnd 在下一轮才来，
+					// 到那时 pending 已经没了，不会把用户拖到的镜头再框回执行中的节点。
 					onMove={(event) => {
 						if (event) stopFollowing("manual");
 					}}
