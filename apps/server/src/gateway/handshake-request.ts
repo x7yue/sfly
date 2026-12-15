@@ -34,7 +34,20 @@ interface BudgetStreamLike {
 
 export type FinalizeReason = "expired" | "violation" | "refused" | "closed";
 
-export type HandshakeRefusal = "connection_budget_full" | "request_expired" | "auth_expired";
+/**
+ * 握手没完成的原因（写进日志的那一个）：
+ *
+ * - `auth_slots_full`：认证名额已满（`AuthSlots.busy`），握手一进来就被拒（#1358）；
+ * - `connection_budget_full`：这条流占用的（读流的、解码的）内存预算不够；
+ * - `request_expired`、`auth_expired`：没在时限内完成握手。
+ *
+ * 认证名额与解码预算都回「控制面暂时繁忙」，但它们是两回事，分开记才看得出是哪一处（#1358）。
+ */
+export type HandshakeRefusal =
+	| "auth_slots_full"
+	| "connection_budget_full"
+	| "request_expired"
+	| "auth_expired";
 
 /** 握手结束时这条流上实际发生的事。 */
 export type ResponseOutcome =
@@ -242,7 +255,8 @@ export class HandshakeRequest {
 
 	async #admit(size: number): Promise<void> {
 		if (this.settled) throw aborted();
-		if (this.#deps.slots.busy) this.#refuseBusy();
+		// 认证名额满了：不排队，直接拒绝（#1358：这一条与下面的解码预算分开记）。
+		if (this.#deps.slots.busy) this.#refuseBusy("auth_slots_full");
 		const request = this.#deps.slots.request({
 			source: this.#deps.source,
 			size,
@@ -264,11 +278,11 @@ export class HandshakeRequest {
 			() => this.#expire("auth_expired"),
 			Math.max(0, grant.deadlineAt - this.#deps.now()),
 		);
-		if (!this.#deps.budget.reserveDecode(size)) this.#refuseBusy();
+		if (!this.#deps.budget.reserveDecode(size)) this.#refuseBusy("connection_budget_full");
 	}
 
-	#refuseBusy(): never {
-		this.finalize("refused", "connection_budget_full");
+	#refuseBusy(reason: HandshakeRefusal): never {
+		this.finalize("refused", reason);
 		throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
 	}
 

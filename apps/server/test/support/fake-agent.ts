@@ -1,5 +1,5 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { type Client, createClient } from "@connectrpc/connect";
+import { type Client, Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import {
 	type Ack,
@@ -25,6 +25,7 @@ import {
 import type { ActionResult } from "@sfly/schema";
 import packageJson from "../../package.json" with { type: "json" };
 import type { ActionSummaryEvent } from "../../src/actions/action-summary.js";
+import { HANDSHAKE_BUSY_MESSAGE } from "../../src/db/engine-waits.js";
 import { limitOf } from "../../src/gateway/field-quota.js";
 import { sortKeysDeep } from "./secret-forms.js";
 
@@ -158,6 +159,12 @@ export interface ConnectOptions {
 	 * 与控制面不一致（ADR 0014 的同一个前提）。
 	 */
 	devPackages?: HelloInit["devPackages"];
+	/**
+	 * 握手被控制面以「暂时繁忙」拒绝（`Code.Unavailable` + {@link HANDSHAKE_BUSY_MESSAGE}）时，按
+	 * {@link HANDSHAKE_RETRY} 退避重连。默认关着：同样的错误也可能是进了控制面之后才忙（认证、登记时数据库忙），
+	 * 那时要立刻报出来，不能在这里等。只有调用点确实知道会有并发撞上认证名额时才打开（perf 的 `startFleet`）。
+	 */
+	retryOnBusy?: boolean;
 }
 
 /**
@@ -239,6 +246,56 @@ export function credentialFor(grpcUrl: string, name: string): Promise<string> | 
 	return token;
 }
 
+/**
+ * 握手被控制面以「控制面暂时繁忙」拒绝之后的重试（#1358）。
+ *
+ * 控制面的认证名额默认 4 个（`gateway/auth-slots.ts` 的 `DEFAULT_AUTH_SLOTS`），满了不排队、直接回
+ * `ConnectError(Code.Unavailable)`；真实 Agent 被拒后按 `agent/src/main_loop.rs` 的 `Rejections` 退避重连
+ * （名义值从 `REJECTED_RETRY_MIN` 翻倍到 `REJECTED_RETRY_MAX`，每次实际等的是抖动后的一半到全部），假 Agent 照做：
+ * 否则同时连 10 台的负载（`perf/control-plane-load.ts` 的 `AGENTS`）在握手上就被拒，整个负载起不来。
+ *
+ * 只在调用点打开 {@link ConnectOptions.retryOnBusy} 时用（默认不重试）：控制面进门之后才忙回的是同一个错误，
+ * 那种要立刻报出来，不能靠这里等。
+ *
+ * 数值比真实 Agent 小得多：假 Agent 只在测试与 perf 里用，名额几毫秒到几十毫秒就会空出来。
+ * `attempts` 是含第一次在内的总次数（即最多重试 8 次）：名义等待 25、50、100、200、400、500、500、500、500 毫秒，
+ * 每次实际等它的一半到全部（抖动只影响这一次等待，翻倍照名义值算），单次不超过 500 毫秒、总和不超过 2.75 秒。
+ */
+export const HANDSHAKE_RETRY = { minMs: 25, maxMs: 500, attempts: 9 } as const;
+
+/** 第 `failed` 次被拒之后等多久：名义值的一半到全部（照 `main_loop.rs` 的 `jittered`）。 */
+const handshakeRetryWait = (failed: number): number => {
+	const nominal = Math.min(HANDSHAKE_RETRY.minMs * 2 ** (failed - 1), HANDSHAKE_RETRY.maxMs);
+	return nominal / 2 + Math.random() * (nominal / 2);
+};
+
+/**
+ * 「暂时繁忙」这个拒绝本身：`Code.Unavailable` 加 {@link HANDSHAKE_BUSY_MESSAGE} 那一句。
+ * 握手没完成时的拒绝（认证名额满、解码预算不够）和进了控制面之后才忙（认证、登记时数据库忙）都是它——
+ * 光看错误分不出是哪一处，所以重试与否由调用点用 {@link ConnectOptions.retryOnBusy} 明说。
+ */
+const busyRefusal = (error: unknown): boolean =>
+	error instanceof ConnectError &&
+	error.code === Code.Unavailable &&
+	error.rawMessage === HANDSHAKE_BUSY_MESSAGE;
+
+/** 连上网关、发出握手；被控制面以「暂时繁忙」拒绝时按 {@link HANDSHAKE_RETRY} 退避重试，其余错误原样抛出。 */
+async function connectWithRetry(
+	grpcUrl: string,
+	handshake: (agent: FakeAgent) => void,
+	options: { timeoutMs?: number; name?: string },
+): Promise<FakeAgent> {
+	for (let failed = 0; ; failed += 1) {
+		try {
+			return await FakeAgent.connectRaw(grpcUrl, handshake, options);
+		} catch (error) {
+			if (failed + 1 >= HANDSHAKE_RETRY.attempts || !busyRefusal(error)) throw error;
+			// 真实等待（真实计时器）：perf 要真实时序，不用假时钟；没被拒时不走这里、也不多等。
+			await new Promise<void>((resolve) => setTimeout(resolve, handshakeRetryWait(failed + 1)));
+		}
+	}
+}
+
 export class FakeAgent {
 	/** 控制面推送的全部消息，含 {@link sync} 自己用的 Ack。 */
 	#received: ServerMessage[] = [];
@@ -302,21 +359,22 @@ export class FakeAgent {
 			hello.token === undefined && hello.name !== undefined
 				? await credentialFor(grpcUrl, hello.name)
 				: undefined;
-		const agent = await FakeAgent.connectRaw(
-			grpcUrl,
-			(agent) =>
-				agent.send({
-					case: "hello",
-					value: {
-						agentVersion: DEFAULT_AGENT_VERSION,
-						...agentClock(now, SYNCED_MONOTONIC_MS),
-						...hello,
-						// Hello 里写了 `token: undefined` 的也算没写：签发的凭据放在最后，不被它盖掉。
-						...(issued === undefined ? {} : { token: issued }),
-					},
-				}),
-			{ ...options, name: hello.name },
-		);
+		const handshake = (agent: FakeAgent) =>
+			agent.send({
+				case: "hello",
+				value: {
+					agentVersion: DEFAULT_AGENT_VERSION,
+					...agentClock(now, SYNCED_MONOTONIC_MS),
+					...hello,
+					// Hello 里写了 `token: undefined` 的也算没写：签发的凭据放在最后，不被它盖掉。
+					...(issued === undefined ? {} : { token: issued }),
+				},
+			});
+		// 只有调用点明确打开 {@link ConnectOptions.retryOnBusy} 才退避重试；默认一次握手，报错时机逐字不变。
+		const connectOptions = { ...options, name: hello.name };
+		const agent = options.retryOnBusy
+			? await connectWithRetry(grpcUrl, handshake, connectOptions)
+			: await FakeAgent.connectRaw(grpcUrl, handshake, connectOptions);
 		agent.#token = issued ?? hello.token ?? "";
 		// 开发包清单走新路径（#1215）：真实的 Agent 收到 Welcome 的 report_dev_packages 之后、第一次心跳之前
 		// 单独发这一条，控制面没要求就不发。

@@ -672,7 +672,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				const what = {
 					handshake_timeout: "没有在时限内完成握手，关闭这条连接",
 					too_many_unauthenticated_from_source: "被拒绝：这个来源地址上还没完成握手的连接太多",
-					connection_budget_full: "被拒绝：控制面暂时繁忙",
+					// 认证名额与解码预算都回「控制面暂时繁忙」，分开写才看得出是挤在名额上还是内存预算不够（#1358）。
+					auth_slots_full: "被拒绝：控制面暂时繁忙（认证名额已满，不排队）",
+					connection_budget_full: "被拒绝：控制面暂时繁忙（解码的内存预算不够）",
 					request_expired: "没有完成握手，关闭这条请求",
 					auth_expired: "没有完成握手，关闭这条请求",
 				}[reason];

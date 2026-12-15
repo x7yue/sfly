@@ -78,6 +78,8 @@ export function setup(options: {
 	const messages: number[] = [];
 	const received: AgentMessage[] = [];
 	const rejected: string[] = [];
+	/** 握手没完成的原因（`handshake-request.ts` 的 `HandshakeRefusal`）与来源地址。 */
+	const refusals: Array<{ source: string; reason: string }> = [];
 	/** 网关记下的处理错误（错误码和说明）。 */
 	const errors: Array<{ code: number; message: string }> = [];
 	/** 网关记下的「消息超过上限」报告。 */
@@ -149,9 +151,18 @@ export function setup(options: {
 		messages,
 		received,
 		rejected,
+		refusals,
 		errors,
 		tooLarge,
 		hub,
+		/**
+		 * 网关的 gRPC 地址（`FakeAgent.connect` 连它）。网关监听在 `::`（IPv4 也收），`[::]` 不是能连的地址，
+		 * 换成本机的回环地址（和 {@link Client.open} 用的一样）。
+		 */
+		get url(): string {
+			const port = new URL(gateway?.url ?? "http://127.0.0.1:0").port;
+			return `http://127.0.0.1:${port}`;
+		},
 		async start() {
 			gateway = await startAgentGateway({
 				host: "::",
@@ -178,6 +189,8 @@ export function setup(options: {
 					},
 				},
 				onRequestRejected: ({ code }) => rejected.push(code),
+				// 握手没完成的原因（`handshake-request.ts` 的 `HandshakeRefusal`）：认证名额满、内存预算不够各记各的（#1358）。
+				onPreHandshakeRefused: ({ source, reason }) => refusals.push({ source, reason }),
 				onError: (error) => {
 					const found = ConnectError.from(error);
 					errors.push({ code: found.code, message: found.rawMessage });
