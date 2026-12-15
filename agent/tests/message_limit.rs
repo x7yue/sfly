@@ -278,14 +278,21 @@ async fn the_rejected_result_is_named_on_stderr() {
     let stderr = capture_stderr(&mut agent);
     cp.hello(0).await;
 
+    // 结果 300 KB：超过 100 KiB 的上限，又在节点输出的 1 MB 上限之内（再大一点 Agent 自己就判失败了，根本不会发出去）。
     let result = result_of(
         &cp,
         "t-named",
         "echo",
-        json!({ "text": "内容的标记".repeat(100_000) }),
+        json!({ "text": "内容的标记".repeat(20_000) }),
     )
     .await;
     assert_eq!(result.status(), TaskStatus::Failed, "{:?}", result.error);
+    // 是「被拒之后换成的失败」，不是别的原因：换的时候写在结果里的话（`ledger::too_big`）。
+    let error = result.error.as_ref().expect("失败带着原因").message.clone();
+    assert!(
+        error.contains("超过控制面接收一条消息的上限 102400 字节"),
+        "{error}"
+    );
 
     wait_until("被拒的那一条写进标准错误", || {
         stderr
