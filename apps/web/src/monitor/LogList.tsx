@@ -13,6 +13,7 @@ import {
 } from "#/lib/format";
 import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { ContextMenu, type ContextMenuAnchor, ContextMenuItem } from "@/components/ui/context-menu";
+import { atBottom, followAfterScroll, movedAway } from "./log-follow";
 import { type LogTimeKind, logLineTime } from "./log-time-kind";
 
 /** 日志级别的颜色：INFO 不上色，只有 WARN / ERROR 着色，DEBUG 用辅助文字色（DESIGN-SYSTEM 2.4）。 */
@@ -192,9 +193,9 @@ export function LogList<L extends LogLineView>({
 	const pin = (force = false) => {
 		const el = box.current;
 		if (!el || !follow.current || hasNewer) return;
-		const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-		const moved = pinnedTop.current !== null && Math.abs(el.scrollTop - pinnedTop.current) > 1;
-		if (!force && moved && !atBottom) {
+		const atEnd = atBottom(el);
+		const moved = movedAway(el, pinnedTop.current);
+		if (!force && moved && !atEnd) {
 			follow.current = false;
 			return;
 		}
@@ -301,7 +302,13 @@ export function LogList<L extends LogLineView>({
 			onScroll={(e) => {
 				const el = e.currentTarget;
 				const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-				follow.current = fromBottom < 8 && !hasNewer;
+				const next = followAfterScroll(el, {
+					pinnedTop: pinnedTop.current,
+					following: follow.current,
+					hasNewer,
+				});
+				follow.current = next.follow;
+				if (next.pin) pin();
 				if (hasNewer && !loadingNewer && fromBottom < LOAD_NEWER_AT) loadNewer?.();
 				if (hasOlder && !loadingOlder && el.scrollTop < LOAD_OLDER_AT) {
 					const first = items[0];
