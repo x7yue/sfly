@@ -174,10 +174,10 @@ export function useActionTracks(
 		})),
 	});
 
-	// 放大到一段时间时，与窗口相交的尝试按窗口读明细（#379）。第一页随摘要重读，更早的几页读到一次就留着：
-	// 执行中的尝试稳态下每个窗口只有第一页在重读，不会每 5 秒把整个窗口（最多 WINDOW_PAGES 页）重读一遍。
-	// 第一页重读会往前走，掉出第一页的那些既不在新的第一页里、也不在之前读的更早几页里：这时从新的第一页游标
-	// 再往前补读几页（windowGapPages），补上才接着算读过（windowChainOf）。
+	// 放大到一段时间时，与窗口相交的尝试按窗口读明细（#379）。第一页随摘要重读；更早的几页读到一次就留着。
+	// 执行中的尝试一直在写，第一页每轮都会往前走：每轮 1 页第一页，加上最多 WINDOW_PAGES - 1 页补读，
+	// 不会每 5 秒把窗口重读一遍。第一页重读往前走了，掉出第一页的那些既不在新的第一页里、也不在之前读的
+	// 更早几页里：这时从新的第一页游标再往前补读几页（windowGapPages），补上才接着算读过（windowChainOf）。
 	const windowed =
 		view === null
 			? []
@@ -218,8 +218,9 @@ export function useActionTracks(
 	const moreOf = (taskId: string): ActionPage[] =>
 		windowMoreCursors.flatMap((r, j) => (r.taskId === taskId ? (windowMores[j]?.data ?? []) : []));
 	/**
-	 * 补读的几页：第一页重读过、往前走了，且更早的几页接不上时才读。键里带着新的第一页游标，游标一变就重读这几页；
-	 * 接上以后就不再读，稳态下仍然只有第一页在重读。
+	 * 补读的几页：第一页重读过、往前走了，且更早的几页接不上时才读。键里带着新的第一页游标，游标一变就重读这几页。
+	 * 执行中的尝试一直在写，第一页每轮都比上一轮新，缺口不会自己消失：运行中每轮就是 1 页第一页加 1 到 3 页补读，
+	 * 接不上更早的几页时补到上限（WINDOW_PAGES - 1 页）。加起来不超过按窗口读的页数上限。
 	 */
 	const windowGapQueries =
 		view === null
@@ -257,10 +258,10 @@ export function useActionTracks(
 		const query = windowGapQueries[j];
 		if (query !== undefined && r.data !== undefined) gapOf.set(query.taskId, r.data);
 	});
-	/** 每个尝试按窗口读到的全部页（要画的）和真正连着读过的那一段（说读过、没读到的按缺口画）。 */
+	/** 每个尝试按窗口读到的全部页（要画的）、真正连着读过的那一段和更早的几页（说读过时单独算一段）。 */
 	const windowPages = new Map<
 		string,
-		{ all: readonly ActionPage[]; read: readonly ReadWindowPage[] }
+		{ all: readonly ActionPage[]; read: readonly ReadWindowPage[]; more: readonly ActionPage[] }
 	>();
 	windowed.forEach(({ attempt }, i) => {
 		const head = windowHeads[i]?.data;
@@ -273,6 +274,7 @@ export function useActionTracks(
 		windowPages.set(attempt.task_id, {
 			all: [...headPages, ...gap, ...more],
 			read: windowChainOf(headPages, gap, more),
+			more,
 		});
 	});
 
@@ -328,7 +330,9 @@ export function useActionTracks(
 		const win = windowPages.get(attempt.task_id);
 		const winAll = win?.all ?? [];
 		// 说「读过」的只有连着的那一段；补不上空隙时这段就短一截，空隙按没读到画点状带。
+		// 更早的几页是另一次读：它自己那一段也算读过（windowReadOf 里合并），不能把已经画出来的明细说成没读到。
 		const winRead = win?.read ?? [];
+		const winMore = win?.more ?? [];
 		const source: TrackSource = {
 			taskId: attempt.task_id,
 			summary,
@@ -337,7 +341,7 @@ export function useActionTracks(
 				page?.before == null
 					? null
 					: Date.parse(page.actions.at(-1)?.started_at ?? attempt.started_at),
-			windowRead: view === null ? null : windowReadOf(winRead, view),
+			windowRead: view === null ? null : windowReadOf(winRead, winMore, view),
 			controlPlanePeriods: controlPlanePeriodsOf(pages, winAll),
 			startedAt: Date.parse(attempt.started_at),
 			endedAt: attempt.ended_at === null ? null : Date.parse(attempt.ended_at),

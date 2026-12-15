@@ -529,7 +529,7 @@ describe("最新一页不是全部明细时", () => {
 			details: Array.from({ length: 400 }, (_, i) => action(i + 3, 1_000 + i)),
 			loadedFrom: T0 + 1_000,
 			startedAt: T0 - 9_000,
-			windowRead: { from: T0 - 8_000, until: T0 - 7_000 },
+			windowRead: [{ from: T0 - 8_000, until: T0 - 7_000 }],
 		});
 		const prepared = prepareTracks([s]);
 		expect(prepared.tracks.child.spread.map((g) => [g.start - T0, g.end - T0])).toEqual([
@@ -546,6 +546,30 @@ describe("最新一页不是全部明细时", () => {
 		expect(gap.child.band.every((r) => r.unread)).toBe(true);
 	});
 
+	it("按窗口读到两段时，两段都不算没读到，带只盖中间空着的那截（#379）", () => {
+		// 放大后按窗口读到两段（第一页和接不上它的更早几页），中间 -5s 到 -3s 才是真正空着的。
+		const s = source({
+			summary: summary({
+				total: 40_000,
+				reported: 30_000,
+				names: [count("下单", 40_000, { reported: 30_000 })],
+			}),
+			details: Array.from({ length: 400 }, (_, i) => action(i + 3, 1_000 + i)),
+			loadedFrom: T0 + 1_000,
+			startedAt: T0 - 9_000,
+			windowRead: [
+				{ from: T0 - 9_000, until: T0 - 7_000 },
+				{ from: T0 - 5_000, until: T0 - 3_000 },
+			],
+		});
+		const prepared = prepareTracks([s]);
+		expect(prepared.tracks.child.spread.map((g) => [g.start - T0, g.end - T0])).toEqual([
+			[-7_000, -5_000],
+			[-3_000, 1_000],
+		]);
+		expect(prepared.overview.unread).toBe(true);
+	});
+
 	it("窗口读完整个没读到的范围以后没有平均分布的带，读屏名称也不再说实际分布不知道", () => {
 		// 明细只有 1000ms 起的那一条；更早的按窗口读过（没有动作），没有没读到的时段了。
 		const s = source({
@@ -557,7 +581,7 @@ describe("最新一页不是全部明细时", () => {
 			details: [action(3, 1_000)],
 			loadedFrom: T0 + 1_000,
 			startedAt: T0 - 9_000,
-			windowRead: { from: T0 - 9_000, until: T0 + 1_000 },
+			windowRead: [{ from: T0 - 9_000, until: T0 + 1_000 }],
 		});
 		const prepared = prepareTracks([s]);
 		expect(prepared.tracks.child.spread).toEqual([]);
@@ -577,7 +601,7 @@ describe("最新一页不是全部明细时", () => {
 			details: [action(3, 3_000), action(4, 4_500)],
 			loadedFrom: T0 + 5_000,
 			startedAt: T0 - 9_000,
-			windowRead: windowReadOf([readPage("a", 5_000, 4_500), readPage("b", 3_800, 3_000)], {
+			windowRead: windowReadOf([readPage("a", 5_000, 4_500), readPage("b", 3_800, 3_000)], [], {
 				start: T0 - 9_000,
 				end: T0 + 6_000,
 			}),
@@ -595,30 +619,47 @@ describe("按窗口读到的区间（windowReadOf）", () => {
 	const whole = { from: WINDOW.start, until: WINDOW.end };
 
 	it("一页都没读到（或运行已过保留期）时是 null，不是整窗", () => {
-		expect(windowReadOf([], WINDOW)).toBeNull();
+		expect(windowReadOf([], [], WINDOW)).toBeNull();
 	});
 
 	it("最后一页没有更早的明细时是整窗，翻了多页也是", () => {
-		expect(windowReadOf([readPage(null, 2_000, 5_000)], WINDOW)).toEqual(whole);
+		expect(windowReadOf([readPage(null, 2_000, 5_000)], [], WINDOW)).toEqual([whole]);
 		expect(
-			windowReadOf([readPage("a", 6_000, 8_000), readPage(null, 2_000, 5_000)], WINDOW),
-		).toEqual(whole);
+			windowReadOf([readPage("a", 6_000, 8_000), readPage(null, 2_000, 5_000)], [], WINDOW),
+		).toEqual([whole]);
 	});
 
 	it("最后一页还有更早的明细时，从这一页最早的那条算起", () => {
 		expect(
-			windowReadOf([readPage("a", 8_000, 6_000), readPage("b", 4_000, 3_500)], WINDOW),
-		).toEqual({ from: T0 + 3_500, until: WINDOW.end });
+			windowReadOf([readPage("a", 8_000, 6_000), readPage("b", 4_000, 3_500)], [], WINDOW),
+		).toEqual([{ from: T0 + 3_500, until: WINDOW.end }]);
 	});
 
 	it("最早读到的那条早于窗口起点时退回窗口起点", () => {
 		// 跨进窗口的动作起点在窗口之前，但和窗口有交集，按窗口读会包含它。
-		expect(windowReadOf([readPage("a", 6_000), readPage("b", 900, 500)], WINDOW)).toEqual(whole);
+		expect(windowReadOf([readPage("a", 6_000), readPage("b", 900, 500)], [], WINDOW)).toEqual([
+			whole,
+		]);
 	});
 
 	it("读到的是空的和一页都没读要分开：服务端看了整窗没东西，算读完", () => {
-		expect(windowReadOf([readPage(null)], WINDOW)).toEqual(whole);
-		expect(windowReadOf([], WINDOW)).toBeNull();
+		expect(windowReadOf([readPage(null)], [], WINDOW)).toEqual([whole]);
+		expect(windowReadOf([], [], WINDOW)).toBeNull();
+	});
+
+	it("更早的几页接不上时，它们自己也算一段，中间空着的那截才没读到（#379）", () => {
+		// 连着的这段读到 3.5s 为止；更早的几页从窗口起点读到 1.5s：中间 1.5s 到 3.5s 才是真正空着的。
+		const head = [readPage("a", 8_000, 6_000), readPage("b", 4_000, 3_500)];
+		expect(windowReadOf(head, [readPage(null, 1_500, 1_200)], WINDOW)).toEqual([
+			{ from: WINDOW.start, until: T0 + 1_500 },
+			{ from: T0 + 3_500, until: WINDOW.end },
+		]);
+	});
+
+	it("更早的几页和连着的那段相接时合并成一段", () => {
+		const head = [readPage("a", 8_000), readPage("b", 4_000, 3_500)];
+		// 更早的几页读到窗口起点，最新一条正好和第一页最早那条同一刻：并成整窗。
+		expect(windowReadOf(head, [readPage(null, 3_500, 3_000)], WINDOW)).toEqual([whole]);
 	});
 });
 
@@ -646,14 +687,14 @@ describe("第一页重读往前走了以后（#379）", () => {
 		// ID 121 之后接着读一页，就是刚才掉出去的 ID 120..1。
 		const gap = page(null, ids([1, 120]).reverse());
 		const read = windowChainOf([head1], [gap], [more]);
-		expect(windowReadOf(read, WINDOW)).toEqual({ from: WINDOW.start, until: WINDOW.end });
+		expect(windowReadOf(read, [more], WINDOW)).toEqual([{ from: WINDOW.start, until: WINDOW.end }]);
 		const details = [head1, gap, more].flatMap((p) => p.actions.map((a) => item(a.id)));
 		const prepared = prepareTracks([
 			source({
 				summary: summary({ total: 620, reported: 620, names: [count("下单", 620)] }),
 				details,
 				startedAt: T0 - 700_000,
-				windowRead: windowReadOf(read, WINDOW),
+				windowRead: windowReadOf(read, [more], WINDOW),
 			}),
 		]);
 		const drawn = new Set(prepared.tracks.child.items.map((t) => Number(t.key.split(":")[1])));
@@ -662,26 +703,30 @@ describe("第一页重读往前走了以后（#379）", () => {
 		expect(prepared.tracks.child.spread).toEqual([]);
 	});
 
-	it("补不上空隙时不声称读过：那 20 条没有画，但那一整段明确标成没读到", () => {
+	it("补不上空隙时只标出真正空着的那截：那 20 条没有画，更早读到的几页不说没读到", () => {
 		const read = windowChainOf([head1], [], [more]);
-		// 只读到新的第一页最早那条（ID 121）为止。
-		expect(windowReadOf(read, WINDOW)).toEqual({
-			from: T0 - 700_000 + 121_000,
-			until: WINDOW.end,
-		});
+		// 连着的这段只读到新的第一页最早那条（ID 121）为止；更早的几页是另一次读，从窗口起点读到 ID 100。
+		expect(windowReadOf(read, [more], WINDOW)).toEqual([
+			{ from: WINDOW.start, until: T0 - 600_000 },
+			{ from: T0 - 700_000 + 121_000, until: WINDOW.end },
+		]);
 		const details = [head1, more].flatMap((p) => p.actions.map((a) => item(a.id)));
 		const s = source({
 			summary: summary({ total: 620, reported: 620, names: [count("下单", 620)] }),
 			details,
 			startedAt: T0 - 700_000,
 			loadedFrom: T0 - 700_000 + 121_000,
-			windowRead: windowReadOf(read, WINDOW),
+			windowRead: windowReadOf(read, [more], WINDOW),
 		});
 		const prepared = prepareTracks([s]);
 		const drawn = new Set(prepared.tracks.child.items.map((t) => Number(t.key.split(":")[1])));
 		expect(drawn.has(110)).toBe(false);
 		expect(prepared.overview.unread).toBe(true);
-		// 掉出去的那 20 条（ID 101..120）正好在 -600s 到 -579s 之间：那段没有明细、整段是没读到的带。
+		// 没读到的只有 ID 101..120 那一段（-600s 到 -579s）；更早读到的 ID 1..100 不算没读到。
+		expect(prepared.tracks.child.spread.map((g) => [g.start - T0, g.end - T0])).toEqual([
+			[-600_000, -579_000],
+		]);
+		// 掉出去的那 20 条正好在 -579s 到 -600s 之间：那段没有明细、整段是没读到的带。
 		const before = layoutOf([s], view(-598_000, -581_000, -581_000));
 		expect(before.child.band.length).toBeGreaterThan(0);
 		expect(before.child.band.every((r) => r.unread)).toBe(true);

@@ -68,10 +68,11 @@ export interface TrackSource {
 	/** 最新一页里最早一条的开始（毫秒）；最新一页就是全部明细时为 null。 */
 	loadedFrom: number | null;
 	/**
-	 * 放大到一段时间时，按这个窗口读到的区间（毫秒）：从最早读到的那条（读完了整个窗口时是窗口的起点）到窗口的终点；
-	 * 没有按窗口读过时为 null。这段的明细都读到了，没读到的只算它以外的时段（#379）。
+	 * 放大到一段时间时，按这个窗口读到的几段（毫秒）。每段的明细都读到了，段以外没读到的只算个数（#379）。
+	 * 通常是连着的一段：从最早读到的那条（读完了整个窗口时是窗口的起点）到窗口的终点；补读接不上更早的几页时
+	 * 是两段——新的那段，和更早的几页自己那段，中间真正空着的那一截按没读到画。没有按窗口读过时为 null。
 	 */
-	windowRead: { from: number; until: number } | null;
+	windowRead: readonly { from: number; until: number }[] | null;
 	/** 读到的页里控制面兜底的只计数的段。 */
 	controlPlanePeriods: readonly CountOnlyPeriod[];
 	/** 尝试开始执行的时刻（毫秒）。 */
@@ -236,22 +237,56 @@ export function windowChainOf(
 }
 
 /**
- * 按窗口读到的区间：从最早读到的那条（读完整个窗口时是窗口的起点）到窗口的终点。一页都没读到（或运行已过保留期）时为 null，
- * 这时没读到的只知道个数。
+ * 按窗口读到的几段：走过的那几页从最早读到的那条（读到窗口起点时是窗口的起点）到窗口的终点算一段；更早的几页
+ * 没和补读接上时，它们自己（读到它们最新那条为止）也算一段。重叠或相接的段合并。一页都没读到（或运行已过保留期）
+ * 时为 null，这时没读到的只知道个数。
  *
- * 最后一页的 `before` 是 null 才说明整个窗口都读过了；否则只知道「读到这一页最早的那条为止」。跨进窗口的动作起点在窗口之前，
- * 所以起点不早于窗口起点。
+ * 最后一页的 `before` 是 null 才说明这一段读到了窗口起点；否则只知道「读到这一页最早的那条为止」。跨进窗口的动作
+ * 起点在窗口之前，所以起点不早于窗口起点。
  */
 export function windowReadOf(
 	pages: readonly ReadWindowPage[],
+	more: readonly ReadWindowPage[],
 	view: TimeRange,
 ): TrackSource["windowRead"] {
+	const segments: { from: number; until: number }[] = [];
 	const last = pages.at(-1);
-	if (last === undefined) return null;
-	if (last.before === null) return { from: view.start, until: view.end };
-	const oldest = last.actions.at(-1);
-	if (oldest === undefined) return null;
-	return { from: Math.max(view.start, Date.parse(oldest.started_at)), until: view.end };
+	if (last !== undefined) {
+		const oldest = last.actions.at(-1);
+		if (last.before === null) {
+			segments.push({ from: view.start, until: view.end });
+		} else if (oldest !== undefined) {
+			segments.push({ from: Math.max(view.start, Date.parse(oldest.started_at)), until: view.end });
+		}
+	}
+	// 更早的几页（`more`）是另一次读：它自己那一段从读到的最早一条（读到窗口起点时是窗口起点）到最新一条。
+	const newest = more[0]?.actions[0];
+	const bottomPage = more.at(-1);
+	const bottom = bottomPage?.actions.at(-1);
+	if (newest !== undefined && bottom !== undefined) {
+		segments.push({
+			from:
+				bottomPage?.before === null
+					? view.start
+					: Math.max(view.start, Date.parse(bottom.started_at)),
+			until: Date.parse(newest.started_at),
+		});
+	}
+	return mergeSegments(segments);
+}
+
+/** 合并重叠或相接的段，按起点排；一段都没有时是 null。 */
+function mergeSegments(
+	segments: readonly { from: number; until: number }[],
+): { from: number; until: number }[] | null {
+	const sorted = segments.filter((s) => s.until > s.from).sort((a, b) => a.from - b.from);
+	const merged: { from: number; until: number }[] = [];
+	for (const seg of sorted) {
+		const tail = merged.at(-1);
+		if (tail !== undefined && seg.from <= tail.until) tail.until = Math.max(tail.until, seg.until);
+		else merged.push({ ...seg });
+	}
+	return merged.length === 0 ? null : merged;
 }
 
 /** 一页明细里用的那部分：只计数的段（{@link TrackSource.controlPlanePeriods} 从这里来）。 */
@@ -276,18 +311,28 @@ export function controlPlanePeriodsOf(
 	);
 }
 
-/** [start, end) 里没有读到的区间：去掉按窗口读过的那一段（`read` 为空时就是整段）。 */
+/**
+ * [start, end) 里没有读到的区间：去掉按窗口读过的各段（`read` 为空时就是整段）。段可以有好几段，重叠的合并后一起减；
+ * 只减到真正空着的那几截，读到的那几段（包括接不上第一页的更早几页）都不算没读到（#379）。
+ */
 function unreadGaps(
 	start: number,
 	end: number,
 	read: TrackSource["windowRead"],
 ): { start: number; end: number }[] {
 	if (end <= start) return [];
-	if (read === null || read.until <= start || read.from >= end) return [{ start, end }];
 	const gaps: { start: number; end: number }[] = [];
-	if (read.from > start) gaps.push({ start, end: Math.min(read.from, end) });
-	if (read.until < end) gaps.push({ start: Math.max(read.until, start), end });
-	return gaps.filter((g) => g.end > g.start);
+	let cursor = start;
+	const segments = [...(read ?? [])].sort((a, b) => a.from - b.from);
+	for (const seg of segments) {
+		const from = Math.max(seg.from, start);
+		const until = Math.min(seg.until, end);
+		if (until <= cursor) continue;
+		if (from > cursor) gaps.push({ start: cursor, end: from });
+		cursor = until;
+	}
+	if (cursor < end) gaps.push({ start: cursor, end });
+	return gaps;
 }
 
 interface PreparedTrack {
