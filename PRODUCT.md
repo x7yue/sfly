@@ -2,6 +2,8 @@
 
 <!-- impeccable:product-schema 1 -->
 
+> 本文件是 Impeccable 设计插件读的产品上下文（`impeccable init` 生成、`impeccable context` 读取）。架构与范围见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，术语见 [`GLOSSARY.md`](GLOSSARY.md)。
+
 ## Platform
 
 web
