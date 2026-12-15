@@ -115,7 +115,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     }
     // 端口监听不了时照常运行，只是能力不能被其它 Agent 调用（原因随 Hello 上报）。
     let endpoint = peer::serve(config.listen_port, config.public_address.clone(), host).await;
-    let mut delay = RECONNECT_MIN;
+    let mut backoff = Backoff::new(RECONNECT_MIN, RECONNECT_MAX);
     let mut rejections = Rejections::new(
         config.rejected_retry_min,
         config.rejected_retry_max,
@@ -235,7 +235,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                     }
                 }
                 if served_at.elapsed() >= config.stable_connection {
-                    delay = RECONNECT_MIN;
+                    backoff.stable();
                 }
             }
             Err(error) => {
@@ -259,8 +259,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                 eprintln!("cannot connect: {error:#}");
             }
         }
-        tokio::time::sleep(delay).await;
-        delay = (delay * 2).min(RECONNECT_MAX);
+        tokio::time::sleep(backoff.failed()).await;
     }
 }
 
@@ -309,6 +308,38 @@ fn rejection(error: &anyhow::Error) -> Option<&tonic::Status> {
                     | tonic::Code::FailedPrecondition
             )
         })
+}
+
+/// 普通重连的名义等待：从 `min` 开始每次翻倍、最多 `max`，连得稳（[`Config::stable_connection`]）之后重置。
+///
+/// 每次实际等的是当下名义值的一半到全部（[`jittered`]）：抖动只改这一次等多久，**翻倍仍按名义值算**。
+/// 先抖再翻倍（`next = jittered(next) * 2`）会让退避变成随机游走，`max` 也不再是真实上限（#1132）。
+struct Backoff {
+    min: Duration,
+    max: Duration,
+    next: Duration,
+}
+
+impl Backoff {
+    fn new(min: Duration, max: Duration) -> Self {
+        Self {
+            min,
+            max,
+            next: min,
+        }
+    }
+
+    /// 断了一次（连不上，或连上了没撑过 `stable_connection`）：返回这一次实际等多久，再把名义值往前翻一倍。
+    fn failed(&mut self) -> Duration {
+        let wait = jittered(self.next);
+        self.next = (self.next * 2).min(self.max);
+        wait
+    }
+
+    /// 连得稳了：名义值回到起点。
+    fn stable(&mut self) {
+        self.next = self.min;
+    }
 }
 
 /// 被控制面拒绝之后的重试：下一次等多久，和上一次打印过的原因。
@@ -584,5 +615,51 @@ mod tests {
         // 说明一样、状态码不一样也是不同的原因。
         let same_text = status(tonic::Code::PermissionDenied, "吊销了");
         assert!(rejections.rejected(&same_text).1);
+    }
+
+    /// 名义值 500 毫秒翻到 10 秒时每一轮的名义时长。
+    const NOMINAL: [u64; 7] = [500, 1_000, 2_000, 4_000, 8_000, 10_000, 10_000];
+
+    #[test]
+    fn every_reconnect_wait_is_between_half_and_all_of_the_nominal_backoff() {
+        // 抖动只挪这一次等多久：每一轮实际等的是那一刻名义值的一半到全部（不含全部）。先抖再翻倍的话，
+        // 下一轮的下界对不上名义值——退避成了随机游走，#1132 要的是名义值照旧从 500 毫秒翻到 10 秒。
+        for _ in 0..200 {
+            let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(10));
+            for nominal in NOMINAL.map(Duration::from_millis) {
+                let wait = backoff.failed();
+                assert!(
+                    wait >= nominal / 2,
+                    "{wait:?} 不到名义值 {nominal:?} 的一半：翻倍被抖动带着走了"
+                );
+                assert!(wait < nominal, "{wait:?} 到了名义值 {nominal:?}：没有抖动");
+            }
+        }
+    }
+
+    #[test]
+    fn a_reconnect_wait_is_random_not_the_nominal_value() {
+        let mut distinct = std::collections::HashSet::new();
+        for _ in 0..200 {
+            let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(10));
+            distinct.insert(backoff.failed());
+        }
+        // 没有抖动时 200 次都是同一个 500 毫秒（250 到 500 毫秒之间有五亿个纳秒值）。
+        assert!(distinct.len() > 100, "只有 {} 个不同的值", distinct.len());
+    }
+
+    #[test]
+    fn a_stable_connection_puts_the_wait_back_to_the_minimum() {
+        // 去掉 `stable()` 的重置：七轮之后名义值停在 10 秒，这一次等的是 5 到 10 秒，必红。
+        let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(10));
+        for _ in NOMINAL {
+            backoff.failed();
+        }
+        backoff.stable();
+        let wait = backoff.failed();
+        assert!(
+            wait >= Duration::from_millis(250) && wait < Duration::from_millis(500),
+            "{wait:?} 不在 500 毫秒的一半到全部之间：连得稳之后没有回到最短"
+        );
     }
 }
