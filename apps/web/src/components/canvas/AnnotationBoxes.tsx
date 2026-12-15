@@ -7,24 +7,33 @@ import {
 import { type Annotation, annotationColor } from "@sfly/schema";
 import { type NodeChange, ViewportPortal } from "@xyflow/react";
 import { cn } from "cn";
-import { type CSSProperties, type ReactNode, useEffect, useId, useMemo, useRef } from "react";
+import {
+	type CSSProperties,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { NoteGlyph } from "#/components/note-icon";
 import { UntrustedText } from "#/components/untrusted-text";
 import { untrustedPlain } from "#/lib/untrusted-text";
+import { type BandSize, noteCardRect, placeTitleBands, titleBandOffset } from "./annotation-bands";
 import { type BandDrag, useBandDrag } from "./annotation-drag";
 import { AnnotationToolbar } from "./CanvasToolbar";
 import type { AnnotationEdit } from "./context";
 import type { SfNode } from "./flow";
 import { ZOOM_TEXT_12, ZOOM_TEXT_BAND } from "./zoom-text";
 
-/** 标题离框顶的距离：标题写在框外上方，按底边放，缩小视图时文字变大往上长，不压住框。 */
-const TITLE_GAP = 6;
-
 /**
  * 注释框（GLOSSARY「注释框」）：比画布亮的底板加一圈淡描边，画在子流程区域和节点下面，后添加的画在上层；
  * 框里三层明暗：备注卡片最亮、底板居中、节点卡片最暗（ADR 0025）。颜色按注释框的 `color`（不写是灰色），
  * 各部分的颜色由 `data-annotation-color` 算出（tokens.css）。标题是框外左上方的同色胶囊（和框里写着标题的
- * 紫色子流程区域分开）；有备注时框里最上方是一张备注卡片，直接显示备注的前两行（缩小视图时一行），全文在检查器里看。
+ * 紫色子流程区域分开）；两个框挨得近、缩小视图时标题带会叠在一起，所以按几何往上抬到不压住别人的一行
+ * （annotation-bands）；有备注时框里最上方是一张备注卡片，直接显示备注的前两行（缩小视图时一行），全文在检查器里看。
  * 范围由成员算出（@sfly/orchestration 的 annotationBoxes，由画布算好传进来），一个有效成员都没有的不画。
  * 给了 `onSelect` 时（可编辑的画布）点标题或备注卡片选中注释框，给了 `onMove` 时拖动它们整组移动成员（子流程成员的全部节点）。
  * 鼠标在标题或备注卡片上时通过 `onHover` 报告，只读的画布也一样：框身不挡鼠标。
@@ -62,10 +71,72 @@ export function AnnotationBoxes({
 		() => new Map(layout.nodes.flatMap((n) => (n.position ? [[n.id, n.position] as const] : []))),
 		[layout],
 	);
+	// 标题带的尺寸要量出来才知道（字号按缩放变大，宽度跟着变）。ResizeObserver 报每个带的尺寸变化（缩放、改标题），
+	// 每次渲染再量一遍（新加进来的框），量到之后按几何给每个标题带挑一行，见 annotation-bands。
+	const bandElements = useRef(new Map<string, HTMLElement>());
+	const observer = useRef<ResizeObserver | null>(null);
+	const [bandSizes, setBandSizes] = useState<ReadonlyMap<string, BandSize>>(() => new Map());
+	const measure = useCallback(() => {
+		setBandSizes((previous) => {
+			const next = new Map<string, BandSize>();
+			for (const [id, element] of bandElements.current) {
+				next.set(id, { width: element.offsetWidth, height: element.offsetHeight });
+			}
+			const same =
+				next.size === previous.size &&
+				[...next].every(([id, size]) => {
+					const before = previous.get(id);
+					return before?.width === size.width && before.height === size.height;
+				});
+			return same ? previous : next;
+		});
+	}, []);
+	// 每次都跑：新画出来的标题带要先观察、先量一遍（量到尺寸之前先按第 0 行画，量完这一次渲染就会挪好，不会闪）。
+	useLayoutEffect(() => {
+		observer.current ??= new ResizeObserver(measure);
+		for (const element of bandElements.current.values()) observer.current.observe(element);
+		measure();
+	});
+	useEffect(() => () => observer.current?.disconnect(), []);
+	const lifts = useMemo(
+		() =>
+			placeTitleBands(
+				boxes.map(({ annotation, box }) => {
+					const frame = { left: box.x, top: box.y, width: box.w, height: box.h };
+					return {
+						id: annotation.id,
+						frame,
+						size: bandSizes.get(annotation.id) ?? null,
+						note: annotation.note?.trim() ? noteCardRect(frame) : null,
+					};
+				}),
+			),
+		[boxes, bandSizes],
+	);
+	// 每个注释框一个固定的 ref 回调：每次渲染都换新的会让 React 每帧把每个带摘下来再挂回去。
+	const bandRefs = useRef(new Map<string, (element: HTMLElement | null) => void>());
+	const registerBand = (id: string) => {
+		const known = bandRefs.current.get(id);
+		if (known) return known;
+		const ref = (element: HTMLElement | null) => {
+			const before = bandElements.current.get(id);
+			if (before === element) return;
+			if (before) {
+				observer.current?.unobserve(before);
+				bandElements.current.delete(id);
+			}
+			if (element) bandElements.current.set(id, element);
+			// 框被删掉了：这个固定的回调也一起清掉，下次再出现同一个 id 时重新建（不然这张表只增不减）。
+			else bandRefs.current.delete(id);
+		};
+		bandRefs.current.set(id, ref);
+		return ref;
+	};
 	return (
 		<ViewportPortal>
 			{boxes.map(({ annotation, box, members }) => {
 				const { id } = annotation;
+				const lift = lifts.get(id);
 				return (
 					<section
 						key={id}
@@ -83,13 +154,15 @@ export function AnnotationBoxes({
 						<Heading
 							annotation={annotation}
 							width={box.w}
-							bottom={box.h + TITLE_GAP}
+							bottom={titleBandOffset(box.h, lift ?? 0)}
+							hidden={lift === null}
+							bandRef={registerBand(id)}
 							selected={selected === id}
 							onSelect={onSelect && (() => onSelect(id))}
 							onHover={onHover}
 							drag={onMove && { members, positions, onMove }}
 							toolbar={
-								edit && toolbar && selected === id ? (
+								edit && toolbar && selected === id && lift !== null ? (
 									<AnnotationToolbar annotation={annotation} edit={edit} />
 								) : null
 							}
@@ -106,6 +179,8 @@ function Heading({
 	annotation,
 	width,
 	bottom,
+	hidden,
+	bandRef,
 	selected,
 	onSelect,
 	onHover,
@@ -115,6 +190,10 @@ function Heading({
 	annotation: Annotation;
 	width: number;
 	bottom: number;
+	/** 这一格只能放下别的带和备注时这行就不能用（annotation-bands 没挑到行）：画出来量尺寸，但不显示、点不到。 */
+	hidden: boolean;
+	/** 标题带这个元素交给画布量尺寸（量到才知道它有多宽）。 */
+	bandRef: (element: HTMLElement | null) => void;
 	selected: boolean;
 	onSelect: (() => void) | undefined;
 	onHover: ((id: string | null) => void) | undefined;
@@ -146,12 +225,14 @@ function Heading({
 			onHover(null);
 		},
 	};
+	// 藏起来的标题带不显示、点不到，只留在原地好让画布量到尺寸（visibility 不影响布局）。
+	const selectable = onSelect !== undefined && !hidden;
 	// 能拖动时加 nopan：按在标题或备注卡片上拖动移动成员，不平移画布（抓手工具下不能拖动，照常平移）。
 	const handle = cn(
-		"pointer-events-auto",
-		onSelect && (drag ? "nopan cursor-grab active:cursor-grabbing" : "cursor-pointer"),
+		hidden ? "invisible" : "pointer-events-auto",
+		selectable && (drag ? "nopan cursor-grab active:cursor-grabbing" : "cursor-pointer"),
 	);
-	const interactive = onSelect ? { onClick: onSelect, ...dragHandlers } : {};
+	const interactive = selectable ? { onClick: onSelect, ...dragHandlers } : {};
 	const titleStyle: CSSProperties = { maxWidth: Math.max(width, 240) };
 	// 胶囊的留白用 em：缩小视图时字变大，胶囊跟着按比例变大。
 	const titleClass = cn(
@@ -164,11 +245,12 @@ function Heading({
 		<>
 			{/* 标题和工具条排在一行，按底边放在框上方：缩小视图时标题变大往上长，工具条接在标题后面。 */}
 			<div className="pointer-events-none absolute left-0 flex items-end gap-2" style={{ bottom }}>
-				{onSelect ? (
+				{selectable ? (
 					// 不进 Tab 顺序：画布只有画布区域一个停靠点（和子流程区域的标题一样）。
 					<button
 						type="button"
 						tabIndex={-1}
+						ref={bandRef}
 						data-annotation-band=""
 						data-selected={selected || undefined}
 						aria-label={`选中注释框 ${untrustedPlain(annotation.title)}`}
@@ -183,7 +265,10 @@ function Heading({
 					</button>
 				) : (
 					<div
+						ref={bandRef}
 						data-annotation-band=""
+						data-annotation-band-hidden={hidden || undefined}
+						aria-hidden={hidden || undefined}
 						aria-describedby={note ? noteId : undefined}
 						className={titleClass}
 						style={titleStyle}
