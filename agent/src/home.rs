@@ -179,7 +179,11 @@ mod tests {
                 .iter()
                 .map(|(k, v)| (k.as_str(), v.as_str()))
                 .collect();
-            assert_eq!(folded, effective, "{}: 覆盖后应与 SDK 的有效配置相同", case.name);
+            assert_eq!(
+                folded, effective,
+                "{}: 覆盖后应与 SDK 的有效配置相同",
+                case.name
+            );
         }
     }
 }

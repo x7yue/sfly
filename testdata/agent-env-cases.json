@@ -572,42 +572,42 @@
 		},
 		{
 			"name": "u2028_in_value",
-			"text": "SFLY_A=1\u2028SFLY_B=2",
+			"text": "SFLY_A=1 SFLY_B=2",
 			"rust": {
 				"entries": [
 					[
 						"SFLY_A",
-						"1\u2028SFLY_B=2"
+						"1 SFLY_B=2"
 					]
 				],
 				"invalid_lines": []
 			},
 			"python": {
 				"effective": {
-					"SFLY_A": "1\u2028SFLY_B=2"
+					"SFLY_A": "1 SFLY_B=2"
 				}
 			}
 		},
 		{
 			"name": "more_line_separators_in_value",
-			"text": "SFLY_A=1\u2029SFLY_B=2\nSFLY_C=3\u0085SFLY_D=4",
+			"text": "SFLY_A=1 SFLY_B=2\nSFLY_C=3SFLY_D=4",
 			"rust": {
 				"entries": [
 					[
 						"SFLY_A",
-						"1\u2029SFLY_B=2"
+						"1 SFLY_B=2"
 					],
 					[
 						"SFLY_C",
-						"3\u0085SFLY_D=4"
+						"3SFLY_D=4"
 					]
 				],
 				"invalid_lines": []
 			},
 			"python": {
 				"effective": {
-					"SFLY_A": "1\u2029SFLY_B=2",
-					"SFLY_C": "3\u0085SFLY_D=4"
+					"SFLY_A": "1 SFLY_B=2",
+					"SFLY_C": "3SFLY_D=4"
 				}
 			}
 		},
@@ -636,7 +636,7 @@
 		},
 		{
 			"name": "separators_at_line_end",
-			"text": "SFLY_A=1\u2028\nSFLY_B=2\u0085\nSFLY_C=3\u000b\nSFLY_D=4\f\nSFLY_E=\u2029\nSFLY_F=\u0085\u3000",
+			"text": "SFLY_A=1 \nSFLY_B=2\nSFLY_C=3\u000b\nSFLY_D=4\f\nSFLY_E= \nSFLY_F=　",
 			"rust": {
 				"entries": [
 					[

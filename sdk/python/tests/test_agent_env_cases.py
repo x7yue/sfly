@@ -10,24 +10,26 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from sfly.cli.home import parse_env_file
 
 TESTDATA = Path(__file__).resolve().parents[3] / "testdata"
-CASES = json.loads((TESTDATA / "agent-env-cases.json").read_text(encoding="utf-8"))
+CASES: Any = json.loads((TESTDATA / "agent-env-cases.json").read_text(encoding="utf-8"))
 
 
-def all_cases() -> list[dict]:
+def all_cases() -> list[dict[str, Any]]:
     """正常用例和已知差异，断言方式相同。"""
-    cases = CASES["cases"] + CASES["known_differences"]
-    assert CASES["cases"], "用例表里没有用例"
-    return cases
+    cases: list[dict[str, Any]] = CASES["cases"]
+    known: list[dict[str, Any]] = CASES["known_differences"]
+    assert cases, "用例表里没有用例"
+    return cases + known
 
 
 @pytest.mark.parametrize("case", all_cases(), ids=lambda case: case["name"])
-def test_reads_the_shared_agent_env_cases(case: dict) -> None:
+def test_reads_the_shared_agent_env_cases(case: dict[str, Any]) -> None:
     effective = parse_env_file(case["text"])
     assert effective == case["python"]["effective"], "有效配置"
 
