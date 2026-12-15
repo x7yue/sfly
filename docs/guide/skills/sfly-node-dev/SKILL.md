@@ -13,8 +13,8 @@ description: 开发 sfly 节点包：新增或修改 `@node` 节点、本地调�
    完成：每个改动的节点都有对应的单元测试（`sfly.testing.run_node`），成功路径和失败路径各至少一个；都有 `title` 和文档字符串，每个输入和输出都有 `Doc`，每个指标都有 `description`（见「说明」）。
 2. **检查**：`uv run ruff format`、`uv run ruff check`、`uv run pytest`。
    完成：三条命令全部通过。
-3. **本地调试**：对每个改动的节点运行 `uv run sfly debug <节点> --params '<JSON>'`，参数尽量接近真实值。
-   完成：输出、日志、指标、产物都符合预期；失败路径（错误参数、节点抛出异常、Ctrl-C 取消）各至少跑过一次；节点抛出异常时，`节点失败：` 下面一行「出错位置：模块.函数 第 N 行」指到出错的那一行节点代码，先看它。
+3. **本地调试**：对每个改动的节点运行 `uv run sfly debug <节点> --params '<JSON>' --json`，参数尽量接近真实值。
+   完成：看 stdout 里那个 JSON 文档：`status` 是 `success`；`outputs`（大的看 `outputs_file` 指向的文件）、`metrics` 的次数和最后值、`actions` 的失败数、`artifacts`、`logs` 都符合预期。失败路径（错误参数、节点抛出异常、Ctrl-C 取消）各至少跑过一次：出错时 `status` 是 `failed`、`error.kind`、`error.type`、`error.message` 和 `error.location` 指到出错的那一行节点代码，先看 `location`；取消时 `status` 是 `cancelled`。节点自己的日志在 stderr，stdout 只有这一个 JSON 文档。
 4. **联调**：需要连真实被测系统，或要验证和上下游节点的配合时做这一步。按 `sfly-platform` skill 的「联调」流程自己用命令行做完：装开发版本、复制场景并改成开发版本和本机 Agent、运行，再按退出码和摘要改到成功。
    完成：运行成功，输出、日志、指标符合预期。
 5. **发布**：递增 `[project].version`，把版本号和改动摘要交给用户确认；用户确认后运行 `uv run sfly publish`（先构建再上传）。

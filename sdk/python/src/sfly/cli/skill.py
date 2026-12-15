@@ -52,11 +52,33 @@ class Changes:
 
 
 @dataclass(frozen=True)
-class UpdateResult:
-    """`sfly skill update` 的结果：换成新内容的 skill 目录，和改动过而没有更新的 skill 的说明。"""
+class Installed:
+    """换成当前版本的一份 skill：名称、目录、写入的文件（相对路径）。"""
 
-    updated: list[Path] = field(default_factory=list)
-    refused: list[str] = field(default_factory=list)
+    name: str
+    path: Path
+    files: list[str]
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """改动过而没有更新的一份 skill；`message` 是给终端看的说明。"""
+
+    name: str
+    path: Path
+    changes: Changes
+
+    @property
+    def message(self) -> str:
+        return _refusal(self.path, self.changes)
+
+
+@dataclass(frozen=True)
+class UpdateResult:
+    """`sfly skill update` 的结果：换成新内容的 skill 目录，和改动过而没有更新的 skill。"""
+
+    updated: list[Installed] = field(default_factory=list)
+    refused: list[Refusal] = field(default_factory=list)
 
 
 def skill_dir(project: Path, name: str) -> Path:
@@ -154,7 +176,8 @@ def update(project: Path, *, force: bool) -> UpdateResult:
         target = skill_dir(project, name)
         found = changes(target) if target.is_dir() else Changes()
         if found and not force:
-            result.refused.append(_refusal(target, found))
+            result.refused.append(Refusal(name, target, found))
         else:
-            result.updated.append(install_skill(project, name))
+            path = install_skill(project, name)
+            result.updated.append(Installed(name, path, sorted(_bundled(name))))
     return result

@@ -244,12 +244,14 @@ def debug(
     *,
     downloads: Mapping[str, Path] | None = None,
     agents: Mapping[str, Path] | None = None,
+    json_mode: bool = False,
 ) -> int:
     """执行节点并打印结果，返回退出码。
 
     `params_text`（`--params`）：输入的 JSON 文本，或 `@文件`（`@-` 是标准输入）。
     `downloads`（`--download`）：产物引用 → 本地文件，节点下载这些引用时得到文件的内容。
     `agents`（`--agent`）：Agent 名称 → 本地目录。
+    `json_mode`（`--json`）：标准输出只有一个结果文档（成不成、取消都是），日志照常走标准错误。
     """
     from sfly.cli.build import load_project, scan_nodes
     from sfly.local import input_problems
@@ -305,14 +307,42 @@ def debug(
         # 否则恢复成默认处理后会在打印中途抛出 KeyboardInterrupt（#122）。
         # 标准输出接管道时是块缓冲，在这里刷完，免得剩下的部分留到退出时才写、又没有保护。
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        code = _report(result)
+        code = _report(result, json_mode=json_mode)
         sys.stdout.flush()
     finally:
         signal.signal(signal.SIGINT, previous)
     return code
 
 
-def _report(result: Execution) -> int:
+def _report(result: Execution, *, json_mode: bool = False) -> int:
+    if json_mode:
+        from sfly.cli import dev_json
+
+        dev_json.emit(dev_json.debug_event(result))
+    else:
+        _print_report(result)
+    error = result.error
+    if result.status == "cancelled":
+        if not json_mode:
+            print(f"已取消：{error.message if error else ''}", file=sys.stderr)
+        return EXIT_CANCELLED
+    if error is not None:
+        if error.kind == "config_error":
+            # 执行器在调用节点之前就拒绝了输入（没有声明的名字）：和其他参数不合法一样，退出码 2。
+            if not json_mode:
+                print(f"参数不合法：{error.message}", file=sys.stderr)
+            return EXIT_INVALID
+        if not json_mode:
+            # 堆栈不再打一遍：执行器已经把它写进标准错误，上面的日志里有完整的一段（#404）。
+            detail = "\n堆栈见上面的日志（标准错误）" if error.traceback else ""
+            # 出错位置在失败原因后面：不用翻堆栈就知道改哪一行。
+            place = f"\n出错位置：{error.location}" if error.location else ""
+            print(f"节点失败：{error.message}{place}{detail}", file=sys.stderr)
+        return EXIT_FAILED
+    return 0
+
+
+def _print_report(result: Execution) -> None:
     if result.status == "success":
         print("输出：")
         print(json.dumps(result.outputs, ensure_ascii=False, indent=2))
@@ -325,19 +355,3 @@ def _report(result: Execution) -> int:
         print(f"产物（{len(artifacts)} 个，在 {result.artifacts_dir}）：")
         for name in artifacts:
             print(f"  {name}")
-    error = result.error
-    if result.status == "cancelled":
-        print(f"已取消：{error.message if error else ''}", file=sys.stderr)
-        return EXIT_CANCELLED
-    if error is not None:
-        if error.kind == "config_error":
-            # 执行器在调用节点之前就拒绝了输入（没有声明的名字）：和其他参数不合法一样，退出码 2。
-            print(f"参数不合法：{error.message}", file=sys.stderr)
-            return EXIT_INVALID
-        # 堆栈不再打一遍：执行器已经把它写进标准错误，上面的日志里有完整的一段（#404）。
-        detail = "\n堆栈见上面的日志（标准错误）" if error.traceback else ""
-        # 出错位置在失败原因后面：不用翻堆栈就知道改哪一行。
-        place = f"\n出错位置：{error.location}" if error.location else ""
-        print(f"节点失败：{error.message}{place}{detail}", file=sys.stderr)
-        return EXIT_FAILED
-    return 0

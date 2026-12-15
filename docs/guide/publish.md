@@ -14,6 +14,7 @@ uv run sfly publish
 - `sfly build` 导入节点包目录里的模块，收集 `@node`，生成 `dist/<包名>-<版本>.sflypkg`。节点声明有问题（不支持的类型注解、未声明的主指标、依赖里有 `sfly`……）时在这里报错。
 - `sfly publish` 先构建再上传，成功时打印 `已发布 <包名>@<版本>`。控制面地址取自 `~/.sfly/agent.env`，`install.sh --dev` 安装的开发机不用传 `--server`。
 - 发布后节点包出现在 [节点包管理](/packages) 页面，可以放进场景。Agent 第一次执行它的节点时从控制面安装，依赖从 PyPI 镜像安装。
+- 两个命令都认 `--json`：标准输出只有一行 JSON，提示和进度仍写到标准错误。`build` 给生成的归档 `{"archive": …}`；`publish` 给发布到哪个项目、控制面记下的包名、版本、`sha256`、大小和发布时间（节点元信息不内联，要看用 `sfly package show`）。出错时标准输出是错误文档 `{"error": {"code": …, "message": …, "next": …}}`，`code` 是 `build_failed` 或 `publish_failed`，退出码不变。
 
 ## 版本号
 
