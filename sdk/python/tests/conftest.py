@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import builtins
+import errno
 import signal
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
+from fake_control_plane import FakeServer
 from indexes import SDK, STD, FakeControlPlane, StaticServer, uv_env, wheelhouse
+
+import sfly.cli.client as client_module
 
 
 @pytest.fixture(autouse=True)
@@ -96,6 +103,43 @@ def code_dir(tmp_path: Path) -> Path:
     path = tmp_path / "code"
     path.mkdir()
     return path
+
+
+@pytest.fixture
+def server() -> Iterator[FakeServer]:
+    fake = FakeServer()
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> Path:
+    """SFLY_HOME 指到临时目录，控制面地址指到假控制面；清掉会干扰的环境变量。"""
+    root = tmp_path / "sfly-home"
+    monkeypatch.setenv("SFLY_HOME", str(root))
+    monkeypatch.setenv("SFLY_SERVER", server.url)
+    for name in ("SFLY_API_TOKEN", "SFLY_CONTROL_PLANE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    return root
+
+
+@pytest.fixture
+def unreachable(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """端口 1 上的地址（测试里当作「那里什么都没有」）立刻连不上，记下发往哪里。提示只看地址，
+    不用真去连：内网地址要等满连接超时（一个 30 秒），域名要查 DNS。其它地址（假控制面）照常连。"""
+    opened: list[str] = []
+    real_open = client_module._OPENER.open
+
+    def open_(request: urllib.request.Request, timeout: float) -> Any:
+        if urlsplit(request.full_url).port != 1:
+            return real_open(request, timeout=timeout)
+        opened.append(request.full_url)
+        raise urllib.error.URLError(
+            ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+        )
+
+    monkeypatch.setattr(client_module._OPENER, "open", open_)
+    return opened
 
 
 @pytest.fixture
