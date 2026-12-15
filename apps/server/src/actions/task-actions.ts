@@ -70,6 +70,9 @@ export interface ActionPageRequest {
 	limit: number;
 	name?: string;
 	failed?: boolean;
+	/** 只看与 [from, until) 有交集的明细（ISO 时间，见 ActionPageQuery）。 */
+	from?: string;
+	until?: string;
 }
 
 /** 补发、记为未结束时每次从库里读的行数。 */
@@ -406,7 +409,14 @@ export class TaskActions {
 		if (!task) return undefined;
 		const empty = { task_id: taskId, actions: [], before: null, count_only: [], rev: task.rev };
 		if (task.purgedAt !== null || task.purgeStartedAt !== null) return { ...empty, expired: true };
-		const { before, limit, name, failed } = request;
+		const { before, limit, name, failed, from, until } = request;
+		// 时间窗口（可选）：起点早于 until，结束不早于 from。没结束的动作按任务的结束时间算，任务还在执行时算到无穷。
+		const fromAt = from === undefined ? undefined : Date.parse(from);
+		const untilAt = until === undefined ? undefined : Date.parse(until);
+		const actionEnd =
+			task.endedAt === null
+				? sql`'infinity'::timestamptz`
+				: sql`${task.endedAt.toISOString()}::timestamptz`;
 		const [rows, dropped] = await Promise.all([
 			db
 				.select()
@@ -416,6 +426,12 @@ export class TaskActions {
 						eq(taskActions.taskId, taskId),
 						name === undefined ? undefined : eq(taskActions.name, name),
 						failed ? eq(taskActions.result, "failed") : undefined,
+						untilAt === undefined
+							? undefined
+							: sql`${taskActions.startedAt} < ${new Date(untilAt).toISOString()}::timestamptz`,
+						fromAt === undefined
+							? undefined
+							: sql`coalesce(${taskActions.endedAt}, ${actionEnd}) >= ${new Date(fromAt).toISOString()}::timestamptz`,
 						before &&
 							sql`(${taskActions.startedAt}, ${taskActions.id}) < (${new Date(before.startedAtMs).toISOString()}::timestamptz, ${before.id})`,
 					),
@@ -452,9 +468,12 @@ export class TaskActions {
 				{ names: task.names ?? [], cappedAt: task.cappedAt, dropped, to: task.endedAt },
 				{ name, failed },
 				{
-					from: earliest ? earliest.startedAt.getTime() : null,
-					until: before ? before.startedAtMs : null,
+					// 给了窗口时，一页的范围是窗口里还没翻到的部分：最后一页从窗口的起点算起，第一页到窗口的终点为止。
+					from: earliest ? earliest.startedAt.getTime() : (fromAt ?? null),
+					until: before ? before.startedAtMs : (untilAt ?? null),
 				},
+				// 带了时间窗口的请求，只计数的段按与这一页的范围相交取舍（#379）。
+				fromAt !== undefined || untilAt !== undefined,
 			),
 			expired: false,
 		};

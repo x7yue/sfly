@@ -251,22 +251,38 @@ const blankAsMissing = <S extends z.ZodType>(schema: S) =>
 /** 一页最多的明细数。 */
 export const MAX_ACTION_PAGE = 500;
 
-export const ActionPageQuery = z.object({
-	/** 读这个游标之前（更早开始）的明细；不给时读最新的一页。 */
-	before: blankAsMissing(ActionCursor),
-	/** 一页最多多少条明细（默认 100）。 */
-	limit: z.coerce.number().int().min(1).max(MAX_ACTION_PAGE).default(100),
-	/** 只要这个名称的。 */
-	name: blankAsMissing(z.string()),
-	/** true：只要失败的动作（没有标记）。 */
-	failed: blankAsMissing(z.stringbool()),
-});
+export const ActionPageQuery = z
+	.object({
+		/** 读这个游标之前（更早开始）的明细；不给时读最新的一页。 */
+		before: blankAsMissing(ActionCursor),
+		/** 一页最多多少条明细（默认 100）。 */
+		limit: z.coerce.number().int().min(1).max(MAX_ACTION_PAGE).default(100),
+		/** 只要这个名称的。 */
+		name: blankAsMissing(z.string()),
+		/** true：只要失败的动作（没有标记）。 */
+		failed: blankAsMissing(z.stringbool()),
+		/**
+		 * 只看与 [from, until) 这段时间有交集的明细：起点早于 until，并且结束不早于 from（还没结束的动作按任务的
+		 * 结束时间算，任务还在执行时一直算作进行中）。时间线放大到一段时间时按窗口读，画出来的是动作的真实位置。
+		 * 不给时读全部，和以前一样。
+		 */
+		from: blankAsMissing(Timestamp),
+		until: blankAsMissing(Timestamp),
+	})
+	.refine(
+		(q) =>
+			q.from === undefined || q.until === undefined || Date.parse(q.from) <= Date.parse(q.until),
+		{ message: "from 不能晚于 until", path: ["from"] },
+	);
 
 /**
  * 一个任务（一次尝试）的一页明细，按开始时间从新到旧（开始时间相同时 ID 大的在前）。
  *
- * 一页的范围：从这一页最早的那条明细（读到最早一页时是任务的开头）到游标（最新一页时是现在），`count_only`
- * 是起点（`from`）落在这个范围里的只计数的段，所以一直往前翻，每一段正好出现一次。
+ * 一页的范围：从这一页最早的那条明细（读到最早一页时是任务的开头）到游标（最新一页时是现在）。`count_only` 的取舍：
+ * 没给 `from` / `until` 时是起点（`from`）落在这个范围里的段，所以一直往前翻，每一段正好出现一次；给了窗口时是与这个
+ * 范围相交的段（段的终点是任务的结束时间，还在执行时算无穷远），从窗口之前开始的段在每一页都会返回一次，合并时按
+ * (name, from) 去重。窗口时这个范围是窗口里还没翻到的部分：从这一页最早的明细（最后一页是窗口的起点 `from`）到游标
+ * （第一页是窗口的终点 `until`）。
  */
 export const ActionPage = z.object({
 	task_id: z.string(),
@@ -274,7 +290,7 @@ export const ActionPage = z.object({
 	/** 读更早的一页：下一次请求的 before；没有更早的明细时为 null。 */
 	before: ActionCursor.nullable(),
 	/**
-	 * 起点落在这一页范围里的只计数的段，从新到旧。只看失败时，`name_limit` 的段只在合计也满了时才有：合计没满时，
+	 * 这一页的只计数的段，从新到旧（取舍见上）。只看失败时，`name_limit` 的段只在合计也满了时才有：合计没满时，
 	 * 超过每种名称上限之后失败的动作仍有明细。
 	 */
 	count_only: z.array(CountOnlyPeriod),

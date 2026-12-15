@@ -289,6 +289,41 @@ describe("动作明细", () => {
 		expect((await pageRes("not-a-task")).status).toBe(404);
 	});
 
+	it("时间范围：只有与窗口有交集的明细（起点早于 until、结束不早于 from，没结束的算进行中），在窗口里接着往前翻；不传时读全部", async () => {
+		const agent = await connect();
+		const { task } = await start(agent);
+		agent.actions(task, [
+			// 1 在窗口前开始、跨进窗口；2 整个在窗口前；3 在窗口里；4 在窗口终点开始；5 在窗口后；6 一直在做。
+			agent.actionStart(1, "下单", T0 + 500),
+			agent.actionEnd(1, "success", T0 + 2_500),
+			agent.actionStart(2, "撤单", T0 + 1_000),
+			agent.actionEnd(2, "success", T0 + 1_100),
+			agent.actionStart(3, "下单", T0 + 2_000),
+			agent.actionEnd(3, "success", T0 + 2_100),
+			agent.actionStart(4, "撤单", T0 + 3_000),
+			agent.actionEnd(4, "success", T0 + 3_100),
+			agent.actionStart(5, "下单", T0 + 4_000),
+			agent.actionStart(6, "下单", T0 + 200),
+		]);
+		await agent.sync();
+
+		const from = iso(T0 + 1_500);
+		const until = iso(T0 + 3_000);
+		expect(ids(await page(task.taskId, { from, until }))).toEqual([3, 1, 6]);
+		// 不传时和以前一样：读全部，不分窗口。
+		expect(ids(await page(task.taskId))).toEqual([5, 4, 3, 2, 1, 6]);
+		// 窗口里接着往前翻：游标之后的页还是同一个窗口。
+		const pages = await allPages(task.taskId, { from, until, limit: 1 });
+		expect(pages.map(ids)).toEqual([[3], [1], [6]]);
+		expect(pages.map((p) => p.before === null)).toEqual([false, false, true]);
+		// 两个参数可以只给一个；from 晚于 until 时 400。还在做的 6 一直算作进行中，所以只给 from 时也算在窗口里。
+		expect(ids(await page(task.taskId, { from: until }))).toEqual([5, 4, 6]);
+		expect(ids(await page(task.taskId, { until: from }))).toEqual([2, 1, 6]);
+		const bad = await pageRes(task.taskId, { from: until, until: from });
+		expect(bad.status).toBe(400);
+		expect(await bad.json()).toMatchObject({ error: { code: "invalid_request" } });
+	});
+
 	describe("只计数的段", () => {
 		/** 每秒开始一个动作（T0+1s … T0+9s），名称轮流：奇数秒「下单」，偶数秒「撤单」；动作 2、6 失败。 */
 		const nineActions = (agent: FakeAgent, task: AssignedTask) => {
@@ -403,6 +438,65 @@ describe("动作明细", () => {
 			expect((await page(task.taskId)).count_only).toEqual([nameLimit]);
 			expect((await page(task.taskId, { failed: true })).count_only).toEqual([]);
 			expect((await page(task.taskId, { name: "撤单" })).count_only).toEqual([]);
+		});
+
+		it("时间范围：段从窗口之前开始、延续进窗口时也返回（按与窗口相交算），整个在窗口之外的段不返回；不传窗口时不变", async () => {
+			const agent = await connect();
+			const { task } = await start(agent);
+			nineActions(agent, task);
+			agent.actionSummary(task, {
+				total: 19,
+				reported: 9,
+				...{ capped_ts: agent.stamp(T0 + 8_000).ts, capped_mono: agent.stamp(T0 + 8_000).mono },
+				names: [
+					capped(agent, "下单", T0 + 4_500, { total: 12, failed: 0, reported: 5 }),
+					capped(agent, "撤单", T0 + 8_000, { total: 7, failed: 2, reported: 4 }),
+				],
+			});
+			await agent.sync();
+
+			const nameLimit = {
+				name: "下单",
+				reason: "name_limit",
+				from: iso(T0 + 4_500),
+				agent_from: iso(T0 + 4_500),
+				to: null,
+				count: 7,
+			};
+			const totalLimit = {
+				name: "撤单",
+				reason: "total_limit",
+				from: iso(T0 + 8_000),
+				agent_from: iso(T0 + 8_000),
+				to: null,
+				count: 3,
+			};
+
+			// 两段都在窗口之前开始、任务还在执行，一直延续进来：放大到它们中间的窗口也要返回，否则看起来什么都没做。
+			const inside = await page(task.taskId, { from: iso(T0 + 9_000), until: iso(T0 + 10_000) });
+			expect(inside.count_only).toEqual([totalLimit, nameLimit]);
+			// 段从窗口之前开始，窗口在它自己开始之后截止：「下单」延续进来，「撤单」开始得更晚，不返回。
+			expect(
+				(await page(task.taskId, { from: iso(T0 + 1_000), until: iso(T0 + 5_000) })).count_only,
+			).toEqual([nameLimit]);
+			// 整个在窗口之后，或者早于窗口结束：不返回。
+			expect(
+				(await page(task.taskId, { from: iso(T0 + 3_000), until: iso(T0 + 4_000) })).count_only,
+			).toEqual([]);
+			// 不传窗口时和以前一样：全部。
+			expect((await page(task.taskId)).count_only).toEqual([totalLimit, nameLimit]);
+
+			// 任务结束以后段的终点是结束时间：窗口在终点之前仍算相交，在终点之后不算。
+			clock().set(iso(T0 + 20_000));
+			await agent.succeed(task);
+			const ended = { ...nameLimit, to: iso(T0 + 20_000) };
+			const endedTotal = { ...totalLimit, to: iso(T0 + 20_000) };
+			expect(
+				(await page(task.taskId, { from: iso(T0 + 10_000), until: iso(T0 + 15_000) })).count_only,
+			).toEqual([endedTotal, ended]);
+			expect(
+				(await page(task.taskId, { from: iso(T0 + 25_000), until: iso(T0 + 30_000) })).count_only,
+			).toEqual([]);
 		});
 	});
 

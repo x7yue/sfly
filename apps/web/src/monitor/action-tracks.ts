@@ -5,6 +5,7 @@ import {
 	type ActionSummaryView,
 	type CountOnlyPeriod,
 	type EndedActionView,
+	MAX_ACTION_PAGE,
 	type RunningActionView,
 	sdkCountOnlyPeriods,
 } from "@sfly/schema";
@@ -24,8 +25,8 @@ import type { TimeRange } from "./timeline-model";
  *   和别的动作挤在同一桶里就是分不开，这些桶连成密度带，按每桶的个数分三档。
  * - 密度带上失败的动作画红色竖线、少见名称的子动作画白色竖线，每桶每种至多一个；标记画小旗，少见名称的每桶一面，
  *   常见名称的挤在一起时隔开 {@link FLAG_PX} 才再画一面。
- * - 只计数的段画成斜纹；最新一页不是全部明细时，没读到的那些只知道个数，平均分到尝试开始到最早读到的那条之间，
- *   并进密度带。
+ * - 只计数的段画成斜纹；最新一页不是全部明细时，没读到的那些只知道个数，平均分到没读过的时段里（尝试开始到最早读到
+ *   的那条之间，去掉放大后按窗口读过的），并进密度带——只有平均数据的桶画成点状、悬停写明实际分布不知道。
  * - 完全在范围外的不画，跨过边缘的裁到范围里。
  */
 
@@ -66,6 +67,12 @@ export interface TrackSource {
 	details: readonly ActionDetailView[];
 	/** 最新一页里最早一条的开始（毫秒）；最新一页就是全部明细时为 null。 */
 	loadedFrom: number | null;
+	/**
+	 * 放大到一段时间时，按这个窗口读到的几段（毫秒）。每段的明细都读到了，段以外没读到的只算个数（#379）。
+	 * 通常是连着的一段：从最早读到的那条（读完了整个窗口时是窗口的起点）到窗口的终点；补读接不上更早的几页时
+	 * 是两段——新的那段，和更早的几页自己那段，中间真正空着的那一截按没读到画。没有按窗口读过时为 null。
+	 */
+	windowRead: readonly { from: number; until: number }[] | null;
 	/** 读到的页里控制面兜底的只计数的段。 */
 	controlPlanePeriods: readonly CountOnlyPeriod[];
 	/** 尝试开始执行的时刻（毫秒）。 */
@@ -148,12 +155,184 @@ export interface TrackOverview {
 	rare: string[];
 	/** 标记的个数。 */
 	marks: number;
+	/**
+	 * 有的时段只读到了个数、没有读到明细（{@link TrackSource.windowRead} 以外没读到的那些），画出来是平均分布：
+	 * 实际分布不知道。读屏名称里要说出来。
+	 */
+	unread: boolean;
 }
 
 interface Spread {
 	start: number;
 	end: number;
 	count: number;
+}
+
+/**
+ * 按窗口读到的一页，这里只用到三项（放窗口读的 {@link TrackSource.windowRead} 时用）。
+ */
+export interface ReadWindowPage {
+	/** 读更早的一页的游标；为 null 表示这一页已经读到了窗口里最早的一条。 */
+	before: string | null;
+	/** 这一页的明细，从新到旧。 */
+	actions: ReadonlyArray<{ id: number; started_at: string }>;
+}
+
+/**
+ * 放大到一段时间时，每次尝试按窗口最多读几页（{@link MAX_ACTION_PAGE} 条一页）。4 页 = 2000 条：放大后看的多是几十秒到
+ * 几分钟的窗口，几千条以内能读完；再多就只知道个数，画成点状带并写明实际分布不知道（#379）。
+ */
+export const WINDOW_PAGES = 4;
+
+/** 同一条明细出现在两页里（翻页和第一页有重叠）时，ID 差 1 以内算接得上。 */
+const LINKED_IDS = 1;
+
+/**
+ * 第一页前进以后，掉出第一页、又不在更早几页里的明细有几条：第一页最旧的一条和更早几页最新的一条之间差多少条。
+ * 第一页已经读到窗口里最早的一条（`before` 为 null）、或者还没有更早的几页时为 0（接得上）。
+ *
+ * 按页读是按键集游标接着的，同一次读里页与页一定接得上；接不上的只有一种情况：第一页又读了一次、往前走了，
+ * 走的那些既不在新的第一页里，也不在之前读的更早几页里。动作的 ID 随写入递增，页按开始时间从新到旧排，所以差几条就是缺几个。
+ */
+export function windowHoleOf(
+	head: readonly ReadWindowPage[],
+	older: readonly ReadWindowPage[],
+): number {
+	const page = head.at(-1);
+	const oldest = page?.actions.at(-1);
+	const newest = older[0]?.actions[0];
+	if (page?.before === null || oldest === undefined || newest === undefined) return 0;
+	return Math.max(0, oldest.id - newest.id - LINKED_IDS);
+}
+
+/**
+ * 第一页前进以后要补读的页数：从新的第一页游标往前读这几页就接上更早的几页（{@link windowHoleOf} 条里有几页）。
+ * 接得上时为 0；缺得比 {@link WINDOW_PAGES} 还多时只补到上限，剩下的按没读到画。
+ */
+export function windowGapPages(
+	head: readonly ReadWindowPage[],
+	older: readonly ReadWindowPage[],
+): number {
+	const hole = windowHoleOf(head, older);
+	return hole === 0 ? 0 : Math.min(WINDOW_PAGES - 1, Math.ceil(hole / MAX_ACTION_PAGE));
+}
+
+/**
+ * 按窗口读到的几页合起来时真正连续读过的那一段（从新到旧）：第一页、第一页前进后补读的几页、更早的几页。
+ * 补读的页是从新的第一页游标接着读的，一定接在第一页后面；它和更早的几页之间也接得上时才连起来。接不上时更早的几页
+ * 仍然要画（明细是真的），但不能说那一段读过——中间缺的那些按没读到画（#379）。
+ */
+export function windowChainOf(
+	head: readonly ReadWindowPage[],
+	gap: readonly ReadWindowPage[],
+	older: readonly ReadWindowPage[],
+): readonly ReadWindowPage[] {
+	const chain = [...head, ...gap];
+	const tail = chain.at(-1);
+	if (tail === undefined || tail.before === null) return chain;
+	const oldest = tail.actions.at(-1);
+	const newest = older[0]?.actions[0];
+	if (oldest === undefined || newest === undefined) return chain;
+	return oldest.id - newest.id <= LINKED_IDS ? [...chain, ...older] : chain;
+}
+
+/**
+ * 按窗口读到的几段：走过的那几页从最早读到的那条（读到窗口起点时是窗口的起点）到窗口的终点算一段；更早的几页
+ * 没和补读接上时，它们自己（读到它们最新那条为止）也算一段。重叠或相接的段合并。一页都没读到（或运行已过保留期）
+ * 时为 null，这时没读到的只知道个数。
+ *
+ * 最后一页的 `before` 是 null 才说明这一段读到了窗口起点；否则只知道「读到这一页最早的那条为止」。跨进窗口的动作
+ * 起点在窗口之前，所以起点不早于窗口起点。
+ */
+export function windowReadOf(
+	pages: readonly ReadWindowPage[],
+	more: readonly ReadWindowPage[],
+	view: TimeRange,
+): TrackSource["windowRead"] {
+	const segments: { from: number; until: number }[] = [];
+	const last = pages.at(-1);
+	if (last !== undefined) {
+		const oldest = last.actions.at(-1);
+		if (last.before === null) {
+			segments.push({ from: view.start, until: view.end });
+		} else if (oldest !== undefined) {
+			segments.push({ from: Math.max(view.start, Date.parse(oldest.started_at)), until: view.end });
+		}
+	}
+	// 更早的几页（`more`）是另一次读：它自己那一段从读到的最早一条（读到窗口起点时是窗口起点）到最新一条。
+	const newest = more[0]?.actions[0];
+	const bottomPage = more.at(-1);
+	const bottom = bottomPage?.actions.at(-1);
+	if (newest !== undefined && bottom !== undefined) {
+		segments.push({
+			from:
+				bottomPage?.before === null
+					? view.start
+					: Math.max(view.start, Date.parse(bottom.started_at)),
+			until: Date.parse(newest.started_at),
+		});
+	}
+	return mergeSegments(segments);
+}
+
+/** 合并重叠或相接的段，按起点排；一段都没有时是 null。 */
+function mergeSegments(
+	segments: readonly { from: number; until: number }[],
+): { from: number; until: number }[] | null {
+	const sorted = segments.filter((s) => s.until > s.from).sort((a, b) => a.from - b.from);
+	const merged: { from: number; until: number }[] = [];
+	for (const seg of sorted) {
+		const tail = merged.at(-1);
+		if (tail !== undefined && seg.from <= tail.until) tail.until = Math.max(tail.until, seg.until);
+		else merged.push({ ...seg });
+	}
+	return merged.length === 0 ? null : merged;
+}
+
+/** 一页明细里用的那部分：只计数的段（{@link TrackSource.controlPlanePeriods} 从这里来）。 */
+export interface CountOnlyPage {
+	count_only: readonly CountOnlyPeriod[];
+}
+
+/**
+ * 控制面兜底的只计数的段（`reason: "control_plane"`）：始终读到的那些页（`loaded`：最新一页、失败的、少见名称的）和按窗口
+ * 读的那些页（`window`）合在一起。SDK 上限的段由摘要算（{@link sdkCountOnlyPeriods}），不在这里。
+ *
+ * 按窗口读的页也要收进来：控制面从某一批起就一直丢弃明细时，段从那一刻起延续到任务结束，窗口里读到的每一页都会返回这一段
+ * （与窗口相交，控制面那侧的取舍见 `countOnlyPeriods`），只收 `loaded` 的话放大到这段之后时间线上是空白（#379）。
+ * 同一段出现在好几页里是常态，按 (name, from) 去重交给 {@link prepareTracks} 合并时做。
+ */
+export function controlPlanePeriodsOf(
+	loaded: readonly CountOnlyPage[],
+	window: readonly CountOnlyPage[],
+): CountOnlyPeriod[] {
+	return [...loaded, ...window].flatMap((page) =>
+		page.count_only.filter((c) => c.reason === "control_plane"),
+	);
+}
+
+/**
+ * [start, end) 里没有读到的区间：去掉按窗口读过的各段（`read` 为空时就是整段）。段可以有好几段，重叠的合并后一起减；
+ * 只减到真正空着的那几截，读到的那几段（包括接不上第一页的更早几页）都不算没读到（#379）。
+ */
+function unreadGaps(
+	start: number,
+	end: number,
+	read: TrackSource["windowRead"],
+): { start: number; end: number }[] {
+	if (end <= start) return [];
+	const gaps: { start: number; end: number }[] = [];
+	let cursor = start;
+	const segments = [...(read ?? [])].sort((a, b) => a.from - b.from);
+	for (const seg of segments) {
+		const from = Math.max(seg.from, start);
+		const until = Math.min(seg.until, end);
+		if (until <= cursor) continue;
+		if (from > cursor) gaps.push({ start: cursor, end: from });
+		cursor = until;
+	}
+	if (cursor < end) gaps.push({ start: cursor, end });
+	return gaps;
 }
 
 interface PreparedTrack {
@@ -278,6 +457,7 @@ export function prepareTracks(sources: readonly TrackSource[]): PreparedTracks {
 		failed: 0,
 		rare: [],
 		marks: 0,
+		unread: false,
 	};
 	const rareChildren: TrackItem[] = [];
 	const runningTop: TrackItem[] = [];
@@ -307,7 +487,12 @@ export function prepareTracks(sources: readonly TrackSource[]): PreparedTracks {
 			),
 			...source.controlPlanePeriods,
 		];
+		// 按窗口读时，跨进窗口的段在好几页里都会返回一次，按 (name, from) 去重：同一条带只画一遍、只算一段（#379）。
+		const seenPeriods = new Set<string>();
 		for (const p of periods) {
+			const key = `${p.name}\n${p.from}`;
+			if (seenPeriods.has(key)) continue;
+			seenPeriods.add(key);
 			const start = Date.parse(p.from);
 			countOnly[nameTrack(p.name)].push({ start, end: p.to === null ? null : Date.parse(p.to) });
 			overview.countOnly.push({ name: p.name, from: start });
@@ -319,8 +504,18 @@ export function prepareTracks(sources: readonly TrackSource[]): PreparedTracks {
 				// 没读到的是最新一页之前的；这个名称只计数以后只有失败的有明细，都已经读到了。
 				const capped = n.capped_at === null ? Number.POSITIVE_INFINITY : Date.parse(n.capped_at);
 				const end = Math.min(source.loadedFrom, capped);
-				if (end > source.startedAt) {
-					spread[nameTrack(n.name)].push({ start: source.startedAt, end, count: missing });
+				// 放大后按窗口读过的时段也读到了，不算没读到（#379）。
+				const gaps = unreadGaps(source.startedAt, end, source.windowRead);
+				const total = gaps.reduce((ms, g) => ms + (g.end - g.start), 0);
+				if (total <= 0) continue;
+				overview.unread = true;
+				for (const g of gaps) {
+					spread[nameTrack(n.name)].push({
+						start: g.start,
+						end: g.end,
+						// 没读到的个数按没读到的时长分：每段每毫秒多少和全程平均一样。
+						count: (missing * (g.end - g.start)) / total,
+					});
 				}
 			}
 		}

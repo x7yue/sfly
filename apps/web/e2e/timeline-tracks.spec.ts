@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { AssignedTask } from "../../server/test/support/fake-agent.js";
+import type { ActionEventInit, AssignedTask } from "../../server/test/support/fake-agent.js";
 import { actionTable } from "./actions-support";
 import { expect, test } from "./fixtures";
 import { openMonitor, runningScenario } from "./monitor-scenario";
@@ -30,7 +30,7 @@ test("有嵌套动作的节点下面多两条轨道，随链一起收起；可�
 	await expect(tracks).toHaveAccessibleName(
 		new RegExp(
 			`^verify 的动作轨道：正在做「保持 4 小时」；「下单」从 \\d\\d:\\d\\d:\\d\\d 起只计数；${FAILED} 个失败的动作；` +
-				"少见的动作「重连撮合网关」；1 个标记。逐个查看见下方动作表$",
+				"少见的动作「重连撮合网关」；1 个标记；有的时段只读到了个数，实际分布不知道。逐个查看见下方动作表$",
 		),
 	);
 	await expect(tracks).toHaveRole("img");
@@ -47,6 +47,10 @@ test("有嵌套动作的节点下面多两条轨道，随链一起收起；可�
 	// 全程：每 5ms 一个的「下单」太密，画成密度带；第 3.5 秒起只计数，画成斜纹；失败的是红色竖线，「重连撮合网关」
 	// 是白色竖线，标记是小旗。
 	await expect(child.locator("[data-band]").first()).toBeVisible();
+	// 只有个数、没有明细的那一段：点状加虚线边，和实心的密度带分得开；悬停写明实际分布不知道（#379）。
+	const unread = child.locator("[data-band][data-unread]").first();
+	await expect(unread).toBeVisible();
+	await expect(unread).toHaveAttribute("title", /只读到了个数.*实际分布不知道/);
 	await expect(child.locator("[data-count-only]")).toHaveCount(1);
 	await expect(child.locator('[data-tone="failed"]')).toHaveCount(FAILED);
 	await expect(child.locator('[data-tone="rare"]')).toHaveCount(1);
@@ -89,6 +93,61 @@ test("放大以后分得开的一个个画出来，窗口外的不画", async ({
 	const top = tracksOf(page, "verify").locator('[data-track="top"]');
 	await expect(top.locator("[data-track-item]")).toHaveCount(1);
 	await expect(top).toContainText("保持 4 小时");
+});
+
+test("放大到一段没有明细的早段：不按个数画满带，图上和读屏名称都说实际分布不知道（#379）", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	const running = await runningScenario(controlPlane, connectAgent, clock);
+	const { agent } = running;
+	const verify = running.tasks.verify as AssignedTask;
+	const start = clock.now().getTime() - 3_000;
+	// 最外层「保持 4 小时」一直在做；里面「下单」第 2 秒起每 2ms 一个，600 个。明细 601 条，比最新一页（500 条）多：
+	// 时间线只读得到第 2.2 秒起的那些，更早的那一段只知道个数。
+	const events: ActionEventInit[] = [agent.actionStart(1, "保持 4 小时", start)];
+	for (let k = 0; k < 600; k++) {
+		const at = start + 2_000 + k * 2;
+		events.push(
+			agent.actionStart(100 + k, "下单", at, { parent: 1 }),
+			agent.actionEnd(100 + k, "success", at + 1),
+		);
+	}
+	agent.actions(verify, events);
+	const name = (n: string, total: number) => ({
+		name: n,
+		total,
+		failed: 0,
+		reported: total,
+		capped_ts: null,
+		capped_mono: null,
+	});
+	agent.actionSummary(verify, {
+		total: 601,
+		reported: 601,
+		names: [name("保持 4 小时", 1), name("下单", 600)],
+		running: [
+			{ id: 1, parent: null, depth: 0, name: "保持 4 小时", fields: {}, ...agent.stamp(start) },
+		],
+		recent: [],
+		recent_failed: [],
+	});
+	await agent.sync();
+	await openMonitor(page, clock, running.runId);
+	const tracks = tracksOf(page, "verify");
+	const child = tracks.locator('[data-track="child"]');
+	await expect(child.locator("[data-band]").first()).toBeVisible();
+	// 时间轴 20 秒，verify 第 2 次在第 11 秒（刚才 3 秒前）；「下单」第 2 秒起才有。拖选它开始后的 0.2 到 1.2 秒：
+	// 这一段里一个明细都没有，以前把没读到的个数平均铺开，照样画满一条带。
+	await brush(page, child, 0.56, 0.61);
+	await expect(page.getByTestId("zoom-range")).toBeVisible();
+	await expect(child.locator("[data-band]")).toHaveCount(0);
+	await expect(child.locator("[data-unread]")).toHaveCount(0);
+	// 窗口里读过了（没有动作），窗口以外没读到的那些仍然只有个数：读屏名称和图例照旧说明实际分布不知道。
+	await expect(tracks).toHaveAccessibleName(/有的时段只读到了个数，实际分布不知道/);
+	await expect(timeline(page).getByRole("list", { name: "图例" })).toContainText("实际分布不知道");
 });
 
 test("打开时滚到地址里的节点并用白色短条标出；轨道晚到、版面变高以后仍然对准", async ({
