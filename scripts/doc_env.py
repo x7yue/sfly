@@ -23,11 +23,13 @@ from collections.abc import Callable, Iterable, Iterator
 
 # `SFLY_` 加字母、数字、下划线，以字母或数字结尾；前面不能紧挨这些字符（`MY_SFLY_HOME` 里的不算）。
 NAME = re.compile(r"(?<![A-Za-z0-9_])SFLY_[A-Za-z0-9_]*[A-Za-z0-9](?![A-Za-z0-9_])")
+# 文档模板的占位（`{{SFLY_VERSION}}`）：里面的名字不是某个变量。
+TEMPLATE = re.compile(r"\{\{[^{}]*\}\}")
 
 
 def names_in(text: str) -> Iterable[str]:
     """文字里的环境变量名（按出现的顺序，可以重复）。"""
-    return NAME.findall(text)
+    return NAME.findall(TEMPLATE.sub(" ", text))
 
 
 def guesses(name: str, known: set[str]) -> list[str]:
@@ -40,7 +42,7 @@ def guesses(name: str, known: set[str]) -> list[str]:
 
 def check_line(known: set[str], line: str) -> Iterable[tuple[str, str, list[str]]]:
     """这一行里对不上的名字：（名字，说明，猜的写法）。"""
-    for name in dict.fromkeys(NAME.findall(line)):
+    for name in dict.fromkeys(NAME.findall(TEMPLATE.sub(" ", line))):
         if name in known:
             continue
         hints = [f"是不是 {guess}？" for guess in guesses(name, known)]
