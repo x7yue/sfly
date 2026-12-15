@@ -169,6 +169,7 @@ export function registerArtifactRoutes(
 			const decision = decidePreview({ head: head.subarray(0, read), size: record.size });
 			reply
 				.header("x-content-type-options", "nosniff")
+				.header("content-security-policy", PREVIEW_CSP)
 				.header("cache-control", "no-store")
 				.header(ARTIFACT_SIZE_HEADER, String(record.size));
 			if (!decision.previewable) {
@@ -200,14 +201,33 @@ export function registerArtifactRoutes(
 	});
 }
 
-/** 不可预览时的说明：都提示用下载看原文（HTML 的正文在这一刀里不给）。 */
+/**
+ * 预览响应的沙箱：产物（尤其 HTML）是不可信内容，不能借打开它的人的登录态调平台接口。
+ *
+ * `sandbox allow-scripts` 让页面在**不透明来源**里运行：脚本能跑（节点生成的报告要它），
+ * 但没有 `allow-same-origin` 就拿不到平台的 Cookie、storage 和同源接口。其余几条把外部资源、
+ * 表单提交和 `<base>` 改写也一并关掉；需要的数据要么内联、要么 `data:`。图片和文本的响应也带着它，
+ * 这个端点的任何响应都不会比这更宽。
+ */
+const PREVIEW_CSP = [
+	"sandbox allow-scripts",
+	"default-src 'none'",
+	"script-src 'unsafe-inline'",
+	"style-src 'unsafe-inline'",
+	"img-src data:",
+	"font-src data:",
+	"form-action 'none'",
+	"base-uri 'none'",
+].join("; ");
+
+/** 不可预览时的说明：都提示用下载看原文。 */
 function notPreviewableMessage(
-	reason: "html" | "binary" | "image_too_large",
+	reason: "binary" | "image_too_large" | "html_too_large",
 	size: number,
 ): string {
 	switch (reason) {
-		case "html":
-			return "这个产物是 HTML，不能在内置预览里打开（不可预览），请下载后查看";
+		case "html_too_large":
+			return `HTML 太大（${size} 字节，预览上限 ${PREVIEW_TEXT_LIMIT_BYTES} 字节），不能截断预览，请下载后查看`;
 		case "image_too_large":
 			return `图片太大（${size} 字节，预览上限 ${PREVIEW_IMAGE_LIMIT_BYTES} 字节），不能在内置预览里打开，请下载后查看`;
 		default:

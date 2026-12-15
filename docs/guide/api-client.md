@@ -316,6 +316,7 @@ document.body.append(logLink);
 - 产物属于任务（节点的一次尝试）。任务 id 在运行视图里每次尝试的 `task_id`。
 - `artifacts.download`、`logs.runDownload` 这类下载方法只拼出地址，不发请求。把地址放进链接，用户点一下就能下载。`baseUrl` 是完整地址时，拼出的也是完整地址。
 - 产物列表里的 `url` 字段是给 Agent 用的地址，页面里用 `artifacts.download` 拼出的地址。
+- `artifacts.preview` 也是只拼地址：内容类型由控制面按内容决定（文本、JSON、CSV、图片，或识别为 HTML 的页面），文本超过 256 KiB 的截断，响应头 `x-sfly-artifact-truncated` 为 `true`；识别为 HTML 又超过这个上限的整份返回 415（截一半的页面没有意义），提示下载。预览响应带沙箱 CSP，HTML 只用于放进 `sandbox` 为 `allow-scripts` 的 iframe，**不要 `innerHTML` 进主页面，也不要给 iframe 加 `allow-same-origin`**——那样它会带上当前登录态。
 - `logs.runDownload` 下载整次运行合并后的日志（JSONL），`logs.download` 下载一个任务的原始日志。
 - 运行超过保留期被清理后，产物列表的 `expired` 为 `true`、列表为空，下载地址返回 410，错误码 `expired`。
 

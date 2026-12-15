@@ -6,7 +6,8 @@ import type { ArtifactPreviewContentType } from "@sfly/schema";
  * - 先看文件开头的魔数：PNG、JPEG、GIF、WebP 认成图片，整个文件原样返回（超过
  *   {@link PREVIEW_IMAGE_LIMIT_BYTES} 的不预览）；
  * - 其余的按 UTF-8 解码：不合法的 UTF-8、含 NUL 的是二进制，不预览；
- * - 解码出来是 HTML 的不预览（415，提示下载）：能吐同源 HTML 的端点和它的隔离头必须一起上线（#460 B）；
+ * - 解码出来是 HTML 的按 HTML 预览（`text/html`，由响应头带沙箱 CSP 隔离）；超过文本上限的不截断，
+ *   直接 415 提示下载——截一半的页面没有意义；
  * - JSON 要能整份解析（被截断的不算，按文本显示）；CSV 只是试探：至少三行、每行的字段数相同且不少于 2、
  *   引号成对闭合，不成立就退回纯文本——显示成文本永远是安全的兜底。
  *
@@ -27,6 +28,7 @@ export const PREVIEW_IMAGE_LIMIT_BYTES = 8 * 1024 * 1024;
 
 type TextPreviewContentType = Extract<ArtifactPreviewContentType, `${string}; charset=utf-8`>;
 type ImagePreviewContentType = Extract<ArtifactPreviewContentType, `image/${string}`>;
+type HtmlPreviewContentType = Extract<ArtifactPreviewContentType, "text/html; charset=utf-8">;
 
 export interface TextPreview {
 	contentType: TextPreviewContentType;
@@ -38,7 +40,8 @@ export interface TextPreview {
 export type PreviewDecision =
 	| { previewable: true; contentType: ImagePreviewContentType; body: { kind: "image" } }
 	| { previewable: true; contentType: TextPreviewContentType; body: { kind: "text" } & TextPreview }
-	| { previewable: false; reason: "html" | "binary" | "image_too_large" };
+	| { previewable: true; contentType: HtmlPreviewContentType; body: { kind: "html" } }
+	| { previewable: false; reason: "binary" | "image_too_large" | "html_too_large" };
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -186,6 +189,11 @@ export function decidePreview(input: { head: Buffer; size: number }): PreviewDec
 	}
 	const text = previewText(input.head, input.size);
 	if (text === undefined) return { previewable: false, reason: "binary" };
-	if (looksLikeHtml(text.text)) return { previewable: false, reason: "html" };
+	if (looksLikeHtml(text.text)) {
+		// 页面整份给：截一半的 HTML 没有意义（截断也不该发生在标签或脚本中间）。
+		if (input.size > PREVIEW_TEXT_LIMIT_BYTES)
+			return { previewable: false, reason: "html_too_large" };
+		return { previewable: true, contentType: "text/html; charset=utf-8", body: { kind: "html" } };
+	}
 	return { previewable: true, contentType: text.contentType, body: { kind: "text", ...text } };
 }

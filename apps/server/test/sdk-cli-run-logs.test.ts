@@ -752,7 +752,7 @@ describe("sfly run logs / artifacts → 控制面", () => {
 			expect(missing.stderr).toContain("report.txt");
 		});
 
-		it("--print 不打印 HTML 产物（这一刀里它不可预览）", async () => {
+		it("--print 不打印 HTML 产物（页面能预览，但不打印）", async () => {
 			const { a, runId } = await setup();
 			const task = await a.nextAssign();
 			const html = "<!doctype html><html><body><script>alert(1)</script></body></html>";

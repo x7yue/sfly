@@ -184,12 +184,15 @@ def _print_artifact(
     try:
         response = client.open("GET", _preview_path(str(row["task_id"]), name))
     except ApiError as error:
-        # 不可预览（HTML、二进制、图片太大）：控制面已经写清了原因，这里补上提示下载。
+        # 不可预览（二进制、图片或 HTML 太大）：控制面已经写清了原因，这里补上提示下载。
         if error.status == 415:
             raise _not_printable(name, error.message) from None
         raise
     with response:
         content_type = response.headers.get("content-type", "")
+        if content_type.startswith("text/html"):
+            # HTML 在页面里是沙箱化的文档，打印出来只是一串标签；要看就下载或在新标签页打开。
+            raise _not_printable(name, "这是 HTML 页面，不能打印") from None
         if (
             not content_type.startswith("text/")
             and content_type != "application/json; charset=utf-8"
