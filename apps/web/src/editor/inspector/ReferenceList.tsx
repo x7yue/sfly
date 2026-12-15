@@ -5,13 +5,13 @@ import type { completionGroups, ReferenceChoice } from "./reference-completion";
 
 /**
  * 引用补全列表：按「入口参数」「运行状态」「前序节点」分组（`COMPLETION_GROUPS`），鼠标点选；键盘的上下与确认由输入框处理（active 是当前项）。
- * 绝对定位在最近的 relative 祖先（检查器里的字段，占满一整行）里，左右撑满；纵向位置由 className 给出。
+ * 绝对定位在最近的 relative 祖先（检查器里的字段）里，左右撑满、紧挨字段底边；位置和宽度都只在这里定，
+ * 输入框里的补全和「插入引用」的补全（{@link ReferencePicker}）是同一个组件、同一套规则，没有各自的偏移和宽度。
  * 宽度就是这个祖先的宽度：比输入框宽得多，又不会超过面板内容宽，长表达式不用截断。
- * 它是输入框下方的普通元素，不是模态浮层：打开时画布照常缩放、拖动，不锁定滚动。
+ * 它是字段下方的普通元素，不是模态浮层：打开时画布照常缩放、拖动，不锁定滚动。
  */
 export function ReferenceList({
 	id,
-	className,
 	choices,
 	groups,
 	ordered,
@@ -19,7 +19,6 @@ export function ReferenceList({
 	onChoose,
 }: {
 	id: string;
-	className?: string;
 	/** 过滤之前的全部候选：区分「没有可引用的值」和「没有匹配的」。 */
 	choices: readonly ReferenceChoice[];
 	groups: ReturnType<typeof completionGroups>["groups"];
@@ -32,10 +31,7 @@ export function ReferenceList({
 			id={id}
 			role="listbox"
 			aria-label="可引用的值"
-			className={cn(
-				"absolute right-0 left-0 z-20 max-h-65 overflow-auto rounded-lg border border-border-strong bg-raised p-1 shadow-pop",
-				className,
-			)}
+			className="absolute inset-x-0 top-full z-20 mt-1 max-h-65 overflow-auto rounded-lg border border-border-strong bg-raised p-1 shadow-pop"
 		>
 			{ordered.length === 0 ? (
 				<p className="m-0 px-2 py-1.5 text-xs text-fg-3">

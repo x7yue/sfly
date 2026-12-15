@@ -11,8 +11,8 @@ import { completionGroups, moveActive, type ReferenceChoice } from "./reference-
 
 /**
  * 非字符串参数（数字、布尔、枚举、JSON）旁的「插入引用」按钮：点它弹出引用补全，选中的引用成为整个值（整值引用）。
- * 键盘：焦点在按钮上时 ↑ ↓ 选择，Enter 确认，Esc 关闭。补全列表与 ReferenceEditor 用的是同一个，
- * 定位在最近的 relative 祖先（Field）里、控件的正下方。
+ * 键盘：焦点在按钮上时 ↑ ↓ 选择，Enter 确认，Esc 关闭。补全列表与 ReferenceEditor 用的是同一个
+ * （{@link ReferenceList}），定位在最近的 relative 祖先（Field）里、紧挨字段底边；位置和宽度都由它自己定。
  */
 export function ReferencePicker({
 	name,
@@ -72,7 +72,6 @@ export function ReferencePicker({
 			{open && (
 				<ReferenceList
 					id={listId}
-					className="top-8.5"
 					choices={choices}
 					groups={groups}
 					ordered={ordered}

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
 	createEditorScenario,
 	dock,
@@ -13,6 +14,88 @@ import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage } from "./support";
 
 // 检查器里的引用：输入 $ 或点「插入引用」补全、引用标签、补全弹层的宽度。
+
+/** 补全弹层的几何：弹层、控件、检查器、名字最长的候选、包住字段的滚动容器。 */
+const popupMetrics = (page: Page, control: string) =>
+	page.evaluate((selector) => {
+		const rect = (el: Element) => el.getBoundingClientRect();
+		const must = (el: HTMLElement | null | undefined, what: string) => {
+			if (!el) throw new Error(`找不到${what}`);
+			return el;
+		};
+		const aside = must(document.querySelector<HTMLElement>('aside[aria-label="检查器"]'), "检查器");
+		const list = must(
+			aside.querySelector<HTMLElement>('[role="listbox"][aria-label="可引用的值"]'),
+			"补全列表",
+		);
+		const field = must(list.closest<HTMLElement>('[data-slot="field"]'), "补全列表所在的字段");
+		const controlEl = must(aside.querySelector<HTMLElement>(selector), "控件");
+		// 取名字最长的候选（真实的引用路径 `nodes.dispatch.outputs.chain_instance_id`）。
+		const option = must(
+			[...list.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
+				o.textContent?.includes("chain_instance_id"),
+			),
+			"chain_instance_id 候选",
+		);
+		const first = option.firstElementChild;
+		if (!(first instanceof HTMLElement)) throw new Error("找不到候选的名字");
+		const name = first;
+		// 包住字段的滚动容器：弹层不能让它出现横向滚动。
+		let scroller: HTMLElement | null = field.parentElement;
+		while (scroller && !/auto|scroll|hidden/.test(getComputedStyle(scroller).overflowX)) {
+			scroller = scroller.parentElement;
+		}
+		return {
+			list: {
+				left: rect(list).left,
+				right: rect(list).right,
+				top: rect(list).top,
+				width: rect(list).width,
+			},
+			field: {
+				left: rect(field).left,
+				right: rect(field).right,
+				bottom: rect(field).bottom,
+				width: rect(field).width,
+			},
+			control: { left: rect(controlEl).left, width: rect(controlEl).width },
+			aside: { left: rect(aside).left, right: rect(aside).right, width: rect(aside).width },
+			name: {
+				text: name.textContent,
+				scrollWidth: name.scrollWidth,
+				clientWidth: name.clientWidth,
+			},
+			scroller: {
+				overflowX: scroller ? getComputedStyle(scroller).overflowX : null,
+				scrollWidth: scroller?.scrollWidth ?? -1,
+				clientWidth: scroller?.clientWidth ?? -1,
+			},
+		};
+	}, control);
+
+type PopupMetrics = Awaited<ReturnType<typeof popupMetrics>>;
+
+/**
+ * 两种补全（输入框里的、「插入引用」的）用同一条规则：弹层占满字段一整行、比控件宽，
+ * 最长的真实引用路径完整显示；弹层不出检查器，检查器没有横向滚动。
+ */
+const expectPopupFits = (label: string, m: PopupMetrics) => {
+	// 软断言：一次把两端的测量结果都报出来，不用跑两遍。
+	expect.soft(m.list.width, `${label}：弹层不比控件宽`).toBeGreaterThan(m.control.width);
+	expect.soft(m.list.width, `${label}：弹层没占满字段一行`).toBeCloseTo(m.field.width, 0);
+	// 两种补全都紧挨字段底边（top-full），不压在字段内容上、也不各自用别的偏移。
+	expect.soft(m.list.top, `${label}：弹层压在字段上`).toBeGreaterThanOrEqual(m.field.bottom - 1);
+	expect.soft(m.name.text).toBe("nodes.dispatch.outputs.chain_instance_id");
+	expect
+		.soft(m.name.scrollWidth, `${label}：表达式被截断了`)
+		.toBeLessThanOrEqual(m.name.clientWidth + 1);
+	expect.soft(m.list.left, `${label}：弹层伸出了检查器左边`).toBeGreaterThanOrEqual(m.aside.left);
+	expect.soft(m.list.right, `${label}：弹层伸出了检查器右边`).toBeLessThanOrEqual(m.aside.right);
+	expect.soft(m.scroller.overflowX, `${label}：找不到滚动容器`).toBe("auto");
+	expect
+		.soft(m.scroller.scrollWidth, `${label}：检查器出现了横向滚动`)
+		.toBeLessThanOrEqual(m.scroller.clientWidth);
+};
 
 test("检查器：字符串参数只有一个输入框，输入 $ 或点「插入引用」补全，引用整块高亮、整块删除；补全不拦截画布缩放", async ({
 	page,
@@ -167,56 +250,7 @@ test("检查器：引用补全的弹层占满字段一行、比输入框宽，�
 		await expect(inspector(page).getByRole("listbox", { name: "可引用的值" })).toBeVisible();
 	};
 
-	const measure = () =>
-		page.evaluate(() => {
-			const rect = (el: Element) => el.getBoundingClientRect();
-			const must = (el: HTMLElement | null | undefined, what: string) => {
-				if (!el) throw new Error(`找不到${what}`);
-				return el;
-			};
-			const aside = must(
-				document.querySelector<HTMLElement>('aside[aria-label="检查器"]'),
-				"检查器",
-			);
-			const list = must(
-				aside.querySelector<HTMLElement>('[role="listbox"][aria-label="可引用的值"]'),
-				"补全列表",
-			);
-			const input = must(
-				aside.querySelector<HTMLElement>('[data-slot="reference-editor"]'),
-				"引用编辑器",
-			);
-			// 取名字最长的候选（真实的引用路径 `nodes.dispatch.outputs.chain_instance_id`）。
-			const option = must(
-				[...list.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
-					o.textContent?.includes("chain_instance_id"),
-				),
-				"chain_instance_id 候选",
-			);
-			const first = option.firstElementChild;
-			if (!(first instanceof HTMLElement)) throw new Error("找不到候选的名字");
-			const name = first;
-			// 包住字段的滚动容器：弹层不能让它出现横向滚动。
-			let scroller: HTMLElement | null = list.parentElement;
-			while (scroller && !/auto|scroll|hidden/.test(getComputedStyle(scroller).overflowX)) {
-				scroller = scroller.parentElement;
-			}
-			return {
-				list: { left: rect(list).left, right: rect(list).right, width: rect(list).width },
-				input: { left: rect(input).left, width: rect(input).width },
-				aside: { left: rect(aside).left, right: rect(aside).right, width: rect(aside).width },
-				name: {
-					text: name.textContent,
-					scrollWidth: name.scrollWidth,
-					clientWidth: name.clientWidth,
-				},
-				scroller: {
-					overflowX: scroller ? getComputedStyle(scroller).overflowX : null,
-					scrollWidth: scroller?.scrollWidth ?? -1,
-					clientWidth: scroller?.clientWidth ?? -1,
-				},
-			};
-		});
+	const measure = () => popupMetrics(page, '[data-slot="reference-editor"]');
 
 	// 372 是面板下限（默认宽度）；640 在视口 1440 的上限 662 以内，读到的就是 640。
 	for (const { label, width } of [
@@ -224,22 +258,7 @@ test("检查器：引用补全的弹层占满字段一行、比输入框宽，�
 		{ label: "宽面板 640", width: 640 },
 	]) {
 		await openAt(width);
-		const m = await measure();
-		// 软断言：一次把两端的测量结果都报出来，不用跑两遍。
-		// 弹层占满字段一行，比输入框宽：长表达式因此有地方放。
-		expect.soft(m.list.width, `${label}：弹层不比输入框宽`).toBeGreaterThan(m.input.width);
-		// 最长的真实引用路径完整显示，没有被截断。
-		expect.soft(m.name.text).toBe("nodes.dispatch.outputs.chain_instance_id");
-		expect
-			.soft(m.name.scrollWidth, `${label}：表达式被截断了`)
-			.toBeLessThanOrEqual(m.name.clientWidth + 1);
-		// 弹层留在检查器里，滚动容器没有横向滚动。
-		expect.soft(m.list.left, `${label}：弹层伸出了检查器左边`).toBeGreaterThanOrEqual(m.aside.left);
-		expect.soft(m.list.right, `${label}：弹层伸出了检查器右边`).toBeLessThanOrEqual(m.aside.right);
-		expect.soft(m.scroller.overflowX, `${label}：找不到滚动容器`).toBe("auto");
-		expect
-			.soft(m.scroller.scrollWidth, `${label}：检查器出现了横向滚动`)
-			.toBeLessThanOrEqual(m.scroller.clientWidth);
+		expectPopupFits(label, await measure());
 	}
 });
 
@@ -399,4 +418,65 @@ test("检查器：非字符串参数没有模式切换；「插入引用」选�
 		options: { date: "${{ params.n }}" },
 		payload: "${{ params.n }}",
 	});
+});
+
+/**
+ * 「插入引用」的补全：entry → dispatch（异步任务）→ typed。typed.count 是非字符串参数（整数），
+ * 旁边有「插入引用」按钮；前序节点里 name 最长的真实输出路径是 nodes.dispatch.outputs.chain_instance_id。
+ */
+const pickerDocument = {
+	default_agent: "agent-linux",
+	nodes: [
+		{
+			id: "entry",
+			kind: "entry",
+			position: { x: 0, y: 0 },
+			params: [{ name: "biz_date", type: "string", required: true }],
+		},
+		{
+			id: "dispatch",
+			kind: "async",
+			position: { x: 300, y: 0 },
+			params: { date: "${{ params.biz_date }}" },
+		},
+		{
+			id: "typed",
+			kind: "package",
+			package: "demo-checks",
+			node: "typed",
+			position: { x: 600, y: 0 },
+			inputs: { count: 1 },
+		},
+	],
+	edges: [
+		{ from: "entry", to: "dispatch", kind: "chain" },
+		{ from: "dispatch", to: "typed", kind: "chain" },
+	],
+	packages: { "demo-checks": "1.2.0" },
+};
+
+test("检查器：「插入引用」的补全和输入框里的是同一套位置与宽度，最长的引用路径完整显示，不把检查器撑出横向滚动；面板最窄与宽都验", async ({
+	page,
+	controlPlane,
+}) => {
+	await publishPackage(controlPlane, { nodes: typedNodes });
+	const id = await createScenario(controlPlane, "插入引用", pickerDocument);
+	await openEditor(page, id, "typed");
+
+	const openAt = async (width: number) => {
+		await page.evaluate((w) => localStorage.setItem("sfly.panel.width", String(w)), width);
+		await page.reload();
+		await expect(nodeCard(page, "typed")).toBeVisible();
+		await nodeCard(page, "typed").click();
+		await inspector(page).getByRole("button", { name: "在 count 中插入引用" }).click();
+		await expect(inspector(page).getByRole("listbox", { name: "可引用的值" })).toBeVisible();
+	};
+
+	for (const { label, width } of [
+		{ label: "最窄面板 372", width: 372 },
+		{ label: "宽面板 640", width: 640 },
+	]) {
+		await openAt(width);
+		expectPopupFits(label, await popupMetrics(page, '[aria-label="输入 count"]'));
+	}
 });
