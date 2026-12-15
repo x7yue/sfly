@@ -3,6 +3,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HANDSHAKE_BUSY_MESSAGE } from "../src/db/engine-waits.js";
+import { BUSY_REFUSAL_HEADER } from "../src/gateway/handshake-request.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent, HANDSHAKE_RETRY } from "./support/fake-agent.js";
 import { setup } from "./support/handshake-harness.js";
@@ -69,6 +70,8 @@ describe("假 Agent 的握手重试", () => {
 		expect(error).toBeInstanceOf(ConnectError);
 		expect((error as ConnectError).code).toBe(Code.Unavailable);
 		expect((error as ConnectError).rawMessage).toBe(HANDSHAKE_BUSY_MESSAGE);
+		// 报出来的还是被拒时那个带拒绝原因的错误：控制面把原因写在 trailer 里。
+		expect((error as ConnectError).metadata.get(BUSY_REFUSAL_HEADER)).toBe("auth_slots_full");
 		// 次数和总时长都有上限：名义等待 25+50+100+200+400+500×4 = 2.75 秒，抖动只会更短。
 		expect(handshakes.length).toBe(HANDSHAKE_RETRY.attempts);
 		expect(t.refusals).toHaveLength(HANDSHAKE_RETRY.attempts);

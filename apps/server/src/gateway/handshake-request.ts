@@ -49,6 +49,14 @@ export type HandshakeRefusal =
 	| "request_expired"
 	| "auth_expired";
 
+/**
+ * 「握手被拒」写进错误 trailer（gRPC metadata）的头，值是 {@link HandshakeRefusal}（#1358）。
+ *
+ * 握手被拒和进了控制面之后才忙回的是同一个 code、同一句话；带上这个头，客户端（假 Agent 的重试）才认得出
+ * 是握手阶段的拒绝。只是附加信息：不改变状态码和那句话，不认识这个头的客户端照旧按 code/message 处理。
+ */
+export const BUSY_REFUSAL_HEADER = "sfly-handshake-refusal";
+
 /** 握手结束时这条流上实际发生的事。 */
 export type ResponseOutcome =
 	| "unavailable-written"
@@ -283,7 +291,13 @@ export class HandshakeRequest {
 
 	#refuseBusy(reason: HandshakeRefusal): never {
 		this.finalize("refused", reason);
-		throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
+		// 带上拒绝原因（#1358）：握手被拒和控制面进来之后才忙（`agent-gateway.ts` 里认证、登记时数据库忙）回的是
+		// 同一个 code 和同一句话，客户端分不出来——假 Agent 只该对前者退避重试，后者要立刻报错。
+		throw new ConnectError(
+			HANDSHAKE_BUSY_MESSAGE,
+			Code.Unavailable,
+			new Headers({ [BUSY_REFUSAL_HEADER]: reason }),
+		);
 	}
 
 	#clearTimers(): void {

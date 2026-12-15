@@ -27,6 +27,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import type { ActionSummaryEvent } from "../../src/actions/action-summary.js";
 import { HANDSHAKE_BUSY_MESSAGE } from "../../src/db/engine-waits.js";
 import { limitOf } from "../../src/gateway/field-quota.js";
+import { BUSY_REFUSAL_HEADER } from "../../src/gateway/handshake-request.js";
 import { sortKeysDeep } from "./secret-forms.js";
 
 /**
@@ -261,14 +262,17 @@ const handshakeRetryWait = (failed: number): number => {
 };
 
 /**
- * 只重试控制面明确回的「暂时繁忙」：握手阶段认证名额满、内存预算不够时都是它（`handshake-request.ts` 的 `#refuseBusy`）。
- * 别的错误不重试——凭据不对（`Unauthenticated`）要立刻报出来；连不上控制面的错误说明不是这句，
+ * 只重试「握手阶段被拒」：认证名额满、解码预算不够时，控制面在握手没完成时就回「暂时繁忙」，
+ * 并把拒绝原因写在 {@link BUSY_REFUSAL_HEADER} 这个 trailer 里（`handshake-request.ts` 的 `#refuseBusy`）。
+ * 别的「暂时繁忙」不重试——进了控制面之后才忙（认证、登记时数据库忙）是同一个 code 和同一句话，但没有这个头，
+ * 要立刻报出来；凭据不对（`Unauthenticated`）也一样；连不上控制面的错误说明不是这句，
  * 默认路径的报错时机也不变（等不到控制面的测试照旧马上失败）。
  */
 const busyRefusal = (error: unknown): boolean =>
 	error instanceof ConnectError &&
 	error.code === Code.Unavailable &&
-	error.rawMessage === HANDSHAKE_BUSY_MESSAGE;
+	error.rawMessage === HANDSHAKE_BUSY_MESSAGE &&
+	error.metadata.get(BUSY_REFUSAL_HEADER) !== null;
 
 /** 连上网关、发出握手；被控制面以「暂时繁忙」拒绝时按 {@link HANDSHAKE_RETRY} 退避重试，其余错误原样抛出。 */
 async function connectWithRetry(
