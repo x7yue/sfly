@@ -104,7 +104,7 @@ async function extendForRecovery(db: Db, grace: Date): Promise<void> {
 }
 
 /**
- * 读不到数据库的那一段过后（{@link DispatchProtocol.expireTasks} 里的 `#unreachableSince`）：断连期间判不了到期，
+ * 读不到数据库的那一段过后（{@link DispatchProtocol.expireTasks} 里的 `#reachableAt`）：断连期间判不了到期，
  * 恢复后不能按断连前的时刻清算——那会把断连期间到期的租约整批判成失联（#646）。把此刻已经到期的租约和排队超时
  * 往后推 `ms` 毫秒；到期时刻还在将来的不动。`ms` 由调用方按读不到的那一段算，上限一个租约的两倍。
  */
@@ -417,10 +417,14 @@ export class DispatchProtocol {
 	/** 周期扫描在这个时刻之前不做事（上一轮碰到数据库繁忙之后隔一段再来）。 */
 	#idleUntil = 0;
 	/**
-	 * 读不到数据库的那一段从什么时候开始（连接断了、借不到连接）：只在真的读不到时记，恢复后按这一段顺延租约（#646）。
-	 * 「数据库繁忙」（争用、语句超时）不算——库是读得到的，到期判定本身没问题。
+	 * 最后一次确认数据库读得到的时刻（#646、#1320）：读不到的那一段按「从这里到重新读得到」算，顺延租约。
+	 * 记「读得到」而不记「第一次读不到」：一轮可能在时钟推进之前就开始、推进之后才因断连失败，它记下的「开始时刻」
+	 * 已经过时（#1320，CI 上就因此把 20 秒的断连算成了 45 秒）。按「读得到」算只会多算一趟扫描的工夫，方向安全。
+	 * 「数据库繁忙」（争用、语句超时）不算读不到——库是读得到的，到期判定本身没问题。
 	 */
-	#unreachableSince: number | undefined;
+	#reachableAt: number;
+	/** 断过、还没按这一段顺延（{@link #shiftAfterOutage}）：顺延做成了才清掉，正常运行时不顺延。 */
+	#outage = false;
 	/** 排队任务的派发（dispatch-queue.ts）。 */
 	readonly #rounds: QueueDispatcher;
 	/** 运行的节点输入、结果记账（run-input-quota.ts）。 */
@@ -431,6 +435,7 @@ export class DispatchProtocol {
 		private readonly chain: ChainDriver,
 	) {
 		const hooks = deps.hooks ?? {};
+		this.#reachableAt = deps.clock.now().getTime();
 		const limits = {
 			...DEFAULT_DISPATCH_LIMITS,
 			runInputBytes: runInputLimitOf(deps.runInputLimitBytes, undefined),
@@ -936,8 +941,9 @@ export class DispatchProtocol {
 	async recover(
 		onError?: (error: unknown, task: { id: string; runId: string }) => void,
 	): Promise<void> {
-		// 启动时把租约顺延到 grace 已经盖住了停机的那一段，中途记下的「读不到」不再适用。
-		this.#unreachableSince = undefined;
+		// 启动时把租约顺延到 grace 已经盖住了停机的那一段，断连期间记下的「读得到」不再适用。
+		this.#reachableAt = this.deps.clock.now().getTime();
+		this.#outage = false;
 		const grace = this.#leaseFrom(this.deps.clock.now());
 		await this.deps.mutex.run(() => extendForRecovery(this.deps.db, grace));
 		await failRemovedWaits(this.chain, this.deps.db, onError);
@@ -953,28 +959,34 @@ export class DispatchProtocol {
 			// 提交之后没派发成的 Agent 在这里补派，排在「没有到期任务就返回」之前。
 			await this.#rounds.redispatchDeferred();
 			// 读不到数据库的那一段之后第一次读到：先按那一段顺延到期的租约，再判到期（#646）。没顺延成的话这一轮不判。
-			await this.#shiftAfterOutage(now);
-			return await expireTasks(this.chain, this.deps.db, now, this.deps.hub);
+			await this.#shiftAfterOutage();
+			const count = await expireTasks(this.chain, this.deps.db, now, this.deps.hub);
+			// 这一轮读到了库：以后要算「读不到的那一段」，起点从这里算。
+			if (!this.#outage) this.#reachableAt = this.deps.clock.now().getTime();
+			return count;
 		} catch (error) {
 			if (isBusy(error)) this.#idleUntil = this.deps.clock.now().getTime() + ENGINE_LOCK_TIMEOUT_MS;
-			// 读库真的失败：记下从什么时候开始，恢复时按这一段顺延租约。第一次失败之后一直更新不了时间，保留第一次的。
-			if (isConnectionError(error) || isBorrowTimeout(error)) {
-				this.#unreachableSince ??= now.getTime();
-			}
+			// 读库真的失败：只记下「断过」，起点是最后一次读到库的时刻，不用这一轮开始时抓的 now——它可能已经过时（#1320）。
+			if (isConnectionError(error) || isBorrowTimeout(error)) this.#outage = true;
 			throw error;
 		}
 	}
 
 	/**
-	 * 读不到数据库过后第一次读到：按读不到的那一段（{@link #unreachableSince} 到现在）把已经到期的租约和排队超时顺延一次，
+	 * 读不到数据库过后第一次读到：按读不到的那一段（{@link #reachableAt} 到现在）把已经到期的租约和排队超时顺延一次，
 	 * 最多一个租约的两倍；顺延做成了才算恢复。顺延量到上限时照这个量顺延，之后照常判到期——连着读不到太久的话，
 	 * 真的失联的 Agent 仍然会被判丢，不会因为一直读不到而无限延长租约。
 	 */
-	async #shiftAfterOutage(now: Date): Promise<void> {
-		const since = this.#unreachableSince;
-		if (since === undefined) return;
-		const shift = Math.min(Math.max(now.getTime() - since, 0), this.leaseMs * 2);
-		await this.deps.mutex.run(() => shiftExpiredDeadlines(this.deps.db, now, shift));
-		this.#unreachableSince = undefined;
+	async #shiftAfterOutage(): Promise<void> {
+		if (!this.#outage) return;
+		await this.deps.mutex.run(async () => {
+			// 排队等锁的这一会儿可能已经有人顺延过（recover），也拿新鲜的时钟重新算这一段。
+			if (!this.#outage) return;
+			const now = this.deps.clock.now();
+			const shift = Math.min(Math.max(now.getTime() - this.#reachableAt, 0), this.leaseMs * 2);
+			await shiftExpiredDeadlines(this.deps.db, now, shift);
+			this.#reachableAt = this.deps.clock.now().getTime();
+			this.#outage = false;
+		});
 	}
 }
