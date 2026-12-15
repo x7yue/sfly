@@ -80,19 +80,27 @@ async function bindable(port: number): Promise<boolean> {
 }
 
 /**
- * 取一对互不相同、现在空着的端口（测试控制面的 HTTP 和 gRPC）。这里只试一次；试端口和真正监听之间如果被别的测试进程
- * 同时挑中、抢先监听了，调用方换一组重试。
+ * 取 `count` 个互不相同、现在空着的端口：一个用例要几个端口的时候就取一次，不要连着几次 {@link freePortPair} 那样的做法，
+ * 系统可能把刚放掉的同一个端口再分给下一次。这里只试一次；试端口和真正监听之间如果被别的测试进程同时挑中、抢先监听
+ * 了，调用方换一组重试。
  */
-export async function freePortPair(): Promise<{ http: number; grpc: number }> {
+export function freePorts(count: 2): Promise<[number, number]>;
+export function freePorts(count: number): Promise<number[]>;
+export async function freePorts(count: number): Promise<number[]> {
 	const ports = new Set<number>();
-	for (let attempt = 0; attempt < 400 && ports.size < 2; attempt++) {
+	for (let attempt = 0; attempt < 400 * count && ports.size < count; attempt++) {
 		const port = FIRST + Math.floor(Math.random() * (LAST - FIRST + 1));
 		if (ports.has(port)) continue;
 		if (await bindable(port)) ports.add(port);
 	}
-	const [http, grpc] = [...ports];
-	if (http === undefined || grpc === undefined) {
-		throw new Error(`在 ${FIRST}–${LAST} 里找不到 2 个空着的端口：占用测试端口的进程太多了`);
+	if (ports.size < count) {
+		throw new Error(`在 ${FIRST}–${LAST} 里找不到 ${count} 个空着的端口：占用测试端口的进程太多了`);
 	}
+	return [...ports];
+}
+
+/** {@link freePorts} 的两个：测试控制面的 HTTP 和 gRPC。 */
+export async function freePortPair(): Promise<{ http: number; grpc: number }> {
+	const [http, grpc] = await freePorts(2);
 	return { http, grpc };
 }

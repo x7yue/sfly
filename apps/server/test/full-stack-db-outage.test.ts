@@ -5,13 +5,13 @@
 // 两种情况下 Agent 都不需要人工做任何事，任务照常跑完、运行成功，之后的运行也正常（#563，docs/ARCHITECTURE.md §6.10）。
 // 第一条的两种结局取决于中断那一刻碰巧有没有事务在进行（Agent 在跑、心跳不断，有时有），所以两种都接受、断言各自的后续；
 // 第二条用在写任务结果的那条语句上断开，结局是确定的。
-import { createServer } from "node:net";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { agentBinary } from "./support/agent-binary.js";
 import { ApiClient } from "./support/api-client.js";
 import { describeWithAgent } from "./support/describe-with-agent.js";
 import { eventually } from "./support/eventually.js";
 import { PgProxy } from "./support/pg-proxy.js";
+import { freePortPair } from "./support/ports.js";
 import { createStubVenv, type RealAgent, startRealAgent } from "./support/real-agent.js";
 import { type SourceServer, startSourceServer } from "./support/source-server.js";
 import { publishStubPackage } from "./support/stub-package.js";
@@ -36,14 +36,11 @@ const issueAgentCredential = async (target: SourceServer, name: string): Promise
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** 一个现在空闲的端口（取到之后立刻放掉）：控制面重启要在同样的端口上，Agent 才能按原来的地址重连。 */
-async function freePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const { port } = server.address() as { port: number };
-	await new Promise((resolve) => server.close(resolve));
-	return port;
-}
+/** 端口被抢先了（EADDRINUSE）：控制面进程随启动失败退出了，它的输出里有它（`StartupExitError`）。 */
+const contended = (error: unknown): boolean => {
+	const { code, output } = (error ?? {}) as { code?: unknown; output?: unknown };
+	return code === "EADDRINUSE" || (typeof output === "string" && output.includes("EADDRINUSE"));
+};
 
 const RESULT_UPDATE = /^update "tasks" set .*"outputs" = /s;
 
@@ -60,15 +57,32 @@ describeWithAgent("全栈：数据库出问题，真实的 Agent 不需要人工
 	let agent: RealAgent;
 	let api: ApiClient;
 
+	/**
+	 * 起第一个控制面：端口一次取一对（互不相同，而且在系统临时端口范围之外，#1236）。试端口和真正监听之间仍可能被别的
+	 * 测试同时挑中、抢先监听了（EADDRINUSE），换一组再来，和 `test/support/test-control-plane.ts` 的 `startOnFreePorts` 一样。
+	 * 数据库和转发不重建；重启用这里选定的那组（Agent 按原来的地址重连）。
+	 */
+	const startFirst = async () => {
+		const attempts = 5;
+		for (let attempt = 1; ; attempt++) {
+			const chosen = await freePortPair();
+			try {
+				const server = await startProcess(proxy.urlFor(database.url), {}, { ports: chosen });
+				return { ports: chosen, server };
+			} catch (error) {
+				if (!contended(error) || attempt === attempts) throw error;
+			}
+		}
+	};
+
 	beforeAll(async () => {
 		const bin = agentBinary();
 		database = await createTestDatabase("sfly_dbout");
 		proxy = await PgProxy.start(database.url);
-		ports = { http: await freePort(), grpc: await freePort() };
-		[first, venv] = await Promise.all([
-			startProcess(proxy.urlFor(database.url), {}, { ports }),
-			createStubVenv(),
-		]);
+		// `venv` 只建一次；端口和第一个控制面一起重试。
+		const [started, created] = await Promise.all([startFirst(), createStubVenv()]);
+		({ ports, server: first } = started);
+		venv = created;
 		current = first;
 		api = new ApiClient(first);
 		await publishStubPackage(first);
