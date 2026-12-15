@@ -5,6 +5,7 @@ import {
 	type ActionSummaryView,
 	type CountOnlyPeriod,
 	type EndedActionView,
+	MAX_ACTION_PAGE,
 	type RunningActionView,
 	sdkCountOnlyPeriods,
 } from "@sfly/schema";
@@ -167,13 +168,71 @@ interface Spread {
 }
 
 /**
- * 按窗口读到的一页，这里只用到两项（放窗口读的 {@link TrackSource.windowRead} 时用）。
+ * 按窗口读到的一页，这里只用到三项（放窗口读的 {@link TrackSource.windowRead} 时用）。
  */
 export interface ReadWindowPage {
 	/** 读更早的一页的游标；为 null 表示这一页已经读到了窗口里最早的一条。 */
 	before: string | null;
 	/** 这一页的明细，从新到旧。 */
-	actions: ReadonlyArray<{ started_at: string }>;
+	actions: ReadonlyArray<{ id: number; started_at: string }>;
+}
+
+/**
+ * 放大到一段时间时，每次尝试按窗口最多读几页（{@link MAX_ACTION_PAGE} 条一页）。4 页 = 2000 条：放大后看的多是几十秒到
+ * 几分钟的窗口，几千条以内能读完；再多就只知道个数，画成点状带并写明实际分布不知道（#379）。
+ */
+export const WINDOW_PAGES = 4;
+
+/** 同一条明细出现在两页里（翻页和第一页有重叠）时，ID 差 1 以内算接得上。 */
+const LINKED_IDS = 1;
+
+/**
+ * 第一页前进以后，掉出第一页、又不在更早几页里的明细有几条：第一页最旧的一条和更早几页最新的一条之间差多少条。
+ * 第一页已经读到窗口里最早的一条（`before` 为 null）、或者还没有更早的几页时为 0（接得上）。
+ *
+ * 按页读是按键集游标接着的，同一次读里页与页一定接得上；接不上的只有一种情况：第一页又读了一次、往前走了，
+ * 走的那些既不在新的第一页里，也不在之前读的更早几页里。动作的 ID 随写入递增，页按开始时间从新到旧排，所以差几条就是缺几个。
+ */
+export function windowHoleOf(
+	head: readonly ReadWindowPage[],
+	older: readonly ReadWindowPage[],
+): number {
+	const page = head.at(-1);
+	const oldest = page?.actions.at(-1);
+	const newest = older[0]?.actions[0];
+	if (page?.before === null || oldest === undefined || newest === undefined) return 0;
+	return Math.max(0, oldest.id - newest.id - LINKED_IDS);
+}
+
+/**
+ * 第一页前进以后要补读的页数：从新的第一页游标往前读这几页就接上更早的几页（{@link windowHoleOf} 条里有几页）。
+ * 接得上时为 0；缺得比 {@link WINDOW_PAGES} 还多时只补到上限，剩下的按没读到画。
+ */
+export function windowGapPages(
+	head: readonly ReadWindowPage[],
+	older: readonly ReadWindowPage[],
+): number {
+	const hole = windowHoleOf(head, older);
+	return hole === 0 ? 0 : Math.min(WINDOW_PAGES - 1, Math.ceil(hole / MAX_ACTION_PAGE));
+}
+
+/**
+ * 按窗口读到的几页合起来时真正连续读过的那一段（从新到旧）：第一页、第一页前进后补读的几页、更早的几页。
+ * 补读的页是从新的第一页游标接着读的，一定接在第一页后面；它和更早的几页之间也接得上时才连起来。接不上时更早的几页
+ * 仍然要画（明细是真的），但不能说那一段读过——中间缺的那些按没读到画（#379）。
+ */
+export function windowChainOf(
+	head: readonly ReadWindowPage[],
+	gap: readonly ReadWindowPage[],
+	older: readonly ReadWindowPage[],
+): readonly ReadWindowPage[] {
+	const chain = [...head, ...gap];
+	const tail = chain.at(-1);
+	if (tail === undefined || tail.before === null) return chain;
+	const oldest = tail.actions.at(-1);
+	const newest = older[0]?.actions[0];
+	if (oldest === undefined || newest === undefined) return chain;
+	return oldest.id - newest.id <= LINKED_IDS ? [...chain, ...older] : chain;
 }
 
 /**

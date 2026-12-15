@@ -19,8 +19,12 @@ import {
 	type PreparedTracks,
 	prepareTracks,
 	RARE_MAX,
+	type ReadWindowPage,
 	rareNames,
 	type TrackSource,
+	WINDOW_PAGES,
+	windowChainOf,
+	windowGapPages,
 	windowReadOf,
 } from "./action-tracks";
 import { nodeKey } from "./node-ref";
@@ -28,11 +32,6 @@ import type { TimeRange } from "./timeline-model";
 
 /** 少见的名称最多单独读几种（个数少的先读）；更多的只在最新一页里有。 */
 const RARE_PAGES = 10;
-/**
- * 放大到一段时间时，每次尝试按窗口最多读几页（{@link MAX_ACTION_PAGE} 条一页）。更早的没读到，只知道个数，
- * 时间线上画成平均分布的带，写明实际分布不知道（#379）。
- */
-const WINDOW_PAGES = 4;
 
 interface Started {
 	/** 节点的键（node-ref.ts 的 nodeKey）。 */
@@ -177,6 +176,8 @@ export function useActionTracks(
 
 	// 放大到一段时间时，与窗口相交的尝试按窗口读明细（#379）。第一页随摘要重读，更早的几页读到一次就留着：
 	// 执行中的尝试稳态下每个窗口只有第一页在重读，不会每 5 秒把整个窗口（最多 WINDOW_PAGES 页）重读一遍。
+	// 第一页重读会往前走，掉出第一页的那些既不在新的第一页里、也不在之前读的更早几页里：这时从新的第一页游标
+	// 再往前补读几页（windowGapPages），补上才接着算读过（windowChainOf）。
 	const windowed =
 		view === null
 			? []
@@ -214,14 +215,65 @@ export function useActionTracks(
 			staleTime: Number.POSITIVE_INFINITY,
 		})),
 	});
-	const windowPages = new Map<string, readonly ActionPage[]>();
+	const moreOf = (taskId: string): ActionPage[] =>
+		windowMoreCursors.flatMap((r, j) => (r.taskId === taskId ? (windowMores[j]?.data ?? []) : []));
+	/**
+	 * 补读的几页：第一页重读过、往前走了，且更早的几页接不上时才读。键里带着新的第一页游标，游标一变就重读这几页；
+	 * 接上以后就不再读，稳态下仍然只有第一页在重读。
+	 */
+	const windowGapQueries =
+		view === null
+			? []
+			: windowed.flatMap(({ attempt }, i) => {
+					const head = windowHeads[i]?.data;
+					const cursor = head?.at(-1)?.before ?? null;
+					if (head === undefined || cursor === null) return [];
+					const pages = windowGapPages(head, moreOf(attempt.task_id));
+					if (pages === 0) return [];
+					return [
+						{
+							taskId: attempt.task_id,
+							queryKey: [
+								"action-window-gap",
+								attempt.task_id,
+								view.start,
+								view.end,
+								cursor,
+								pages,
+							] as const,
+							queryFn: () => readWindowPages(attempt.task_id, view, cursor, pages),
+						},
+					];
+				});
+	const windowGaps = useQueries({
+		queries: windowGapQueries.map(({ queryKey, queryFn }) => ({
+			queryKey,
+			queryFn,
+			staleTime: Number.POSITIVE_INFINITY,
+		})),
+	});
+	const gapOf = new Map<string, ActionPage[]>();
+	windowGaps.forEach((r, j) => {
+		const query = windowGapQueries[j];
+		if (query !== undefined && r.data !== undefined) gapOf.set(query.taskId, r.data);
+	});
+	/** 每个尝试按窗口读到的全部页（要画的）和真正连着读过的那一段（说读过、没读到的按缺口画）。 */
+	const windowPages = new Map<
+		string,
+		{ all: readonly ActionPage[]; read: readonly ReadWindowPage[] }
+	>();
 	windowed.forEach(({ attempt }, i) => {
 		const head = windowHeads[i]?.data;
 		if (head === undefined) return;
-		const more = windowMoreCursors.flatMap((r, j) =>
-			r.taskId === attempt.task_id ? (windowMores[j]?.data ?? []) : [],
-		);
-		windowPages.set(attempt.task_id, [...head, ...more]);
+		// 已过保留期的页不算读到：明细没了，也不能说那一段看过。
+		const live = (pages: readonly ActionPage[]) => pages.filter((p) => !p.expired);
+		const more = live(moreOf(attempt.task_id));
+		const gap = live(gapOf.get(attempt.task_id) ?? []);
+		const headPages = live(head);
+		windowPages.set(attempt.task_id, {
+			all: [...headPages, ...gap, ...more],
+			read: windowChainOf(headPages, gap, more),
+		});
 	});
 
 	// 尝试结束时再读一次摘要（之后不再定时重读）：结束时的那一份正在做的为空。
@@ -272,24 +324,27 @@ export function useActionTracks(
 				e.owner === attempt.task_id ? [extraResults[j]?.data] : [],
 			),
 		].filter((p): p is ActionPage => p !== undefined && !p.expired);
-		const win = (windowPages.get(attempt.task_id) ?? []).filter((p) => !p.expired);
+		const win = windowPages.get(attempt.task_id);
+		const winAll = win?.all ?? [];
+		// 说「读过」的只有连着的那一段；补不上空隙时这段就短一截，空隙按没读到画点状带。
+		const winRead = win?.read ?? [];
 		const source: TrackSource = {
 			taskId: attempt.task_id,
 			summary,
-			details: [...pages, ...win].flatMap((p) => p.actions),
+			details: [...pages, ...winAll].flatMap((p) => p.actions),
 			loadedFrom:
 				page?.before == null
 					? null
 					: Date.parse(page.actions.at(-1)?.started_at ?? attempt.started_at),
-			windowRead: view === null ? null : windowReadOf(win, view),
-			controlPlanePeriods: controlPlanePeriodsOf(pages, win),
+			windowRead: view === null ? null : windowReadOf(winRead, view),
+			controlPlanePeriods: controlPlanePeriodsOf(pages, winAll),
 			startedAt: Date.parse(attempt.started_at),
 			endedAt: attempt.ended_at === null ? null : Date.parse(attempt.ended_at),
 		};
 		const entry = byNode.get(node) ?? { sources: [], deps: [] };
 		byNode.set(node, entry);
 		entry.sources.push(source);
-		entry.deps.push(summary, attempt.ended_at, ...pages, ...win);
+		entry.deps.push(summary, attempt.ended_at, ...pages, ...winAll, ...winRead);
 	});
 	const out = new Map<string, PreparedTracks>();
 	for (const [node, { sources, deps }] of byNode) {

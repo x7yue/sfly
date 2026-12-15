@@ -16,6 +16,10 @@ import {
 	rareNames,
 	type TrackLayout,
 	type TrackSource,
+	WINDOW_PAGES,
+	windowChainOf,
+	windowGapPages,
+	windowHoleOf,
 	windowReadOf,
 } from "./action-tracks";
 
@@ -146,7 +150,13 @@ function source(parts: Partial<TrackSource> = {}): TrackSource {
 /** 按窗口读的一页：读更早一页的游标，和这一页的明细起点（相对 T0，从新到旧）。 */
 const readPage = (before: string | null, ...starts: number[]): ReadWindowPage => ({
 	before,
-	actions: starts.map((start) => ({ started_at: at(start) })),
+	actions: starts.map((start, i) => ({ id: starts.length - i, started_at: at(start) })),
+});
+
+/** 带动作 ID 的按窗口读的一页：`[id, 起点]`，从新到旧（明细 ID 随写入递增）。 */
+const idPage = (before: string | null, ...rows: [number, number][]): ReadWindowPage => ({
+	before,
+	actions: rows.map(([id, start]) => ({ id, started_at: at(start) })),
 });
 
 /** 控制面兜底的一段：从 `from` 起一直丢明细到任务结束（还在执行时为 null）。 */
@@ -609,6 +619,106 @@ describe("按窗口读到的区间（windowReadOf）", () => {
 	it("读到的是空的和一页都没读要分开：服务端看了整窗没东西，算读完", () => {
 		expect(windowReadOf([readPage(null)], WINDOW)).toEqual(whole);
 		expect(windowReadOf([], WINDOW)).toBeNull();
+	});
+});
+
+describe("第一页重读往前走了以后（#379）", () => {
+	// 600 条明细：ID 1 到 600，ID 越大越新（写入顺序），起点每 1 秒一条。窗口取整个尝试。
+	const item = (id: number) => action(id, -700_000 + id * 1_000);
+	const ids = (...range: [number, number][]) =>
+		range.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => from + i));
+	const page = (before: string | null, list: number[]): ReadWindowPage => ({
+		before,
+		actions: list.map((id) => ({ id, started_at: at(-700_000 + id * 1_000) })),
+	});
+	const WINDOW = { start: T0 - 700_000, end: T0 };
+
+	// 第一次读：第一页 ID 600..101，更早的一页 ID 100..1（读完整个窗口）。
+	const more = page(null, ids([1, 100]).reverse());
+
+	// 之后又写了 20 条（ID 601..620）：第一页重读后是 ID 620..121，ID 101..120 掉出了第一页。
+	const head1 = page("c1", ids([121, 620]).reverse());
+
+	it("补读一页以后，掉出第一页的那几条仍在轨道上，整窗仍然算读完了", () => {
+		// 第一页和更早的一页之间缺了 20 条（ID 101..120），补读一页就够。
+		expect(windowHoleOf([head1], [more])).toBe(20);
+		expect(windowGapPages([head1], [more])).toBe(1);
+		// ID 121 之后接着读一页，就是刚才掉出去的 ID 120..1。
+		const gap = page(null, ids([1, 120]).reverse());
+		const read = windowChainOf([head1], [gap], [more]);
+		expect(windowReadOf(read, WINDOW)).toEqual({ from: WINDOW.start, until: WINDOW.end });
+		const details = [head1, gap, more].flatMap((p) => p.actions.map((a) => item(a.id)));
+		const prepared = prepareTracks([
+			source({
+				summary: summary({ total: 620, reported: 620, names: [count("下单", 620)] }),
+				details,
+				startedAt: T0 - 700_000,
+				windowRead: windowReadOf(read, WINDOW),
+			}),
+		]);
+		const drawn = new Set(prepared.tracks.child.items.map((t) => Number(t.key.split(":")[1])));
+		for (const id of ids([101, 120])) expect(drawn.has(id)).toBe(true);
+		expect(prepared.overview.unread).toBe(false);
+		expect(prepared.tracks.child.spread).toEqual([]);
+	});
+
+	it("补不上空隙时不声称读过：那 20 条没有画，但那一整段明确标成没读到", () => {
+		const read = windowChainOf([head1], [], [more]);
+		// 只读到新的第一页最早那条（ID 121）为止。
+		expect(windowReadOf(read, WINDOW)).toEqual({
+			from: T0 - 700_000 + 121_000,
+			until: WINDOW.end,
+		});
+		const details = [head1, more].flatMap((p) => p.actions.map((a) => item(a.id)));
+		const s = source({
+			summary: summary({ total: 620, reported: 620, names: [count("下单", 620)] }),
+			details,
+			startedAt: T0 - 700_000,
+			loadedFrom: T0 - 700_000 + 121_000,
+			windowRead: windowReadOf(read, WINDOW),
+		});
+		const prepared = prepareTracks([s]);
+		const drawn = new Set(prepared.tracks.child.items.map((t) => Number(t.key.split(":")[1])));
+		expect(drawn.has(110)).toBe(false);
+		expect(prepared.overview.unread).toBe(true);
+		// 掉出去的那 20 条（ID 101..120）正好在 -600s 到 -579s 之间：那段没有明细、整段是没读到的带。
+		const before = layoutOf([s], view(-598_000, -581_000, -581_000));
+		expect(before.child.band.length).toBeGreaterThan(0);
+		expect(before.child.band.every((r) => r.unread)).toBe(true);
+	});
+});
+
+describe("补读几页（windowHoleOf / windowGapPages / windowChainOf）", () => {
+	const page = (before: string | null, ...ids: number[]): ReadWindowPage =>
+		idPage(before, ...ids.map((id): [number, number] => [id, 0]));
+
+	it("重叠一条（ID 差 1）算接得上，缺几条算几条", () => {
+		expect(windowHoleOf([page("c", 600, 599)], [page("d", 599, 500)])).toBe(0);
+		expect(windowHoleOf([page("c", 600, 599)], [page("d", 100, 1)])).toBe(498);
+		// 第一页已经读到窗口里最早的一条时，后面没有更早的页也接得上。
+		expect(windowHoleOf([page(null, 600, 599)], [page("d", 100)])).toBe(0);
+	});
+
+	it("缺的按页数补，最多补到按窗口读的页数上限", () => {
+		expect(windowGapPages([page("c", 600, 599)], [page("d", 599)])).toBe(0);
+		expect(windowGapPages([page("c", 600, 599)], [page("d", 100)])).toBe(1);
+		expect(windowGapPages([page("c", 2_000, 1_501)], [page("d", 1)])).toBe(3);
+		expect(windowGapPages([page("c", 9_000, 8_501)], [page("d", 1)])).toBe(WINDOW_PAGES - 1);
+	});
+
+	it("补读的页接得更早的几页时才连起来，否则只算第一页和补读的", () => {
+		const head = page("c", 600, 101);
+		const gap = page("e", 100, 1);
+		expect(windowChainOf([head], [gap], [page(null, 1)])).toHaveLength(3);
+		// 补读的页和更早的几页之间还缺着一截：不连起来，那一段按没读到画。
+		expect(windowChainOf([head], [page("e", 100, 50)], [page(null, 1)])).toHaveLength(2);
+		// 补读的页读到窗口底以后，更早的几页不再加进来（它们已经在补读的范围里了）。
+		expect(windowChainOf([page("c", 600, 101)], [page(null, 100, 1)], [page(null, 1)])).toEqual([
+			page("c", 600, 101),
+			page(null, 100, 1),
+		]);
+		// 没有补读、第一页和更早的几页之间有缺口：不能连起来，那一段按没读到画。
+		expect(windowChainOf([head], [], [page(null, 90)])).toEqual([head]);
 	});
 });
 
