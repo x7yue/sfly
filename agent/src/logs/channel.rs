@@ -115,6 +115,8 @@ fn kind_and_task(message: &AgentMessage) -> (&'static str, &str) {
         Some(agent_message::Body::Actions(batch)) => ("action details", batch.task_id.as_str()),
         // #1215：开发包清单只在 Welcome 要求后发，这条分支在 PR1 还不会走到，单列出来保证 match 穷尽。
         Some(agent_message::Body::DevPackages(_)) => ("dev packages", ""),
+        // #287：主机快照不属于任何任务。
+        Some(agent_message::Body::HostSnapshot(_)) => ("host snapshot", ""),
         None => ("message", ""),
     }
 }

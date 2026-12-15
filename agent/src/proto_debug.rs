@@ -138,6 +138,7 @@ impl fmt::Debug for Welcome {
             peer_keys,
             server_time_ms,
             report_dev_packages,
+            host_snapshot_interval_ms,
         } = self;
         f.debug_struct("Welcome")
             .field("dispositions", dispositions)
@@ -154,6 +155,7 @@ impl fmt::Debug for Welcome {
             .field("peer_keys", peer_keys)
             .field("server_time_ms", server_time_ms)
             .field("report_dev_packages", report_dev_packages)
+            .field("host_snapshot_interval_ms", host_snapshot_interval_ms)
             .finish()
     }
 }

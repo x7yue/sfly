@@ -24,6 +24,8 @@ export type ContractParity = [
 	Expect<Equal<Api["actions"]["events"]["events"]["actions"], z.output<Apis["actions"]["events"]["events"]["actions"]>>>,
 	Expect<Within<NonNullable<Api["agents"]["list"]["input"]["params"]>, NonNullable<z.input<Apis["agents"]["list"]["params"]>>>>,
 	Expect<Equal<Api["agents"]["list"]["output"], z.output<Apis["agents"]["list"]["response"]>>>,
+	Expect<Within<NonNullable<Api["agents"]["get"]["input"]["params"]>, NonNullable<z.input<Apis["agents"]["get"]["params"]>>>>,
+	Expect<Equal<Api["agents"]["get"]["output"], z.output<Apis["agents"]["get"]["response"]>>>,
 	Expect<Within<NonNullable<Api["agents"]["updateNow"]["input"]["params"]>, NonNullable<z.input<Apis["agents"]["updateNow"]["params"]>>>>,
 	Expect<Equal<Api["agents"]["updateNow"]["output"], z.output<Apis["agents"]["updateNow"]["response"]>>>,
 	Expect<Within<NonNullable<Api["artifacts"]["list"]["input"]["params"]>, NonNullable<z.input<Apis["artifacts"]["list"]["params"]>>>>,

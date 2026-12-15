@@ -16,6 +16,7 @@ import type { AgentConnection, AgentHub } from "../agents/agent-hub.js";
 import { type AgentRef, agentKey } from "../agents/agent-ref.js";
 import { loadAgentTasks } from "../agents/agent-tasks.js";
 import { connectionBlock, freeSlots } from "../agents/dispatch-gate.js";
+import { HOST_SNAPSHOT_INTERVAL_MS } from "../agents/host-snapshot.js";
 import type { PeerWelcomeFor } from "../agents/peer-welcome.js";
 import { slotHolders, type VersionDocuments } from "../agents/slot-holders.js";
 import { buildWelcome, dispositionsFor, fitWelcome } from "../agents/welcome.js";
@@ -514,6 +515,7 @@ export class DispatchProtocol {
 				buildWelcome({
 					dispositions,
 					heartbeatIntervalMs: Math.min(Math.round(this.leaseMs / 3), 0xffff_ffff),
+					hostSnapshotIntervalMs: HOST_SNAPSHOT_INTERVAL_MS,
 					environment,
 					peer: this.deps.peerWelcome(conn.project),
 				}),

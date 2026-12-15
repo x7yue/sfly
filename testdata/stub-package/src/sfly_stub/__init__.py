@@ -211,15 +211,19 @@ def process_tree(
 def wait_cancel(
     ctx: Context, ready_file: str, report_file: str, seconds: float = 3600, artifacts: int = 0
 ) -> None:
-    """写出 ready_file 后等待；被终止时（finally）把 ctx.cancelled() 写到 report_file。
+    """在 try 里写出 ready_file 后等待；被终止时（finally）把 ctx.cancelled() 写到 report_file。
 
+    看到 ready_file 就说明清理已经装好（#1341）：它在 try 里写，之后的 Cancelled 一定落到 finally。
     取消测试用。artifacts 大于 0 时先保存这么多个名字很长的空产物，让取消后打印的产物清单很长。
     """
     for i in range(artifacts):
         ctx.artifacts.save(f"{i:05d}-{'x' * 100}.txt", "")
-    with open(ready_file, "w") as f:
-        f.write(str(os.getpid()))
     try:
+        # ready_file 在 try 里写：看到它就是「清理已经装好」的确定同步点（#1341）。
+        # 写在 try 之前时，SIGTERM 恰好在 close 之后、try 第一条指令之前被处理，
+        # Cancelled 会在 finally 之外抛出，report_file 就写不出来。
+        with open(ready_file, "w") as f:
+            f.write(str(os.getpid()))
         time.sleep(seconds)
     finally:
         with open(report_file, "w") as f:

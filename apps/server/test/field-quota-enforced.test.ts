@@ -306,6 +306,46 @@ const PROBES = {
 		(v) => ({ taskId: TASK, attempt: 1, status: TaskStatus.FAILED, error: { location: v } }),
 		(r) => r.error?.location ?? GONE,
 	),
+	"HostInfo.hostname": probe(
+		"hostSnapshot",
+		(v) => ({ host: { hostname: v } }),
+		(s) => s.host?.hostname ?? GONE,
+	),
+	"HostInfo.os_pretty_name": probe(
+		"hostSnapshot",
+		(v) => ({ host: { osPrettyName: v } }),
+		(s) => s.host?.osPrettyName ?? GONE,
+	),
+	"HostInfo.kernel_release": probe(
+		"hostSnapshot",
+		(v) => ({ host: { kernelRelease: v } }),
+		(s) => s.host?.kernelRelease ?? GONE,
+	),
+	"HostDisk.mount_point": probe(
+		"hostSnapshot",
+		(v) => ({ disks: [{ mountPoint: v }] }),
+		(s) => s.disks[0]?.mountPoint ?? GONE,
+	),
+	"HostDisk.device": probe(
+		"hostSnapshot",
+		(v) => ({ disks: [{ device: v }] }),
+		(s) => s.disks[0]?.device ?? GONE,
+	),
+	"HostDisk.fs_type": probe(
+		"hostSnapshot",
+		(v) => ({ disks: [{ fsType: v }] }),
+		(s) => s.disks[0]?.fsType ?? GONE,
+	),
+	"HostTaskUsage.task_id": probe(
+		"hostSnapshot",
+		(v) => ({ tasks: [{ taskId: v, attempt: 1 }] }),
+		(s) => s.tasks[0]?.taskId ?? GONE,
+	),
+	"HostProblem.text": probe(
+		"hostSnapshot",
+		(v) => ({ problems: [{ text: v }] }),
+		(s) => s.problems[0]?.text ?? GONE,
+	),
 } as const satisfies Record<FieldKey, Probe>;
 
 /** 超过上限先被截成字符数更少的自由文字（长的说明、原因）。 */
@@ -313,6 +353,7 @@ const FREE_TEXT: ReadonlySet<FieldKey> = new Set([
 	"AgentUpdate.reason",
 	"PeerEndpoint.listen_error",
 	"DevPackage.source",
+	"HostInfo.os_pretty_name",
 ]);
 const FREE_TEXT_CHARS = 2048;
 /** 除了字节数还有字符数上限的短标识：用 4 字节的字符才能刚好填满字节数上限。 */
@@ -327,6 +368,10 @@ const SHORT_IDS: ReadonlySet<FieldKey> = new Set([
 	"InstalledPackage.version",
 	"InstallStatus.package",
 	"InstallStatus.version",
+	"HostInfo.hostname",
+	"HostInfo.kernel_release",
+	"HostDisk.device",
+	"HostDisk.fs_type",
 ]);
 /** 日志原样落在日志文件里，NUL 不换成替换字符。 */
 const RAW_LOGS: ReadonlySet<FieldKey> = new Set(["LogLine.text"]);
@@ -645,6 +690,27 @@ describe("每个登记过个数上限的列表", () => {
 				events: [markEvent({ name: "n", fields: fieldsOf(n) })],
 			});
 			return { kept: markOf(out.events[0])?.fields.length ?? -1, notes };
+		},
+		"HostSnapshot.disks": (n) => {
+			const { out, notes } = through("hostSnapshot", {
+				disks: many(n, (i) => ({ mountPoint: `/m${i}`, device: `/dev/d${i}`, fsType: "ext4" })),
+			});
+			return { kept: out.disks.length, notes };
+		},
+		"HostSnapshot.tasks": (n) => {
+			const { out, notes } = through("hostSnapshot", {
+				tasks: many(n, (i) => ({
+					taskId: `${TASK.slice(0, 24)}${String(i).padStart(12, "0")}`,
+					attempt: 1,
+				})),
+			});
+			return { kept: out.tasks.length, notes };
+		},
+		"HostSnapshot.problems": (n) => {
+			const { out, notes } = through("hostSnapshot", {
+				problems: many(n, (i) => ({ text: `p${i}` })),
+			});
+			return { kept: out.problems.length, notes };
 		},
 	} as const satisfies Record<AggregateKey, (n: number) => Counted>;
 
