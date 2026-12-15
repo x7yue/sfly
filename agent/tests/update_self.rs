@@ -1,4 +1,4 @@
-//! 能自更新时的成功路径：下载、排空手上的任务直到结果被 Ack、替换二进制并 execve；
+//! 切入点 B（Agent 一侧）：能自更新时的成功路径：下载、排空手上的任务直到结果被 Ack、替换二进制并 execve；
 //! 控制面更旧时照样降级、共用 `SFLY_HOME` 的两个 Agent 只替换一次、自更新后执行一次 `uv self update`（ADR 0014）。
 
 mod support;

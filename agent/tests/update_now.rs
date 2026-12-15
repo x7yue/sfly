@@ -1,4 +1,4 @@
-//! 控制面要求立即更新（`UpdateNow`）：按取消流程终止手上的任务、结果被 Ack 后替换并 execve；
+//! 切入点 B（Agent 一侧）：控制面要求立即更新（`UpdateNow`）：按取消流程终止手上的任务、结果被 Ack 后替换并 execve；
 //! 还在下载时立即终止任务，也不接新任务（ADR 0014）。
 
 mod support;
