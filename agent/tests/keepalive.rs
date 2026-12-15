@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde_json::json;
 use sfly_agent::proto::agent_gateway_server::{AgentGateway, AgentGatewayServer};
 use sfly_agent::proto::{AgentMessage, ServerMessage, agent_message, server_message};
-use sfly_agent::{Config, HelloContent, Link, connect};
+use sfly_agent::{Config, HelloContent, Link, Recent, connect};
 use support::{
     AgentOptions, FakeControlPlane, alive, spawn_agent, stub_task, wait_for_file, wait_until,
     wait_until_within,
@@ -354,7 +354,10 @@ async fn connect_through_silent_proxy(mode: Mode) -> anyhow::Error {
         link: short_link(),
         ..Config::new(proxy.url(), "agent-handshake-silent")
     };
-    let attempt = tokio::spawn(async move { connect(&config, HelloContent::default()).await });
+    let attempt =
+        tokio::spawn(
+            async move { connect(&config, HelloContent::default(), &Recent::default()).await },
+        );
     go_silent_after_hello(mode, &proxy, &hellos).await;
     // 有界返回；上界只防挂死。
     let joined = tokio::time::timeout(Duration::from_secs(5), attempt)
@@ -394,7 +397,7 @@ async fn a_handshake_that_goes_silent_before_the_stream_opened_fails_in_bounded_
 async fn a_status_sent_by_the_control_plane_has_no_cause() {
     let (gateway, hellos) = start_gateway(Mode::ServerUnknown).await;
     let config = Config::new(format!("http://{gateway}"), "agent-handshake-answered");
-    let error = connect(&config, HelloContent::default())
+    let error = connect(&config, HelloContent::default(), &Recent::default())
         .await
         .err()
         .expect("控制面回了错误状态");
@@ -459,7 +462,7 @@ async fn the_configured_message_limit_is_what_connect_uses() {
         },
         ..Config::new(cp.url.clone(), "agent-small-limit")
     };
-    let mut connection = connect(&config, HelloContent::default())
+    let mut connection = connect(&config, HelloContent::default(), &Recent::default())
         .await
         .expect("handshake");
     cp.send(assign_of_bytes(TWO_MIB)).await;
@@ -468,7 +471,7 @@ async fn the_configured_message_limit_is_what_connect_uses() {
 
     // 默认上限：同一条消息被收下。
     let config = Config::new(cp.url.clone(), "agent-default-limit");
-    let mut connection = connect(&config, HelloContent::default())
+    let mut connection = connect(&config, HelloContent::default(), &Recent::default())
         .await
         .expect("handshake");
     cp.send(assign_of_bytes(TWO_MIB)).await;
@@ -495,12 +498,14 @@ async fn http_and_https_addresses_behave_as_before() {
     connect(
         &Config::new(cp.url.clone(), "agent-http"),
         HelloContent::default(),
+        &Recent::default(),
     )
     .await
     .expect("http:// 地址连接成功");
     connect(
         &Config::new(cp.url.replacen("http://", "https://", 1), "agent-https"),
         HelloContent::default(),
+        &Recent::default(),
     )
     .await
     .expect("https:// 地址（这个构建没有 TLS）按明文拨号，连接成功");
@@ -516,6 +521,7 @@ async fn http_and_https_addresses_behave_as_before() {
     let error = connect(
         &Config::new(format!("https://{address}"), "agent-https-not-grpc"),
         HelloContent::default(),
+        &Recent::default(),
     )
     .await
     .err()
@@ -536,6 +542,7 @@ async fn connect_errors_do_not_contain_the_credentials_in_the_address() {
     let error = connect(
         &Config::new(server, "agent-refused"),
         HelloContent::default(),
+        &Recent::default(),
     )
     .await
     .err()

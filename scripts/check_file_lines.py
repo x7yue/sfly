@@ -66,8 +66,6 @@ EXCLUDED = {
     # SDK 参考：随 SDK 原样打进 sfly init 生成的 skill
     # （.agents/skills/sfly-node-dev/reference.md），要的就是一个文件；文档的结构归 #440。
     "docs/guide/sdk-reference.md",
-    # 定稿的交互原型：单文件 HTML，PRODUCT.md、DESIGN-SYSTEM.md 按这个文件引用它，不再改。
-    "docs/prototype/frontend-v2.html",
 }
 
 

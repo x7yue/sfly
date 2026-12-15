@@ -24,7 +24,7 @@ import { useOverlays } from "./overlays";
 import { toggleSidebar, useSidebarCollapsed } from "./sidebar-state";
 
 /**
- * 中后台外壳（原型 shell()）：左侧可折叠的侧边栏 + 顶栏（面包屑、全局搜索入口、账号菜单）+ 可滚动的内容区。
+ * 中后台外壳：左侧可折叠的侧边栏 + 顶栏（面包屑、全局搜索入口、账号菜单）+ 可滚动的内容区。
  * 导航项右侧平时显示计数（Agent 在线数），悬停或键盘聚焦时换成跳转快捷键（占同一个位置，不挤宽）。
  * 由 routes/_shell.tsx 使用；全屏页（编排画布、运行监控）不放在 _shell 下面，不带外壳。
  * 面包屑来自各路由的 `staticData.crumb`。

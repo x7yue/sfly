@@ -8,7 +8,7 @@ import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untr
 import { Truncate } from "@/components/ui/truncate";
 
 /**
- * 各链进度条（原型 chainBars / chainBarsOne）：每个节点一段竖向短段，读屏读出「主链 2/3」。
+ * 各链进度条：每个节点一段竖向短段，读屏读出「主链 2/3」。
  * 运行记录（卡片与表格）、运行抽屉共用；控制台和运行监控的概览画的是线路（components/run-lines）。
  */
 

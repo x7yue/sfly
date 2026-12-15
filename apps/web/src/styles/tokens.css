@@ -144,6 +144,7 @@
 	--motion-fast: 100ms; /* 退场、悬停、按下 */
 	--motion-base: 150ms; /* 浮层与提示进场、选中、颜色变化 */
 	--motion-slow: 200ms; /* 抽屉、画布视口 */
+	--motion-progress: 700ms; /* 进度条跨轮询平滑：每 5 秒一次的进度用过渡连起来，见 docs/DESIGN-SYSTEM.md §11 */
 	--motion-ease-out: cubic-bezier(0.2, 0.7, 0.2, 1); /* 进场与状态变化 */
 	--motion-ease-in: cubic-bezier(0.4, 0, 1, 1); /* 退场 */
 	--pulse-period: 1.6s;

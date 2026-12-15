@@ -7,7 +7,7 @@ import { Truncate } from "@/components/ui/truncate";
 import { slotContent } from "./slot-content";
 
 /**
- * Agent 管理页的槽位格（原型 #agents）：`SlotCell` 加上这个任务此刻在做什么（`正在 保持 4 小时 · 1h 43m`，没有动作时是
+ * Agent 管理页的槽位格：`SlotCell` 加上这个任务此刻在做什么（`正在 保持 4 小时 · 1h 43m`，没有动作时是
  * 进度的说明）。格子的可访问名称写出节点、场景和正在做的动作。关注项不在槽位格里，在运行监控概览里（#819）。
  */
 export function TaskSlot({ task }: { task: RunningTaskView }) {

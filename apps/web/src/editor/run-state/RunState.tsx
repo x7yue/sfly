@@ -64,7 +64,7 @@ import {
 import type { CanvasRun } from "./use-canvas-run";
 
 /**
- * 画布「运行状态」模式（原型 #/editor/:id?run=<id>，#41）的界面：画布叠加（decorateNode / decorateEdge /
+ * 画布「运行状态」模式（#41）的界面：画布叠加（decorateNode / decorateEdge /
  * regionMeta）、左上的运行状态、右上的监控页入口、右侧运行状态检查器。检查器显示选中节点声明的图表（#353）；
  * 关注项的读数只在运行监控概览里（#819），检查器不选节点时给一个去那里的链接；日志、每次尝试的详情和能缩放的图表
  * 在运行监控页里。

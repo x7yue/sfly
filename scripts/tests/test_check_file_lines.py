@@ -72,7 +72,6 @@ def test_generated_code_data_locks_and_the_named_docs_are_not_checked(
         "testdata/cases.json": 3000,
         "pnpm-lock.yaml": 3000,
         "docs/guide/sdk-reference.md": 3000,
-        "docs/prototype/frontend-v2.html": 3000,
     }
     assert run(repo(tmp_path, files), capsys) == (0, "")
 

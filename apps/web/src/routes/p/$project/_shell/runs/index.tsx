@@ -36,7 +36,7 @@ export const Route = createFileRoute("/p/$project/_shell/runs/")({
 	component: RunsPage,
 });
 
-/** 运行记录（原型 #/runs）：进行中的运行是卡片，其余是历史表格。 */
+/** 运行记录：进行中的运行是卡片，其余是历史表格。 */
 function RunsPage() {
 	const project = useProject();
 	const search = Route.useSearch();

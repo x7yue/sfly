@@ -11,7 +11,7 @@ import { InProject } from "#/lib/in-project";
 import { inItsProject } from "#/lib/moved-route";
 
 /**
- * 编排画布：全屏页，不带侧边栏和顶栏（原型 #/editor/:id）。
+ * 编排画布：全屏页，不带侧边栏和顶栏。
  * `?run=<运行 ID>` 打开时进入「运行状态」模式并叠加该运行（监控页「在画布中打开」）；
  * `?node=<节点 ID>` 打开时选中该节点（运行抽屉里预检问题的「前往」）；
  * `?settings=focus` 打开时没选中节点，场景设置停在「关注项」页（运行监控概览的「设置关注项」）。

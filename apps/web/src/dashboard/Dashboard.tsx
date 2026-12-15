@@ -22,7 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 /**
  * 控制台：此刻的实况墙（docs/ARCHITECTURE.md §7.2 的「控制台」）。页头一行是控制面时间、计数和「运行场景」；左栏是正在运行的运行块和最近结束，
  * 右栏是 Agent 的槽位和场景。数量多时的退化规则见 dashboard/wall-rules。
- * 环境里还没有运行过任何场景时只显示「开始使用」（原型 #/empty），页头也只剩标题和一句说明。
+ * 环境里还没有运行过任何场景时只显示「开始使用」，页头也只剩标题和一句说明。
  */
 export function Dashboard() {
 	const project = useProject();

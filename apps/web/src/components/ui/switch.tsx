@@ -2,7 +2,7 @@ import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 import { cn } from "cn";
 
 /**
- * 开关（shadcn/ui base-nova 拉取后按设计体系改写，原型 `.sw`）：30 × 18。关闭时 track 底色、灰色圆点；
+ * 开关（shadcn/ui base-nova 拉取后按设计体系改写）：30 × 18。关闭时 track 底色、灰色圆点；
  * 打开时与勾选框一样是中性高亮（`selected` 底、深色圆点），不用绿色：「必填 = 是」不是「成功」。
  * 焦点环沿用全局青色 :focus-visible。
  *

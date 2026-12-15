@@ -7,6 +7,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::Streaming;
 
 use crate::logs::Outgoing;
+use crate::oversize::Recent;
 use crate::proto::agent_gateway_client::AgentGatewayClient;
 use crate::proto::{
     AgentMessage, DevPackage, Hello, InstalledPackage, PeerEndpoint, RunningTask, ServerMessage,
@@ -54,7 +55,12 @@ fn endpoint(
 }
 
 /// 连接控制面，发送 Hello（带上已安装的节点包、开发版本和手上的任务）并等待 Welcome。
-pub async fn connect(config: &Config, content: HelloContent) -> anyhow::Result<Connection> {
+/// `recent` 记下最近发出的消息（含这条 Hello）：被网关以「消息超过上限」断开时靠它说出是哪一条（#745）。
+pub async fn connect(
+    config: &Config,
+    content: HelloContent,
+    recent: &Recent,
+) -> anyhow::Result<Connection> {
     config.register_known_addresses();
     let HelloContent {
         installed_packages,
@@ -76,30 +82,29 @@ pub async fn connect(config: &Config, content: HelloContent) -> anyhow::Result<C
 
     let (outbound, rx) = mpsc::channel(64);
     let now = clock::Reading::now();
-    outbound
-        .send(Outgoing::plain(AgentMessage {
-            body: Some(agent_message::Body::Hello(Hello {
-                name: config.name.clone(),
-                token: config
-                    .token
-                    .as_ref()
-                    .map(|token| token.expose().to_string())
-                    .unwrap_or_default(),
-                agent_version: config.version.clone(),
-                os: std::env::consts::OS.to_string(),
-                arch: std::env::consts::ARCH.to_string(),
-                slots: config.slots,
-                installed_packages,
-                dev_packages,
-                running_tasks,
-                agent_time_unix_ms: now.agent_time_ms,
-                monotonic_ms: now.monotonic_ms,
-                capabilities: capabilities::reported(),
-                peer,
-            })),
-        }))
-        .await
-        .context("queue hello")?;
+    let hello = Outgoing::plain(AgentMessage {
+        body: Some(agent_message::Body::Hello(Hello {
+            name: config.name.clone(),
+            token: config
+                .token
+                .as_ref()
+                .map(|token| token.expose().to_string())
+                .unwrap_or_default(),
+            agent_version: config.version.clone(),
+            os: std::env::consts::OS.to_string(),
+            arch: std::env::consts::ARCH.to_string(),
+            slots: config.slots,
+            installed_packages,
+            dev_packages,
+            running_tasks,
+            agent_time_unix_ms: now.agent_time_ms,
+            monotonic_ms: now.monotonic_ms,
+            capabilities: capabilities::reported(),
+            peer,
+        })),
+    });
+    recent.record(hello.sent());
+    outbound.send(hello).await.context("queue hello")?;
 
     let mut inbound = client
         .session(ReceiverStream::new(rx).map(Outgoing::into_message))

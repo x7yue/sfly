@@ -450,6 +450,66 @@ test("子流程成员：往子流程里加节点，框跟着变大；画在子�
 		.toBe(true);
 });
 
+test("抬起来的标题带不落到节点卡片底下：两个框顶边相同时，后画的标题带越过上面的卡片", async ({
+	page,
+	controlPlane,
+}) => {
+	// 两个注释框框住同一个节点，顶边相同：后画的标题带被抬到前一个上面。正上方 110 个单位的节点卡片
+	// 就在它落脚的附近——注释框画在节点下面，抬进卡片里既看不见也点不到（#337）。
+	await publishPackage(controlPlane);
+	const id = await createScenario(
+		controlPlane,
+		"日终数据处理",
+		annotated(
+			[
+				{ id: "annotation_1", title: "第一段", nodes: ["ping"] },
+				{ id: "annotation_2", title: "第二段", nodes: ["ping"] },
+			],
+			{
+				...editorDocument,
+				nodes: [
+					...editorDocument.nodes,
+					{
+						id: "above",
+						kind: "package",
+						package: "demo-checks",
+						node: "ping",
+						position: { x: 900, y: -110 },
+						inputs: { host: "localhost" },
+					},
+				],
+			},
+		),
+	);
+	await openEditor(page, id);
+	const band = (annotation: string) =>
+		annotationFrame(page, annotation).locator("[data-annotation-band]");
+	// 抬了几像素写在 DOM 上（0 不写）：后画的那个抬起来了，贴框顶的那个没有。
+	await expect(band("annotation_2")).toHaveAttribute("data-annotation-band-lift", /^[1-9]\d*$/);
+	await expect(page.locator("[data-annotation-band-lift]")).toHaveCount(1);
+
+	// 不变式：抬起来（lift > 0）的标题带不压在任何节点卡片上。贴框顶那一条（lift = 0）保留原有豁免——
+	// 它本来就在那儿，最多压着上一行卡片的底边一点，和没有这个规则之前一样。
+	const covered = () =>
+		page.evaluate(() => {
+			const overlaps = (a: DOMRect, b: DOMRect) =>
+				a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+			const lifted = [...document.querySelectorAll<HTMLElement>("[data-annotation-band]")].filter(
+				(element) => Number(element.dataset.annotationBandLift ?? 0) > 0,
+			);
+			if (lifted.length === 0) return ["没有抬起来的标题带"];
+			const cards = [...document.querySelectorAll<HTMLElement>("[data-node-id]")];
+			return lifted.flatMap((element) => {
+				const rect = element.getBoundingClientRect();
+				const id = element.closest("[data-annotation]")?.getAttribute("data-annotation") ?? "?";
+				return cards
+					.filter((card) => overlaps(rect, card.getBoundingClientRect()))
+					.map((card) => `${id} 的标题带压住了节点卡片 ${card.dataset.nodeId}`);
+			});
+		});
+	await expect.poll(covered, { message: "抬起来的标题带落到节点卡片底下" }).toEqual([]);
+});
+
 test("缩小画布：标题带的文字跟着语义缩放，屏幕上不小于 12px", async ({ page, controlPlane }) => {
 	const id = await scenarioWith(controlPlane, [
 		{ id: "annotation_1", title: "造测试数据", nodes: ["fetch", "dispatch"] },

@@ -14,7 +14,6 @@
 			"!packages/client/src/generated",
 			"!packages/client/test/contract-parity.ts",
 			"!apps/server/drizzle",
-			"!docs/prototype",
 			"!docs/perf",
 			"!biome-plugins/fixtures"
 		]
@@ -52,6 +51,76 @@
 									{
 										"group": ["#/components/ui/**"],
 										"message": "components/ui/* 一律用 @/ 引用（docs/DESIGN-SYSTEM.md §1）：components.json 里配的就是 @/，shadcn 重新拉取时按它生成。"
+									},
+									{
+										"group": [
+											"@base-ui/react/dialog",
+											"@base-ui/react/popover",
+											"@base-ui/react/menu",
+											"@base-ui/react/tooltip"
+										],
+										"message": "浮层原语只在 components/ui 里用：页面和别的组件用 @/components/ui 的 Dialog、Sheet、Popover、DropdownMenu、ContextMenu、Tooltip（docs/DESIGN-SYSTEM.md §6.6）。"
+									},
+									{
+										"group": ["sonner"],
+										"message": "通知只经 components/feedback/notify.ts 的 notify 发，不要直接用 sonner：通知区域与命令列表的中文名称、带操作的通知不自动消失都在 components/ui/sonner.tsx 里统一（docs/DESIGN-SYSTEM.md §6.3）。"
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/web/src/components/ui/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@/**", "!@/components/ui/**"],
+										"message": "apps/web 的别名只有一条规则：引用 components/ui/* 用 @/，其余一律用 #/（docs/DESIGN-SYSTEM.md §1）。"
+									},
+									{
+										"group": ["#/components/ui/**"],
+										"message": "components/ui/* 一律用 @/ 引用（docs/DESIGN-SYSTEM.md §1）：components.json 里配的就是 @/，shadcn 重新拉取时按它生成。"
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/web/src/components/feedback/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@/**", "!@/components/ui/**"],
+										"message": "apps/web 的别名只有一条规则：引用 components/ui/* 用 @/，其余一律用 #/（docs/DESIGN-SYSTEM.md §1）。"
+									},
+									{
+										"group": ["#/components/ui/**"],
+										"message": "components/ui/* 一律用 @/ 引用（docs/DESIGN-SYSTEM.md §1）：components.json 里配的就是 @/，shadcn 重新拉取时按它生成。"
+									},
+									{
+										"group": [
+											"@base-ui/react/dialog",
+											"@base-ui/react/popover",
+											"@base-ui/react/menu",
+											"@base-ui/react/tooltip"
+										],
+										"message": "浮层原语只在 components/ui 里用：页面和别的组件用 @/components/ui 的 Dialog、Sheet、Popover、DropdownMenu、ContextMenu、Tooltip（docs/DESIGN-SYSTEM.md §6.6）。"
 									}
 								]
 							}
@@ -79,6 +148,7 @@
 		"./biome-plugins/raw-version-document.grit",
 		"./biome-plugins/no-direct-output.grit",
 		"./biome-plugins/test-temp-dir.grit",
-		"./biome-plugins/clock-seam.grit"
+		"./biome-plugins/clock-seam.grit",
+		"./biome-plugins/single-entry.grit"
 	]
 }

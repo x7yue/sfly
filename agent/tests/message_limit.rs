@@ -15,7 +15,7 @@ use std::time::Duration;
 use prost::Message as _;
 use serde_json::json;
 use sfly_agent::proto::{ErrorKind, TaskResult, TaskStatus, agent_message};
-use support::{AgentOptions, FakeControlPlane, spawn_agent, stub_task};
+use support::{AgentOptions, FakeControlPlane, capture_stderr, spawn_agent, stub_task, wait_until};
 
 const MIB: usize = 1024 * 1024;
 
@@ -265,6 +265,58 @@ async fn a_result_over_the_control_planes_message_limit_is_replaced_by_a_failure
         )
         .count();
     assert_eq!(results, 1, "超限的那条没有记下，只有换过的这一条");
+}
+
+/// 被拒的那一条写进标准错误（#745）：大小、上限、是哪一种、属于哪个任务，不带消息的内容。
+#[tokio::test]
+async fn the_rejected_result_is_named_on_stderr() {
+    let cp = FakeControlPlane::start().await;
+    cp.set_message_limit(100 * 1024);
+    let mut options = AgentOptions::new(&cp.url, "agent-over-limit-named");
+    options.pipe_stderr = true;
+    let mut agent = spawn_agent(options);
+    let stderr = capture_stderr(&mut agent);
+    cp.hello(0).await;
+
+    // 结果 300 KB：超过 100 KiB 的上限，又在节点输出的 1 MB 上限之内（再大一点 Agent 自己就判失败了，根本不会发出去）。
+    let result = result_of(
+        &cp,
+        "t-named",
+        "echo",
+        json!({ "text": "内容的标记".repeat(20_000) }),
+    )
+    .await;
+    assert_eq!(result.status(), TaskStatus::Failed, "{:?}", result.error);
+    // 是「被拒之后换成的失败」，不是别的原因：换的时候写在结果里的话（`ledger::too_big`）。
+    let error = result.error.as_ref().expect("失败带着原因").message.clone();
+    assert!(
+        error.contains("超过控制面接收一条消息的上限 102400 字节"),
+        "{error}"
+    );
+
+    wait_until("被拒的那一条写进标准错误", || {
+        stderr
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line.contains("message over limit:"))
+    })
+    .await;
+    let lines = stderr.lock().unwrap().clone();
+    let line = lines
+        .iter()
+        .find(|line| line.contains("message over limit:"))
+        .expect("写了那一行");
+    let rest = line
+        .strip_prefix("message over limit: ")
+        .unwrap_or_else(|| panic!("{lines:?}"));
+    let (size, rest) = rest
+        .split_once(" bytes is larger than the control plane's readMaxBytes 102400")
+        .unwrap_or_else(|| panic!("{lines:?}"));
+    assert!(size.parse::<usize>().unwrap() > 100 * 1024, "{line}");
+    assert_eq!(rest, ": result of task t-named", "{lines:?}");
+    // 不带内容：被拒的是结果，结果里是节点的输出。
+    assert!(!line.contains("内容的标记"), "{line}");
 }
 
 /// 被拒的是遥测（一批日志超过上限）：没有结果超过上限，成功的结果不能因此变成失败。

@@ -110,7 +110,7 @@ const GROUP_INSET = 48;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /**
- * 图表工作区（原型 monitorHTML 的 wsp 部分）：工具栏（节点筛选、图表搜索、全部展开 / 折叠、密度）吸顶；
+ * 图表工作区：工具栏（节点筛选、图表搜索、全部展开 / 折叠、密度）吸顶；
  * 每个上报指标的包节点一组，按链上的执行顺序（运行里有失败的节点时失败的组排在最前），组标题显示状态、名称、主指标的最新值与迷你趋势、图表数与 Agent；
  * 平台自带图表是最后一组。默认只展开执行中与失败的组，打开页面时滚到第一个执行中或失败的组（或选中的节点）；
  * 选中节点时展开它的组、滚到可见处，并在组内顶部显示节点摘要。悬停、缩放、日志标记与时间线共享（monitor-state.tsx）。
@@ -482,7 +482,7 @@ function Notice({ children, compact }: { children: React.ReactNode; compact?: bo
 				compact ? "mb-2 px-1" : "mb-2.5 rounded-xl border border-border-soft bg-surface px-4 py-6",
 			)}
 		>
-			<BarChart3Icon aria-hidden className="size-4.5 flex-none" />
+			<BarChart3Icon aria-hidden className="size-4 flex-none" />
 			{children}
 		</div>
 	);

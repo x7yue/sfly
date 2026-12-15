@@ -43,7 +43,7 @@ import {
 import { RunNotificationDialog } from "./RunNotificationDialog";
 import { ScenarioThumbnail } from "./ScenarioThumbnail";
 
-/** 场景列表的卡片视图与表格视图（原型 #/scenarios：scenarioCard、表格视图、scMenu）。 */
+/** 场景列表的卡片视图与表格视图。 */
 
 const versionLabel = (s: OrchestrationSummary) =>
 	s.head_version === 0 ? "未保存" : `v${s.head_version}`;

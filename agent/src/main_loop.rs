@@ -17,7 +17,7 @@ use crate::serve::{Channels, serve};
 use crate::venv::{Installed, SharedVenv};
 use crate::{
     Config, RECONNECT_MAX, RECONNECT_MIN, artifacts, calls, capabilities, clock, environment, logs,
-    peer, retention, socket, update,
+    oversize, peer, retention, socket, update,
 };
 
 /// Agent 主循环：连接控制面并执行任务；连接失败或断开后按退避时间自动重连。
@@ -147,6 +147,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         if sweep.due() {
             runtime.sweep();
         }
+        // 这一条连接上发出的消息：这条连接被网关以「消息超过上限」断开时，靠它说出是哪一条（#745）。
+        let recent = oversize::Recent::default();
         let installed_packages = runtime.inventory.refresh().await;
         let hello = HelloContent {
             installed_packages,
@@ -158,7 +160,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         };
         // 试用中的新版本每次连接计一次尝试；握手成功且环境准备完成才算健康（ADR 0014）。
         config.trial.begin();
-        let connected = connect(&config, hello).await;
+        let connected = connect(&config, hello, &recent).await;
         match &connected {
             Ok(_) => {}
             Err(error) if unreachable(error) => config.trial.end(update::Attempt::Unreachable),
@@ -218,10 +220,21 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                     telemetry: &mut telemetry_rx,
                 };
                 let served_at = tokio::time::Instant::now();
-                match serve(connection, &runtime, channels, &updater, &mut sweep).await {
+                match serve(
+                    connection, &runtime, channels, &updater, &mut sweep, &recent,
+                )
+                .await
+                {
                     Ok(()) => eprintln!("control plane closed the stream"),
                     Err(error) => {
                         eprintln!("connection lost: {error:#}");
+                        // 是哪一条消息让网关断开了连接：多大、上限多少、是哪一种、属于哪个任务（#745）。
+                        if let Some((size, limit)) = message_over_limit(&error) {
+                            eprintln!(
+                                "{}",
+                                oversize::exceeded_line(size, limit, &recent.culprit(size))
+                            );
+                        }
                         // 控制面用「消息超过上限」拒绝了这条连接：超过上限的结果不能再原样重发（每次重连都先重发
                         // 没 Ack 的结果，每次都被拒），换成失败再发（#723）。被拒的是遥测时没有结果超过上限，不动。
                         if let Some(limit) = message_limit_exceeded(&error) {
@@ -257,10 +270,27 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                     continue;
                 }
                 eprintln!("cannot connect: {error:#}");
+                // Hello 自己超过上限（#724 的握手上限）也走这里：写明是哪一条（#745）。
+                if let Some((size, limit)) = message_over_limit(&error) {
+                    eprintln!(
+                        "{}",
+                        oversize::exceeded_line(size, limit, &recent.culprit(size))
+                    );
+                }
             }
         }
         tokio::time::sleep(backoff.failed()).await;
     }
+}
+
+/// 控制面因为一条消息超过它的上限（`readMaxBytes`，#674）结束了这条连接时，说明里的声明大小与上限（字节，见
+/// [`oversize::size_and_limit`]）。不是这个错（别的状态码、别的说明）返回 None：不误报。
+fn message_over_limit(error: &anyhow::Error) -> Option<(usize, usize)> {
+    let status = error
+        .chain()
+        .find_map(|e| e.downcast_ref::<tonic::Status>())
+        .filter(|status| status.code() == tonic::Code::ResourceExhausted)?;
+    oversize::size_and_limit(status.message())
 }
 
 /// 控制面因为一条消息超过它的上限（`readMaxBytes`，#674）结束了这条连接：返回它说的上限（字节）。
@@ -471,6 +501,24 @@ mod limit_tests {
         assert_eq!(message_limit_exceeded(&error), Some(83_886_080));
         let at_the_end = exhausted("larger than configured readMaxBytes 4194304");
         assert_eq!(message_limit_exceeded(&at_the_end), Some(4_194_304));
+    }
+
+    #[test]
+    fn the_size_and_limit_are_only_read_from_a_resource_exhausted_status() {
+        let error =
+            exhausted("message size 83886081 is larger than configured readMaxBytes 83886080");
+        assert_eq!(message_over_limit(&error), Some((83_886_081, 83_886_080)));
+        // 只认 `resource_exhausted`：同一个说明换了状态码就不是这条路径上的错，不写那一行。
+        let other_code = anyhow::Error::from(tonic::Status::internal(
+            "message size 9 is larger than configured readMaxBytes 8",
+        ));
+        assert_eq!(message_over_limit(&other_code), None);
+        // 只有上限、没有声明大小：那是给 #723 换结果的宽松解析认的，这里不认。
+        assert_eq!(
+            message_over_limit(&exhausted("larger than configured readMaxBytes 4194304")),
+            None
+        );
+        assert_eq!(message_over_limit(&anyhow::anyhow!("plain")), None);
     }
 
     #[test]

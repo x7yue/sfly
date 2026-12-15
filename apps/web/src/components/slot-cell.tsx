@@ -68,7 +68,7 @@ export function SlotCell({
 	return (
 		<li
 			aria-label={slotLabel(task, summary)}
-			// 状态表里执行中的色块是淡青底加描边；格子只取它的描边，底色用 raised（原型）。
+			// 状态表里执行中的色块是淡青底加描边；格子只取它的描边，底色用 raised。
 			className={cn(
 				"min-w-0 rounded-lg px-3 pt-2.25 pb-2.5",
 				STATUS[status.kind].area.box,

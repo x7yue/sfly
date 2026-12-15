@@ -1,10 +1,10 @@
 # 前端设计规范
 
-前端（`apps/web`）的设计 token、配色规则、组件清单、各状态的样式，以及写页面时要遵守的约定（HTTP 契约、query key、快捷键、CSS layer）。实现与评审都以本文为依据；信息架构、布局与交互以定稿原型 `docs/prototype/frontend-v2.html` 为准，原型里的演示数据不是规格。相关决定：ADR 0005（E2E 优先）、0006（SPA）、0007（HTTP 契约用 zod）、0008（shadcn/ui + Base UI）。
+前端（`apps/web`）的设计 token、配色规则、组件清单、各状态的样式，以及写页面时要遵守的约定（HTTP 契约、query key、快捷键、CSS layer）。实现与评审都以本文为依据；信息架构、布局与交互也以本文为准。相关决定：ADR 0005（E2E 优先）、0006（SPA）、0007（HTTP 契约用 zod）、0008（shadcn/ui + Base UI）。
 
 定位：内网专业工具，只做深色主题、只支持桌面（最小宽度 1280；运行监控页窄到 1024 仍可用，顶栏按钮收成图标）、界面只用中文（`GLOSSARY.md` 里照契约原样写的词除外：Agent、always 节点、secret 参数、API 客户端、AI 编程助手、Webhook 等，以 `GLOSSARY.md` 为准，其中的英文原样写，和中文之间留一个空格）。
 
-与定稿原型不同、以本文为准的交互：取消运行的确认弹窗列出影响后直接确认，不要求输入运行编号（只做测试的平台，取消可以用相同参数再跑一次；2026-11 设计评审决定）。
+取消运行的确认弹窗列出影响后直接确认，不要求输入运行编号（只做测试的平台，取消可以用相同参数再跑一次；2026-11 设计评审决定）。
 
 ## 1. 代码布局
 
@@ -49,7 +49,7 @@
 | 日志 | `log-debug`、`log-info`、`log-warn`、`log-error` | INFO 不上色 |
 | 图表 | `chart-1` … `chart-4`、`chart-grid` | 多序列线色（中性灰与灰蓝，按序使用，明度依次拉开：线在 `bg` 与 `surface` 上 ≥ 3:1，两两色差在三种色觉缺陷下 OKLab ΔE ≥ 7，`design-rules.test.ts` 检查）、网格线；状态色只用于节点状态 |
 | 阴影 | `shadow-float`、`shadow-pop`、`shadow-inset-top` | 悬浮控件 / 弹窗、菜单 / 可滚动区域顶部的内阴影 |
-| 动效 | `--motion-fast` 100ms、`--motion-base` 150ms、`--motion-slow` 200ms；`--motion-ease-out`（`ease-out`、`ease-standard`）、`--motion-ease-in`（`ease-in`）；`--pulse-period` | 见 §11；`transition-*` 不写时长与缓动时默认就是 base + ease-out |
+| 动效 | `--motion-fast` 100ms、`--motion-base` 150ms、`--motion-slow` 200ms、`--motion-progress` 700ms；`--motion-ease-out`（`ease-out`、`ease-standard`）、`--motion-ease-in`（`ease-in`）；`--pulse-period` | 见 §11；`transition-*` 不写时长与缓动时默认就是 base + ease-out |
 | 滚动条 | `--scrollbar-thumb`、`--scrollbar-track` | `:root` 的 `scrollbar-color`；不设 `scrollbar-width` |
 
 shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`、`destructive`、`input`、`ring` 等名称映射到语义层；**注意 shadcn 的 `accent` 是中性悬停色，不是青色**，新代码直接用我们的名字。
@@ -135,7 +135,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 
   字号 token 用 rem（默认根字号 16px 下就是上表的像素值）：用户调大浏览器默认字号时文字与间距一起放大。不在 `html` 上设字号。
 
-  原型里的非整档字号归并：12.5 → 13（正文、菜单、面包屑）、11.5 → 12（徽标、提示、字段说明）、10 → 11；15（弹窗标题）→ 14。
+  非整档字号的归并：12.5 → 13（正文、菜单、面包屑）、11.5 → 12（徽标、提示、字段说明）、10 → 11；15（弹窗标题）→ 14。
 - 圆角只有 `rounded-sm` 4、`rounded-md` 6、`rounded-lg` 8、`rounded-xl` 12（另有 `rounded-full`），画布上的注释框和节点卡片是 `rounded-2xl` 20。小于 12px 的指示元素（进度段）用 2px。组件里不写色值、不用其他圆角任意值（`src/styles/design-rules.test.ts` 检查）。
 - 控件高度：按钮 / 输入框 30（`h-7.5`），小号 26（`h-6.5`）；顶栏 48（`--topbar-height`）；侧栏 208 / 折叠 56；kbd 18。
 - 图标（lucide）：根部的 `LucideProvider` 统一线宽为屏幕上的 1.5px（`nonScalingStroke`），不随图标尺寸变粗变细；图标尺寸只用 12 / 14 / 16（`size-3`、`size-3.5`、`size-4`）。勾选框的对勾加粗到 2px。例外：画布里的图标按 em 取尺寸（`size-[1em]`），随语义缩放后的卡片文字一起变化，不受 12 / 14 / 16 的限制（先例：`components/canvas/zoom-text.ts` 的 `KIND_CHIP`）。
@@ -196,7 +196,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 | `#/agents/TaskSlot`：`TaskSlot` | Agent 管理页的槽位格：`SlotCell` 加一行**正在做**：一行（`sunk` 底，嵌在 `raised` 底的格子里），动作写「正在」加名称，右侧是已持续多久（`components/elapsed` 的 `Elapsed`，画布卡片上同一行也用它）；画布卡片上站点灯已经是执行中的形状，那一行不再画形状，格子放得下就写出来；没有动作时只写进度的说明，不写「正在」、没有时长；不在执行中的任务（准备中）没有这一行。取法只有 `actions/current-activity.ts` 的 `currentActivity`（和画布节点卡片同一条规则），内容怎么算在 `agents/slot-content.ts`（纯函数，有单测）。可访问名称在「节点 …，场景 …」后接「正在做 X」。槽位格不写关注项（#819），关注项的读数在运行监控概览里。控制台的 Agent 列（紧凑形式）也不显示这一行 |
 | `note-icon`：`NoteIcon` | 备注图标：悬停或键盘聚焦时在提示里显示备注全文（保留换行；长备注不超出视口，在提示里滚动：鼠标用滚轮，键盘用 PageUp / PageDown / Home / End）。页面上它是按钮，可以 Tab 到，名称「备注」、描述是全文；画布上节点卡片不在 Tab 顺序里，图标放在卡片里时传 `host`（卡片的选择器）和 `textId`：图标本身不可聚焦、对读屏隐藏，键盘用户靠卡片的键盘焦点看到提示，读屏用户在卡片的描述里读到备注。大小按所在文字的字号（em），不随画布缩放的提示固定 12px；节点卡片、运行监控页的图表组标题都用它，不另写一套 |
 | `chain-progress`：`ChainBar`、`ChainBars` | 各链进度条：每个节点一段竖向短段（运行记录、运行抽屉；每段的颜色、描边与高低取自 `STATUS[kind].area`）；`ChainBars` 画出不止一行时（有子流程），每行前写链名（`text-2xs`、`fg-3`，「主链」或子流程名，最宽 8rem，截断、悬停看全名），只有一行时不写；「2/3」这样的计数用 `chainProgressText`，进度条、线路的计数和读屏名称都用它；有被跳过的节点时（失败之后不再执行的节点）单独计数，不算已完成：运行记录的卡片和运行抽屉用 `ChainProgressCount`（「2/3 · 跳过 1」），线路里叠成两行，读屏名称接上「，跳过 1」（`chainProgressName`） |
-| `run-lines`：`RunLines`、`RunLineThumb`、`foldStations`、`layoutLines` | 线路：一个运行的每条链画成一条线，节点是站（`StatusDot`，状态只从 `STATUS` 取），站名写在点下面，右边是「已完成数 / 节点数」，有被跳过的节点时下面一行单独写「跳过 N」（被跳过的节点没有执行，不算已完成，`chain-progress` 的 `chainSkippedText`）；进入执行中节点的那一段是 `signal-line`，其余是 `border-strong`；子流程从触发它的异步任务节点那一列分出，分支竖线是调度连线的青色虚线（`signal-line` 虚线）。所有行共用一套列（CSS subgrid），同一条链分出的几条子流程列靠右的排在前面，分支竖线不会穿过别的线。超过 7 个节点的链按 `foldStations` 折叠：只画当前站（进行中的节点，没有时是第一个待执行的节点）前面最后一站、当前站和之后两站，其余折成「已完成 N 个」「已跳过 N 个」「已取消 N 个」「还有 N 个」（点是这一段最后一个节点的状态；已跳过、已取消不折进「已完成」），失败的节点总是画出来。站名的几列（每列最宽 14rem，宽度不够时收窄到 0，和以前一样截断站名；列数多（子流程从靠后的列分出）时线路也不会伸出运行块）用上整行的余量，放不下的站名截断在末尾、悬停看全名，右边的计数在最后一列（auto）里始终有位置（`dashboard.spec.ts` 守着）。链名那一列默认取这块里最长链名的宽度（最宽 10rem）；控制台上下排着几个运行块时，各块传同一个 `labelWidth`（`labelColumnWidth`：按这些块里（只算画成运行块的，收起成一行的运行不算）最长的链名估一个宽度，是估算，估少了链名末尾省略、悬停看全名），线路才从同一个横坐标开始，不因为「主链」和「子流程 监控」错开（`dashboard.spec.ts` 守着）。`RunLineThumb` 是一条链的缩略（只有点和线，折起来的一段是一截虚线），读屏读作「主链 5/10」。控制台的运行块与紧凑行、运行监控的概览用它 |
+| `run-lines`：`RunLines`、`RunLineThumb`、`foldStations`、`layoutLines` | 线路：一个运行的每条链画成一条线，节点是站（`StatusDot`，状态只从 `STATUS` 取），站名写在点下面，右边是「已完成数 / 节点数」，有被跳过的节点时下面一行单独写「跳过 N」（被跳过的节点没有执行，不算已完成，`chain-progress` 的 `chainSkippedText`）；进入执行中节点的那一段是 `signal-line`，其余是 `border-strong`；子流程从触发它的异步任务节点那一列分出，分支竖线是调度连线的青色虚线（`signal-line` 虚线）。所有行共用一套列（CSS subgrid），同一条链分出的几条子流程列靠右的排在前面，分支竖线不会穿过别的线。超过 7 个节点的链按 `foldStations` 折叠：只画当前站（进行中的节点，没有时是第一个待执行的节点）前面最后一站、当前站和之后两站，其余折成「已完成 N 个」「已跳过 N 个」「已取消 N 个」「还有 N 个」（点是这一段最后一个节点的状态；已跳过、已取消不折进「已完成」），失败的节点总是画出来。站名的几列（每列最宽 14rem，宽度不够时收窄到 0，和以前一样截断站名；列数多（子流程从靠后的列分出）时线路也不会伸出运行块）用上整行的余量，放不下的站名截断在末尾、悬停看全名，右边的计数在最后一列（auto）里始终有位置（`dashboard-runs.spec.ts` 守着）。链名那一列默认取这块里最长链名的宽度（最宽 10rem）；控制台上下排着几个运行块时，各块传同一个 `labelWidth`（`labelColumnWidth`：按这些块里（只算画成运行块的，收起成一行的运行不算）最长的链名估一个宽度，是估算，估少了链名末尾省略、悬停看全名），线路才从同一个横坐标开始，不因为「主链」和「子流程 监控」错开（`dashboard-runs.spec.ts` 守着）。`RunLineThumb` 是一条链的缩略（只有点和线，折起来的一段是一截虚线），读屏读作「主链 5/10」。控制台的运行块与紧凑行、运行监控的概览用它 |
 | `#/dashboard/GettingStarted`：`GettingStarted` | 控制台「开始使用」的四步（接入 Agent、发布节点包、创建场景、运行）：白色主按钮属于第一个没完成的步骤，四步都完成后控制台换成运行的内容、不再渲染它。连接命令取自 `useConnectCommand`，复制用 `writeClipboard`，文档链接用 `DocPageLink`，里面的名字走不可信文字 |
 | `#/dashboard/*`：`RunningRuns`、`RunBlock`、`CompactRunRow`、`EndedPanel`、`AgentsPanel`、`ScenariosPanel`、`PanelLink`；`wall-rules` 的 `wallLayout`、`readoutCells`、`readoutPlan`、`agentColumn` | 控制台的实况墙：左栏是正在运行的运行块（场景、版本、运行编号、触发人与开始时间，右上角 22px 的已运行时长；线路；读数区；进行中的节点那一行；打开运行监控、在画布中打开、取消运行）和最近结束，右栏是 Agent 列（槽位格的紧凑形式，数据是 Agent 列表接口，与 Agent 管理页共用查询缓存；标题旁「2 / 2 在线 · 1 台已停用」和侧栏「Agent 管理」旁的「2/2」同一个口径，`agentCounts`：总数不含已停用的；不重复关注项的数值，它们只在运行块里出现一次）和场景列（按最近一次运行的开始时间从新到旧，没运行过的排在后面、按最近保存的时间，最多 10 个，完整的列表在场景编排页；`ScenariosPanel` 的 `SCENARIOS_SHOWN`）。**读数区**：场景设了关注项时是一排关注项读数（`FocusReadoutStrip`，数据是 `GET /runs/:id/focus?points=0`），标题行写「关注项 N · M 项需要注意」（`#/focus/FocusTally`，琥珀色，没有异常时不写；画布概况的关注项标题同一个写法）和「调整关注项」；按读数区的实际宽度放 3 或 4 格读数（`readoutCells`，另有「还有 N 个关注项」那一格，读数和它每格至少 140px：1440 的窗口里 4 格，1280 的窗口里 3 格；宽度用 `lib/use-element-width` 量运行块的内容宽度，不看窗口宽度），有异常的总在可见的格子里（比格数多时全部显示，`readoutPlan` 同时给出排几列），其余写「还有 N 个关注项 · 打开概览」（`FOCUS.moreItems`）；点一格进入运行监控概览并定位到它所在的节点（`view=overview&node=`，概览里属于这个节点的关注项标出位置：`aria-current="location"` 加中性高亮，第一项滚进视野），点「还有 N 个关注项」进入概览。没设关注项时是执行中节点的主指标，排法、点按和「N 项需要注意」都和关注项一样（同用 `readoutPlan`），最后一格写「还有 N 个主指标 · 打开概览」（`FOCUS.morePrimary`），标题行写「场景没有设置关注项 · 设置关注项」（`FOCUS.noneSet`）。没有可显示的读数时保留标题行和入口，写原因（`MESSAGE.noPrimaryMetric`、`MESSAGE.noRunningNodes`、`FOCUS.noneInRun`）；读取失败写「无法加载关注项」（同 Agent 槽位格）。最近结束里失败的运行在错误信息下面带关注项的最终值（场景现在的关注项，最多 4 项：3 项一行，4 项两行两列；只读，不可点）。数量多时按 `wall-rules`：3 个以上运行时进行中的节点和读数只放前 2 项（有异常的加上前两项），6 个以上运行时运行块换成一行一个的紧凑行（整行是展开按钮，展开后焦点在「收起」上，收起后回到这一行；紧凑行不取读数），Agent 超过 5 台时只列忙碌、接不了新任务（`acceptsTasks`）、不是「在线」状态的，其余合并成「N 台空闲」。右栏两列都有加载骨架和错误状态；没有 Agent 时写「还没有 Agent 连接」和去 Agent 管理页的链接，没有可列的场景（还没新建，或都已归档）写「没有场景」 |
 | `sparkline`：`Sparkline` | 迷你趋势（主指标） |
@@ -431,7 +431,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 
 ## 11. 动效
 
-- **token**（`tokens.css`）：`--motion-fast` 100ms（退场、悬停、按下）、`--motion-base` 150ms（浮层与提示进场、选中、颜色变化）、`--motion-slow` 200ms（抽屉、画布视口）；`--motion-ease-out`（进场与状态变化，工具类 `ease-out` / `ease-standard`）、`--motion-ease-in`（退场，`ease-in`）。`transition-*` 不写时长与缓动时默认就是 `--motion-base` + `--motion-ease-out`；浮层用 `duration-(--motion-base)` 这样的写法取值。JS 驱动的动效（画布视口）用同样的数值。
+- **token**（`tokens.css`）：`--motion-fast` 100ms（退场、悬停、按下）、`--motion-base` 150ms（浮层与提示进场、选中、颜色变化）、`--motion-slow` 200ms（抽屉、画布视口）、`--motion-progress` 700ms（只给跨轮询推进的进度条，见下）；`--motion-ease-out`（进场与状态变化，工具类 `ease-out` / `ease-standard`）、`--motion-ease-in`（退场，`ease-in`）。`transition-*` 不写时长与缓动时默认就是 `--motion-base` + `--motion-ease-out`；浮层用 `duration-(--motion-base)` 这样的写法取值。JS 驱动的动效（画布视口）用同样的数值。`--motion-progress` 只给「每次轮询才推进一步」的进度条（运行抽屉里尝试的进度）：控制面每 5 秒（`STATUS_POLL_MS`）才给一个新值，700ms 的过渡把这一跳连起来，不跳变；100/150/200 三档是界面状态切换的时长，占轮询间隔太小，下一跳仍看得出是跳。缓动照本节取默认的 `--motion-ease-out`，减少动效时不过渡（`motion-reduce:transition-none`）。
 - 只动 `transform`（`translate` / `scale`）与 `opacity`；图表数据刷新、日志跟随、列表焦点移动都是瞬时的。唯一的例外是 SVG 连线的虚线流动（`stroke-dashoffset`：选中的连线、刚变成执行中的连线），连线没有 `transform` 能表达的位移。
 - **减少动效**（`prefers-reduced-motion: reduce`）：去掉位移、缩放、视口平移和持续循环的动画，保留淡入淡出与颜色变化，状态信息不能只靠动画表达。不用全局把时长压成 0 的写法，按动效逐个处理，规则写在动效定义旁边：
   - 持续循环的动画只在 `prefers-reduced-motion: no-preference` 下启用：执行中的脉冲（`pulse-ring`）、骨架屏的明暗呼吸（`animate-pulse`）。静止时它们的形状已经说明了状态。画布选中连线的虚线流动不是持续循环：流动 2 个周期后停住，减少动效时不流动。运行状态下进入执行中节点的连线同理：静止的青色实线，只在一段连线刚变成执行中的那一刻（页面看着它变成执行中）流动 2 遍（`edge-enter`）后变回实线，减少动效时不流动；打开页面时已经在执行的连线是静止的。

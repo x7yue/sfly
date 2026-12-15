@@ -194,6 +194,9 @@ export function useActionTracks(
 	 */
 	const windowMoreKey = (taskId: string) =>
 		["action-window-more", taskId, view?.start ?? 0, view?.end ?? 0] as const;
+	/** 补读的几页：键里带着第一页的新游标和页数，游标一变就重读，读到的页数变了也重新算。 */
+	const windowGapKey = (taskId: string, cursor: string, pages: number) =>
+		["action-window-gap", taskId, view?.start ?? 0, view?.end ?? 0, cursor, pages] as const;
 	const windowHeads = useQueries({
 		queries: windowed.map(({ attempt }) => ({
 			queryKey: windowHeadKey(attempt.task_id),
@@ -234,14 +237,7 @@ export function useActionTracks(
 					return [
 						{
 							taskId: attempt.task_id,
-							queryKey: [
-								"action-window-gap",
-								attempt.task_id,
-								view.start,
-								view.end,
-								cursor,
-								pages,
-							] as const,
+							queryKey: windowGapKey(attempt.task_id, cursor, pages),
 							queryFn: () => readWindowPages(attempt.task_id, view, cursor, pages),
 						},
 					];

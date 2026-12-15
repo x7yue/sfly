@@ -13,7 +13,7 @@ import type { DocNode } from "./flow";
 
 /**
  * 节点种类的名称与图标。图标出现在节点卡片头部（语义缩放时也保留，缩小后仍能分辨种类）和添加节点菜单里，
- * 取代原型里需要记忆的两字母代号。
+ * 取代以前需要记忆的两字母代号。
  */
 const KIND_ICONS = {
 	entry: PlayIcon,

@@ -28,6 +28,7 @@ mod ledger;
 pub mod logs;
 mod main_loop;
 pub mod metrics;
+pub mod oversize;
 pub mod peer;
 pub mod peer_auth;
 pub mod process_tree;
@@ -56,6 +57,7 @@ mod proto_debug;
 
 pub use handshake::{Connection, HelloContent, connect};
 pub use main_loop::run;
+pub use oversize::Recent;
 
 /// Agent 程序版本（默认随 Hello 上报，见 [`Config::version`]）。
 pub const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -8,7 +8,7 @@ import {
 	triggerRun,
 } from "./support";
 
-// 场景列表页（原型 #/scenarios）：卡片、表格、搜索筛选、更多菜单、归档与恢复、新建场景。
+// 场景列表页：卡片、表格、搜索筛选、更多菜单、归档与恢复、新建场景。
 
 /** 通过 API 修改场景的说明（列表页的数据准备）。 */
 async function describeScenario(
