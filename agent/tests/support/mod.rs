@@ -10,6 +10,7 @@ pub mod mirror;
 pub mod packages;
 pub mod ports;
 pub mod tickets;
+pub mod update;
 pub mod venv;
 pub mod wait;
 
