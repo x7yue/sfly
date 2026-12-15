@@ -67,6 +67,8 @@ pub const DEFAULT_SLOTS: u32 = 4;
 pub const DEFAULT_TERMINATE_GRACE: Duration = Duration::from_secs(10);
 
 /// 重连等待：从 MIN 开始翻倍，最多 MAX；连得稳（撑过 [`STABLE_CONNECTION`]）之后才重置，握手成功不重置。
+/// 每次实际等的是当下名义值的一半到全部（`main_loop` 的 `Backoff`）：抖动只改这一次等多久、翻倍仍按名义值算，
+/// 同时断线的一批 Agent 不会一起撞上控制面握手前的名额（#1132），MAX 仍是真实上限。
 const RECONNECT_MIN: Duration = Duration::from_millis(500);
 const RECONNECT_MAX: Duration = Duration::from_secs(10);
 /// 连上之后至少撑过这么久才算连得稳：重连的等待只在连得稳之后才回到 [`RECONNECT_MIN`]。握手一成功就重置的话，
