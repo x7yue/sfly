@@ -56,7 +56,11 @@ export interface HostPanelView {
  */
 export const LOW_DISK_FREE_BYTES = 2 * 1024 ** 3;
 
-/** 快照过期的判定在控制面（`host_stale`：距收到超过 3 个上报间隔）；这里只写给人看的原因。 */
+/**
+ * 快照过期的判定在控制面（`host_stale`：距收到超过 3 个上报间隔），数值本身不在这里算；这句话只是
+ * 给它一个给人看的理由。间隔和倍数以 `apps/server/src/agents/host-snapshot.ts` 的
+ * `HOST_SNAPSHOT_INTERVAL_MS`、`HOST_SNAPSHOT_STALE_AFTER_MS` 为准，那边改了这里要跟着改。
+ */
 export const SNAPSHOT_STALE_TITLE =
 	"每 10 秒采一次，超过 3 个间隔没有新快照就算过期，数值是最后一次采到的";
 
