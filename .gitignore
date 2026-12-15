@@ -30,8 +30,12 @@ logs/
 tmp/
 # sfly debug / sfly.testing 的本地运行目录（例如 std/.sfly）
 .sfly/
-# Impeccable（设计评审插件）在本机写的缓存与设置；.impeccable/design.json 是设计系统，要提交。
+# Impeccable（设计评审插件）在本机写的生成物、缓存与设置，都不提交：
+# - design.json 是 `impeccable document` 从代码生成的补全数据（色阶、阴影、动效、组件片段），
+#   提交过的副本会随代码漂移（2026-12 时已和现状差 6 处，#439），需要时在本机重新生成；
+# - hook.*.json 与 config.local.json 是插件在本机写的缓存与本地设置。
 # 插件把它们登记在 .git/info/exclude，biome 不读那里，所以写在这里。
+/.impeccable/design.json
 /.impeccable/hook.*.json
 /.impeccable/config.local.json
 # 控制面默认数据目录（SFLY_DATA_DIR）

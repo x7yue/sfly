@@ -15,6 +15,11 @@ docs/guide/platform-cli.md | GET /runs | 举例 sfly api 收到搬走的旧路�
 docs/guide/platform-cli.md | POST /packages?project=public | 举例旧的发布写法，后面写着它的新写法
 docs/guide/standard-nodes.md | POST /packages?project=public | 说明以前的写法已经去掉
 
+# 本机生成物（#439）：Impeccable 插件 `impeccable document` 把补全数据写到仓库根下的 .impeccable/design.json，
+# 已写进 .gitignore、不提交；DESIGN.md 说明生成方式，路径照实写。仓库里没有这个文件是正常的，
+# 不是指向了删掉的东西。
+DESIGN.md | .impeccable/design.json | `impeccable document` 在本机生成的补全数据，已写进 .gitignore，不提交
+
 # 环境变量名（#1123）：文档故意提一个代码里不读的名字，每行都要写清是哪份文档、为什么提它，
 # 不许简化成一张裸名字表；条数由 scripts/tests/test_doc_references_allow.py 钉住（现在 2 条）。
 # 说明命令行不读这个变量（#494）：提到它，是为了让从旧版本过来的人知道用不着它。

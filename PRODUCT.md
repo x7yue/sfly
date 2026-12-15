@@ -2,6 +2,8 @@
 
 <!-- impeccable:product-schema 1 -->
 
+> 本文件是 Impeccable 设计插件读的产品上下文（`impeccable init` 生成、`impeccable context` 读取）。架构与范围见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，术语见 [`GLOSSARY.md`](GLOSSARY.md)。
+
 ## Platform
 
 web
@@ -37,7 +39,7 @@ sfly 是面向内网测试的自动化任务编排平台：在编排画布上把
 
 ## Brand Commitments
 
-名称 sfly，界面副标题「测试编排平台」。语气是工程化、直接的中文，写清后果和下一步，不营销、不客套。
+名称 sfly，界面副标题「测试编排平台」。语气是工程化、直接的中文，写清后果和下一步，不营销、不客套。视觉基调是「夜班控制室」：整面炭灰、没有色偏，唯一会亮的是青色（执行中、键盘焦点、调度连线），密度接近 IDE。
 
 ## Evidence on Hand
 
