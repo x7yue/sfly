@@ -75,7 +75,7 @@ const BAR_STATE = {
 const LABEL_PX = 72;
 
 /**
- * 有动作的节点下面的轨道（原型 `tlSvg` 的 lane）：「动作」是最外层的，「子动作」是里面的，只在有嵌套的动作时画（`shownTracks`）。轨道是一张图，
+ * 有动作的节点下面的轨道：「动作」是最外层的，「子动作」是里面的，只在有嵌套的动作时画（`shownTracks`）。轨道是一张图，
  * 可访问名称概括它画了什么，逐个查看用底部面板的「动作」页签。点轨道和点节点行一样选中节点（Rows 按坐标找 `data-segment`）。
  */
 export function ActionTracks({

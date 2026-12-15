@@ -1,4 +1,4 @@
-// 运行监控页（原型 #/monitor/:runId）：顶栏、链路时间线、拖选缩放、点选与键盘、节点进度、面板高度。
+// 运行监控页：顶栏、链路时间线、拖选缩放、点选与键盘、节点进度、面板高度。
 
 import type { Page } from "@playwright/test";
 import { type AssignedTask, ErrorKind } from "../../server/test/support/fake-agent.js";

@@ -42,7 +42,6 @@ sfly 是面向内网测试的自动化任务编排平台：在编排画布上把
 ## Evidence on Hand
 
 - 架构、语义、设计规范与 ADR：`docs/ARCHITECTURE.md`、`docs/SEMANTICS.md`、`docs/DESIGN-SYSTEM.md`、`docs/adr/`。
-- 定稿交互原型：`docs/prototype/frontend-v2.html`（演示数据不是规格）。
 - 用户文档：`docs/guide/`（在应用的「开发文档」页渲染）。
 - 没有客户案例、用户评价或对外宣传材料，不得编造。
 

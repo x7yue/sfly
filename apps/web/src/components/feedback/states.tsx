@@ -58,7 +58,7 @@ export function EmptyState({
 }
 
 /**
- * 表格形状的加载骨架（原型 stateBlock('loading')）：rows 行 × columns 列。
+ * 表格形状的加载骨架：rows 行 × columns 列。
  * 出现前先等 200ms：本地加载往往不到 200ms 就完成，骨架一闪而过比直接显示内容更像卡了一下。
  */
 export function TableSkeleton({ columns, rows = 5 }: { columns: number; rows?: number }) {
@@ -138,7 +138,7 @@ function errorDetailsText(error: unknown): string {
 	return lines.join("\n");
 }
 
-/** 加载失败（原型 `.err`）：标题、原因、错误详情，「重试」与「复制错误详情」。 */
+/** 加载失败：标题、原因、错误详情，「重试」与「复制错误详情」。 */
 export function ErrorState({
 	title,
 	error,

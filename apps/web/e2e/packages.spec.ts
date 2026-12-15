@@ -10,7 +10,7 @@ import {
 	scenarioUsing,
 } from "./support";
 
-// 节点包管理页（原型 #/packages）：列表 + 详情。
+// 节点包管理页：列表 + 详情。
 
 test("列表 + 详情：头部只写版本号和 sha256，发布时间、大小、锁定数在版本表里，各出现一次；节点类型的输入与输出", async ({
 	page,

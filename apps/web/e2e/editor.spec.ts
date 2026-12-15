@@ -21,7 +21,7 @@ import {
 	publishPackage,
 } from "./support";
 
-// 全屏编排画布（原型 #/editor/:id 的编辑模式）：画布与检查器。
+// 全屏编排画布：画布与检查器。
 
 test("全屏画布：不带侧边栏，控件悬浮，打开时适配视图并避开悬浮控件，窗口变化时重新适配", async ({
 	page,

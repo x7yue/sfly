@@ -20,7 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { MAX_ZOOM, MIN_ZOOM } from "./geometry";
 import { viewportDuration } from "./motion";
 
-/** 悬浮控件组（原型 `.grp`）：半透明表面 + 浮起阴影。 */
+/** 悬浮控件组：半透明表面 + 浮起阴影。 */
 export const floatGroupClass =
 	"absolute z-10 flex items-center gap-1.5 rounded-xl border border-border-soft bg-surface p-1.25 shadow-float";
 
@@ -34,7 +34,7 @@ export function GroupDivider() {
 	return <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />;
 }
 
-/** 工具条上的图标按钮（原型 `.tool`），悬停显示名称与快捷键（`shortcut` 是注册表 id）。 */
+/** 工具条上的图标按钮，悬停显示名称与快捷键（`shortcut` 是注册表 id）。 */
 export function ToolButton({
 	label,
 	shortcut,
@@ -80,7 +80,7 @@ export function ToolButton({
 export type CanvasTool = "pointer" | "hand";
 
 /**
- * 底部居中的画布工具条（原型 `.dock`）：指针 / 抓手、缩放比例、适配视图、小地图与检查器开关。
+ * 底部居中的画布工具条：指针 / 抓手、缩放比例、适配视图、小地图与检查器开关。
  * `start` 放在最左侧（#39 的「＋ 添加节点」），`follow`（运行状态的「跟随执行」）与 `tools` 放在适配视图之后
  * （#39 的撤销 / 重做 / 整理布局）。
  */

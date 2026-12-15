@@ -48,7 +48,7 @@ import { attemptsSignature, useMetricCatalog } from "./use-run-metrics";
 import { VIEW_PANEL_ID, viewTabId } from "./ViewTabs";
 
 /**
- * 运行监控页（原型 #/monitor/:runId，全屏）：顶栏和两个视图——概览（还在跑的运行默认打开，Overview.tsx：链路和关注项）与详情
+ * 运行监控页（全屏）：顶栏和两个视图——概览（还在跑的运行默认打开，Overview.tsx：链路和关注项）与详情
  * （链路时间线、图表工作区（#42）、底部面板，原来的页面）。视图写在地址的 `view` 参数里，打开时按 monitor-view.ts 的
  * `initialView` 决定（失败和取消的运行先打开详情；成功的运行没有记住的视图时也打开详情，#811），用户在顶栏的标签页上
  * 切换时浏览器记住它。

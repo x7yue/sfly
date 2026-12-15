@@ -16,7 +16,7 @@ import { writeClipboard } from "./feedback/clipboard";
 import { notify } from "./feedback/notify";
 
 /**
- * 外壳内页面的版式组件（原型 `.page` `.ph` `.panel` `.sec-h`）。页面结构：
+ * 外壳内页面的版式组件。页面结构：
  *
  *   <Page>
  *     <PageHeader title="Agent 管理" count={6} actions={<Button variant="ghost">…</Button>} />

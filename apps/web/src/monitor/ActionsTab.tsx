@@ -18,7 +18,7 @@ import { Hint } from "./Hint";
 import { setActionTimeKind, useActionTimeKind } from "./log-time-kind";
 
 /**
- * 底部面板的「动作」页签（规格 #345，原型 `actPanel`）：选中节点的那一次尝试的动作，分成「正在做」「最近 20 个」
+ * 底部面板的「动作」页签（规格 #345）：选中节点的那一次尝试的动作，分成「正在做」「最近 20 个」
  * 「更早的明细」三组（action-table.ts），往下滚动读更早的明细，推送来的插到它的位置。没有动作的节点写明
  * 标准节点目前不记录动作。
  *

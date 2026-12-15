@@ -18,7 +18,7 @@ import {
 	triggerRun,
 } from "./support";
 
-// 编排画布的「运行状态」模式（原型 #/editor/:id?run=<id>）：节点叠加运行状态，检查器给出运行摘要与监控页入口。
+// 编排画布的「运行状态」模式：节点叠加运行状态，检查器给出运行摘要与监控页入口。
 
 const edge = (page: Page, from: string, to: string) =>
 	page.locator(`[data-edge="chain:${from}->${to}"]`);

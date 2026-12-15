@@ -11,7 +11,7 @@ import {
 } from "./monitor-scenario";
 import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
 
-// 运行监控页的图表工作区（原型 #/monitor/:runId 的中间区域）：按节点分组的指标图表、筛选、只看、
+// 运行监控页的图表工作区：按节点分组的指标图表、筛选、只看、
 // 悬停联动、拖选缩放、实时追加、选中节点。
 
 const workspace = (page: Page) => page.getByRole("region", { name: "图表工作区" });

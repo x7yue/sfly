@@ -1,7 +1,7 @@
 import { cn } from "cn";
 
 /**
- * 分段选择（原型 `.seg`）：一组互斥的按钮（fieldset，role=group），当前项为中性高亮，用 aria-pressed 表示。
+ * 分段选择：一组互斥的按钮（fieldset，role=group），当前项为中性高亮，用 aria-pressed 表示。
  * 用于筛选（全部 / 运行中 / 失败…）和视图切换；只有图标的选项必须给 label 作为 aria-label。
  *
  *   <Segmented label="最近运行" value={status} onChange={setStatus}

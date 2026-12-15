@@ -16,7 +16,7 @@
 
 查 `git ls-files` 列出的文件（工作区里的内容）：新建、还没 `git add` 的文件本机查不到，推送前钩
 子和 CI 里会查。不查：`GLOSSARY.md`（不用的说法就写在那里）、`docs/adr/`（历史决定，不改写）、
-`docs/research/`、`docs/prototype/`、`docs/perf/`（历史材料）、本脚本和它的测试；二进制文件、读
+`docs/research/`、`docs/perf/`（历史材料）、本脚本和它的测试；二进制文件、读
 不出 UTF-8 的文件。
 
 确实要写这些词（别的意思）时，在 `scripts/terms.allow` 加一行 `文件 | 原文 | 原因`：原文是那一
@@ -57,7 +57,7 @@ DEPRECATED: tuple[Deprecated, ...] = (
     Deprecated(re.compile("机密")),
 )
 # 不查的路径前缀和文件。
-SKIPPED_PREFIXES = ("docs/adr/", "docs/research/", "docs/prototype/", "docs/perf/")
+SKIPPED_PREFIXES = ("docs/adr/", "docs/research/", "docs/perf/")
 SKIPPED_FILES = {
     "GLOSSARY.md",
     "scripts/check_terms.py",

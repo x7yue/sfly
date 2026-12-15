@@ -165,7 +165,6 @@ def test_every_kind_of_file_is_checked(path: str) -> None:
         "GLOSSARY.md",
         "docs/adr/0001-x.md",
         "docs/research/a.md",
-        "docs/prototype/a.html",
         "docs/perf/0.1.0/report.md",
         "docs/perf/notes.md",
         "scripts/check_terms.py",

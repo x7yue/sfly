@@ -68,7 +68,7 @@ export interface TriggerOptions extends LocalState {
 }
 
 /**
- * 运行抽屉的表单阶段（原型 drawerHTML 的 form）：已有运行中的提示、「再次运行」原来的预设用不了的提示、运行预设（场景有预设时）、入口参数（按入口节点的声明生成，
+ * 运行抽屉的表单阶段：已有运行中的提示、「再次运行」原来的预设用不了的提示、运行预设（场景有预设时）、入口参数（按入口节点的声明生成，
  * TanStack Form + zod 校验；选中预设时预设参数只读）、触发前检查清单、触发人。底部的「取消」「触发运行」由 RunDrawer 渲染，
  * 通过 formId 提交。触发成功后调用 onTriggered。
  */
