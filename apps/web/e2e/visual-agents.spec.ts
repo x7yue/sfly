@@ -156,7 +156,29 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 				swapTotalBytes: 4n * GiB,
 				swapUsedBytes: 1n * GiB,
 			},
-			disks: [],
+			// 数据报全之后掉线：读数完整、只是过期，和「这一项没采到」是两回事。
+			disks: [
+				{
+					mountPoint: "/",
+					device: "/dev/vda1",
+					fsType: "ext4",
+					totalBytes: 100n * GiB,
+					availableBytes: 30n * GiB,
+					usedBytes: 70n * GiB,
+					usedPercent: 70,
+					agentHome: false,
+				},
+				{
+					mountPoint: "/home/qa/.local/share/sfly",
+					device: "/dev/vdb1",
+					fsType: "ext4",
+					totalBytes: 50n * GiB,
+					availableBytes: 22n * GiB,
+					usedBytes: 28n * GiB,
+					usedPercent: 56,
+					agentHome: true,
+				},
+			],
 			tasks: [],
 			problems: [],
 		},
@@ -258,6 +280,8 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 	await expect(readings("host-partial")).toHaveAttribute("data-state", "partial");
 	await expect(readings("host-partial")).toContainText("— 这轮没采到");
 	await expect(readings("host-partial")).toContainText("采集问题");
+	// 过期是独立的一维：读数完整（ready）也可能过期，不等于没有值。
+	await expect(readings("host-stale")).toHaveAttribute("data-state", "ready");
 	await expect(readings("host-stale")).toHaveAttribute("data-stale", "true");
 	await expect(readings("host-stale")).toContainText("已过期");
 	await expect(readings("host-never")).toHaveAttribute("data-state", "never");
