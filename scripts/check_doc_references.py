@@ -7,7 +7,8 @@
    （`./docs/x.md` 是在说仓库根）；
    `task.json`、`out/…`、`~/.sfly/…` 这类运行时才有的不查，带 `*`、`<…>`、`{a,b}`、`…`、`X.Y.Z` 的
    占位写法不查，被 .gitignore 忽略的（构建产物）不查，代码块里的不查。可以带 `:行号` 或 `#符号`。
-   顶层目录整个改名或删掉的（历史里有过、现在没有），报「顶层目录已经不在」并给改到哪去了；
+   顶层目录整个改名或删掉的（历史里有过、现在没有），报「顶层目录已经不在」，改名的给改到哪去了，
+   删掉的报出删除它的提交；
    顶层名字大小写写错（`Apps/…`）报「顶层名字大小写不对」并给对的写法。
 2. 章节引用（`docs/SEMANTICS.md §3.4`）指向的标题不存在。写法只有一种：文档的仓库路径、空格、
    `§`、章节号；一组沿用前面的文档（`docs/SEMANTICS.md §1.2、§2.4`），组里每个号都要写 `§`
@@ -168,7 +169,7 @@ class Repo:
         self._headings: dict[str, set[str]] = {}
         self._slugs: dict[str, list[str]] = {}
         self._history: dict[str, tuple[str, str, str]] | None = None
-        self._old_top: dict[str, str] | None = None
+        self._old_top: dict[str, tuple[str, str, str]] | None = None
 
     def exists(self, path: str, _depth: int = 0) -> bool:
         if path in self.files or path in self.dirs:
@@ -253,14 +254,15 @@ class Repo:
                     self._history.setdefault(paths[0], ("D", "", commit))
         return self._history
 
-    def old_top(self) -> dict[str, str]:
-        """历史上是顶层、现在不是的名字 → 它最近改到的顶层名字（删掉的是空的）。"""
+    def old_top(self) -> dict[str, tuple[str, str, str]]:
+        """历史上是顶层、现在不是的名字 → (R 或 D, 改到的顶层名字或空, 提交)，取最近的一次。"""
         if self._old_top is None:
             self._old_top = {}
-            for old, (kind, new, _) in self.history().items():
+            for old, (kind, new, commit) in self.history().items():
                 head = old.split("/")[0]
                 if head not in self.top:
-                    self._old_top.setdefault(head, new.split("/")[0] if kind == "R" else "")
+                    moved = new.split("/")[0] if kind == "R" else ""
+                    self._old_top.setdefault(head, (kind, moved, commit))
         return self._old_top
 
     def where_did_it_go(self, path: str) -> list[str]:
@@ -367,16 +369,16 @@ def check_path_span(repo: Repo, path: str, number: int, span: str) -> Finding | 
             f"引用的路径 {span} 不存在：顶层名字大小写不对。",
             [f"是不是 {folded}{rest}？"],
         )
-    # 顶层目录整个改名或删掉了（旧名开头的路径）：看历史。
-    if old := repo.old_top().get(head):
-        return Finding(
-            path,
-            number,
-            span,
-            f"引用的路径 {span} 不存在：顶层目录已经不在。",
-            repo.where_did_it_go(target)
-            or [f"顶层目录 {head} 改名为 {old}/：是不是 {old}{rest}？"],
-        )
+    # 顶层目录整个改名或删掉了（旧名开头的路径）：看历史。删掉的那条也在这里。
+    if gone := repo.old_top().get(head):
+        kind, moved, commit = gone
+        hints = repo.where_did_it_go(target)
+        if not hints:
+            if kind == "R":
+                hints = [f"顶层目录 {head} 改名为 {moved}/：是不是 {moved}{rest}？"]
+            else:
+                hints = [f"顶层目录 {head} 在 {commit} 删除了。"]
+        return Finding(path, number, span, f"引用的路径 {span} 不存在：顶层目录已经不在。", hints)
     return None
 
 

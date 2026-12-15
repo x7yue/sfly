@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,18 @@ assert _spec is not None and _spec.loader is not None
 base = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(base)
 check, git, put = base.check, base.git, base.put
+
+
+def head(repo: Path) -> str:
+    """当前提交的短号：用例要确认提示里写的是哪个提交。"""
+    done = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
+        env=base.ENV,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
 
 
 @pytest.fixture
@@ -119,6 +132,38 @@ def test_a_top_level_directory_that_was_renamed_fails_and_says_where_it_went(rep
     assert result.returncode == 1
     assert "引用的路径 evals/assistant/README.md 不存在：顶层目录已经不在。" in result.stderr
     assert "改名为 tools/assistant/README.md" in result.stderr
+
+
+def test_a_top_level_directory_that_was_deleted_fails_and_names_the_commit(repo: Path) -> None:
+    put(repo, {"evals/assistant/README.md": "# 评测\n"})
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "add")
+    git(repo, "rm", "-r", "--quiet", "evals")
+    git(repo, "commit", "-m", "drop")
+    put(repo, {"README.md": "评测见 `evals/assistant/README.md`。\n"})
+
+    result = check(repo)
+
+    assert result.returncode == 1
+    assert "引用的路径 evals/assistant/README.md 不存在：顶层目录已经不在。" in result.stderr
+    assert f"在 {head(repo)} 删除了" in result.stderr
+
+
+def test_a_deleted_top_level_directory_still_names_the_commit_for_a_file_it_never_had(
+    repo: Path,
+) -> None:
+    put(repo, {"evals/assistant/README.md": "# 评测\n"})
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "add")
+    git(repo, "rm", "-r", "--quiet", "evals")
+    git(repo, "commit", "-m", "drop")
+    put(repo, {"README.md": "见 `evals/other/nope.md`。\n"})
+
+    result = check(repo)
+
+    assert result.returncode == 1
+    assert "引用的路径 evals/other/nope.md 不存在：顶层目录已经不在。" in result.stderr
+    assert f"顶层目录 evals 在 {head(repo)} 删除了。" in result.stderr
 
 
 def test_a_top_level_name_in_the_wrong_case_fails_and_shows_the_right_one(repo: Path) -> None:
