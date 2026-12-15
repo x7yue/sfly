@@ -139,7 +139,7 @@ describe("placeTitleBands", () => {
 		expect(placeTitleBands([subject("a", box, { note: noteCardRect(box) })]).get("a")).toBe(0);
 	});
 
-	it(`叠在同一处最多往上抬 ${MAX_TITLE_LANES} 行，再高就不画`, () => {
+	it(`叠在同一处最多往上抬 ${MAX_TITLE_LANES} 行，再挤就停在最高那行上，不藏起来`, () => {
 		const subjects = Array.from({ length: 5 }, (_, i) => subject(`a${i}`, frame(0, 0)));
 		const lifts = placeTitleBands(subjects);
 		expect(subjects.map((s) => lifts.get(s.id))).toEqual([
@@ -147,11 +147,22 @@ describe("placeTitleBands", () => {
 			lane,
 			2 * lane,
 			MAX_TITLE_LANES * lane,
-			null,
+			MAX_TITLE_LANES * lane,
 		]);
 	});
 
-	it("不画的那个不占位：别处的框还是贴着框顶", () => {
+	it("再挤也不藏起来：每个标题带都有位置，而且都不超过上限", () => {
+		const subjects = Array.from({ length: 8 }, (_, i) => subject(`a${i}`, frame(0, 0)));
+		const lifts = placeTitleBands(subjects);
+		for (const s of subjects) {
+			const lift = lifts.get(s.id);
+			expect(lift, s.id).toBeTypeOf("number");
+			expect(lift ?? 0).toBeGreaterThanOrEqual(0);
+			expect(lift ?? 0).toBeLessThanOrEqual(MAX_TITLE_LANES * lane);
+		}
+	});
+
+	it("挤到上限以后，别处的框照样贴着框顶", () => {
 		const subjects = Array.from({ length: 4 }, (_, i) => subject(`a${i}`, frame(0, 0)));
 		subjects.push(subject("far", frame(1000, 0)));
 		expect(placeTitleBands(subjects).get("far")).toBe(0);
@@ -209,11 +220,16 @@ describe("placeTitleBands", () => {
 		expect(placeTitleBands([subject("a", frame(0, 0))], [card]).get("a")).toBe(0);
 	});
 
-	it("卡片太高、抬到它上方超过上限时不画", () => {
+	it("卡片太高、抬到它上方超过上限时，退到卡片正下方，不藏起来", () => {
 		const a = subject("a", frame(0, 0));
 		const b = subject("b", frame(40, 0));
 		// 卡片 -120..-40：后一个框抬一行（-50..-30）压着卡片底边，退到卡片上方要抬 118，超过三行。
+		// 往上抬不成就停在卡片正下方（底边 -16，比贴框顶高 10），标题还看得见、点得到。
 		const card: BandRect = { left: 0, top: -120, width: 400, height: 80 };
-		expect(placeTitleBands([a, b], [card]).get("b")).toBeNull();
+		const lifts = placeTitleBands([a, b], [card]);
+		expect(lifts.get("b")).toBe(10);
+		const placed = titleBandRect(b.frame, band, 10);
+		expect(crossing(placed, card)).toBe(false);
+		expect(apart(placed, card)).toBe(true);
 	});
 });

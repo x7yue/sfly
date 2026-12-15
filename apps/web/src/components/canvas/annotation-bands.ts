@@ -10,6 +10,7 @@ import { ANNOTATION_NOTE, ANNOTATION_PADDING } from "@sfly/orchestration";
  * 叠不叠取决于两个框离多近、标题写多长，不是一个固定的缩放比例——同一个缩放下有的框叠、有的是好的。
  * 所以这里不按缩放比例退让，而是按几何算：每个标题带从贴着框顶的位置开始，水平方向够得着谁就抬到谁上面，
  * 抬到不挡为止。不管缩放到多少，只要抬得动，标题带之间就不会叠，也不会压住别的框的备注图标。
+ * 抬不动（很多框叠在一处、超过上限）时停在最高那一行挤着，不藏起来：标题带是选中注释框的手柄。
  *
  * 挡路的：
  * - 已经摆好的、别的框的标题带：按画的顺序先来先放，后来的让路。后画的框本来就画在上层，让开之后两个都看得见。
@@ -30,7 +31,7 @@ export const TITLE_CLEARANCE = 4;
 /** 抬高的行距（世界像素）：按标题带自己的高度算，算上限用。 */
 export const TITLE_LANE_GAP = 4;
 
-/** 最多往上抬几行那么高：再高就离自己的框太远，认不出是谁的标题了，这时宁可不画。 */
+/** 最多往上抬几行那么高：再高就离自己的框太远，认不出是谁的标题了。再挤就停在这一行上（不藏起来）。 */
 export const MAX_TITLE_LANES = 3;
 
 /** 画布坐标里的矩形。 */
@@ -81,21 +82,19 @@ export function noteCardRect(frame: BandRect): BandRect {
 }
 
 /**
- * 每个注释框的标题带往上抬多高（世界像素）；`null` 表示这次不画——抬到上限还躲不开。那种情况只出现在
- * 很多框叠在同一处的极端布局里，不画比叠在一起强：标题在检查器里，放大回来就会再画出来。
- *
+ * 每个注释框的标题带往上抬多高（世界像素），每个都有值、不藏起来：标题带是选中注释框的手柄，藏起来就没法选中了。
  * 按画的顺序摆：数组里靠前的先挑，靠后的让路。还没量到尺寸的框先贴着框画，也不占位。
  * `cards` 是画布上的节点卡片：抬起来以后标题带不能落到它们底下（注释框画在节点下面），贴框顶那一格不受限。
  */
 export function placeTitleBands(
 	subjects: readonly BandSubject[],
 	cards: readonly BandRect[] = [],
-): Map<string, number | null> {
+): Map<string, number> {
 	const notes = subjects.flatMap((subject) =>
 		subject.note ? [{ id: subject.id, rect: subject.note }] : [],
 	);
 	const bands: BandRect[] = [];
-	const lifts = new Map<string, number | null>();
+	const lifts = new Map<string, number>();
 	for (const subject of subjects) {
 		if (!subject.size) {
 			lifts.set(subject.id, 0);
@@ -107,7 +106,7 @@ export function placeTitleBands(
 		];
 		const lift = liftTitleBand(subject.frame, subject.size, obstacles, cards);
 		lifts.set(subject.id, lift);
-		if (lift !== null) bands.push(titleBandRect(subject.frame, subject.size, lift));
+		bands.push(titleBandRect(subject.frame, subject.size, lift));
 	}
 	return lifts;
 }
@@ -118,7 +117,7 @@ function liftTitleBand(
 	size: BandSize,
 	obstacles: readonly BandRect[],
 	cards: readonly BandRect[],
-): number | null {
+): number {
 	const gap = TITLE_CLEARANCE;
 	// 贴着框顶时标题带的底边。
 	const resting = frame.top - TITLE_GAP;
@@ -131,6 +130,10 @@ function liftTitleBand(
 	// 底边加空隙再加自己的高度）。只往上退，所以「上方」是唯一的方向。
 	const blocked = (bottom: number, other: BandRect) =>
 		bottom > other.top - gap && bottom < other.top + other.height + gap + size.height;
+	const maxLift = MAX_TITLE_LANES * (size.height + TITLE_LANE_GAP);
+	// 抬起来以后落到节点卡片底下就看不见、点不到了；贴着框顶那一格不算，标题带本来就在那儿。
+	const underCard = (lift: number) =>
+		lift > 0 && nearCards.some((card) => blocked(resting - lift, card));
 	let bottom = resting;
 	// 每轮至少退到某个挡路者的上方，底边严格变小，最多退 obstacles 加卡片的次数就收敛（写死上限，不靠猜）。
 	for (let round = 0; round <= near.length + nearCards.length; round++) {
@@ -141,9 +144,15 @@ function liftTitleBand(
 		if (!all.length) break;
 		bottom = Math.min(...all.map((other) => other.top - gap));
 	}
-	// 一轮都没躲开（极端布局）就不画。
-	if (near.some((other) => blocked(bottom, other))) return null;
-	if (bottom < resting && nearCards.some((card) => blocked(bottom, card))) return null;
-	const lift = resting - bottom;
-	return lift > MAX_TITLE_LANES * (size.height + TITLE_LANE_GAP) ? null : lift;
+	const ideal = resting - bottom;
+	// 抬到上限还躲不开（很多框叠在一处）：停在最高那一行，宁可和别的标题带挤一挤——后画的上层，还看得见、点得到。
+	if (ideal <= maxLift && !underCard(ideal)) return ideal;
+	// 上限以内从高往低找第一个不落到卡片底下的位置：上限本身，或者某张挡路的卡片正下方。
+	const candidates = [
+		maxLift,
+		...nearCards.map((card) => resting - (card.top + card.height + gap + size.height)),
+	].filter((lift) => lift > 0 && lift <= maxLift);
+	const free = candidates.sort((a, b) => b - a).find((lift) => !underCard(lift));
+	// 哪儿都在卡片底下就贴着框顶：那一格本来就不躲卡片。
+	return free ?? 0;
 }
