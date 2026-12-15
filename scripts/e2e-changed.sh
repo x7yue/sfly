@@ -14,7 +14,7 @@
 # 改动的用例多时次数减少，但不少于 2。次数按全部改动的用例算，分片只决定每片跑其中哪些。
 # 要更多次数、更紧的 CPU 限制，用 `pnpm test:e2e:stress <spec>...`。
 # 不构建：CI 里紧跟在 `pnpm test:e2e` 之后；本地先运行一次 `pnpm test:e2e`，或构建 @sfly/client 和 @sfly/web。
-# 视觉回归（visual.spec.ts）只在设置了 SFLY_VISUAL=1（CI 已设置）时运行，本地用 `pnpm test:e2e:docker`。
+# 视觉回归（visual-*.spec.ts）只在设置了 SFLY_VISUAL=1（CI 已设置）时运行，本地用 `pnpm test:e2e:docker`。
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 

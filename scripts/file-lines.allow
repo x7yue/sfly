@@ -3,7 +3,6 @@
 # 新文件和不在清单里的文件不许超过 1000 行，不往这里加。
 
 # 测试文件（#844 范围外，见 #1026）
-apps/web/e2e/visual.spec.ts | 2872 | 测试文件，#844 范围外，见 #1026
 sdk/python/tests/test_runner.py | 2708 | 测试文件，#844 范围外，见 #1026
 apps/server/test/secret-texts.test.ts | 2411 | 测试文件，#844 范围外，见 #1026
 apps/server/test/access-guard.test.ts | 2019 | 测试文件，#844 范围外，见 #1026
