@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import type { KeyLabel } from "@/lib/shortcuts";
+import type { KeyLabel } from "#/lib/shortcuts";
 
 /**
  * 一个按键。内容只能是注册表给出的按键文字（见 KeyLabel），不能写死：`<Kbd>Ctrl S</Kbd>` 会报

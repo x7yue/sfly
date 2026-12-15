@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { describe, expect, it } from "vitest";
 import type { ToolButton } from "#/components/canvas/CanvasDock";
 import type { KeyHint, Keys } from "#/components/page";
-import type { Kbd } from "#/components/ui/kbd";
+import type { Kbd } from "@/components/ui/kbd";
 import {
 	type KeyInput,
 	keyChords,

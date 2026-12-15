@@ -2,6 +2,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
 import { createContext, type ReactNode, useContext, useMemo, useRef } from "react";
+import { type ShortcutId, shortcutById, shortcutKeys } from "#/lib/shortcuts";
 import { Kbd } from "@/components/ui/kbd";
 import {
 	MENU_POPUP_CLASS,
@@ -9,7 +10,6 @@ import {
 	type MenuItemVariant,
 	menuItemClass,
 } from "@/components/ui/menu-item";
-import { type ShortcutId, shortcutById, shortcutKeys } from "@/lib/shortcuts";
 
 /**
  * 上下文菜单（右键菜单；Base UI Menu，没有 Trigger）：由使用方决定什么时候打开、出现在哪。
