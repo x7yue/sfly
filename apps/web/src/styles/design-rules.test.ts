@@ -228,6 +228,375 @@ describe("状态语法（components/status 的 STATUS）", () => {
 
 type Rgba = { rgb: [number, number, number]; alpha: number };
 
+/** 一行样例：`at` 是相对 `apps/web/src` 的路径，`line` 是那一行的内容。 */
+type Sample = { at: string; line: string };
+
+type LineRule = {
+	/** 文档里的说法，也用作测试名 */
+	name: string;
+	pattern: RegExp;
+	/** 报错里的改法（带 docs/DESIGN-SYSTEM.md 的小节） */
+	fix: string;
+	/** 只看这个前缀下的文件（相对 `apps/web/src`） */
+	scope?: string;
+	/** 这些文件是例外（相对 `apps/web/src`） */
+	allow?: string[];
+	/** 该拦的一行 */
+	blocked: Sample;
+	/** 不该拦的几行 */
+	allowed: Sample[];
+};
+
+/**
+ * docs/DESIGN-SYSTEM.md 里能按行检查的规则（#439 的 CHK-8）。每条只在现状零违规时才加进来：
+ * 一条该拦的样例、几条不该拦的样例，再加一次全仓库扫描，规则自己坏掉时会报出来，不会静默失效。
+ * 导入范围（`noRestrictedImports`）在 biome.json，调用形状（单入口）在 biome-plugins/single-entry.grit，
+ * 图标尺寸按 JSX 解析，见下面。
+ */
+const LINE_RULES: LineRule[] = [
+	{
+		name: '拉取 shadcn 组件后不留 "use client"',
+		pattern: /^\s*["']use client["'];?\s*$/,
+		fix: "删掉这一行：shadcn 用它标客户端组件，搬进来后不用（docs/DESIGN-SYSTEM.md §1）。",
+		blocked: { at: "components/ui/button.tsx", line: '"use client";' },
+		allowed: [
+			{ at: "components/ui/button.tsx", line: '// 不要写 "use client"' },
+			{ at: "lib/api.ts", line: 'const mode = "use client";' },
+		],
+	},
+	{
+		name: "shadcn 默认色名换成 token",
+		pattern:
+			/\b(?:bg|text|border|ring|from|via|to|fill|stroke|divide|decoration|placeholder|caret|accent)-(?:background|foreground|card|card-foreground|popover|popover-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|input|ring)(?![-\w])/,
+		fix: "换成下面的 token（docs/DESIGN-SYSTEM.md §2）：bg-background → bg、text-foreground → text-fg-1、bg-card → bg-surface、bg-popover → bg-raised、bg-muted → bg-raised-2、text-muted-foreground → text-fg-3、bg-destructive → bg-danger、border-input → border-control、ring-ring → ring-signal。",
+		blocked: {
+			at: "components/ui/popover.tsx",
+			line: '<div className="bg-popover text-foreground ring-foreground/10" />',
+		},
+		allowed: [
+			{
+				at: "components/panel.tsx",
+				line: '<div className="bg-bg text-fg-1 bg-surface border-control" />',
+			},
+			{
+				at: "components/panel.tsx",
+				line: '<div className="bg-border text-primary-foreground border-border" />',
+			},
+		],
+	},
+	{
+		name: "shadcn 的默认阴影档换成 token",
+		pattern: /\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/,
+		fix: "阴影用 token 写成任意值（docs/DESIGN-SYSTEM.md §2：`--border-strong`、`--canvas-node-selected` 等），shadcn 带的默认档不在设计系统里。",
+		blocked: { at: "components/ui/popover.tsx", line: '<div className="shadow-md" />' },
+		allowed: [
+			{
+				at: "components/canvas/NodeCard.tsx",
+				line: '<div className="shadow-[inset_0_0_0_1px_var(--border-strong)]" />',
+			},
+			{ at: "components/panel.tsx", line: '<div className="shadow-none" />' },
+		],
+	},
+	{
+		name: "状态面积色只用 -fill，不写透明度",
+		pattern:
+			/\b(?:bg|border|ring|text|fill|stroke|from|via|to|shadow|outline|divide|caret|accent|decoration)-(?:ok|warn|danger|signal|pending|skipped|stopped|cancelled)(?:-[a-z0-9-]+)?\/\d+/,
+		fix: "面积色用 -fill 那一组（docs/DESIGN-SYSTEM.md §2.2）：bg-ok/50 → bg-ok-fill；淡底用 -soft、描边用 -line，每种状态只有一档。",
+		blocked: { at: "monitor/Timeline.tsx", line: '<div className="bg-ok/50" />' },
+		allowed: [
+			{
+				at: "monitor/Timeline.tsx",
+				line: '<div className="bg-ok-fill border-signal-line text-warn-fg" />',
+			},
+			{ at: "components/panel.tsx", line: '<div className="bg-black/20 bg-sunk/50" />' },
+		],
+	},
+	{
+		name: "画布字号只用 ZOOM_TEXT_*",
+		pattern: /\btext-\[/,
+		scope: "components/canvas/",
+		allow: ["components/canvas/zoom-text.ts"],
+		fix: "画布里的字号用 zoom-text.ts 的 ZOOM_TEXT_12 / ZOOM_TEXT_TITLE / ZOOM_TEXT_BAND，不要自己写 text-[…]（docs/DESIGN-SYSTEM.md §2.3）。",
+		blocked: { at: "components/canvas/NodeCard.tsx", line: '<span className="text-[11px]" />' },
+		allowed: [
+			{
+				at: "components/canvas/zoom-text.ts",
+				line: 'export const ZOOM_TEXT_12 = "text-[length:max(0.75rem,calc(0.75rem/var(--canvas-zoom)))]";',
+			},
+			{ at: "components/panel.tsx", line: '<span className="text-[11px]" />' },
+		],
+	},
+	{
+		name: "紫色 canvas-subflow 只给子流程区域",
+		pattern: /\bcanvas-subflow\b/,
+		allow: [
+			"components/canvas/SubflowRegions.tsx",
+			"scenarios/ScenarioThumbnail.tsx",
+			"lib/shortcuts.ts",
+		],
+		fix: "紫色只用于子流程区域（docs/DESIGN-SYSTEM.md §2.3：`canvas-subflow*`）：别的组件用状态色或中性 token，别的地方不要写 canvas-subflow。",
+		blocked: { at: "editor/Inspector.tsx", line: '<span className="text-canvas-subflow" />' },
+		allowed: [
+			{
+				at: "components/canvas/SubflowRegions.tsx",
+				line: '<div className="border-canvas-subflow-line bg-canvas-subflow-soft" />',
+			},
+			{ at: "lib/shortcuts.ts", line: '{ id: "canvas-subflow", group: "编排画布" },' },
+		],
+	},
+	{
+		name: "不用零偏移的彩色发光",
+		pattern:
+			/shadow-\[0_0_0[^\]]*var\(--(?:signal|ok|warn|danger|pending|skipped|stopped|cancelled)[\w-]*\)/,
+		fix: "阴影带偏移和模糊，不用零偏移的彩色发光（docs/DESIGN-SYSTEM.md §2.3）：输入框的焦点光晕用 focus-glow（app.css 的 @utility，画 --signal-soft 的光环）。",
+		blocked: {
+			at: "editor/ReferenceEditor.tsx",
+			line: '<div className="focus-within:shadow-[0_0_0_3px_var(--signal-soft)]" />',
+		},
+		allowed: [
+			{
+				at: "components/ui/base-node.tsx",
+				line: '<div className="in-[.selected]:shadow-[0_0_0_3px_var(--canvas-bg),0_0_0_5px_var(--canvas-node-selected)]" />',
+			},
+			{
+				at: "components/panel.tsx",
+				line: '<div className="shadow-[0_1px_4px_rgba(0,0,0,0.4)]" />',
+			},
+		],
+	},
+	{
+		name: "弹窗不用原生 <dialog>，浮层不写原生 popover 属性",
+		pattern: /<dialog\b|\bpopover=(?:"|\{)/,
+		fix: "弹窗用 components/ui 的 Dialog / Sheet（docs/DESIGN-SYSTEM.md §6.6），浮层用 Base UI 的 Popover / Menu；原生 <dialog> 与 popover 属性没有焦点、Esc 和点外面的现成实现。",
+		blocked: { at: "components/panel.tsx", line: "<dialog open>" },
+		allowed: [
+			{ at: "components/panel.tsx", line: "<Dialog open>" },
+			{ at: "components/panel.tsx", line: 'const popoverTarget = "x";' },
+		],
+	},
+	{
+		name: "禁用态一律 40% 不透明",
+		pattern: /\bdisabled:opacity-(?!40\b)/,
+		fix: "禁用态一律 40%（docs/DESIGN-SYSTEM.md §6.3）：写 disabled:opacity-40，别的值会让「不可用」看起来忽轻忽重。",
+		blocked: { at: "components/ui/button.tsx", line: '<button className="disabled:opacity-50" />' },
+		allowed: [
+			{ at: "components/ui/button.tsx", line: '<button className="disabled:opacity-40" />' },
+			{ at: "components/panel.tsx", line: '<div className="opacity-50" />' },
+		],
+	},
+	{
+		name: "长文本用 wrap-anywhere，不用 break-all",
+		pattern: /\bbreak-all\b/,
+		fix: "用 wrap-anywhere（overflow-wrap: anywhere，docs/DESIGN-SYSTEM.md §6.5）：break-all 会把普通单词也从中间切开。",
+		blocked: { at: "components/feedback/states.tsx", line: '<code className="break-all" />' },
+		allowed: [{ at: "components/feedback/states.tsx", line: '<code className="wrap-anywhere" />' }],
+	},
+	{
+		name: "进出场不用关键帧动画",
+		pattern: /\banimate-(?!pulse\b|spin\b|none\b)/,
+		fix: "进出场用 transition（docs/DESIGN-SYSTEM.md §6.6）：只有加载用 animate-spin、骨架用 animate-pulse，别的 animate-* 不生成样式，也不会遵循减少动效的设置。",
+		blocked: { at: "components/ui/popover.tsx", line: '<div className="animate-in fade-in" />' },
+		allowed: [
+			{ at: "components/ui/skeleton.tsx", line: '<div className="animate-pulse" />' },
+			{ at: "components/ui/sonner.tsx", line: '<Loader2Icon className="animate-spin" />' },
+		],
+	},
+	{
+		name: "动效时长取 token",
+		pattern: /\bduration-(?:\d|\[)/,
+		fix: "动效时长取 token（docs/DESIGN-SYSTEM.md §11）：duration-(--motion-fast) / (--motion-base) / (--motion-slow)；跨轮询推进的进度条用 (--motion-progress)；不写时默认就是 --motion-base。",
+		blocked: {
+			at: "components/ui/base-node.tsx",
+			line: '<div className="transition-[opacity] duration-150" />',
+		},
+		allowed: [
+			{
+				at: "monitor/GroupShell.tsx",
+				line: '<div className="transition-[rotate] duration-(--motion-base)" />',
+			},
+			{
+				at: "run-drawer/RunSummary.tsx",
+				line: '<i className="transition-[clip-path] duration-(--motion-progress)" />',
+			},
+			{ at: "components/panel.tsx", line: '<div className="transition-opacity" />' },
+		],
+	},
+	{
+		name: "缓动取 token",
+		pattern: /\bease-(?:linear|in-out|\[)/,
+		fix: "缓动取 token（docs/DESIGN-SYSTEM.md §11）：ease-out / ease-in / ease-(--motion-ease-out)；不用 ease-linear、ease-in-out 和任意值，不写时默认 --motion-ease-out。",
+		blocked: { at: "run-drawer/RunSummary.tsx", line: '<div className="ease-linear" />' },
+		allowed: [
+			{ at: "components/ui/sheet.tsx", line: '<div className="ease-out" />' },
+			{ at: "monitor/GroupShell.tsx", line: '<div className="ease-(--motion-ease-out)" />' },
+		],
+	},
+	{
+		name: "query key 只由 queryKey() 生成",
+		pattern: /queryKey:\s*\[\s*"/,
+		allow: ["lib/api.ts"],
+		fix: "query key 一律由 queryKey() 生成（docs/DESIGN-SYSTEM.md §8）：查询写 apiQuery(api, …)，手写的数组只在 lib/api.ts；只失效整个前缀用 domainKey()。",
+		blocked: {
+			at: "monitor/use-action-tracks.ts",
+			line: 'queryKey: ["action-window-gap", taskId] as const,',
+		},
+		allowed: [
+			{ at: "lib/api.ts", line: 'queryKey: ["download", def.path, { params, query }] as const,' },
+			{
+				at: "projects/admin-actions.tsx",
+				line: 'queryKey: [...projectsApi.adminActions.key, { params: { project } }, "pages"] as const,',
+			},
+		],
+	},
+	{
+		name: "轮询间隔只用命名常量",
+		pattern: /refetchInterval:\s*\d/,
+		fix: "轮询间隔只用 lib/polling.ts 的命名常量（docs/DESIGN-SYSTEM.md §8）：refetchInterval: ACTIONS_POLL_MS，不写字面量。",
+		blocked: { at: "monitor/use-task-actions.ts", line: "refetchInterval: 1000," },
+		allowed: [
+			{
+				at: "monitor/use-task-actions.ts",
+				line: "refetchInterval: running ? ACTIONS_POLL_MS : false,",
+			},
+			{ at: "components/panel.tsx", line: "const refetchInterval = 1000;" },
+		],
+	},
+];
+
+const hitsLine = (rule: LineRule, { at, line }: Sample) =>
+	(!rule.scope || at.startsWith(rule.scope)) &&
+	!(rule.allow ?? []).some((allowed) => at.startsWith(allowed)) &&
+	rule.pattern.test(line);
+
+let cachedSources: { at: string; lines: string[] }[] | undefined;
+
+/** 全仓库的源码，读一次。 */
+const allSources = () =>
+	(cachedSources ??= sources(root).map((file) => ({
+		at: relative(root, file),
+		lines: readFileSync(file, "utf8").split("\n"),
+	})));
+
+/** 规则在仓库里命中的行，`路径:行号：原文`，报错里能直接看到位置和这一行。 */
+const repoHits = (rule: LineRule) =>
+	allSources().flatMap(({ at, lines }) =>
+		lines.flatMap((line, i) =>
+			hitsLine(rule, { at, line }) ? [`${at}:${i + 1}：${line.trim()}`] : [],
+		),
+	);
+
+describe("设计规则（docs/DESIGN-SYSTEM.md，每条有该拦的和不该拦的样例）", () => {
+	for (const rule of LINE_RULES) {
+		it(`${rule.name}：拦该拦的、放过不该拦的`, () => {
+			expect(hitsLine(rule, rule.blocked), `该拦的样例没拦（${rule.blocked.at}）`).toBe(true);
+			for (const sample of rule.allowed)
+				expect(hitsLine(rule, sample), `不该拦的样例被拦了（${sample.at}）`).toBe(false);
+		});
+
+		it(`${rule.name}：仓库里零违规`, () => {
+			expect(repoHits(rule), `改法：${rule.fix}`).toEqual([]);
+		});
+	}
+});
+
+/** 从 `lucide-react` 导入的本地名（`X as Y` 取 Y）。 */
+function lucideNames(text: string): Set<string> {
+	const names = new Set<string>();
+	for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"lucide-react"/g))
+		for (const part of (m[1] ?? "").split(",")) {
+			const local = part
+				.trim()
+				.split(/\s+as\s+/)
+				.pop()
+				?.trim();
+			if (local) names.add(local);
+		}
+	return names;
+}
+
+/** 开标签结束的 `>` 的下标：字符串和花括号里的 `>` 不算。 */
+function tagEnd(text: string, from: number): number {
+	let depth = 0;
+	let quote: string | null = null;
+	for (let i = from; i < text.length; i++) {
+		const ch = text[i];
+		if (quote) {
+			if (ch === quote && text[i - 1] !== "\\") quote = null;
+			continue;
+		}
+		if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+		else if (ch === "{") depth++;
+		else if (ch === "}") depth--;
+		else if (ch === ">" && depth === 0) return i;
+	}
+	return text.length;
+}
+
+const ICON_SIZES = new Set(["3", "3.5", "4"]);
+/** 画布里的图标按 em 取尺寸（docs/DESIGN-SYSTEM.md §3），随语义缩放后的文字一起变。 */
+const CANVAS_ICON_SIZE = /^\[\d*\.?\d+em\]$/;
+const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
+
+/** 图标（lucide）上自己写了的 `size-*`：只许 12 / 14 / 16（`size-3` / `size-3.5` / `size-4`），画布按 em。 */
+function iconSizeViolations(at: string, text: string): string[] {
+	const names = lucideNames(text);
+	if (names.size === 0) return [];
+	const canvas = at.startsWith("components/canvas/");
+	const found: string[] = [];
+	for (const m of text.matchAll(/<([A-Z][\w]*)\b/g)) {
+		if (!names.has(m[1] ?? "")) continue;
+		const open = text.slice(m.index ?? 0, tagEnd(text, (m.index ?? 0) + m[0].length));
+		for (const size of open.matchAll(/\bsize-(\[[^\]]*\]|[^\s"'`}]+)/g)) {
+			const value = size[1] ?? "";
+			if (ICON_SIZES.has(value) || (canvas && CANVAS_ICON_SIZE.test(value))) continue;
+			found.push(
+				`${at}:${lineAt(text, m.index ?? 0)} 的 <${m[1]}> 用了 ${size[0]}（docs/DESIGN-SYSTEM.md §3：图标只用 12 / 14 / 16，即 size-3 / size-3.5 / size-4${canvas ? "，画布里的图标按 em 写" : ""}）`,
+			);
+		}
+	}
+	return found;
+}
+
+describe("图标尺寸（docs/DESIGN-SYSTEM.md §3：12 / 14 / 16）", () => {
+	const sample = (body: string) => `import { ChartIcon } from "lucide-react";\n${body}`;
+
+	it("拦该拦的、放过不该拦的", () => {
+		expect(
+			iconSizeViolations(
+				"monitor/ChartWorkspace.tsx",
+				sample('<ChartIcon className="size-4.5" />'),
+			),
+		).toHaveLength(1);
+		for (const line of [
+			'<ChartIcon className="size-3" />',
+			'<ChartIcon className="size-3.5 flex-none" />',
+			'<ChartIcon className="size-4 text-fg-3" />',
+			"<ChartIcon />",
+			'<span className="size-4.5 grid place-items-center" />',
+		])
+			expect(
+				iconSizeViolations("monitor/ChartWorkspace.tsx", sample(line)),
+				`不该拦：${line}`,
+			).toEqual([]);
+		expect(
+			iconSizeViolations(
+				"components/canvas/NodeCard.tsx",
+				sample('<ChartIcon className="size-[1em]" />'),
+			),
+		).toEqual([]);
+	});
+
+	it("仓库里零违规", () => {
+		const found = allSources()
+			.filter(({ at }) => at.endsWith(".tsx"))
+			.flatMap(({ at, lines }) => iconSizeViolations(at, lines.join("\n")));
+		expect(
+			found,
+			"改法：图标只用 size-3 / size-3.5 / size-4（docs/DESIGN-SYSTEM.md §3），画布里的图标按 em 写。",
+		).toEqual([]);
+	});
+});
+
 const SURFACES = ["--bg", "--surface", "--raised", "--raised-2"];
 
 const tokensCss = readFileSync(join(root, "styles/tokens.css"), "utf8");

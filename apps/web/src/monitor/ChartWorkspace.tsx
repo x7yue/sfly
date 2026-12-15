@@ -482,7 +482,7 @@ function Notice({ children, compact }: { children: React.ReactNode; compact?: bo
 				compact ? "mb-2 px-1" : "mb-2.5 rounded-xl border border-border-soft bg-surface px-4 py-6",
 			)}
 		>
-			<BarChart3Icon aria-hidden className="size-4.5 flex-none" />
+			<BarChart3Icon aria-hidden className="size-4 flex-none" />
 			{children}
 		</div>
 	);
