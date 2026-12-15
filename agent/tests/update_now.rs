@@ -8,17 +8,23 @@ use std::time::Duration;
 
 use serde_json::json;
 use sfly_agent::AGENT_VERSION;
-use sfly_agent::proto::{AgentUpdateState, TaskStatus, UpdateNow, agent_message, server_message};
+use sfly_agent::proto::{
+    AgentMessage, AgentUpdateState, Hello, TaskStarted, TaskStatus, UpdateNow, agent_message,
+    server_message,
+};
 
 use support::packages::{HttpFixture, sha256_hex};
 use support::update::{
-    Start, agent_as, control_plane, install_into, new_binary, offer_binary, scratch, update_after,
+    BINARY_PATH, Start, agent_as, control_plane, install_into, new_binary, offer_binary,
+    panic_with_scene, scene, scene_of, scratch, update_after,
 };
-use support::{FakeControlPlane, stub_task, wait_for_path};
+use support::{FakeControlPlane, Received, stub_task, wait_for_path, wait_until};
 
 /// 以旧版本启动、版本一致时接下一个等取消的任务（wait_cancel：启动后写 ready_file，被取消时在清理代码里写 report_file），
 /// 然后控制面升级：重连后的 Welcome 给出新的目标版本和二进制（第一次下载前等 `delay`）。
+/// `test` 是失配时现场另存文件用的名字。
 async fn holding_a_task_when_the_control_plane_upgrades(
+    test: &str,
     dir: &Path,
     delay: Duration,
 ) -> (
@@ -46,7 +52,17 @@ async fn holding_a_task_when_the_control_plane_upgrades(
     offer_binary(&cp, &http, new.clone(), &sha256_hex(&new), delay);
     cp.set_target_version(AGENT_VERSION);
     cp.end_session();
-    assert_eq!(cp.hello(1).await.running_tasks.len(), 1);
+    let hello = cp.hello(1).await;
+    let running = hello.running_tasks.len();
+    // 断言语义不变（仍要求恰好 1），只是失配时把现场拼进 panic 信息。
+    if running != 1 {
+        let scene = scene(dir, &home, &cp, None, &[]);
+        panic_with_scene(
+            &format!("第二个 Hello 的 running_tasks 期望 1，实际 {running}；Hello：{hello:?}"),
+            test,
+            scene,
+        );
+    }
     (cp, http, child, exe, new)
 }
 
@@ -57,8 +73,12 @@ async fn update_now(cp: &FakeControlPlane) {
 #[tokio::test]
 async fn update_now_terminates_tasks_through_the_cancel_flow_then_replaces_and_execs() {
     let dir = scratch();
-    let (cp, _http, mut child, exe, new) =
-        holding_a_task_when_the_control_plane_upgrades(dir.path(), Duration::ZERO).await;
+    let (cp, _http, mut child, exe, new) = holding_a_task_when_the_control_plane_upgrades(
+        "update_now_terminates_tasks_through_the_cancel_flow_then_replaces_and_execs",
+        dir.path(),
+        Duration::ZERO,
+    )
+    .await;
     let pid = child.id();
     let (waiting, _) = update_after(&cp, "waiting for tasks", 0, |u| {
         u.state() == AgentUpdateState::WaitingForTasks
@@ -90,8 +110,12 @@ async fn update_now_terminates_tasks_through_the_cancel_flow_then_replaces_and_e
 #[tokio::test]
 async fn update_now_while_downloading_terminates_tasks_at_once_and_takes_no_new_ones() {
     let dir = scratch();
-    let (cp, _http, _child, exe, new) =
-        holding_a_task_when_the_control_plane_upgrades(dir.path(), Duration::from_secs(2)).await;
+    let (cp, _http, _child, exe, new) = holding_a_task_when_the_control_plane_upgrades(
+        "update_now_while_downloading_terminates_tasks_at_once_and_takes_no_new_ones",
+        dir.path(),
+        Duration::from_secs(2),
+    )
+    .await;
     update_after(&cp, "downloading", 0, |u| {
         u.state() == AgentUpdateState::Downloading
     })
@@ -124,4 +148,102 @@ async fn update_now_while_downloading_terminates_tasks_at_once_and_takes_no_new_
         _ => false,
     });
     assert!(!rejected, "收到立即更新后派来的任务没有被接下");
+}
+
+/// 诊断本身：造一份现场（scratch 目录、任务目录、ready/report、假控制面消息、标准错误文件、
+/// 一次 HTTP 请求），断言输出里这些内容都在。不用真的连 Agent，消息直接构造（[`scene_of`]）。
+#[tokio::test]
+async fn the_update_diagnostics_scene_shows_messages_files_and_stderr() {
+    let dir = scratch();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(home.join("work/task-long")).unwrap();
+    std::fs::write(home.join("work/task-long/cancel"), "").unwrap();
+    std::fs::write(dir.path().join("ready"), "ready").unwrap();
+    std::fs::write(home.join("agent-stderr.log"), "诊断用的标准错误\n").unwrap();
+
+    let http = HttpFixture::start().await;
+    http.put(BINARY_PATH, Vec::new());
+    let address = http.url.trim_start_matches("http://").to_string();
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    tokio::io::AsyncWriteExt::write_all(
+        &mut stream,
+        format!("GET {BINARY_PATH} HTTP/1.1\r\nhost: test\r\n\r\n").as_bytes(),
+    )
+    .await
+    .unwrap();
+    wait_until("假 HTTP 服务端记下请求", || {
+        http.requests().len() == 1
+    })
+    .await;
+
+    let at = tokio::time::Instant::now();
+    let received = vec![
+        Received {
+            session: 0,
+            message: AgentMessage {
+                body: Some(agent_message::Body::Hello(Hello {
+                    name: "agent-update".into(),
+                    agent_version: "0.0.0".into(),
+                    ..Default::default()
+                })),
+            },
+            at,
+        },
+        Received {
+            session: 1,
+            message: AgentMessage {
+                body: Some(agent_message::Body::Started(TaskStarted {
+                    task_id: "task-long".into(),
+                    ..Default::default()
+                })),
+            },
+            at: at + Duration::from_millis(250),
+        },
+    ];
+
+    let text = scene_of(&received, dir.path(), &home, Some(&http), &[]);
+    assert!(text.contains("ready（"), "{text}");
+    assert!(text.contains("report（"), "{text}");
+    assert!(
+        text.contains("+0 ms 会话 0：Hello agent-update 版本 0.0.0 任务 []"),
+        "{text}"
+    );
+    assert!(
+        text.contains("+250 ms 会话 1：TaskStarted task-long"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("目录 {}：", home.join("work").display())),
+        "{text}"
+    );
+    assert!(text.contains("  cancel"), "{text}");
+    assert!(text.contains("诊断用的标准错误"), "{text}");
+    assert!(
+        text.contains(&format!("其中 {BINARY_PATH}：1 次")),
+        "{text}"
+    );
+
+    // 标准错误太大时只带最后 64 KiB，并从整行开始：大 panic 信息不会爆。
+    let big: String = (0..20_000).map(|i| format!("line {i}\n")).collect();
+    std::fs::write(home.join("agent-stderr.log"), &big).unwrap();
+    let text = scene_of(&[], dir.path(), &home, None, &[]);
+    assert!(
+        text.contains("只显示最后"),
+        "没有限制大文件：{} 字节",
+        text.len()
+    );
+    assert!(
+        text.contains(&format!("文件共 {} 字节", big.len())),
+        "{text}"
+    );
+    assert!(text.len() < 80 * 1024, "现场带了 {} 字节", text.len());
+    // 截断说明那一行之后才是标准错误正文；末尾空行不算。
+    let shown = text.split_once("只显示最后").unwrap().1;
+    let shown = shown.split_once('\n').unwrap().1;
+    if let Some(bad) = shown
+        .lines()
+        .find(|line| !line.is_empty() && !line.starts_with("line "))
+    {
+        panic!("显示了半行：{bad:?}");
+    }
 }
