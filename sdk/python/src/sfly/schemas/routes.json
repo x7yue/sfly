@@ -3688,6 +3688,48 @@
     },
     {
       "method": "GET",
+      "path": "/tasks/:id/artifact-preview/*",
+      "key": null,
+      "kind": "download",
+      "summary": "预览一个任务的产物文件（文本、JSON、CSV、图片；不可预览时 415）",
+      "effect": "read",
+      "resource": {
+        "kind": "task",
+        "target": {
+          "params": "id"
+        }
+      },
+      "content_type": "text/plain; charset=utf-8",
+      "content_types": [
+        "text/plain; charset=utf-8",
+        "application/json; charset=utf-8",
+        "text/csv; charset=utf-8",
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "任务 id。"
+          },
+          "*": {
+            "type": "string",
+            "description": "产物的名称（上传时的路径，可以带 `/` 分隔的目录）。"
+          }
+        },
+        "required": [
+          "id",
+          "*"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "GET",
       "path": "/auth/status",
       "key": [
         "auth",

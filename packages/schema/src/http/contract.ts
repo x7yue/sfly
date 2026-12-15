@@ -232,8 +232,13 @@ export interface StreamDef extends RouteDefBase {
 export interface DownloadDef extends RouteDefBase {
 	method: "GET";
 	kind: "download";
-	/** 成功时响应的 content-type。 */
+	/** 成功时响应的 content-type（声明了 `contentTypes` 时是它的第一项）。 */
 	contentType: string;
+	/**
+	 * 成功时可能返回的 content-type 白名单：响应头只能是其中之一（产物预览按内容认类型，#460）。
+	 * 不写时只有 `contentType` 一种。
+	 */
+	contentTypes?: readonly string[];
 }
 
 export type RouteDef = EndpointDef | StreamDef | DownloadDef;

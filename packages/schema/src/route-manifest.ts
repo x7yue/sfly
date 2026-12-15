@@ -62,8 +62,10 @@ interface RouteManifestEntry {
 	creates?: ResourceKind;
 	/** 让 `resource` 定位到的资源（或它的一部分）不再可用：删除、归档。 */
 	removes?: true;
-	/** 下载成功时的 content-type。 */
+	/** 下载成功时的 content-type（有 `content_types` 时是它的第一项）。 */
 	content_type?: string;
+	/** 下载可能返回的 content-type 白名单：响应头只能是其中之一（产物预览按内容认类型，#460）。 */
+	content_types?: readonly string[];
 	params?: Record<string, unknown>;
 	query?: Record<string, unknown>;
 	body?: Record<string, unknown>;
@@ -222,6 +224,9 @@ export function buildRouteManifest(
 		if (def.creates !== undefined) entry.creates = def.creates;
 		if (def.removes !== undefined) entry.removes = def.removes;
 		if ("contentType" in def) entry.content_type = def.contentType;
+		if ("contentTypes" in def && def.contentTypes !== undefined) {
+			entry.content_types = def.contentTypes;
+		}
 		/** 字段说明：zod 的 `.describe()` 已经在里面，没有的用契约源码里字段上的注释（`docs`）。 */
 		const annotated = <T extends Record<string, unknown>>(json: T, part: RouteDocPart): T => {
 			if (!docs) return json;

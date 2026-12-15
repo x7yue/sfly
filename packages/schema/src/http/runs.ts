@@ -572,6 +572,26 @@ const ArtifactParams = z.object({
 	"*": z.string(),
 });
 
+/** 预览响应头：产物的总大小（字节），截断时也是完整的文件大小。 */
+export const ARTIFACT_SIZE_HEADER = "x-sfly-artifact-size";
+/** 预览响应头：内容是否被截断（`true` / `false`）。 */
+export const ARTIFACT_TRUNCATED_HEADER = "x-sfly-artifact-truncated";
+
+/**
+ * 产物预览可能返回的 content-type 白名单（按内容认类型，#460）：文本类带 `charset=utf-8`，
+ * 图片是整个文件原样返回。不在其中的（HTML、其他二进制、太大的图片）一律 415 `not_previewable`。
+ */
+export const ARTIFACT_PREVIEW_CONTENT_TYPES = [
+	"text/plain; charset=utf-8",
+	"application/json; charset=utf-8",
+	"text/csv; charset=utf-8",
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+] as const;
+export type ArtifactPreviewContentType = (typeof ARTIFACT_PREVIEW_CONTENT_TYPES)[number];
+
 export const artifactsApi = {
 	/** 一个任务的产物；运行已超过保留期被清理时 expired 为 true、列表为空。 */
 	list: endpoint({
@@ -620,6 +640,23 @@ export const artifactsApi = {
 		client: true,
 		params: ArtifactParams,
 		contentType: "application/octet-stream",
+	}),
+	/**
+	 * 预览一个产物（inline）：按**内容**认类型（扩展名只是提示），只返回 {@link ARTIFACT_PREVIEW_CONTENT_TYPES}
+	 * 里的几种；文本超过上限时在服务端截断到完整的字符（{@link ARTIFACT_SIZE_HEADER} 是完整大小，
+	 * {@link ARTIFACT_TRUNCATED_HEADER} 说明是否截断）。不可预览的（HTML、其他二进制、超过图片上限的图片）
+	 * 415 `not_previewable`，提示下载；运行已过保留期被清理时 410 `expired`。HTML 要连同它的隔离头一起
+	 * 另起一刀进（#460 B），这一版不吐 `text/html`。
+	 */
+	preview: download({
+		path: "/tasks/:id/artifact-preview/*",
+		summary: "预览一个任务的产物文件（文本、JSON、CSV、图片；不可预览时 415）",
+		effect: "read",
+		resource: { kind: "task", target: { params: "id" } },
+		client: true,
+		params: ArtifactParams,
+		contentType: "text/plain; charset=utf-8",
+		contentTypes: ARTIFACT_PREVIEW_CONTENT_TYPES,
 	}),
 };
 

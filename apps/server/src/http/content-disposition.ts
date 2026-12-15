@@ -12,13 +12,23 @@ function safeFilename(name: string): string {
 	return out;
 }
 
-/** `Content-Disposition: attachment`，文件名按 RFC 6266 / 5987 同时给出 ASCII 回退和 UTF-8 版本。 */
-export function attachment(original: string): string {
+/** `Content-Disposition` 的头：文件名按 RFC 6266 / 5987 同时给出 ASCII 回退和 UTF-8 版本。 */
+function disposition(kind: "attachment" | "inline", original: string): string {
 	const filename = safeFilename(original);
 	const ascii = filename.replace(/[^\x20-\x7e]|["\\%;]/g, "_");
 	const utf8 = encodeURIComponent(filename).replace(
 		/['()*]/g,
 		(c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
 	);
-	return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+	return `${kind}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+}
+
+/** `Content-Disposition: attachment`：下载。 */
+export function attachment(original: string): string {
+	return disposition("attachment", original);
+}
+
+/** `Content-Disposition: inline`：在页面里直接显示（产物预览，#460）。 */
+export function inline(original: string): string {
+	return disposition("inline", original);
 }

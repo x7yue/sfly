@@ -1,8 +1,11 @@
-"""`sfly run artifacts`：列出一次运行各任务上传的产物，并可以下载到本地目录。
+"""`sfly run artifacts`：列出一次运行各任务上传的产物，可以打印文本、下载到本地目录。
 
 列表里是产物的名称、大小和 sha256；下载后会按列表里的 sha256 校验每个文件。
 下载的文件放在 `<目录>/<任务 id>/<产物名称>`：
 重试过的节点每次尝试可能有同名的产物，按任务分开不会互相覆盖。
+
+`--print <名称>` 打印一个文本产物（文本、JSON、CSV）的内容：认类型、截断都是控制面做的
+（`GET /tasks/:id/artifact-preview/*`，#460），这里不重新嗅探；图片和 HTML 不能打印，提示下载。
 """
 
 from __future__ import annotations
@@ -13,12 +16,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from sfly.cli.client import READ_CHUNK, Client, segment
+from sfly.cli.client import READ_CHUNK, ApiError, Client, segment
 from sfly.cli.errors import CliError
 from sfly.cli.files import part_file
 from sfly.cli.output import candidate_list, format_table
 from sfly.cli.run_logs import RunIndex, RunNode
 from sfly.cli.run_view import RUN_HELP, NodeRef, fetch_run, resolve_run, with_display_name
+from sfly.cli.safe_text import untrusted
 from sfly.cli.session import Session, command, common_options
 
 # 还没开始、不会有产物的任务不用请求。
@@ -30,8 +34,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "artifacts",
         parents=[common_options()],
         help="列出运行各任务的产物，可以下载",
-        description="列出一次运行里各任务上传的产物（名称、大小、sha256）。--download <目录> 把它们"
-        "下载到 <目录>/<任务 id>/<产物名称>，并按 sha256 校验。"
+        description="列出一次运行里各任务上传的产物（名称、大小、sha256）。--print <名称> 打印一个"
+        "文本产物的内容（文本、JSON、CSV；图片和 HTML 不能打印，用 --download）。--download <目录> "
+        "把它们下载到 <目录>/<任务 id>/<产物名称>，并按 sha256 校验。"
         "退出码：成功 0，命令出错（运行不存在、下载失败、校验不一致……）2。",
     )
     parser.add_argument("run", metavar="运行", help=RUN_HELP)
@@ -41,6 +46,13 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         metavar="任务",
         help="只看这个任务：任务 id，或「链:节点」（这个节点的所有尝试）、「链:节点#尝试」；"
         "可以重复给出。主链写 main，子流程写它的名称",
+    )
+    parser.add_argument(
+        "--print",
+        dest="print_name",
+        metavar="名称",
+        help="打印一个文本产物的内容（文本、JSON、CSV，前后带不可信内容的标记）；图片和 HTML "
+        "不能打印，用 --download。重名时用 --task 指定是哪个任务的",
     )
     parser.add_argument("--download", metavar="目录", help="把列出的产物下载到这个目录")
     parser.set_defaults(func=command(_artifacts))
@@ -113,6 +125,14 @@ def _artifacts(session: Session, args: argparse.Namespace) -> None:
             )
 
     labels = {t.id: t.named_label for t in tasks}
+    if args.print_name is not None:
+        if args.download:
+            raise CliError(
+                "conflicting_options",
+                "--print 和 --download 不能同时用：打印是看内容，下载是保存文件",
+            )
+        _print_artifact(client, out, labels, rows, args.print_name)
+        return
     if args.download and rows:
         directory = Path(args.download).expanduser().resolve()
         for row in rows:
@@ -134,6 +154,72 @@ def _artifacts(session: Session, args: argparse.Namespace) -> None:
     if rows and expired:
         note = "部分任务所在的运行已超过保留期，产物已被清理"
     out.emit(rows, text, note=note)
+
+
+def _preview_path(task_id: str, name: str) -> str:
+    parts = name.split("/")
+    return f"/tasks/{segment(task_id)}/artifact-preview/{'/'.join(segment(p) for p in parts)}"
+
+
+def _print_artifact(
+    client: Client, out: Any, labels: Mapping[str, str], rows: Sequence[dict[str, Any]], name: str
+) -> None:
+    """打印一个文本产物：文本模式是「任务  名称（大小）」加内容，内容在不可信内容的标记里；
+    `--json` 是 `{task_id, name, size, truncated, content}`。认类型、截断都听控制面的。"""
+    found = [r for r in rows if r["name"] == name]
+    if not found:
+        raise CliError(
+            "artifact_not_found",
+            f"运行里没有产物 {name}，有产物的名称：\n"
+            + candidate_list([f"{labels[r['task_id']]}  {r['name']}" for r in rows]),
+        )
+    if len({r["task_id"] for r in found}) > 1:
+        raise CliError(
+            "ambiguous_artifact",
+            f"{name} 在多个任务里都有，不知道打印哪一个：\n"
+            + candidate_list([f"{labels[r['task_id']]}  {r['task_id']}" for r in found])
+            + "\n用 --task 指定任务：任务 id、「链:节点」或「链:节点#尝试」",
+        )
+    row = found[0]
+    try:
+        response = client.open("GET", _preview_path(str(row["task_id"]), name))
+    except ApiError as error:
+        # 不可预览（HTML、二进制、图片太大）：控制面已经写清了原因，这里补上提示下载。
+        if error.status == 415:
+            raise _not_printable(name, error.message) from None
+        raise
+    with response:
+        content_type = response.headers.get("content-type", "")
+        if (
+            not content_type.startswith("text/")
+            and content_type != "application/json; charset=utf-8"
+        ):
+            # 控制面觉得能预览（图片），但打印不给：内容不是文本。
+            raise _not_printable(name, f"这不是文本（{content_type}）")
+        size = int(response.headers.get("x-sfly-artifact-size", row["size"]))
+        truncated = response.headers.get("x-sfly-artifact-truncated") == "true"
+        content = response.read().decode("utf-8")
+    text = f"{labels[row['task_id']]}  {untrusted(name)}（{size} 字节）\n{untrusted(content)}"
+    note = None if not truncated else "只显示了前面一部分，完整内容用 --download 下载"
+    out.emit(
+        {
+            "task_id": row["task_id"],
+            "name": name,
+            "size": size,
+            "truncated": truncated,
+            "content": content,
+        },
+        text,
+        note=note,
+    )
+
+
+def _not_printable(name: str, reason: str) -> CliError:
+    return CliError(
+        "not_printable",
+        f"{name} 不能打印：{reason}",
+        next="用 --download 下载后查看",
+    )
 
 
 def _download(client: Client, directory: Path, row: Mapping[str, Any]) -> Path:

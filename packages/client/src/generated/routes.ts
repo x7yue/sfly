@@ -232,6 +232,25 @@ export interface Api {
 				};
 			}
 		>;
+		/**
+		 * `GET /tasks/:id/artifact-preview/*`
+		 *
+		 * 预览一个产物（inline）：按**内容**认类型（扩展名只是提示），只返回 `ARTIFACT_PREVIEW_CONTENT_TYPES`
+		 * 里的几种；文本超过上限时在服务端截断到完整的字符（`ARTIFACT_SIZE_HEADER` 是完整大小，
+		 * `ARTIFACT_TRUNCATED_HEADER` 说明是否截断）。不可预览的（HTML、其他二进制、超过图片上限的图片）
+		 * 415 `not_previewable`，提示下载；运行已过保留期被清理时 410 `expired`。HTML 要连同它的隔离头一起
+		 * 另起一刀进（#460 B），这一版不吐 `text/html`。
+		 */
+		preview: Download<
+			{
+				params: {
+					/** 任务 id。 */
+					id: string;
+					/** 产物的名称（上传时的路径，可以带 `/` 分隔的目录）。 */
+					"*": string;
+				};
+			}
+		>;
 	};
 	dashboard: {
 		/**
@@ -1390,6 +1409,7 @@ export const routes = {
 	artifacts: {
 		list: { method: "GET", path: "/tasks/:id/artifacts", kind: "endpoint" },
 		download: { method: "GET", path: "/tasks/:id/artifacts/*", kind: "download" },
+		preview: { method: "GET", path: "/tasks/:id/artifact-preview/*", kind: "download" },
 	},
 	dashboard: {
 		get: { method: "GET", path: "/projects/:project/dashboard", kind: "endpoint" },
