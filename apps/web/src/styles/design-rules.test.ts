@@ -268,7 +268,7 @@ const LINE_RULES: LineRule[] = [
 		name: "shadcn 默认色名换成 token",
 		pattern:
 			/\b(?:bg|text|border|ring|from|via|to|fill|stroke|divide|decoration|placeholder|caret|accent)-(?:background|foreground|card|card-foreground|popover|popover-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|input|ring)(?![-\w])/,
-		fix: "换成下面的 token（§2）：bg-background → bg、text-foreground → text-fg-1、bg-card → bg-surface、bg-popover → bg-raised、bg-muted → bg-raised-2、text-muted-foreground → text-fg-3、bg-destructive → bg-danger、border-input → border-control、ring-ring → ring-signal。",
+		fix: "换成下面的 token（docs/DESIGN-SYSTEM.md §2）：bg-background → bg、text-foreground → text-fg-1、bg-card → bg-surface、bg-popover → bg-raised、bg-muted → bg-raised-2、text-muted-foreground → text-fg-3、bg-destructive → bg-danger、border-input → border-control、ring-ring → ring-signal。",
 		blocked: {
 			at: "components/ui/popover.tsx",
 			line: '<div className="bg-popover text-foreground ring-foreground/10" />',
@@ -287,7 +287,7 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "shadcn 的默认阴影档换成 token",
 		pattern: /\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/,
-		fix: "阴影用 token 写成任意值（§2：`--border-strong`、`--canvas-node-selected` 等），shadcn 带的默认档不在设计系统里。",
+		fix: "阴影用 token 写成任意值（docs/DESIGN-SYSTEM.md §2：`--border-strong`、`--canvas-node-selected` 等），shadcn 带的默认档不在设计系统里。",
 		blocked: { at: "components/ui/popover.tsx", line: '<div className="shadow-md" />' },
 		allowed: [
 			{
@@ -301,7 +301,7 @@ const LINE_RULES: LineRule[] = [
 		name: "状态面积色只用 -fill，不写透明度",
 		pattern:
 			/\b(?:bg|border|ring|text|fill|stroke|from|via|to|shadow|outline|divide|caret|accent|decoration)-(?:ok|warn|danger|signal|pending|skipped|stopped|cancelled)(?:-[a-z0-9-]+)?\/\d+/,
-		fix: "面积色用 -fill 那一组（§2.2）：bg-ok/50 → bg-ok-fill；淡底用 -soft、描边用 -line，每种状态只有一档。",
+		fix: "面积色用 -fill 那一组（docs/DESIGN-SYSTEM.md §2.2）：bg-ok/50 → bg-ok-fill；淡底用 -soft、描边用 -line，每种状态只有一档。",
 		blocked: { at: "monitor/Timeline.tsx", line: '<div className="bg-ok/50" />' },
 		allowed: [
 			{
@@ -316,7 +316,7 @@ const LINE_RULES: LineRule[] = [
 		pattern: /\btext-\[/,
 		scope: "components/canvas/",
 		allow: ["components/canvas/zoom-text.ts"],
-		fix: "画布里的字号用 zoom-text.ts 的 ZOOM_TEXT_12 / ZOOM_TEXT_TITLE / ZOOM_TEXT_BAND，不要自己写 text-[…]（§2.3）。",
+		fix: "画布里的字号用 zoom-text.ts 的 ZOOM_TEXT_12 / ZOOM_TEXT_TITLE / ZOOM_TEXT_BAND，不要自己写 text-[…]（docs/DESIGN-SYSTEM.md §2.3）。",
 		blocked: { at: "components/canvas/NodeCard.tsx", line: '<span className="text-[11px]" />' },
 		allowed: [
 			{
@@ -334,7 +334,7 @@ const LINE_RULES: LineRule[] = [
 			"scenarios/ScenarioThumbnail.tsx",
 			"lib/shortcuts.ts",
 		],
-		fix: "紫色只用于子流程区域（§2.3：`canvas-subflow*`）：别的组件用状态色或中性 token，别的地方不要写 canvas-subflow。",
+		fix: "紫色只用于子流程区域（docs/DESIGN-SYSTEM.md §2.3：`canvas-subflow*`）：别的组件用状态色或中性 token，别的地方不要写 canvas-subflow。",
 		blocked: { at: "editor/Inspector.tsx", line: '<span className="text-canvas-subflow" />' },
 		allowed: [
 			{
@@ -348,7 +348,7 @@ const LINE_RULES: LineRule[] = [
 		name: "不用零偏移的彩色发光",
 		pattern:
 			/shadow-\[0_0_0[^\]]*var\(--(?:signal|ok|warn|danger|pending|skipped|stopped|cancelled)[\w-]*\)/,
-		fix: "阴影带偏移和模糊，不用零偏移的彩色发光（§2.3）：输入框的焦点光晕用 focus-glow（app.css 的 @utility，画 --signal-soft 的光环）。",
+		fix: "阴影带偏移和模糊，不用零偏移的彩色发光（docs/DESIGN-SYSTEM.md §2.3）：输入框的焦点光晕用 focus-glow（app.css 的 @utility，画 --signal-soft 的光环）。",
 		blocked: {
 			at: "editor/ReferenceEditor.tsx",
 			line: '<div className="focus-within:shadow-[0_0_0_3px_var(--signal-soft)]" />',
@@ -367,7 +367,7 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "弹窗不用原生 <dialog>，浮层不写原生 popover 属性",
 		pattern: /<dialog\b|\bpopover=(?:"|\{)/,
-		fix: "弹窗用 components/ui 的 Dialog / Sheet（§6.6），浮层用 Base UI 的 Popover / Menu；原生 <dialog> 与 popover 属性没有焦点、Esc 和点外面的现成实现。",
+		fix: "弹窗用 components/ui 的 Dialog / Sheet（docs/DESIGN-SYSTEM.md §6.6），浮层用 Base UI 的 Popover / Menu；原生 <dialog> 与 popover 属性没有焦点、Esc 和点外面的现成实现。",
 		blocked: { at: "components/panel.tsx", line: "<dialog open>" },
 		allowed: [
 			{ at: "components/panel.tsx", line: "<Dialog open>" },
@@ -377,7 +377,7 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "禁用态一律 40% 不透明",
 		pattern: /\bdisabled:opacity-(?!40\b)/,
-		fix: "禁用态一律 40%（§6.3）：写 disabled:opacity-40，别的值会让「不可用」看起来忽轻忽重。",
+		fix: "禁用态一律 40%（docs/DESIGN-SYSTEM.md §6.3）：写 disabled:opacity-40，别的值会让「不可用」看起来忽轻忽重。",
 		blocked: { at: "components/ui/button.tsx", line: '<button className="disabled:opacity-50" />' },
 		allowed: [
 			{ at: "components/ui/button.tsx", line: '<button className="disabled:opacity-40" />' },
@@ -387,14 +387,14 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "长文本用 wrap-anywhere，不用 break-all",
 		pattern: /\bbreak-all\b/,
-		fix: "用 wrap-anywhere（overflow-wrap: anywhere，§6.5）：break-all 会把普通单词也从中间切开。",
+		fix: "用 wrap-anywhere（overflow-wrap: anywhere，docs/DESIGN-SYSTEM.md §6.5）：break-all 会把普通单词也从中间切开。",
 		blocked: { at: "components/feedback/states.tsx", line: '<code className="break-all" />' },
 		allowed: [{ at: "components/feedback/states.tsx", line: '<code className="wrap-anywhere" />' }],
 	},
 	{
 		name: "进出场不用关键帧动画",
 		pattern: /\banimate-(?!pulse\b|spin\b|none\b)/,
-		fix: "进出场用 transition（§6.6）：只有加载用 animate-spin、骨架用 animate-pulse，别的 animate-* 不生成样式，也不会遵循减少动效的设置。",
+		fix: "进出场用 transition（docs/DESIGN-SYSTEM.md §6.6）：只有加载用 animate-spin、骨架用 animate-pulse，别的 animate-* 不生成样式，也不会遵循减少动效的设置。",
 		blocked: { at: "components/ui/popover.tsx", line: '<div className="animate-in fade-in" />' },
 		allowed: [
 			{ at: "components/ui/skeleton.tsx", line: '<div className="animate-pulse" />' },
@@ -404,7 +404,7 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "动效时长取 token",
 		pattern: /\bduration-(?:\d|\[)/,
-		fix: "动效时长取 token（§11）：duration-(--motion-fast) / (--motion-base) / (--motion-slow)；不写时默认就是 --motion-base。",
+		fix: "动效时长取 token（docs/DESIGN-SYSTEM.md §11）：duration-(--motion-fast) / (--motion-base) / (--motion-slow)；不写时默认就是 --motion-base。",
 		blocked: {
 			at: "components/ui/base-node.tsx",
 			line: '<div className="transition-[opacity] duration-150" />',
@@ -420,7 +420,7 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "缓动取 token",
 		pattern: /\bease-(?:linear|in-out|\[)/,
-		fix: "缓动取 token（§11）：ease-out / ease-in / ease-(--motion-ease-out)；不用 ease-linear、ease-in-out 和任意值，不写时默认 --motion-ease-out。",
+		fix: "缓动取 token（docs/DESIGN-SYSTEM.md §11）：ease-out / ease-in / ease-(--motion-ease-out)；不用 ease-linear、ease-in-out 和任意值，不写时默认 --motion-ease-out。",
 		blocked: { at: "run-drawer/RunSummary.tsx", line: '<div className="ease-linear" />' },
 		allowed: [
 			{ at: "components/ui/sheet.tsx", line: '<div className="ease-out" />' },
@@ -431,7 +431,7 @@ const LINE_RULES: LineRule[] = [
 		name: "query key 只由 queryKey() 生成",
 		pattern: /queryKey:\s*\[\s*"/,
 		allow: ["lib/api.ts"],
-		fix: "query key 一律由 queryKey() 生成（§8）：查询写 apiQuery(api, …)，手写的数组只在 lib/api.ts；只失效整个前缀用 domainKey()。",
+		fix: "query key 一律由 queryKey() 生成（docs/DESIGN-SYSTEM.md §8）：查询写 apiQuery(api, …)，手写的数组只在 lib/api.ts；只失效整个前缀用 domainKey()。",
 		blocked: {
 			at: "monitor/use-action-tracks.ts",
 			line: 'queryKey: ["action-window-gap", taskId] as const,',
@@ -447,7 +447,7 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "轮询间隔只用命名常量",
 		pattern: /refetchInterval:\s*\d/,
-		fix: "轮询间隔只用 lib/polling.ts 的命名常量（§8）：refetchInterval: ACTIONS_POLL_MS，不写字面量。",
+		fix: "轮询间隔只用 lib/polling.ts 的命名常量（docs/DESIGN-SYSTEM.md §8）：refetchInterval: ACTIONS_POLL_MS，不写字面量。",
 		blocked: { at: "monitor/use-task-actions.ts", line: "refetchInterval: 1000," },
 		allowed: [
 			{
@@ -529,7 +529,7 @@ function tagEnd(text: string, from: number): number {
 }
 
 const ICON_SIZES = new Set(["3", "3.5", "4"]);
-/** 画布里的图标按 em 取尺寸（§3），随语义缩放后的文字一起变。 */
+/** 画布里的图标按 em 取尺寸（docs/DESIGN-SYSTEM.md §3），随语义缩放后的文字一起变。 */
 const CANVAS_ICON_SIZE = /^\[\d*\.?\d+em\]$/;
 const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
 
@@ -546,14 +546,14 @@ function iconSizeViolations(at: string, text: string): string[] {
 			const value = size[1] ?? "";
 			if (ICON_SIZES.has(value) || (canvas && CANVAS_ICON_SIZE.test(value))) continue;
 			found.push(
-				`${at}:${lineAt(text, m.index ?? 0)} 的 <${m[1]}> 用了 ${size[0]}（§3：图标只用 12 / 14 / 16，即 size-3 / size-3.5 / size-4${canvas ? "，画布里的图标按 em 写" : ""}）`,
+				`${at}:${lineAt(text, m.index ?? 0)} 的 <${m[1]}> 用了 ${size[0]}（docs/DESIGN-SYSTEM.md §3：图标只用 12 / 14 / 16，即 size-3 / size-3.5 / size-4${canvas ? "，画布里的图标按 em 写" : ""}）`,
 			);
 		}
 	}
 	return found;
 }
 
-describe("图标尺寸（§3：12 / 14 / 16）", () => {
+describe("图标尺寸（docs/DESIGN-SYSTEM.md §3：12 / 14 / 16）", () => {
 	const sample = (body: string) => `import { ChartIcon } from "lucide-react";\n${body}`;
 
 	it("拦该拦的、放过不该拦的", () => {
@@ -588,7 +588,7 @@ describe("图标尺寸（§3：12 / 14 / 16）", () => {
 			.flatMap(({ at, lines }) => iconSizeViolations(at, lines.join("\n")));
 		expect(
 			found,
-			"改法：图标只用 size-3 / size-3.5 / size-4（§3），画布里的图标按 em 写。",
+			"改法：图标只用 size-3 / size-3.5 / size-4（docs/DESIGN-SYSTEM.md §3），画布里的图标按 em 写。",
 		).toEqual([]);
 	});
 });
