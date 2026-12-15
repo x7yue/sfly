@@ -82,6 +82,9 @@ async fn the_snapshot_is_measured_on_this_machine_and_keeps_coming() {
     let memory = first.memory.as_ref().expect("内存");
     assert!(memory.total_bytes > 0, "{memory:?}");
     assert!(first.cpu.is_some(), "{first:?}");
+    // 至少报出一个分区，而且总容量读得出来（statvfs 真的跑到了）。
+    let disk = first.disks.first().expect("至少一个分区");
+    assert!(disk.total_bytes > 0, "{disk:?}");
     // 采集完成时的 Agent 时间：控制面按它记下这份快照的时间（ADR 0018），不能是 0。
     assert!(first.agent_time_unix_ms > 0, "{first:?}");
     assert!(first.monotonic_ms > 0, "{first:?}");
