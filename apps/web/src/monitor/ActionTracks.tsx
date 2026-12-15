@@ -16,6 +16,7 @@ import {
 	type BandRun,
 	layoutTracks,
 	type PreparedTracks,
+	partlyImputed,
 	shownTracks,
 	type TrackId,
 	type TrackItem,
@@ -38,6 +39,8 @@ const SEE_TABLE = `逐个查看见下方${TERM.action}表`;
  * 剩下的这些只知道个数、按平均画（#379）。
  */
 const UNREAD = `这段只读到了个数，没有读到明细，实际分布不知道（按个数平均画）；${SEE_TABLE}`;
+/** 同一段里读到的和没读到的混着：实心的档位画出来，叠点状，看着和完整读到的不一样（#1295）。 */
+const UNREAD_PART = `这段有一部分只读到了个数，那部分没有明细、实际分布不知道（按个数平均画）；${SEE_TABLE}`;
 /** 可访问名称、图例里说的「只读到个数」，和悬停提示里的「实际分布不知道」是同一件事。 */
 const UNREAD_SHORT = "实际分布不知道";
 
@@ -54,6 +57,11 @@ const BAND_LEVEL: Record<BandRun["level"], string> = {
  */
 const BAND_UNREAD =
 	"border border-dashed border-border-strong/70 bg-border-strong/10 bg-[radial-gradient(var(--border-strong)_0.9px,transparent_0.9px)] [background-size:4px_4px]";
+/**
+ * 读到的和平均出来的混在同一段：照样按三档实心，再叠上点状（点是底色，实心里挖出来），和完整的实心、整段点状都分得开（#1295）。
+ */
+const BAND_PART =
+	"bg-[radial-gradient(var(--bg)_0.9px,transparent_0.9px)] [background-size:4px_4px]";
 /**
  * 一条条画出来的动作：已结束的中性灰，进行中、失败的按状态表（执行中是淡底加 signal-line 描边）。高度都一样，
  * 不按状态分高低（docs/DESIGN-SYSTEM.md §6.1「动作轨道」）。
@@ -87,10 +95,11 @@ export function ActionTracks({
 	indent: number;
 }) {
 	const layout = useMemo(() => layoutTracks(prepared, view), [prepared, view]);
+	const mixed = partlyImputed(shownTracks(prepared).map((id) => layout[id]));
 	return (
 		<div
 			role="img"
-			aria-label={untrustedPartsPlain(tracksLabel(name, prepared.overview))}
+			aria-label={untrustedPartsPlain(tracksLabel(name, prepared.overview, mixed))}
 			data-action-tracks={node.nodeId}
 		>
 			{shownTracks(prepared).map((id) => (
@@ -144,11 +153,15 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 				<i
 					key={`b${r.from}`}
 					data-band={r.level}
-					data-unread={r.unread || undefined}
-					title={r.unread ? UNREAD : undefined}
+					data-unread={r.imputed === "none" ? undefined : r.imputed}
+					title={r.imputed === "all" ? UNREAD : r.imputed === "part" ? UNREAD_PART : undefined}
 					className={cn(
 						"absolute top-2 h-2.5 rounded-[2px]",
-						r.unread ? BAND_UNREAD : BAND_LEVEL[r.level],
+						r.imputed === "all"
+							? BAND_UNREAD
+							: r.imputed === "part"
+								? cn(BAND_LEVEL[r.level], BAND_PART)
+								: BAND_LEVEL[r.level],
 					)}
 					style={place(r.from, r.to)}
 				/>
@@ -222,9 +235,10 @@ const quoted = (names: readonly string[], most: number) =>
 
 /**
  * 轨道的可访问名称：「verify 的动作轨道：正在做「保持 4 小时」；「下单」从 08:00:10 起只计数；6 个失败的动作；
- * 少见的动作「风控检查」；1 个标记。逐个查看见下方动作表」。和看的范围无关。
+ * 少见的动作「风控检查」；1 个标记；有的时段只读到了个数，实际分布不知道。逐个查看见下方动作表」。
+ * 前面几项和看的范围无关；最后一句「有一部分只读到了个数」只在当前范围里画出了混合的段时才说（#1295）。
  */
-function tracksLabel(name: TextPart[], o: TrackOverview): TextPart[] {
+function tracksLabel(name: TextPart[], o: TrackOverview, mixed: boolean): TextPart[] {
 	const parts: string[] = [];
 	if (o.running.length > 0) parts.push(`${NODE_ACTIONS.doing}${quoted(o.running, 3)}`);
 	for (const c of o.countOnly.slice(0, 3)) {
@@ -237,6 +251,8 @@ function tracksLabel(name: TextPart[], o: TrackOverview): TextPart[] {
 	if (o.marks > 0) parts.push(`${formatInteger(o.marks)} 个${TERM.mark}`);
 	// 有的时段只有个数、没有明细：说清楚那里的实际分布不知道（#379）。
 	if (o.unread) parts.push(`有的时段只读到了个数，${UNREAD_SHORT}`);
+	// 画出来的段里读到的和平均出来的混着：和完整读到的一样实心，要单独说（#1295）。
+	if (mixed) parts.push(`有的时段有一部分只读到了个数，那部分${UNREAD_SHORT}`);
 	const body =
 		parts.length > 0 ? parts.join("；") : `共 ${formatInteger(o.actions)} 个${TERM.action}`;
 	// 动作名（节点写的）上面已经各自写成纯文字；节点名是成员写的，各自一段。

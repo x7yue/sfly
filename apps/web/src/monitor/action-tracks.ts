@@ -26,7 +26,8 @@ import type { TimeRange } from "./timeline-model";
  * - 密度带上失败的动作画红色竖线、少见名称的子动作画白色竖线，每桶每种至多一个；标记画小旗，少见名称的每桶一面，
  *   常见名称的挤在一起时隔开 {@link FLAG_PX} 才再画一面。
  * - 只计数的段画成斜纹；最新一页不是全部明细时，没读到的那些只知道个数，平均分到没读过的时段里（尝试开始到最早读到
- *   的那条之间，去掉放大后按窗口读过的），并进密度带——只有平均数据的桶画成点状、悬停写明实际分布不知道。
+ *   的那条之间，去掉放大后按窗口读过的），并进密度带——只有平均数据的桶画成点状、悬停写明实际分布不知道；读到的和
+ *   平均出来的混在同一桶里（`part`）时叠点状，看着和完整读到的不一样（#1295）。
  * - 完全在范围外的不画，跨过边缘的裁到范围里。
  */
 
@@ -124,8 +125,11 @@ export interface BandRun {
 	from: number;
 	to: number;
 	level: 1 | 2 | 3;
-	/** 这一段只有没读到、按平均分进来的明细（没有读到的动作在这里）。 */
-	unread: boolean;
+	/**
+	 * 这一段的个数里有多少是没读到的那些按平均摊进来的（{@link TrackSource.windowRead} 以外没读到的）：`none` 全是读到的，
+	 * `all` 一段里没有一条读到的、整段是平均出来的，`part` 读到的和平均出来的混在同一段里（看着和完整读到的一样，要说清楚，#1295）。
+	 */
+	imputed: "none" | "all" | "part";
 }
 
 interface CountOnlySpan {
@@ -365,6 +369,14 @@ export function shownTracks(prepared: PreparedTracks): readonly TrackId[] {
 /** 节点下面要画几行轨道（{@link shownTracks}）；节点没有动作（没有轨道）时是 0。 */
 export const trackRows = (prepared: PreparedTracks | undefined): number =>
 	prepared ? shownTracks(prepared).length : 0;
+
+/**
+ * 画出来的密度带里有没有只有一部分是平均出来的段（{@link BandRun.imputed} 为 `part`）：那一段看着和完整读到的一样，
+ * 可访问名称要多说一句（#1295）。整段平均出来的那种不用问——{@link TrackOverview.unread} 已经说了。
+ */
+export function partlyImputed(layouts: readonly TrackLayout[]): boolean {
+	return layouts.some((l) => l.band.some((r) => r.imputed === "part"));
+}
 
 type Summarized = RunningActionView | EndedActionView;
 
@@ -682,12 +694,14 @@ function layoutTrack(
 			continue;
 		}
 		const level = levelOf((crowd[b] as number) + (unread[b] as number));
-		const onlyUnread = (crowd[b] as number) === 0;
+		// 桶里有没有读到的、有没有平均摊进来的：只看「一条读到的都没有」会把混着的桶当成完整读到的（#1295）。
+		const imputed =
+			(crowd[b] as number) === 0 ? "all" : (unread[b] as number) > 0 ? "part" : "none";
 		const from = b / buckets;
 		const to = (b + 1) / buckets;
-		if (run && run.level === level && run.unread === onlyUnread && run.to === from) run.to = to;
+		if (run && run.level === level && run.imputed === imputed && run.to === from) run.to = to;
 		else {
-			run = { from, to, level, unread: onlyUnread };
+			run = { from, to, level, imputed };
 			out.band.push(run);
 		}
 	}
