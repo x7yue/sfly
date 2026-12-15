@@ -18,6 +18,7 @@ import { and, asc, eq, gt, or, sql } from "drizzle-orm";
 import { type ConnectionClock, recordableAgentTimeMs } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import type { AgentRef } from "../agents/agent-ref.js";
+import type { TelemetryAcks, TelemetryTarget } from "../agents/telemetry-ack.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { metricSeries, orchestrationVersions, runs, tasks } from "../db/schema.js";
@@ -30,6 +31,17 @@ import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
 import { labelsMatch } from "./labels.js";
 import { lockMetricWrite, type MetricRetention, purgeRunMetrics } from "./metric-retention.js";
+import {
+	addPoint,
+	agentOffsets,
+	emptySeries,
+	foldPoint,
+	isDuplicate,
+	type Point,
+	type Series,
+	type Summary,
+	summaryTimes,
+} from "./metric-series.js";
 import { nodeTypeOf } from "./node-types.js";
 
 /**
@@ -109,76 +121,12 @@ export interface MetricSource {
 	clock: ConnectionClock;
 }
 
-/** 合并后的一个点（一个序列一秒一个）。 */
-interface Point {
-	/** 控制面时间（Unix 秒）：序列内严格递增。 */
-	t: number;
-	/** Agent 时间（Unix 秒）：原样记录，可能倒退或与 t 相差很远。 */
-	agentT: number;
-	value: number;
-	min: number;
-	max: number;
-}
-
 /** 内存里还没写库的一个序列的点（序列查询用）。 */
 export interface UnwrittenSeries {
 	name: string;
 	labels: Labels;
 	/** 按时间升序。 */
 	points: Point[];
-}
-
-interface Summary {
-	points: number;
-	min: number;
-	max: number;
-	sum: number;
-	last: number;
-	firstAt: number;
-	lastAt: number;
-	firstAgentAt: number;
-	lastAgentAt: number;
-}
-
-interface Series {
-	name: string;
-	/** 键已排序；不带标签时为 `{}`。 */
-	labels: Labels;
-	/** 摘要（含尚未写入的点）；没有点时 points 为 0。 */
-	points: number;
-	stored: Summary;
-	storedSeg: number;
-	min: number;
-	max: number;
-	sum: number;
-	last: number;
-	/**
-	 * 摘要里首尾的控制面时间（Unix 秒）。升级之前写入的序列（只有 Agent 时间）这两项是 Agent 时间；之后收到新点时
-	 * 取能包住新旧数据的范围（序列查询的默认范围据此取），不用来和新点比较。
-	 */
-	firstAt: number;
-	lastAt: number;
-	/**
-	 * 已收到的最后一个带控制面时间的点的控制面时间（Unix 秒），排序和去重用；还没有这样的点时是负无穷
-	 * （新序列，或序列里只有升级之前写入的数据：新点不与旧数据的 Agent 时间比较）。
-	 */
-	lastT: number;
-	/**
-	 * 升级之前写入的段的起始时间（Unix 秒，Agent 时间）；只有这样的序列才有。新点的控制面时间避开它们：
-	 * 段按起始时间区分，撞上了会覆盖旧段。
-	 */
-	legacyStarts?: Set<number>;
-	/** 首尾的 Agent 时间（Unix 秒）。 */
-	firstAgentAt: number;
-	lastAgentAt: number;
-	/** 已收到的最后一个点的单调时钟读数（去重用）；重启后、或最后一个点没带读数时为 undefined。 */
-	lastMono: number | undefined;
-	/** 当前（未关闭的）段的全部点，包括已经写入过的。 */
-	segment: Point[];
-	/** 已经攒满、还没写入的段。 */
-	closed: Point[][];
-	/** 当前段第一次有未写入的点的时刻（时钟毫秒）；没有未写入的点时为 undefined。 */
-	dirtySince: number | undefined;
 }
 
 interface TaskState {
@@ -210,7 +158,17 @@ interface TaskState {
 	purged: boolean;
 	/** 写库连续失败的次数（{@link MAX_WRITE_ATTEMPTS}）。 */
 	writeFailures: number;
+	/**
+	 * 已经写进库里、被最终处置到的批次序号（`tasks.metric_agent_seq`，#1166）：重连之后重新成形的重复批次按它挡掉。
+	 * 旧行没有这一列，按 0 算。`lastMono` 只在进程里，重启之后挡重发就靠它。
+	 */
+	metricAgentSeq: bigint;
 }
+
+/**
+ * 写库连续失败到上限、内存里还没写下去的点被丢弃：这批数据不会再有第二次机会（#1166 按最终处置推进水位，免得 Agent 一直重放）。
+ */
+class MetricWriteGaveUp extends Error {}
 
 export class TaskMetrics {
 	#states = new Map<string, Promise<TaskState | undefined>>();
@@ -238,6 +196,8 @@ export class TaskMetrics {
 			) => Promise<T | undefined>;
 			/** 单个任务指标数据的上限（字节，按每点 28 字节折算成点数），默认 {@link DEFAULT_METRIC_LIMIT_BYTES}。 */
 			limitBytes?: number;
+			/** 遥测的累计确认（#1166）：这一批的点写进库、或者明确不要之后，按它的序号推进水位。 */
+			telemetry: Pick<TelemetryAcks, "advance">;
 		},
 	) {}
 
@@ -251,41 +211,70 @@ export class TaskMetrics {
 	}
 
 	async onMessage(conn: AgentConnection, message: AgentMessage): Promise<void> {
-		if (message.body.case === "metrics") await this.ingest(conn, message.body.value);
+		if (message.body.case === "metrics") await this.ingest(conn, message.body.value, conn);
 	}
 
 	/**
 	 * 接收一批指标点（经准入，`reports/report-admission.ts`：只接受任务所在 Agent、同一次尝试上报的，过了指标保留期的不收）；
 	 * 攒满一段时写入。
 	 */
-	ingest(source: MetricSource, batch: MetricBatch): Promise<void> {
+	ingest(source: MetricSource, batch: MetricBatch, telemetry?: TelemetryTarget): Promise<void> {
 		if (!isUuid(batch.taskId)) return Promise.resolve();
 		// 收到的时刻在这里取（之后同一任务的写入要排队）：没有单调时钟读数时用它作控制面时间。
 		const receivedAt = this.deps.clock.now();
 		return this.#serial(batch.taskId, async () => {
+			// 挡重发（#1166）：序号不大于已经写进库的水位的批次，是重连之后重新成形的重复——不解析点、不动计数，
+			// 水位也就没变（不会因此再发一条 ack）。点还在内存里、没写进库的批次不在水位里，靠各序列自己的去重。
+			if (batch.seq > 0n) {
+				const known = await this.#state(batch.taskId);
+				if (known !== undefined && batch.seq <= known.metricAgentSeq) return;
+			}
 			const full = new Set<Series>();
-			// 加密副本已经删除（#505）：迟到的点丢弃，已经计过数。
-			const state = await admitReport(
-				this.deps.secrets,
-				source,
-				REPORT_RULES.metrics,
-				batch,
-				receivedAt,
-				{
-					get: () => this.#state(batch.taskId),
-					// 缓存的状态可能是派发之前读到的：还没收过点时重新读一次。
-					reread: async () => {
-						const cached = await this.#state(batch.taskId);
-						if (!cached || cached.points > 0) return cached;
-						this.#states.delete(batch.taskId);
-						return this.#state(batch.taskId);
+			let state: TaskState | undefined;
+			let wrote = false;
+			try {
+				// 加密副本已经删除（#505）：迟到的点丢弃，已经计过数。
+				state = await admitReport(
+					this.deps.secrets,
+					source,
+					REPORT_RULES.metrics,
+					batch,
+					receivedAt,
+					{
+						get: () => this.#state(batch.taskId),
+						// 缓存的状态可能是派发之前读到的：还没收过点时重新读一次。
+						reread: async () => {
+							const cached = await this.#state(batch.taskId);
+							if (!cached || cached.points > 0) return cached;
+							this.#states.delete(batch.taskId);
+							return this.#state(batch.taskId);
+						},
 					},
-				},
-				({ task, controlPlaneTime, secrets }) =>
-					this.#accept(task, batch, controlPlaneTime, secrets, full),
-			);
-			if (!state) return;
-			if (full.size > 0 || state.countersDirty) await this.#write(state, [...full]);
+					({ task, controlPlaneTime, secrets }) =>
+						this.#accept(task, batch, controlPlaneTime, secrets, full),
+				);
+				if (state && (full.size > 0 || state.countersDirty)) {
+					// 水位先提到这一批，和点、计数在同一个事务里写下去；写失败就退回去，这批还能重发。
+					const before = state.metricAgentSeq;
+					if (batch.seq > state.metricAgentSeq) state.metricAgentSeq = batch.seq;
+					try {
+						await this.#write(state, [...full]);
+					} catch (error) {
+						state.metricAgentSeq = before;
+						throw error;
+					}
+					wrote = true;
+				}
+			} catch (error) {
+				// 连续写失败到上限、内存里的点被丢弃：不会再有第二次机会，按最终处置推进水位，免得 Agent 一直重放。
+				if (error instanceof MetricWriteGaveUp && telemetry !== undefined)
+					this.deps.telemetry.advance(telemetry, batch.taskId, batch.attempt, "metrics", batch.seq);
+				throw error;
+			}
+			// 准入拒绝（任务不是这台 Agent 的、尝试号不对、已过指标保留期）：明确不要，也算最终处置。
+			if (telemetry !== undefined && (state === undefined || wrote)) {
+				this.deps.telemetry.advance(telemetry, batch.taskId, batch.attempt, "metrics", batch.seq);
+			}
 		});
 	}
 
@@ -516,7 +505,7 @@ export class TaskMetrics {
 			state.series = new Map();
 			state.countersDirty = false;
 			this.#states.delete(state.taskId);
-			throw new Error(
+			throw new MetricWriteGaveUp(
 				`metrics of task ${state.taskId} failed to write ${MAX_WRITE_ATTEMPTS} times in a row; unwritten points discarded`,
 				{ cause: error },
 			);
@@ -655,6 +644,8 @@ export class TaskMetrics {
 						metricTruncated: state.truncated,
 						metricSeriesCapped: state.seriesCapped,
 						metricDropped: state.dropped,
+						// 挡住重连之后的重复批次（#1166）：旧行是 null，greatest 忽略 null。只升不降。
+						metricAgentSeq: sql`greatest(${tasks.metricAgentSeq}, ${Number(state.metricAgentSeq)})`,
 					})
 					.where(eq(tasks.id, state.taskId));
 			});
@@ -796,6 +787,7 @@ export class TaskMetrics {
 			lastSeen: this.deps.clock.now().getTime(),
 			purged: row.purgedAt !== null,
 			writeFailures: 0,
+			metricAgentSeq: BigInt(task.metricAgentSeq ?? 0),
 		};
 	}
 
@@ -851,109 +843,6 @@ export async function seriesSummaries(
 	}
 	for (const list of byTask.values()) list.sort(compareSeries);
 	return byTask;
-}
-
-function emptySeries(name: string, labels: Labels): Series {
-	return {
-		name,
-		labels,
-		points: 0,
-		stored: {
-			points: 0,
-			min: Number.POSITIVE_INFINITY,
-			max: Number.NEGATIVE_INFINITY,
-			sum: 0,
-			last: 0,
-			firstAt: 0,
-			lastAt: 0,
-			firstAgentAt: 0,
-			lastAgentAt: 0,
-		},
-		storedSeg: 0,
-		min: Number.POSITIVE_INFINITY,
-		max: Number.NEGATIVE_INFINITY,
-		sum: 0,
-		last: 0,
-		firstAt: 0,
-		lastAt: 0,
-		firstAgentAt: 0,
-		lastAgentAt: 0,
-		lastT: Number.NEGATIVE_INFINITY,
-		lastMono: undefined,
-		segment: [],
-		closed: [],
-		dirtySince: undefined,
-	};
-}
-
-function addPoint(series: Series, p: Point): void {
-	foldPoint(series, p);
-	series.lastT = p.t;
-	series.segment.push(p);
-}
-
-function foldPoint(a: Summary, p: Point): void {
-	if (a.points === 0) {
-		a.firstAt = p.t;
-		a.lastAt = p.t;
-		a.firstAgentAt = p.agentT;
-	} else {
-		// 通常 lastAt 就是这个点的时间（序列内严格递增）；取最小最大是为了序列里还有升级之前写入的数据
-		// （Agent 时间）时首尾时间能包住新旧数据。
-		a.firstAt = Math.min(a.firstAt, p.t);
-		a.lastAt = Math.max(a.lastAt, p.t);
-	}
-	a.points++;
-	a.min = Math.min(a.min, p.min);
-	a.max = Math.max(a.max, p.max);
-	a.sum += p.value;
-	a.last = p.value;
-	a.lastAgentAt = p.agentT;
-}
-
-/**
- * 这个点是不是序列里已经收到过的（见文件头「两种时间」）：`t` 是它的控制面时间（Unix 秒），`mono` 是单调时钟读数。
- * 没带读数的点没法判断，一律不算重复；Agent 时间不参与判断。
- */
-function isDuplicate(series: Series, t: number, mono: number | undefined): boolean {
-	if (mono === undefined) return false;
-	if (series.lastMono === undefined) return t <= series.lastT;
-	return mono <= series.lastMono;
-}
-
-/**
- * 段里每个点的「Agent 时间 − 控制面时间」（秒）；全段相同时（通常如此）只存一个元素。
- * 读出时见 metric-queries.ts。
- */
-function agentOffsets(segment: Point[]): number[] {
-	const offsets = segment.map((p) => p.agentT - p.t);
-	return offsets.every((d) => d === offsets[0]) ? offsets.slice(0, 1) : offsets;
-}
-
-/**
- * 摘要行的首尾时间。升级之前写入的行（没有 Agent 时间列）只有 Agent 时间：它的时间列就是 Agent 时间，
- * 控制面时间没有记录（null）。
- */
-function summaryTimes(
-	row: Pick<
-		typeof metricSeries.$inferSelect,
-		"firstAt" | "lastAt" | "firstAgentAt" | "lastAgentAt"
-	>,
-): Pick<MetricSummary, "first_time" | "last_time" | "first_agent_time" | "last_agent_time"> {
-	if (row.firstAgentAt === null || row.lastAgentAt === null) {
-		return {
-			first_time: null,
-			last_time: null,
-			first_agent_time: row.firstAt.toISOString(),
-			last_agent_time: row.lastAt.toISOString(),
-		};
-	}
-	return {
-		first_time: row.firstAt.toISOString(),
-		last_time: row.lastAt.toISOString(),
-		first_agent_time: row.firstAgentAt.toISOString(),
-		last_agent_time: row.lastAgentAt.toISOString(),
-	};
 }
 
 const DROPPED_COUNT_MAX = Number.MAX_SAFE_INTEGER;

@@ -46,6 +46,8 @@ export function buildWelcome(parts: {
 	heartbeatIntervalMs: number;
 	/** Agent 发主机快照的间隔（#287）；0 表示用 Agent 自己的默认值。 */
 	hostSnapshotIntervalMs: number;
+	/** 这条连接声明了认识 telemetry_ack（#1166）：回填 Welcome.telemetry_acks，Agent 认这个位才知道可以等 ack。 */
+	telemetryAcks: boolean;
 	environment: Environment;
 	peer: Peer;
 }): ServerMessage {
@@ -57,6 +59,7 @@ export function buildWelcome(parts: {
 				heartbeatIntervalMs: parts.heartbeatIntervalMs,
 				hostSnapshotIntervalMs: parts.hostSnapshotIntervalMs,
 				reportDevPackages: true,
+				telemetryAcks: parts.telemetryAcks,
 				...parts.environment,
 				...parts.peer,
 			},

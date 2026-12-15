@@ -150,6 +150,12 @@ export class AgentConnection {
 		return { project: this.project, name: this.name };
 	}
 
+	/**
+	 * Hello 里声明认识 `ServerMessage.telemetry_ack`（#1166）：只有这样的连接才收 TelemetryAck，Welcome 里也按它回填
+	 * `telemetry_acks`。握手时按 Hello 填；A1 之前的所有 Agent 都是 false，对它们一个 ack 都不发。
+	 */
+	telemetryAcks = false;
+
 	/** 这条连接用的 Agent 凭据（`agent_credentials.id`）；以旧方式连接的为 null。 */
 	get credentialId(): string | null {
 		return this.auth.kind === "agent" ? this.auth.credentialId : null;

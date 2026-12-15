@@ -9,6 +9,7 @@ import { PassThrough, Readable } from "node:stream";
 import { logsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { TelemetryAcks } from "../src/agents/telemetry-ack.js";
 import { ArtifactStore } from "../src/artifacts/artifact-store.js";
 import { openDatabase } from "../src/db/database.js";
 import { TaskLogs } from "../src/logs/task-logs.js";
@@ -498,6 +499,7 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 					committedSet: async () => undefined,
 					countDropped: async () => {},
 				},
+				telemetry: new TelemetryAcks({ clock: cp.clock }),
 			});
 
 		it.each([

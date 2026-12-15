@@ -512,6 +512,8 @@ async function handshake(args: HandshakeArgs): Promise<Online> {
 		if (isBusy(error)) throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
 		throw error;
 	}
+	// 遥测累计 ack 的能力位（#1166）：记在连接上，欢迎消息按它回填，发 ack 前也只看它。
+	conn.telemetryAcks = hello.telemetryAcks;
 	// 握手的时限在登记的期间到了（连接已经关了，或者这条流已经取消）：登记已经做了的部分收回来，不上线、不调 onOnline。
 	// 这一步和下面的「握手完成」之间没有 await：时限的计时器要么在这之前触发（这里看得见），要么在握手完成之后（不再管这条连接）。
 	if (!valid()) {

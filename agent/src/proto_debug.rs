@@ -102,6 +102,7 @@ impl fmt::Debug for Hello {
             monotonic_ms,
             capabilities,
             peer,
+            telemetry_acks,
         } = self;
         f.debug_struct("Hello")
             .field("name", name)
@@ -117,6 +118,7 @@ impl fmt::Debug for Hello {
             .field("monotonic_ms", monotonic_ms)
             .field("capabilities", capabilities)
             .field("peer", peer)
+            .field("telemetry_acks", telemetry_acks)
             .finish()
     }
 }
@@ -139,6 +141,7 @@ impl fmt::Debug for Welcome {
             server_time_ms,
             report_dev_packages,
             host_snapshot_interval_ms,
+            telemetry_acks,
         } = self;
         f.debug_struct("Welcome")
             .field("dispositions", dispositions)
@@ -156,6 +159,7 @@ impl fmt::Debug for Welcome {
             .field("server_time_ms", server_time_ms)
             .field("report_dev_packages", report_dev_packages)
             .field("host_snapshot_interval_ms", host_snapshot_interval_ms)
+            .field("telemetry_acks", telemetry_acks)
             .finish()
     }
 }

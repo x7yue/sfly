@@ -3,6 +3,7 @@
 // 读到的一样；快照事务里不再另拿一条连接。
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TelemetryAcks } from "../src/agents/telemetry-ack.js";
 import { type Database, inSnapshot, openDatabase } from "../src/db/database.js";
 import { TaskLogs } from "../src/logs/task-logs.js";
 import { ApiClient } from "./support/api-client.js";
@@ -64,6 +65,7 @@ describe("读取时打码的值集合在调用方的快照里取，文档缓存�
 			clock: cp.clock,
 			dataDir: cp.dataDir,
 			runSecrets: await runSecretsOf(cp.dataDir),
+			telemetry: new TelemetryAcks({ clock: cp.clock }),
 		});
 		const secrets = await inSnapshot(database.db, (tx) => logs.readSecretsIn(tx, runId));
 		expect(secrets.mask(`token=${TOKEN}`)).not.toContain(TOKEN);
@@ -77,6 +79,7 @@ describe("读取时打码的值集合在调用方的快照里取，文档缓存�
 				clock: cp.clock,
 				dataDir: cp.dataDir,
 				runSecrets: await runSecretsOf(cp.dataDir),
+				telemetry: new TelemetryAcks({ clock: cp.clock }),
 			});
 			const secrets = await inSnapshot(single.db, (tx) => logs.readSecretsIn(tx, runId));
 			expect(secrets.mask(`token=${TOKEN}`)).not.toContain(TOKEN);

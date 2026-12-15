@@ -10,6 +10,7 @@ import { eq, inArray } from "drizzle-orm";
 import { progressMessage } from "../actions/action-text.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import type { AgentRef } from "../agents/agent-ref.js";
+import type { TelemetryAcks } from "../agents/telemetry-ack.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import {
@@ -269,6 +270,8 @@ export class TaskLogs {
 			runSecrets: Pick<RunSecrets, "admitted" | "committedSet" | "shared" | "countDropped">;
 			/** 单个任务日志的上限（字节），默认 {@link DEFAULT_LOG_LIMIT_BYTES}。 */
 			limitBytes?: number;
+			/** 遥测的累计确认（#1166）：日志写完、或者明确不要之后，按这一批的最大 Agent 序号推进水位。 */
+			telemetry: Pick<TelemetryAcks, "advance">;
 		},
 	) {}
 
@@ -358,6 +361,8 @@ export class TaskLogs {
 
 	/** 追加一批日志（经准入，{@link TaskLogs.#admit}）；同一任务的追加串行执行。 */
 	#append(conn: AgentConnection, batch: LogBatch, receivedAt: Date): Promise<void> {
+		// 这一批里最大的 Agent 序号：写完之后按它推进遥测水位（#1166）。0 表示这批没有序号（旧 Agent 的批次、控制面自己写的行）。
+		const seq = batch.lines.reduce((max, line) => (line.seq > max ? line.seq : max), 0n);
 		return this.#serial(batch.taskId, async () => {
 			await this.#admit(conn, REPORT_RULES.logs, batch, receivedAt, async (admitted) => {
 				// 保留期清理开始之后，这个运行的日志不再写。
@@ -390,6 +395,9 @@ export class TaskLogs {
 				}
 				await this.#writeMasked(batch.taskId, admitted.task, lines, admitted.secrets);
 			});
+			// 最终处置之后才推进水位（#1166）：写进了文件，或者明确不要（任务不是这台 Agent 的、日志已截断、保留期清理已开始）。
+			// 写文件抛错时不走到这里：这批还在 Agent 的缓冲里，它重连之后会再发。
+			this.deps.telemetry.advance(conn, batch.taskId, batch.attempt, "logs", seq);
 		});
 	}
 

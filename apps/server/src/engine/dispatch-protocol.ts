@@ -516,6 +516,7 @@ export class DispatchProtocol {
 					dispositions,
 					heartbeatIntervalMs: Math.min(Math.round(this.leaseMs / 3), 0xffff_ffff),
 					hostSnapshotIntervalMs: HOST_SNAPSHOT_INTERVAL_MS,
+					telemetryAcks: conn.telemetryAcks,
 					environment,
 					peer: this.deps.peerWelcome(conn.project),
 				}),

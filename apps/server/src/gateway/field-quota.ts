@@ -191,6 +191,7 @@ const FINITE_ONLY = "使用前检查是有限的数";
 
 export const NUMERIC_FIELDS: Record<string, NumericDisposition> = {
 	"Hello.slots": plain("原值保留用于派发；只在算列表个数上限时折算"),
+	"Hello.telemetry_acks": plain("标记，只用来判断要不要回 TelemetryAck"),
 	"Hello.agent_time_unix_ms": plain(CLOCK_VALUE),
 	"Hello.monotonic_ms": plain(CLOCK_VALUE),
 	"Capability.version": plain(FIXED_WIDTH),
@@ -238,6 +239,7 @@ export const NUMERIC_FIELDS: Record<string, NumericDisposition> = {
 	"Progress.time_unix_ms": plain(CLOCK_VALUE),
 	"Progress.monotonic_ms": plain(CLOCK_VALUE),
 	"MetricBatch.attempt": plain(ATTEMPT),
+	"MetricBatch.seq": plain("批次序号，只用来比较大小"),
 	"MetricBatch.dropped_points": {
 		kind: "bounded",
 		max: DROPPED_POINTS_MAX,
@@ -250,7 +252,9 @@ export const NUMERIC_FIELDS: Record<string, NumericDisposition> = {
 	"MetricPoint.monotonic_ms": plain(CLOCK_VALUE),
 	"Notification.attempt": plain(ATTEMPT),
 	"ActionSummary.attempt": plain(ATTEMPT),
+	"ActionSummary.seq": plain("摘要序号，只用来比较大小"),
 	"ActionBatch.attempt": plain(ATTEMPT),
+	"ActionBatch.seq": plain("批次序号，只用来比较大小"),
 	"ActionEvent.time_unix_ms": plain(CLOCK_VALUE),
 	"ActionEvent.monotonic_ms": plain(CLOCK_VALUE),
 	"ActionStart.id": plain("动作编号，只用来对应开始和结束"),

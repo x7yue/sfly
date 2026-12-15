@@ -44,7 +44,29 @@ message ServerMessage {
     UpdateNow update_now = 5;
     PeerKeys peer_keys = 6;
     Nack nack = 7;
+    TelemetryAck telemetry_ack = 8;
   }
+}
+
+// 控制面对遥测的累计确认（#1166）：到这条水位为止的日志、指标、动作明细和动作摘要，控制面已经做了最终处置——
+// 收下并持久化了，或者明确不要（任务不是这台的、尝试号不对、已过保留期、任务已结束不再收动作）。两种都回：
+// 只回「收下了」的话，被拒的那些会一直占着 Agent 的缓冲、每次重连都重放。
+// 只发给 Hello 里声明了 telemetry_acks 的 Agent；同一条连接里同一任务的水位只前进不后退。没列出的任务、列出的任务里
+// 没填的流都表示水位没变（0 也是可能的水位：还没有任何一条被最终处置）。
+message TelemetryAck {
+  repeated TelemetryStreams streams = 1;
+}
+
+// 一个任务一路遥测的累计水位：任务内从 1 开始，第几个被最终处置到了这里。
+message TelemetryStreams {
+  string task_id = 1;
+  uint32 attempt = 2;
+  // LogLine.seq 选出的最大值。
+  uint64 logs = 3;
+  // 以下三个是各自批次/摘要成形时分配的 seq。
+  uint64 metrics = 4;
+  uint64 actions = 5;
+  uint64 summary = 6;
 }
 
 // 连接建立后 Agent 发送的第一条消息。
@@ -81,6 +103,8 @@ message Hello {
   repeated Capability capabilities = 12;
   // 供其它 Agent 连接的端口与显式配置的对外地址（ADR 0019，服务见 peer.proto）；监听不了时 listen_error 写原因。
   PeerEndpoint peer = 13;
+  // 我这个版本认识 ServerMessage 里的 telemetry_ack，可以发给我（#1166）。
+  bool telemetry_acks = 14;
 }
 
 // 一项 Agent 能力（ADR 0019）：Agent 自身提供、节点在执行中通过 SDK 调用的一组操作。
@@ -327,6 +351,8 @@ message Welcome {
   bool report_dev_packages = 14;
   // Agent 发送 HostSnapshot 的间隔（毫秒）；0 表示使用 Agent 的默认值（10 秒）。旧版本控制面不带（0）。
   uint32 host_snapshot_interval_ms = 15;
+  // 控制面会在你声明时给你发 TelemetryAck（#1166）；没有这个字段说明对端不认，Agent 不要等 ack。
+  bool telemetry_acks = 16;
 }
 
 // 能力端口票据（#504）的一把公钥。票据是 JWT（RFC 7519），头里的 kid 指明用哪一把验签。
@@ -541,6 +567,8 @@ message MetricBatch {
   repeated MetricPoint points = 3;
   // 自上一批以来，断线排队超过上限而被丢弃的（最早的）点数。
   uint64 dropped_points = 4;
+  // 任务内从 1 开始，每批加一。控制面按它挡重发（重连之后少的那些批次会重新成形）。
+  uint64 seq = 5;
 }
 
 // 一个序列（指标名 + 标签）在一秒内合并后的点。
@@ -576,23 +604,28 @@ message Notification {
 
 // 任务最新的一份动作摘要（ctx.action、ctx.mark，规格 #345）。每一份都是完整的，只有最新一份有用：Agent 只保留
 // 最新读到的一份，每个任务每秒最多发一次，任务结束前把最后一份发完，再发 TaskResult；断线期间每个任务也只排队最新
-// 的一份（断线期间结束的任务，重连后先重发结果，摘要随后到达）。控制面不回 Ack。
+// 的一份（断线期间结束的任务，重连后先重发结果，摘要随后到达）。声明了 telemetry_acks 的 Agent 由 TelemetryAck 确认。
 message ActionSummary {
   string task_id = 1;
   uint32 attempt = 2;
   // 事件管道里那一行 action_summary 事件的原文（JSON 对象，格式见 sdk/python/src/sfly/context.py）。Agent 不解析
   // 内容，摘要格式只由 SDK 和控制面约定；里面的时间都带 SDK 写的单调时钟读数，控制面据此折算控制面时间。
   string event_json = 3;
+  // 任务内从 1 开始，每份加一。被新版顶替时沿用最早那份未确认的序号，水位不会出现空洞。
+  uint64 seq = 4;
 }
 
 // 一个任务新增的动作和标记的明细（ctx.action、ctx.mark，规格 #345）：事件管道里的 action_start、action_end、mark
 // 三种事件，和日志一样约每 100 毫秒一批（一批最多 1000 个事件），同一批内按事件管道里的先后排列。任务结束前发完，
-// 再发 TaskResult。断线排队与日志相同（排队的字节数有上限，超出时丢弃新的批次）。控制面不回 Ack，同一个动作 ID
-// 的重复明细被忽略。事件的格式与规则见 sdk/python/src/sfly/context.py，这里是 Agent 解析之后的样子。
+// 再发 TaskResult。断线排队与日志相同（排队的字节数有上限，超出时丢弃新的批次）。声明了 telemetry_acks 的 Agent
+// 由 TelemetryAck 确认，同一个动作 ID 的重复明细仍然被忽略。事件的格式与规则见 sdk/python/src/sfly/context.py，
+// 这里是 Agent 解析之后的样子。
 message ActionBatch {
   string task_id = 1;
   uint32 attempt = 2;
   repeated ActionEvent events = 3;
+  // 任务内从 1 开始，每批加一。控制面按它挡重发（重连之后少的那些批次会重新成形）。
+  uint64 seq = 4;
 }
 
 message ActionEvent {
