@@ -50,7 +50,7 @@ uv run sfly debug countdown --params '{"name": "世界", "steps": 0}'
 
 - `status` 是 `success`、`failed` 或 `cancelled`；失败和被取消时 `error` 给出错误的 `kind`、异常的 `type`、`message`、出错位置 `location` 和完整堆栈 `traceback`，成功时为 null。被取消（退出码 130）也是结果文档，不是错误文档。
 - 节点的输出不超过 64 KiB 时内联在 `outputs`；更大的不内联：`outputs` 为 null，`outputs_file` 给出完整结果的路径、大小和读法（输出值在那个文件的 `outputs` 键下）。失败堆栈超过 64 KiB 时同样不内联：`traceback` 为 null、`traceback_truncated` 为 true，`traceback_file` 指向完整的堆栈（`stderr.log`）。
-- 指标每个序列（指标名加标签）一行：`count` 是上报次数，`last`、`min`、`max` 是最后值、最小值、最大值；不是有限数（NaN、无穷）时给 null。动作给数量 `count`、标记数 `marks`、失败数 `failed`，以及每个失败动作的 `id`、名称、原因和耗时；明细被截断时这三个数仍然准确。
+- 指标每个序列（指标名加标签）一行：`count` 是上报次数，`last`、`min`、`max` 是最后值、最小值、最大值；不是有限数（NaN、无穷）时给 null。动作给数量 `count`、标记数 `marks`、失败数 `failed`，以及有明细的失败动作的 `id`、名称、原因和耗时；明细有上限（每种名称 5 万个、合计 10 万个），超过以后只计数，`failed_actions` 可能比 `failed` 短，但 `count`、`marks`、`failed` 仍是准确的总数。
 - 产物给名称、大小和路径；日志给条数和 `stdout.log`、`stderr.log` 的位置。
 - 退出码和文本时相同（见上表）。还没开始执行就结束的情况（参数不合法、找不到节点、扫描节点包失败）标准输出是错误文档 `{"error": {"code": …, "message": …, "next": …}}`，`code` 是 `invalid_arguments` 或 `scan_failed`，`next` 给出可以执行的命令。
 
