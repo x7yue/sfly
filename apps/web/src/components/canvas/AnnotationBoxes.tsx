@@ -21,11 +21,18 @@ import {
 import { NoteGlyph } from "#/components/note-icon";
 import { UntrustedText } from "#/components/untrusted-text";
 import { untrustedPlain } from "#/lib/untrusted-text";
-import { type BandSize, noteCardRect, placeTitleBands, titleBandOffset } from "./annotation-bands";
+import {
+	type BandRect,
+	type BandSize,
+	noteCardRect,
+	placeTitleBands,
+	titleBandOffset,
+} from "./annotation-bands";
 import { type BandDrag, useBandDrag } from "./annotation-drag";
 import { AnnotationToolbar } from "./CanvasToolbar";
 import type { AnnotationEdit } from "./context";
 import type { SfNode } from "./flow";
+import { NODE_HEIGHT, NODE_WIDTH } from "./geometry";
 import { ZOOM_TEXT_12, ZOOM_TEXT_BAND } from "./zoom-text";
 
 /**
@@ -71,6 +78,23 @@ export function AnnotationBoxes({
 		() => new Map(layout.nodes.flatMap((n) => (n.position ? [[n.id, n.position] as const] : []))),
 		[layout],
 	);
+	// 节点卡片的位置和大小：标题带抬起来时不能落到卡片底下（注释框画在节点下面，盖住以后标题看不见也点不到）。
+	const cards = useMemo(
+		(): BandRect[] =>
+			layout.nodes.flatMap((n) =>
+				n.position
+					? [
+							{
+								left: n.position.x,
+								top: n.position.y,
+								width: NODE_WIDTH,
+								height: n.height ?? NODE_HEIGHT,
+							},
+						]
+					: [],
+			),
+		[layout],
+	);
 	// 标题带的尺寸要量出来才知道（字号按缩放变大，宽度跟着变）。ResizeObserver 报每个带的尺寸变化（缩放、改标题），
 	// 每次渲染再量一遍（新加进来的框），量到之后按几何给每个标题带挑一行，见 annotation-bands。
 	const bandElements = useRef(new Map<string, HTMLElement>());
@@ -110,8 +134,9 @@ export function AnnotationBoxes({
 						note: annotation.note?.trim() ? noteCardRect(frame) : null,
 					};
 				}),
+				cards,
 			),
-		[boxes, bandSizes],
+		[boxes, bandSizes, cards],
 	);
 	// 每个注释框一个固定的 ref 回调：每次渲染都换新的会让 React 每帧把每个带摘下来再挂回去。
 	const bandRefs = useRef(new Map<string, (element: HTMLElement | null) => void>());

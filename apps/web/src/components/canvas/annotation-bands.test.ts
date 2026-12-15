@@ -181,4 +181,39 @@ describe("placeTitleBands", () => {
 		expect(crossing(a, b)).toBe(false);
 		expect(apart(a, b)).toBe(true);
 	});
+
+	it("抬起来正好落到节点卡片底下时，接着抬到卡片上方", () => {
+		// 卡片在 -60..-20：后一个框抬一行是 -50..-30，整条在卡片底下（注释框画在节点下面，看不见也点不到）。
+		const a = subject("a", frame(0, 0));
+		const b = subject("b", frame(40, 0));
+		const card: BandRect = { left: 0, top: -60, width: 400, height: 40 };
+		const lifts = placeTitleBands([a, b], [card]);
+		// 贴着框顶（-26..-6）也压着卡片的底边（-26..-20），但那一格是标题自己的位置，不算。
+		expect(lifts.get("a")).toBe(0);
+		// 退到卡片的顶边再留空隙：底边 -64，抬 58（两行 48 多、三行 72 少）。
+		expect(lifts.get("b")).toBe(58);
+		const placed = titleBandRect(b.frame, band, 58);
+		expect(apart(placed, card)).toBe(true);
+		expect(apart(placed, titleBandRect(a.frame, band, 0))).toBe(true);
+	});
+
+	it("水平方向够不着的节点卡片不挡路", () => {
+		const a = subject("a", frame(0, 0));
+		const b = subject("b", frame(40, 0));
+		const card: BandRect = { left: 1000, top: -60, width: 200, height: 40 };
+		expect(placeTitleBands([a, b], [card]).get("b")).toBe(lane);
+	});
+
+	it("不用抬的框不受贴着框顶的卡片影响", () => {
+		const card: BandRect = { left: 0, top: -60, width: 400, height: 40 };
+		expect(placeTitleBands([subject("a", frame(0, 0))], [card]).get("a")).toBe(0);
+	});
+
+	it("卡片太高、抬到它上方超过上限时不画", () => {
+		const a = subject("a", frame(0, 0));
+		const b = subject("b", frame(40, 0));
+		// 卡片 -120..-40：后一个框抬一行（-50..-30）压着卡片底边，退到卡片上方要抬 118，超过三行。
+		const card: BandRect = { left: 0, top: -120, width: 400, height: 80 };
+		expect(placeTitleBands([a, b], [card]).get("b")).toBeNull();
+	});
 });

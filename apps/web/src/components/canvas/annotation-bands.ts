@@ -14,6 +14,8 @@ import { ANNOTATION_NOTE, ANNOTATION_PADDING } from "@sfly/orchestration";
  * 挡路的：
  * - 已经摆好的、别的框的标题带：按画的顺序先来先放，后来的让路。后画的框本来就画在上层，让开之后两个都看得见。
  * - 别的框的备注卡片：卡片最左边是备注图标，标题压上去就是 #337 里「图标被另一个框盖住」的样子。
+ * - 往上抬的时候还要躲开节点卡片：注释框画在节点下面（z 序见 AnnotationBoxes），抬进卡片底下就既看不见也点不到；
+ *   贴着框顶那一格不算，标题带本来就在那儿，最多压着上一行卡片的底边一点（和没有这个规则之前一样）。
  * 自己的东西不算：自己的备注在自己框里、在自己标题带下面，自己的框在标题带下面。
  *
  * 所有量都是画布坐标（世界像素）：屏幕上是均匀缩放加平移，世界坐标里不相交的，屏幕上也不会相交。
@@ -83,8 +85,12 @@ export function noteCardRect(frame: BandRect): BandRect {
  * 很多框叠在同一处的极端布局里，不画比叠在一起强：标题在检查器里，放大回来就会再画出来。
  *
  * 按画的顺序摆：数组里靠前的先挑，靠后的让路。还没量到尺寸的框先贴着框画，也不占位。
+ * `cards` 是画布上的节点卡片：抬起来以后标题带不能落到它们底下（注释框画在节点下面），贴框顶那一格不受限。
  */
-export function placeTitleBands(subjects: readonly BandSubject[]): Map<string, number | null> {
+export function placeTitleBands(
+	subjects: readonly BandSubject[],
+	cards: readonly BandRect[] = [],
+): Map<string, number | null> {
 	const notes = subjects.flatMap((subject) =>
 		subject.note ? [{ id: subject.id, rect: subject.note }] : [],
 	);
@@ -99,7 +105,7 @@ export function placeTitleBands(subjects: readonly BandSubject[]): Map<string, n
 			...bands,
 			...notes.filter((note) => note.id !== subject.id).map((note) => note.rect),
 		];
-		const lift = liftTitleBand(subject.frame, subject.size, obstacles);
+		const lift = liftTitleBand(subject.frame, subject.size, obstacles, cards);
 		lifts.set(subject.id, lift);
 		if (lift !== null) bands.push(titleBandRect(subject.frame, subject.size, lift));
 	}
@@ -111,28 +117,33 @@ function liftTitleBand(
 	frame: BandRect,
 	size: BandSize,
 	obstacles: readonly BandRect[],
+	cards: readonly BandRect[],
 ): number | null {
 	const gap = TITLE_CLEARANCE;
 	// 贴着框顶时标题带的底边。
 	const resting = frame.top - TITLE_GAP;
 	// 水平方向够得着（含空隙）的才挡路。
-	const near = obstacles.filter(
-		(other) =>
-			frame.left < other.left + other.width + gap && other.left < frame.left + size.width + gap,
-	);
+	const reachable = (other: BandRect) =>
+		frame.left < other.left + other.width + gap && other.left < frame.left + size.width + gap;
+	const near = obstacles.filter(reachable);
+	const nearCards = cards.filter(reachable);
 	// 底边落在这个区间里会和对方贴上或压上：退到它上方（底边 ≤ 它的顶边减空隙），或者落在它下方（底边 ≥ 它的
 	// 底边加空隙再加自己的高度）。只往上退，所以「上方」是唯一的方向。
 	const blocked = (bottom: number, other: BandRect) =>
 		bottom > other.top - gap && bottom < other.top + other.height + gap + size.height;
 	let bottom = resting;
-	// 每轮至少退到某个挡路者的上方，底边严格变小，最多退 obstacles 次就收敛（写死上限，不靠猜）。
-	for (let round = 0; round <= near.length; round++) {
+	// 每轮至少退到某个挡路者的上方，底边严格变小，最多退 obstacles 加卡片的次数就收敛（写死上限，不靠猜）。
+	for (let round = 0; round <= near.length + nearCards.length; round++) {
 		const blockers = near.filter((other) => blocked(bottom, other));
-		if (!blockers.length) break;
-		bottom = Math.min(...blockers.map((other) => other.top - gap));
+		// 节点卡片只在抬起来以后才躲：贴着框顶那一格是标题带自己的位置。
+		const cardBlockers = bottom < resting ? nearCards.filter((card) => blocked(bottom, card)) : [];
+		const all = [...blockers, ...cardBlockers];
+		if (!all.length) break;
+		bottom = Math.min(...all.map((other) => other.top - gap));
 	}
 	// 一轮都没躲开（极端布局）就不画。
 	if (near.some((other) => blocked(bottom, other))) return null;
+	if (bottom < resting && nearCards.some((card) => blocked(bottom, card))) return null;
 	const lift = resting - bottom;
 	return lift > MAX_TITLE_LANES * (size.height + TITLE_LANE_GAP) ? null : lift;
 }
