@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 // 用户管理页（#1090）的视觉回归：基线放在 e2e/__screenshots__/visual-users.spec.ts。
-// 固定的浏览器环境与 visual.spec.ts 一样；用户的建立时间由手动时钟给出，每次一样。
+// 固定的浏览器环境与其它 visual-*.spec.ts 一样（见 playwright.config.ts）；用户的建立时间由手动时钟给出，每次一样。
 test.use({ controlPlaneOptions: { publicHttpUrl: "http://sfly.example:8080", version: "0.1.0" } });
 
 /** 平台管理员自己、一个普通用户、一个平台管理员、一个已停用的（页面里的同源请求，带着浏览器的登录 Cookie）。 */

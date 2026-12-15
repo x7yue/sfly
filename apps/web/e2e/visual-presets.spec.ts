@@ -4,7 +4,7 @@ import { createRunPreset, setProjectSecret } from "./run-presets-support";
 import { createScenario, publishPackage } from "./support";
 
 // 运行预设引用项目密钥（#503）的视觉回归：基线放在 e2e/__screenshots__/visual-presets.spec.ts。
-// 固定的浏览器环境与 visual.spec.ts 一样。
+// 固定的浏览器环境与其它 visual-*.spec.ts 一样（见 playwright.config.ts）。
 test.use({ controlPlaneOptions: { publicHttpUrl: "http://sfly.example:8080", version: "0.1.0" } });
 
 test("运行预设：编辑表单里引用项目密钥，和列表里的显示（#503）", async ({ page, controlPlane }) => {
