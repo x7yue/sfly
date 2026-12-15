@@ -5,7 +5,6 @@
 # 测试文件（#844 范围外，见 #1026）
 sdk/python/tests/test_runner.py | 2708 | 测试文件，#844 范围外，见 #1026
 apps/server/test/secret-texts.test.ts | 2411 | 测试文件，#844 范围外，见 #1026
-apps/server/test/access-guard.test.ts | 2019 | 测试文件，#844 范围外，见 #1026
 sdk/python/tests/test_actions.py | 1345 | 测试文件，#844 范围外，见 #1026
 agent/tests/update.rs | 1282 | 测试文件，#844 范围外，见 #1026
 apps/server/test/task-metrics.test.ts | 1062 | 测试文件，#844 范围外，见 #1026
