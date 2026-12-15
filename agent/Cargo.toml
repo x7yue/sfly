@@ -36,7 +36,8 @@ url = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", default-features = false, features = ["fs", "inotify", "poll", "process", "signal", "time"] }
+# feature：`unistd::sysconf`，主机快照用它拿页大小（`/proc/<pid>/stat` 的 rss 是按页算的，#287）。
+nix = { version = "0.31", default-features = false, features = ["feature", "fs", "inotify", "poll", "process", "signal", "time"] }
 
 [dev-dependencies]
 # 基准测试（benches/，docs/ARCHITECTURE.md §7.6）：只作开发依赖，不进 release 二进制；不要图表，少编译 rayon / plotters。
