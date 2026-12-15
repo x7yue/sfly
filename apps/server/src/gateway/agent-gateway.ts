@@ -581,7 +581,9 @@ function gatewayService(
 					if (options.handler) await options.handler.onOnline(conn, running);
 					else
 						conn.welcome(
-							create(ServerMessageSchema, { body: { case: "welcome", value: {} } }),
+							create(ServerMessageSchema, {
+								body: { case: "welcome", value: { reportDevPackages: true } },
+							}),
 							options.hub.now(),
 						);
 					for (;;) {

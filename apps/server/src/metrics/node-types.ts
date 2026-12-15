@@ -43,7 +43,7 @@ export async function nodeTypeOf(
 	if (version === DEV_VERSION) {
 		if (agentName) {
 			const [agent] = await agentDevNodes(db, project, [agentName]);
-			nodes = (agent?.devPackages.find((p) => p.name === node.package)?.nodes ?? undefined) as
+			nodes = (agent?.devPackages?.find((p) => p.name === node.package)?.nodes ?? undefined) as
 				| PackageMetadata["nodes"]
 				| undefined;
 		}

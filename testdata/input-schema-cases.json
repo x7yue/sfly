@@ -1,0 +1,1271 @@
+{
+	"$comment": [
+		"节点输入 schema 校验的两端共用用例表（#435）：控制面派发前的检查（packages/orchestration/src/inputs.ts 的 inputProblems，TypeScript）和本地执行前的检查（sdk/python/src/sfly/inputs.py 的 input_problems，Python）读同一张表。控制面是派发前的权威，Python 按它的口径来；两端结果不一致是缺陷，改一端，不放这里。",
+		"cases：每条写 schema（节点类型的输入 schema，{type:'object', properties, required}）、inputs（节点上已解析的输入）和 problems（两端必须逐字、同序返回的问题列表，空数组表示通过）。新增一种行为只改这张表，两端的测试各读一遍。",
+		"问题的先后：先缺必填（按 required 的顺序），再按输入在 inputs 里的先后；没有声明的输入不检查。",
+		"divergent_cases：确认的、有意或暂不可一致的差异。schema 和 inputs 照旧，ts 是控制面读出的列表，py 是 Python 读出的列表，两端的测试各断言自己那一侧；why 写清原因。只有语言本身的写法差别（JS 的双精度和 JSON.stringify、Python 的 json.dumps、JS 对象的键序）能放进来；通过还是有问题的结论、问题的条数不一致是缺陷，要改一端。",
+		"known_differences：上面这些差异的归类说明，改表时照它判断一条新差异该进 cases 还是 divergent_cases。",
+		"allowNull 不在本表范围内：控制面的 inputProblems 有一个 always 节点专用的选项（引用缺失的输出解析为 null 时不算类型不符），Python 没有对应的参数，两边各自的单端测试覆盖它。",
+		"NaN 不在本表范围内：JSON 写不出 NaN（控制面的 JSON.parse 也不认），Python 侧由单端测试覆盖。"
+	],
+	"cases": [
+		{
+			"name": "必填齐全：没有问题",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"a": {
+						"type": "string"
+					},
+					"b": {
+						"type": "integer"
+					}
+				},
+				"required": ["a"]
+			},
+			"inputs": {
+				"a": "x",
+				"b": 2
+			},
+			"problems": []
+		},
+		{
+			"name": "没有声明的输入不检查",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"a": {
+						"type": "string"
+					}
+				},
+				"required": ["a"]
+			},
+			"inputs": {
+				"a": "x",
+				"other": true,
+				"n": [1, 2]
+			},
+			"problems": []
+		},
+		{
+			"name": "嵌套对象 additionalProperties 是 schema：额外键按它检查，相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"opts": {
+						"type": "object",
+						"properties": {
+							"k": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": {
+							"type": "integer"
+						}
+					}
+				}
+			},
+			"inputs": {
+				"opts": {
+					"k": "a",
+					"n": 1
+				}
+			},
+			"problems": []
+		},
+		{
+			"name": "嵌套对象 additionalProperties 是 schema：额外键按它检查，不符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"opts": {
+						"type": "object",
+						"properties": {
+							"k": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": {
+							"type": "integer"
+						}
+					}
+				}
+			},
+			"inputs": {
+				"opts": {
+					"k": "a",
+					"n": "x"
+				}
+			},
+			"problems": ["输入 opts 应为 object，实际是 {\"k\":\"a\",\"n\":\"x\"}"]
+		},
+		{
+			"name": "嵌套对象 additionalProperties 是 false：额外键不检查",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"opts": {
+						"type": "object",
+						"properties": {
+							"k": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": false
+					}
+				}
+			},
+			"inputs": {
+				"opts": {
+					"k": "a",
+					"n": "x"
+				}
+			},
+			"problems": []
+		},
+		{
+			"name": "缺一个必填",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"url": {
+						"type": "string"
+					}
+				},
+				"required": ["url"]
+			},
+			"inputs": {
+				"n": 1
+			},
+			"problems": ["缺少必填输入 url"]
+		},
+		{
+			"name": "缺多个必填：按 required 的顺序",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"a": {
+						"type": "string"
+					},
+					"b": {
+						"type": "string"
+					},
+					"c": {
+						"type": "string"
+					}
+				},
+				"required": ["b", "a", "z"]
+			},
+			"inputs": {
+				"c": "x"
+			},
+			"problems": ["缺少必填输入 b", "缺少必填输入 a", "缺少必填输入 z"]
+		},
+		{
+			"name": "缺项与类型不符同时出现：先缺项，再按输入顺序",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"url": {
+						"type": "string"
+					},
+					"retries": {
+						"type": "integer"
+					},
+					"mode": {
+						"type": "string"
+					}
+				},
+				"required": ["url", "retries"]
+			},
+			"inputs": {
+				"mode": 3,
+				"retries": 1.5
+			},
+			"problems": [
+				"缺少必填输入 url",
+				"输入 mode 应为 string，实际是 3",
+				"输入 retries 应为 integer，实际是 1.5"
+			]
+		},
+		{
+			"name": "string 相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "string"
+					}
+				}
+			},
+			"inputs": {
+				"v": "x"
+			},
+			"problems": []
+		},
+		{
+			"name": "string 不符：数字",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "string"
+					}
+				}
+			},
+			"inputs": {
+				"v": 1
+			},
+			"problems": ["输入 v 应为 string，实际是 1"]
+		},
+		{
+			"name": "integer 相符：2",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": 2
+			},
+			"problems": []
+		},
+		{
+			"name": "integer 相符：1.0 是整数",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": 1.0
+			},
+			"problems": []
+		},
+		{
+			"name": "integer 相符：-0.0 是整数",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": -0.0
+			},
+			"problems": []
+		},
+		{
+			"name": "integer 不符：1.5",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": 1.5
+			},
+			"problems": ["输入 v 应为 integer，实际是 1.5"]
+		},
+		{
+			"name": "number 相符：1.5",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "number"
+					}
+				}
+			},
+			"inputs": {
+				"v": 1.5
+			},
+			"problems": []
+		},
+		{
+			"name": "number 相符：整数",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "number"
+					}
+				}
+			},
+			"inputs": {
+				"v": 3
+			},
+			"problems": []
+		},
+		{
+			"name": "number 不符：字符串",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "number"
+					}
+				}
+			},
+			"inputs": {
+				"v": "3"
+			},
+			"problems": ["输入 v 应为 number，实际是 \"3\""]
+		},
+		{
+			"name": "boolean 相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "boolean"
+					}
+				}
+			},
+			"inputs": {
+				"v": false
+			},
+			"problems": []
+		},
+		{
+			"name": "boolean 不符：0 不是布尔",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "boolean"
+					}
+				}
+			},
+			"inputs": {
+				"v": 0
+			},
+			"problems": ["输入 v 应为 boolean，实际是 0"]
+		},
+		{
+			"name": "null 相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "null"
+					}
+				}
+			},
+			"inputs": {
+				"v": null
+			},
+			"problems": []
+		},
+		{
+			"name": "null 不符：0",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "null"
+					}
+				}
+			},
+			"inputs": {
+				"v": 0
+			},
+			"problems": ["输入 v 应为 null，实际是 0"]
+		},
+		{
+			"name": "array 相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "array"
+					}
+				}
+			},
+			"inputs": {
+				"v": [1, "a"]
+			},
+			"problems": []
+		},
+		{
+			"name": "array 不符：字符串",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "array"
+					}
+				}
+			},
+			"inputs": {
+				"v": "a"
+			},
+			"problems": ["输入 v 应为 array，实际是 \"a\""]
+		},
+		{
+			"name": "object 相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "object"
+					}
+				}
+			},
+			"inputs": {
+				"v": {
+					"a": 1
+				}
+			},
+			"problems": []
+		},
+		{
+			"name": "object 不符：数组",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "object"
+					}
+				}
+			},
+			"inputs": {
+				"v": []
+			},
+			"problems": ["输入 v 应为 object，实际是 []"]
+		},
+		{
+			"name": "object 不符：null",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "object"
+					}
+				}
+			},
+			"inputs": {
+				"v": null
+			},
+			"problems": ["输入 v 应为 object，实际是 null"]
+		},
+		{
+			"name": "integer 边界：2^53-1、2^53、2^53+1 都算整数",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"a": {
+						"type": "integer"
+					},
+					"b": {
+						"type": "integer"
+					},
+					"c": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"a": 9007199254740991,
+				"b": 9007199254740992,
+				"c": 9007199254740993
+			},
+			"problems": []
+		},
+		{
+			"name": "number 边界：1e-400 下溢为 0",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "number"
+					}
+				}
+			},
+			"inputs": {
+				"v": 0.0
+			},
+			"problems": []
+		},
+		{
+			"name": "enum 命中",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"mode": {
+						"enum": ["a", "b"]
+					}
+				}
+			},
+			"inputs": {
+				"mode": "b"
+			},
+			"problems": []
+		},
+		{
+			"name": "enum 不命中",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"mode": {
+						"enum": ["a", "b"]
+					}
+				}
+			},
+			"inputs": {
+				"mode": "c"
+			},
+			"problems": ["输入 mode 应为 \"a\" | \"b\" 之一，实际是 \"c\""]
+		},
+		{
+			"name": "enum 里是 1，输入 1.0：按值相等",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"n": {
+						"enum": [1, 2]
+					}
+				}
+			},
+			"inputs": {
+				"n": 1.0
+			},
+			"problems": []
+		},
+		{
+			"name": "enum 与 type 同时存在：enum 先判",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"n": {
+						"enum": [1, 2],
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"n": "1"
+			},
+			"problems": ["输入 n 应为 1 | 2 之一，实际是 \"1\""]
+		},
+		{
+			"name": "enum 值含中文和引号：命中",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"enum": ["中文", "a\"b"]
+					}
+				}
+			},
+			"inputs": {
+				"v": "中文"
+			},
+			"problems": []
+		},
+		{
+			"name": "enum 值含中文和引号：不命中",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"enum": ["中文", "a\"b"]
+					}
+				}
+			},
+			"inputs": {
+				"v": "ab"
+			},
+			"problems": ["输入 v 应为 \"中文\" | \"a\\\"b\" 之一，实际是 \"ab\""]
+		},
+		{
+			"name": "anyOf：一组相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "integer"
+							}
+						]
+					}
+				}
+			},
+			"inputs": {
+				"v": 7
+			},
+			"problems": []
+		},
+		{
+			"name": "anyOf：含 null 时 null 相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"inputs": {
+				"v": null
+			},
+			"problems": []
+		},
+		{
+			"name": "anyOf：都不过",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "integer"
+							}
+						]
+					}
+				}
+			},
+			"inputs": {
+				"v": true
+			},
+			"problems": ["输入 v 应为 string | integer，实际是 true"]
+		},
+		{
+			"name": "anyOf 里有 enum：describe 拼起来",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"anyOf": [
+							{
+								"enum": ["a"]
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"inputs": {
+				"v": 1
+			},
+			"problems": ["输入 v 应为 \"a\" 之一 | null，实际是 1"]
+		},
+		{
+			"name": "type 为数组：null 相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"inputs": {
+				"v": null
+			},
+			"problems": []
+		},
+		{
+			"name": "type 为数组：都不符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"inputs": {
+				"v": 1
+			},
+			"problems": ["输入 v 应为 string | null，实际是 1"]
+		},
+		{
+			"name": "items 元素不符时整条输入一条问题",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"tags": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				}
+			},
+			"inputs": {
+				"tags": ["a", 1]
+			},
+			"problems": ["输入 tags 应为 array，实际是 [\"a\",1]"]
+		},
+		{
+			"name": "对象里嵌套 required 与 properties",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"cfg": {
+						"type": "object",
+						"properties": {
+							"x": {
+								"type": "integer"
+							}
+						},
+						"required": ["x"]
+					}
+				}
+			},
+			"inputs": {
+				"cfg": {
+					"x": 1
+				}
+			},
+			"problems": []
+		},
+		{
+			"name": "对象里嵌套 required 缺项",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"cfg": {
+						"type": "object",
+						"properties": {
+							"x": {
+								"type": "integer"
+							}
+						},
+						"required": ["x"]
+					}
+				}
+			},
+			"inputs": {
+				"cfg": {}
+			},
+			"problems": ["输入 cfg 应为 object，实际是 {}"]
+		},
+		{
+			"name": "没有 type 的 schema 也检查嵌套 required",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"cfg": {
+						"properties": {
+							"x": {
+								"type": "integer"
+							}
+						},
+						"required": ["x"]
+					}
+				}
+			},
+			"inputs": {
+				"cfg": {
+					"x": "s"
+				}
+			},
+			"problems": ["输入 cfg 应为 任意值，实际是 {\"x\":\"s\"}"]
+		},
+		{
+			"name": "没有 type 的 schema：任意值都相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {}
+				}
+			},
+			"inputs": {
+				"v": {
+					"a": [1]
+				}
+			},
+			"problems": []
+		},
+		{
+			"name": "显示：字符串含引号、换行、中文",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": "a\"b\n中"
+			},
+			"problems": ["输入 v 应为 integer，实际是 \"a\\\"b\\n中\""]
+		},
+		{
+			"name": "显示：字符串含控制字符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": "\u0001\u001f\t"
+			},
+			"problems": ["输入 v 应为 integer，实际是 \"\\u0001\\u001f\\t\""]
+		},
+		{
+			"name": "显示：数字 1.5 与 1e21",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"a": {
+						"type": "string"
+					},
+					"b": {
+						"type": "string"
+					}
+				}
+			},
+			"inputs": {
+				"a": 1.5,
+				"b": 1e21
+			},
+			"problems": ["输入 a 应为 string，实际是 1.5", "输入 b 应为 string，实际是 1e+21"]
+		},
+		{
+			"name": "显示：布尔、null、对象、数组",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"a": {
+						"type": "string"
+					},
+					"b": {
+						"type": "string"
+					},
+					"c": {
+						"type": "string"
+					},
+					"d": {
+						"type": "string"
+					}
+				}
+			},
+			"inputs": {
+				"a": true,
+				"b": null,
+				"c": {
+					"x": [1, "y"]
+				},
+				"d": [null, false]
+			},
+			"problems": [
+				"输入 a 应为 string，实际是 true",
+				"输入 b 应为 string，实际是 null",
+				"输入 c 应为 string，实际是 {\"x\":[1,\"y\"]}",
+				"输入 d 应为 string，实际是 [null,false]"
+			]
+		},
+		{
+			"name": "enum 里是 1.0，输入 1.0：按值相等",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"n": {
+						"enum": [1.0]
+					}
+				}
+			},
+			"inputs": {
+				"n": 1.0
+			},
+			"problems": []
+		},
+		{
+			"name": "anyOf：多个分支都相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"anyOf": [
+							{
+								"type": "integer"
+							},
+							{
+								"type": "number"
+							}
+						]
+					}
+				}
+			},
+			"inputs": {
+				"v": 3
+			},
+			"problems": []
+		},
+		{
+			"name": "anyOf 是空数组：没有相符的分支",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"anyOf": []
+					}
+				}
+			},
+			"inputs": {
+				"v": 3
+			},
+			"problems": ["输入 v 应为 ，实际是 3"]
+		},
+		{
+			"name": "enum 是空数组：没有相符的值",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"enum": []
+					}
+				}
+			},
+			"inputs": {
+				"v": 3
+			},
+			"problems": ["输入 v 应为  之一，实际是 3"]
+		},
+		{
+			"name": "没有 type 但有 required：值不是对象时不检查",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"required": ["x"]
+					}
+				}
+			},
+			"inputs": {
+				"v": "s"
+			},
+			"problems": []
+		},
+		{
+			"name": "末级 additionalProperties 是 true：未声明的输入仍不检查",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "string"
+					}
+				},
+				"additionalProperties": true
+			},
+			"inputs": {
+				"w": 1
+			},
+			"problems": []
+		},
+		{
+			"name": "integer 极大但仍有限：1e308 是整数",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": 1e308
+			},
+			"problems": []
+		},
+		{
+			"name": "items 写成数组（旧写法）时忽略",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "array",
+						"items": [
+							{
+								"type": "string"
+							}
+						]
+					}
+				}
+			},
+			"inputs": {
+				"v": [1]
+			},
+			"problems": []
+		},
+		{
+			"name": "type 里有不认识的类型名：任何值都相符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": ["weird"]
+					}
+				}
+			},
+			"inputs": {
+				"v": {
+					"a": 1
+				}
+			},
+			"problems": []
+		},
+		{
+			"name": "显示：对象里的键按书写顺序",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "string"
+					}
+				}
+			},
+			"inputs": {
+				"v": {
+					"b": 1,
+					"a": 2
+				}
+			},
+			"problems": ["输入 v 应为 string，实际是 {\"b\":1,\"a\":2}"]
+		},
+		{
+			"name": "显示：emoji 与制表符",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": "😀\t"
+			},
+			"problems": ["输入 v 应为 integer，实际是 \"😀\\t\""]
+		},
+		{
+			"name": "integer 不符：布尔 true",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": true
+			},
+			"problems": ["输入 v 应为 integer，实际是 true"]
+		}
+	],
+	"divergent_cases": [
+		{
+			"name": "1e400 溢出：不是 number",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "number"
+					}
+				}
+			},
+			"inputs": {
+				"v": 1e400
+			},
+			"ts": ["输入 v 应为 number，实际是 null"],
+			"py": ["输入 v 应为 number，实际是 Infinity"],
+			"why": "JSON 里的 1e400 超出双精度：控制面读成 Infinity，JSON.stringify 把它写成 null；Python 读成 inf，json.dumps 写成 Infinity。"
+		},
+		{
+			"name": "2^53+1 显示：JS 数字精度",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "string"
+					}
+				}
+			},
+			"inputs": {
+				"v": 9007199254740993
+			},
+			"ts": ["输入 v 应为 string，实际是 9007199254740992"],
+			"py": ["输入 v 应为 string，实际是 9007199254740993"],
+			"why": "JS 的数字是双精度，9007199254740993 读进来就变成 9007199254740992；Python 的整数没有这个上限，保留原样。"
+		},
+		{
+			"name": "1e-7 显示：指数写法",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "string"
+					}
+				}
+			},
+			"inputs": {
+				"v": 1e-7
+			},
+			"ts": ["输入 v 应为 string，实际是 1e-7"],
+			"py": ["输入 v 应为 string，实际是 1e-07"],
+			"why": "两端的指数写法不同：JSON.stringify 写 1e-7，Python 的 json.dumps 写 1e-07。"
+		},
+		{
+			"name": "超大整数",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "integer"
+					}
+				}
+			},
+			"inputs": {
+				"v": 123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890
+			},
+			"ts": ["输入 v 应为 integer，实际是 null"],
+			"py": [
+				"输入 v 应为 integer，实际是 123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"
+			],
+			"why": "400 位的整数超出双精度：控制面读成 Infinity，不是 integer，显示成 null；Python 读成整数（行为一致：也不认作 integer，因为超出浮点范围），显示成原来的数字。"
+		},
+		{
+			"name": "数字键的问题顺序",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"a": {
+						"type": "string"
+					},
+					"1": {
+						"type": "string"
+					},
+					"2": {
+						"type": "string"
+					}
+				}
+			},
+			"inputs": {
+				"2": 2,
+				"1": 1,
+				"a": 3
+			},
+			"ts": [
+				"输入 1 应为 string，实际是 1",
+				"输入 2 应为 string，实际是 2",
+				"输入 a 应为 string，实际是 3"
+			],
+			"py": [
+				"输入 2 应为 string，实际是 2",
+				"输入 1 应为 string，实际是 1",
+				"输入 a 应为 string，实际是 3"
+			],
+			"why": "JS 的对象把数组下标式的键（\"1\"、\"2\"）提到前面并按数值排，Python 保持书写顺序；问题列表的先后因此不同。输入名由参数名生成，不会是数字键，只在手写用例里出现。"
+		},
+		{
+			"name": "enum 里是 1.0 时不命中的文案",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"n": {
+						"enum": [1.0]
+					}
+				}
+			},
+			"inputs": {
+				"n": 2
+			},
+			"ts": ["输入 n 应为 1 之一，实际是 2"],
+			"py": ["输入 n 应为 1.0 之一，实际是 2"],
+			"why": "JSON 里的 1.0 在 JS 里读成 1、在 Python 里读成 1.0，enum 的说明文字因此不同（行为一致：按值相等，1.0 能命中 enum 里的 1）。"
+		},
+		{
+			"name": "负零的显示",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "string"
+					}
+				}
+			},
+			"inputs": {
+				"v": -0.0
+			},
+			"ts": ["输入 v 应为 string，实际是 0"],
+			"py": ["输入 v 应为 string，实际是 -0.0"],
+			"why": "JSON 里的 -0.0：JS 读成 -0，JSON.stringify 写 0；Python 保留 -0.0，json.dumps 写 -0.0。"
+		},
+		{
+			"name": "number 不符：超大整数溢出后",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"v": {
+						"type": "number"
+					}
+				}
+			},
+			"inputs": {
+				"v": 1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890
+			},
+			"ts": ["输入 v 应为 number，实际是 null"],
+			"py": [
+				"输入 v 应为 number，实际是 1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"
+			],
+			"why": "同「超大整数」：超出双精度的整数在控制面读成 Infinity（显示 null），Python 保留原样；两端行为一致（都不是 number）。"
+		},
+		{
+			"name": "enum 里是 9007199254740993，输入 9007199254740992：控制面已丢精度",
+			"schema": {
+				"type": "object",
+				"properties": {
+					"n": {
+						"enum": [9007199254740993]
+					}
+				}
+			},
+			"inputs": {
+				"n": 9007199254740992
+			},
+			"ts": [],
+			"py": ["输入 n 应为 9007199254740993 之一，实际是 9007199254740992"],
+			"why": "超过 2^53 的整数在控制面 JSON.parse 时就已经丢低位，enum 里的 9007199254740993 读成 9007199254740992，按文字比与输入相同，判命中；Python 的整数没有上限，两个值不相等，判不命中。行为结论不一致，原因是 JS 双精度（与「2^53+1 显示」同源），只在 2^53 以上的整数 enum 上出现。"
+		}
+	],
+	"known_differences": [
+		"数字：两端都从 JSON 读数，但读进来的值本身不同。JS 的数字是双精度，超过 2^53 的整数丢掉低位，超出范围的数（1e400、400 位的整数）是 Infinity；Python 的整数没有上限，超出浮点范围的整数仍是整数（两端都不认作 integer / number，结论一致）。显示时控制面是 JSON.stringify 的写法（Infinity 写 null、-0 写 0、1e-7 写 1e-7），Python 是 json.dumps 的写法（Infinity、-0.0、1e-07）。精度丢失还会改变判定：enum 里写 2^53 以上的整数时，控制面在解析时已丢低位，可能判命中而 Python 判不命中；这个边界只在 2^53 以上的整数 enum 上出现，见 divergent_cases。",
+		"JSON 里的 1.0：JS 读成 1，Python 读成 1.0，显示和 enum 的说明文字因此不同；行为按值相等，两端一致。",
+		"对象键的顺序：JS 把数组下标式的键（\"0\"、\"1\"……）提到前面并按数值排，其余按书写顺序；Python 全部按书写顺序。输入名由参数名生成，不会是数字键。"
+	]
+}

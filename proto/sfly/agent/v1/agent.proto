@@ -27,6 +27,9 @@ message AgentMessage {
     Notification notification = 9;
     ActionSummary action_summary = 10;
     ActionBatch actions = 11;
+    // 开发包清单（#1215）：控制面在 Welcome 里要求上报（report_dev_packages）之后，Agent 单独发这一条，
+    // 不再放进 Hello。空列表也要发：它表示「确实没有加载任何开发包」，与「没有上报过」不同。
+    DevPackages dev_packages = 12;
     HostSnapshot host_snapshot = 13;
   }
 }
@@ -61,6 +64,8 @@ message Hello {
   // 共享 venv 中已安装的节点包。
   repeated InstalledPackage installed_packages = 7;
   // 以本地开发模式（sfly dev）加载在这个 Agent 上的节点包，版本为 `dev`。
+  // 仅为接受旧 Agent 而保留：旧 Agent 照常填；新的 Agent 改为在 Welcome 里 report_dev_packages 之后用 DevPackages 上报（#1215）。
+  // 它是握手里最大的非必需负载，而握手的消息上限是全链接上最小的那条。
   repeated DevPackage dev_packages = 8;
   // Agent 手上的任务：正在执行（含安装中）的，以及已经结束、结果还没收到 Ack 的。
   // 控制面在 Welcome 中逐个告诉 Agent 继续还是放弃；控制面认为在这个 Agent 上运行、
@@ -271,6 +276,14 @@ message InstalledPackage {
   string version = 2;
 }
 
+// 以开发模式（sfly dev）加载在这个 Agent 上的节点包（#1215）：Welcome 里 report_dev_packages 之后上报，
+// 名单变了（例如重新运行 sfly dev）就再报一次。整份替换控制面存着的清单；控制面按收到的时刻记上报时间。
+// Agent 只在本次连接收到过 report_dev_packages 时发这条（并记住它，之后名单变了才重报）；控制面没要求就不发。
+message DevPackages {
+  // 版本为 `dev` 的节点包；空表示确实没有加载任何开发包。
+  repeated DevPackage packages = 1;
+}
+
 // 控制面对 Hello 的回应，表示连接已被接受。Agent 收到后先准备环境，准备好时发出第一次 Heartbeat；
 // 在此之前控制面不派发任务（取消等其它消息照常发送，Agent 准备好后按顺序处理）。
 message Welcome {
@@ -309,6 +322,9 @@ message Welcome {
   // 推送这条 Welcome 时控制面的时间（Unix 毫秒）：Agent 记下它和本机单调时钟的对应，用控制面的时间判断票据是否过期
   // （ADR 0018：Agent 的系统时间不参与过期判断）。旧版本控制面不带（0）。
   int64 server_time_ms = 13;
+  // 请 Agent 在收到 Welcome 之后单独上报一次开发包清单（DevPackages，#1215）。新 Agent 的 Hello 里不再填 dev_packages；
+  // 旧控制面不下发这个字段（false），所以新 Agent 连旧控制面时不发 DevPackages，天然兼容。旧 Agent 不认识它。
+  bool report_dev_packages = 14;
   // Agent 发送 HostSnapshot 的间隔（毫秒）；0 表示使用 Agent 的默认值（10 秒）。旧版本控制面不带（0）。
   uint32 host_snapshot_interval_ms = 15;
 }

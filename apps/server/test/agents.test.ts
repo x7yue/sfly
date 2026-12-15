@@ -66,6 +66,7 @@ describe("Agent 注册", () => {
 				installed_packages: [],
 				install: null,
 				dev_packages: [],
+				dev_packages_reported_at: expect.any(String),
 				running_tasks: [],
 				queued_tasks: [],
 				// 控制面是 package.json 的版本，与 1.2.3 不一致。

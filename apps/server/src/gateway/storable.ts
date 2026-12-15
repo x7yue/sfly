@@ -80,6 +80,7 @@ export function droppedLines(batch: LogBatch): number {
  * | TaskResult | outputs_json（键和值）、错误信息、出错位置 | tasks.outputs、tasks.error_message、tasks.error_location |
  * | Progress | 进度说明 | tasks.progress |
  * | InstallStatus | 节点包名、版本、已安装节点包、开发版节点包 | agents.info |
+ * | DevPackages | 节点包名、来源、元信息 | agents.info |
  * | MetricBatch | 指标名、标签键、标签值 | metric_series、metric_segments |
  * | HostSnapshot | 主机名、系统版本、内核版本、磁盘的挂载点与设备、任务的 ID、没采到的原因 | agents.host_snapshot |
  * | Notification | event_json（键和值） | feishu_messages |
@@ -210,6 +211,17 @@ function storableBody(body: AgentMessage["body"]): AgentMessage["body"] {
 			);
 		case "actions":
 			return replaced(body, actionBatch(body.value));
+		case "devPackages": {
+			// 和 Hello.dev_packages、InstallStatus.dev_packages 同一套清洗与预算（#1215）。
+			const packages = packageList(
+				cap(body.value.packages, "DevPackages.packages"),
+				packageBudget(),
+				devPackage,
+			);
+			return packages === body.value.packages
+				? body
+				: { ...body, value: { ...body.value, packages } };
+		}
 		case undefined:
 			return body;
 		default:

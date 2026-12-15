@@ -158,6 +158,6 @@ describe("主机快照（#287）", () => {
 		cp = await startTestControlPlane({ clock });
 		const res = await (cp as TestControlPlane).fetch("/projects/default/agents/nope");
 		expect(res.status).toBe(404);
-		expect((await res.json()).error.code).toBe("not_found");
+		expect(((await res.json()) as { error: { code: string } }).error.code).toBe("not_found");
 	});
 });

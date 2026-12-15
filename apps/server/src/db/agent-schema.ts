@@ -31,8 +31,16 @@ export interface AgentInfo {
 	installed_packages?: InstalledPackage[];
 	/** 最近一次 InstallStatus 上报的安装状态（#6）；每次连接（Hello）时清空。 */
 	install?: InstallProgress;
-	/** 以开发模式（sfly dev）加载在这个 Agent 上的节点包（#19）；Hello 和 InstallStatus 中上报。 */
+	/**
+	 * 以开发模式（sfly dev）加载在这个 Agent 上的节点包（#19、#1215），三态：
+	 * - 没有这个键：这条 Agent 记录从没收到过开发包上报（未知）；
+	 * - `[]`：收到过上报，确实没有加载任何开发包；
+	 * - 非空：收到过上报，是这份清单。
+	 * 一旦写过就跨断线保留（下次上线由 Agent 自己重报），控制面不因为断开改成未知。
+	 */
 	dev_packages?: DevPackageInfo[];
+	/** 最近一次收到开发包上报的控制面时间（#1215）；没有上报过时为 null（缺键）。 */
+	dev_packages_reported_at?: string;
 	/** 最近一次 Heartbeat 上报的更新状态（ADR 0014）；每次连接（Hello）时清空。 */
 	update?: AgentUpdateInfo;
 	/** Hello 上报的 Agent 能力及版本（ADR 0019）；最近一次连接的版本低于最低支持版本（#436）的记录没有。 */
@@ -43,8 +51,11 @@ export interface AgentInfo {
 	source_address?: string;
 }
 
-/** 连接上记着的 Agent 信息：不含节点包清单。 */
-export type ConnectionInfo = Omit<AgentInfo, "installed_packages" | "dev_packages">;
+/** 连接上记着的 Agent 信息：不含节点包清单，也不含开发包的上报时间（和开发包清单一样跨连接存活）。 */
+export type ConnectionInfo = Omit<
+	AgentInfo,
+	"installed_packages" | "dev_packages" | "dev_packages_reported_at"
+>;
 
 /** 一项 Agent 能力（@sfly/schema 的 CapabilityView）。 */
 export interface CapabilityInfo {

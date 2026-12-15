@@ -44,7 +44,7 @@ export function devReports(agents: readonly AgentView[]): AgentDevReport[] {
  */
 export function devNodes(agents: AgentView[], name: string): NodeTypeIo[] | undefined {
 	const [agent] = agentsWithDev(agents, name);
-	return reportedNodeTypes(agent?.dev_packages.find((d) => d.name === name)?.metadata?.nodes);
+	return reportedNodeTypes(agent?.dev_packages?.find((d) => d.name === name)?.metadata?.nodes);
 }
 
 /** 画布上按节点取节点类型要的节点字段。 */

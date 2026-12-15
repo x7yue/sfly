@@ -2,6 +2,7 @@ import { toBinary } from "@bufbuild/protobuf";
 import {
 	type AgentUpdate,
 	AgentUpdateState,
+	type DevPackage,
 	type HostSnapshot,
 	InstallState,
 	type InstallStatus,
@@ -59,7 +60,11 @@ import {
 	mergeHostSnapshot,
 	type StoredHostSnapshot,
 } from "./host-snapshot.js";
-import { type InstallStatusTimers, InstallStatusWriter } from "./install-status-writer.js";
+import {
+	devPackageInfo,
+	type InstallStatusTimers,
+	InstallStatusWriter,
+} from "./install-status-writer.js";
 import { MIN_AGENT_VERSION } from "./min-agent-version.js";
 
 export { devPackageInfo } from "./install-status-writer.js";
@@ -240,8 +245,10 @@ export interface AgentView {
 	installed_packages: { name: string; version: string }[];
 	/** 最近一次上报的节点包安装状态；本次连接还没有安装过时为 null。 */
 	install: InstallProgress | null;
-	/** 以开发模式（sfly dev）加载在这个 Agent 上的节点包；画布据此提供 dev 版本。 */
-	dev_packages: DevPackageInfo[];
+	/** 以开发模式（sfly dev）加载在这个 Agent 上的节点包；画布据此提供 dev 版本。null 表示从没收到过上报（未知）。 */
+	dev_packages: DevPackageInfo[] | null;
+	/** 最近一次收到开发包上报的控制面时间；从没收到过时为 null。 */
+	dev_packages_reported_at: string | null;
 	/** 派发给这个 Agent、还没结束的任务（派发阶段和执行阶段），按派发顺序排列。 */
 	running_tasks: RunningTaskView[];
 	/** 在等这个 Agent 的任务（不在线、还在准备环境或没有空闲槽位），按排队顺序。 */
@@ -283,7 +290,12 @@ export const CONNECTION_INFO_MAX_BYTES =
 	jsonText(quotaOf("PeerEndpoint.public_address"));
 
 function connectionInfo(info: AgentInfo): ConnectionInfo {
-	const { installed_packages: _installed, dev_packages: _dev, ...rest } = info;
+	const {
+		installed_packages: _installed,
+		dev_packages: _dev,
+		dev_packages_reported_at: _devAt,
+		...rest
+	} = info;
 	return rest;
 }
 
@@ -452,6 +464,11 @@ export class AgentHub {
 			conn.onClosed = () => this.#installs.forget(conn);
 			const old = this.#connections.get(agentKey(conn.ref));
 			const now = this.deps.clock.now();
+			// Hello 里带着开发包清单（#1215）：记下收到的时刻。清单本身就是这次上报的内容，没有清单的记录才算是未知。
+			const stored =
+				info.dev_packages === undefined
+					? info
+					: { ...info, dev_packages_reported_at: receivedAt.toISOString() };
 			const offset = measureClockOffset(helloClock, receivedAt);
 			const clockOffset = {
 				clockOffsetMs: offset.offsetMs,
@@ -477,7 +494,7 @@ export class AgentHub {
 					.values({
 						name,
 						projectId: project,
-						info,
+						info: stored,
 						status: "online",
 						registeredAt: now,
 						lastSeenAt: now,
@@ -487,7 +504,7 @@ export class AgentHub {
 					.onConflictDoUpdate({
 						target: [agents.projectId, agents.name],
 						set: {
-							info,
+							info: stored,
 							status: "online",
 							lastSeenAt: now,
 							lastAuthKind: auth.kind,
@@ -534,6 +551,21 @@ export class AgentHub {
 		const state = INSTALL_STATES[status.state];
 		if (!state || conn.closed || !this.#current(conn)) return;
 		await this.#installs.submit(conn, status, state);
+	}
+
+	/**
+	 * Agent 上报开发包清单（DevPackages，#1215）：整份替换存着的清单，并记下收到的时刻。
+	 * 这份清单存在 Agent 记录上、跨连接存活：断开不改它（未知只表示从没收到过上报，`[]` 表示确实没有）。旧连接的上报忽略。
+	 */
+	async recordDevPackages(conn: AgentConnection, packages: readonly DevPackage[]): Promise<void> {
+		const patch = JSON.stringify({
+			dev_packages: packages.map(devPackageInfo),
+			dev_packages_reported_at: this.deps.clock.now().toISOString(),
+		});
+		await this.deps.mutex.run(async () => {
+			if (conn.closed || !this.#current(conn)) return;
+			await this.#mergeInfo(conn, patch);
+		});
 	}
 
 	#writeInstall(conn: AgentConnection, patch: string, install: InstallProgress): Promise<boolean> {
@@ -704,10 +736,14 @@ export class AgentHub {
 					install && install.task_id !== "" && !ownInstalls.has(install.task_id)
 						? { package: "", version: "", state: install.state, task_id: "" }
 						: (install ?? null),
-				dev_packages: (row.info.dev_packages ?? []).map((p) => ({
-					...p,
-					metadata: devMetadataWithDefaultCharts(p.metadata),
-				})),
+				dev_packages:
+					row.info.dev_packages === undefined
+						? null
+						: row.info.dev_packages.map((p) => ({
+								...p,
+								metadata: devMetadataWithDefaultCharts(p.metadata),
+							})),
+				dev_packages_reported_at: row.info.dev_packages_reported_at ?? null,
 				running_tasks: running.filter((t) => t.agent === row.name).map((t) => t.view),
 				queued_tasks: queued.filter((t) => t.agent === row.name).map((t) => t.view),
 				version_mismatch: this.versionMismatch(info),

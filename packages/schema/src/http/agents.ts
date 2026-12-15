@@ -222,7 +222,13 @@ export const AgentView = z.object({
 	installed_packages: z.array(InstalledPackageView),
 	/** 本次连接还没有安装过节点包时为 null。 */
 	install: InstallProgressView.nullable(),
-	dev_packages: z.array(DevPackageView),
+	/**
+	 * 以开发模式（sfly dev）加载在这台 Agent 上的节点包（#19、#1215）。null 表示这台 Agent 从没上报过开发包清单（未知）；
+	 * 空数组表示上报过、确实没有加载任何开发包。一旦上报过就一直留着，跨连接（断线不改回 null）。
+	 */
+	dev_packages: z.array(DevPackageView).nullable(),
+	/** 最近一次收到开发包清单的控制面时间（#1215）；从没收到过时为 null。 */
+	dev_packages_reported_at: Timestamp.nullable(),
 	/** 占着槽位的任务，按派发顺序排列；占用的槽位数就是它的长度。 */
 	running_tasks: z.array(RunningTaskView),
 	/** 在等这台 Agent 的任务，按排队顺序（也是派发顺序）。 */

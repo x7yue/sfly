@@ -44,6 +44,7 @@ function agent(name: string, overrides: Partial<AgentView> = {}): AgentView {
 		installed_packages: [],
 		install: null,
 		dev_packages: [],
+		dev_packages_reported_at: null,
 		running_tasks: [],
 		queued_tasks: [],
 		version_mismatch: false,

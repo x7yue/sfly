@@ -2429,37 +2429,56 @@
                   ]
                 },
                 "dev_packages": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "source": {
-                        "type": "string"
-                      },
-                      "metadata": {
-                        "anyOf": [
-                          {
-                            "type": "object",
-                            "propertyNames": {
-                              "type": "string"
-                            },
-                            "additionalProperties": {}
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "source": {
+                            "type": "string"
+                          },
+                          "metadata": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
+                        },
+                        "required": [
+                          "name",
+                          "source",
+                          "metadata"
                         ]
                       }
                     },
-                    "required": [
-                      "name",
-                      "source",
-                      "metadata"
-                    ]
-                  }
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "dev_packages_reported_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "running_tasks": {
                   "type": "array",
@@ -3104,6 +3123,7 @@
                 "installed_packages",
                 "install",
                 "dev_packages",
+                "dev_packages_reported_at",
                 "running_tasks",
                 "queued_tasks",
                 "version_mismatch",
@@ -3337,37 +3357,58 @@
             "description": "本次连接还没有安装过节点包时为 null。"
           },
           "dev_packages": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "source": {
-                  "type": "string"
-                },
-                "metadata": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
                     },
-                    {
-                      "type": "null"
+                    "source": {
+                      "type": "string"
+                    },
+                    "metadata": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
+                  },
+                  "required": [
+                    "name",
+                    "source",
+                    "metadata"
                   ]
                 }
               },
-              "required": [
-                "name",
-                "source",
-                "metadata"
-              ]
-            }
+              {
+                "type": "null"
+              }
+            ],
+            "description": "以开发模式（sfly dev）加载在这台 Agent 上的节点包（#19、#1215）。null 表示这台 Agent 从没上报过开发包清单（未知）；\n空数组表示上报过、确实没有加载任何开发包。一旦上报过就一直留着，跨连接（断线不改回 null）。"
+          },
+          "dev_packages_reported_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次收到开发包清单的控制面时间（#1215）；从没收到过时为 null。"
           },
           "running_tasks": {
             "type": "array",
@@ -4024,6 +4065,7 @@
           "installed_packages",
           "install",
           "dev_packages",
+          "dev_packages_reported_at",
           "running_tasks",
           "queued_tasks",
           "version_mismatch",

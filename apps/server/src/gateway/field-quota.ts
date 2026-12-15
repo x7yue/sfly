@@ -160,6 +160,7 @@ export const AGGREGATE_LIMITS = {
 	"HostSnapshot.problems": a(64, "keepFirst"),
 	"InstallStatus.installed_packages": a(PACKAGES_MAX, "keepFirst"),
 	"InstallStatus.dev_packages": a(PACKAGES_MAX, "keepFirst"),
+	"DevPackages.packages": a(PACKAGES_MAX, "keepFirst"),
 	"LogBatch.lines": a(1000, "keepFirst"),
 	"MetricBatch.points": a(10000, "keepFirst"),
 	"MetricPoint.labels": a(MAX_LABEL_KEYS, "dropRecord"),

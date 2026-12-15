@@ -125,7 +125,7 @@ export async function editContext(
 	const projectAgents = await agentDevNames(db, project);
 	// 本项目在线的 Agent 加载着的开发包：没锁定时默认用 dev 的依据，也是包名写错时的线索（不列出别的项目的包名）。
 	const devLoaded = (name: string) =>
-		projectAgents.some((r) => r.status === "online" && r.devNames.includes(name));
+		projectAgents.some((r) => r.status === "online" && r.devNames?.includes(name) === true);
 	// 这个场景读得到的已发布版本（版本写错时列出来）。
 	const published = (await buildPackageNamesQuery(db, projects)).map((row) => row.name);
 	const windows: string[][] = [];
@@ -137,7 +137,8 @@ export async function editContext(
 		published,
 		projectAgents.map((row) => ({
 			online: row.status === "online",
-			dev: row.devNames.map((name) => ({ name })),
+			// 从没上报过开发包清单的 Agent（#1215）不提供 dev 版本，和离线的一样。
+			dev: (row.devNames ?? []).map((name) => ({ name })),
 		})),
 		(a, b) => compareReleases(b, a),
 	);
@@ -149,7 +150,7 @@ export async function editContext(
 	const reports: AgentDevReport[] = (await agentDevNodes(db, project, [...targets])).map((row) => ({
 		name: row.name,
 		online: row.status === "online",
-		devPackages: new Map(row.devPackages.map((p) => [p.name, p.nodes ?? undefined])),
+		devPackages: new Map((row.devPackages ?? []).map((p) => [p.name, p.nodes ?? undefined])),
 	}));
 	const devTypes = pickDevNodeTypes(view, reports);
 	const catalog = new Map<string, readonly NodeTypeIo[] | null>();

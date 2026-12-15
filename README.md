@@ -7,10 +7,10 @@
 - [GLOSSARY.md](./GLOSSARY.md)：统一术语
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)：架构设计
 - [docs/SEMANTICS.md](./docs/SEMANTICS.md)：场景执行语义规范
-- [docs/DESIGN-SYSTEM.md](./docs/DESIGN-SYSTEM.md)：前端设计体系（token、组件、状态样式、快捷键、HTTP 契约用法）
+- [docs/DESIGN-SYSTEM.md](./docs/DESIGN-SYSTEM.md)：前端设计体系（token、组件、状态样式、快捷键、HTTP 契约用法），设计规则的唯一出处
 - [docs/adr/](./docs/adr/)：架构决策记录
-- [PRODUCT.md](./PRODUCT.md)：产品定位（用户、目的、原则）
-- [DESIGN.md](./DESIGN.md)：界面的视觉设计系统（配色、字体、布局）
+- [PRODUCT.md](./PRODUCT.md)：产品定位（用户、目的、原则），给 Impeccable 设计插件读（`impeccable init` 写、`impeccable context` 读）
+- [DESIGN.md](./DESIGN.md)：给 Impeccable 设计插件读的 token 摘要（front matter：配色、字体、圆角、组件），不重述设计规则
 - [CODING_STANDARDS.md](./CODING_STANDARDS.md)：代码审查对照的规范（测试、数据库、文档）
 
 ## 开发
