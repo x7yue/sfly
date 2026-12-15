@@ -113,7 +113,7 @@ export function hostReadings(host: HostSnapshotView | null): Reading[] {
 }
 
 /** 快照时间那一行：没有快照（`never`）或没有收到时间时不画。`Elapsed` 负责相对时间，这里不读时钟。 */
-export function snapshotNote(
+function snapshotNote(
 	host: HostSnapshotView | null,
 	measuredAt: string | null,
 	stale: boolean,
