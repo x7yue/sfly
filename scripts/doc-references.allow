@@ -15,6 +15,8 @@ docs/guide/platform-cli.md | GET /runs | 举例 sfly api 收到搬走的旧路�
 docs/guide/platform-cli.md | POST /packages?project=public | 举例旧的发布写法，后面写着它的新写法
 docs/guide/standard-nodes.md | POST /packages?project=public | 说明以前的写法已经去掉
 
-# 说明命令行不读这个环境变量（#494）：提到它，是为了让从旧版本过来的人知道用不着它。
+# 环境变量名（#1123）：文档故意提一个代码里不读的名字，每行都要写清是哪份文档、为什么提它，
+# 不许简化成一张裸名字表；条数由 scripts/tests/test_doc_references_allow.py 钉住（现在 2 条）。
+# 说明命令行不读这个变量（#494）：提到它，是为了让从旧版本过来的人知道用不着它。
 docs/ARCHITECTURE.md | SFLY_NICKNAME | 说明命令行不读这个变量（#494），提到它是为了让读者知道用不着
 docs/guide/platform-cli.md | SFLY_NICKNAME | 说明命令行不读这个变量（#494），提到它是为了让读者知道用不着

@@ -68,15 +68,15 @@ import doc_routes
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOW_FILE = "scripts/doc-references.allow"
-# 命令行的源码（第 5 类从它取 sfly 的子命令表）。
-CLI_SOURCE = "sdk/python/src"
+CLI_SOURCE = "sdk/python/src"  # 命令行的源码（第 5 类从它取 sfly 的子命令表）。
 CHECKER_FILES = (
-    "scripts/check_doc_references.py",
+    "scripts/check_doc_references.py",  # 检查器和它的测试里故意写着不存在的名字。
     "scripts/doc_commands.py",
     "scripts/doc_env.py",
     "scripts/doc_routes.py",
     "scripts/tests/test_check_doc_references.py",
     "scripts/tests/test_doc_agent_text.py",
+    "scripts/tests/test_doc_references_allow.py",
     ALLOW_FILE,
 )
 # 章节号标题检查的三份文档（标题写成 `## 4. …`、`### 4.1 …`）。
