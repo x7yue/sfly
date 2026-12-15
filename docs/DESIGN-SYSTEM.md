@@ -18,7 +18,7 @@
 | `src/lib/api.ts` | 契约调用 `callApi` / `apiQuery` | 见 §8 |
 | `src/lib/shortcuts.ts` | 快捷键注册表（纯逻辑，有单测） | 见 §7 |
 
-**别名**只有一条规则：引用 `src/components/ui/*` 用 `@/`，引用其他任何模块用 `#/`。看的是被引用的东西，不是写 import 的文件在哪里——`components/ui/*` 里引别的 ui 组件用 `@/`、引 `src/lib/*`、`src/components/*` 的模块用 `#/`；`src/lib/*`、`src/routes/*` 引 ui 组件同样用 `@/`。`components.json` 配的别名是 `@/`，重新拉 shadcn 组件时按它生成，ui 这一侧不改；`#/*` 同时在 `apps/web/package.json` 的 `imports` 里声明，`@/` 只在 `apps/web/tsconfig.json` 的 `paths` 里，所以新代码优先用 `#/`。`pnpm lint:ts` 用 biome 的 `noRestrictedImports` 同时拦着两种写错的方式。
+**别名**只有一条规则：引用 `src/components/ui/*` 用 `@/`，引用其他任何模块用 `#/`。看的是被引用的东西，不是写 import 的文件在哪里——`components/ui/*` 里引别的 ui 组件用 `@/`、引 `src/lib/*`、`src/components/*` 的模块用 `#/`；`src/lib/*`、`src/routes/*` 引 ui 组件同样用 `@/`。`components.json` 配的别名是 `@/`，重新拉 shadcn 组件时按它生成，ui 这一侧不改；`#/*` 同时在 `apps/web/package.json` 的 `imports` 里声明，`@/` 只在 `apps/web/tsconfig.json` 的 `paths` 里，所以新代码优先用 `#/`。`pnpm lint:ts` 用 biome 的 `noRestrictedImports` 同时拦着两种写错的方式；它只盖 `apps/web/src/**`——`apps/web/e2e` 与 vite 配置不用别名，哪天开始用了再放宽。
 
 拉取新的 shadcn 组件：在 `apps/web` 下运行 `pnpm dlx shadcn@4.23.0 add <组件>`（配置在 `components.json`），然后**立刻按本规范改写**：把 `bg-popover`、`ring-foreground/10`、`shadow-md`、`text-base` 等换成下面的 token 与字号，去掉 `"use client"`，关闭按钮的 `sr-only` 文案改成 `aria-label="关闭"`，跑 `pnpm format`。缺少的组件（数字输入等）按同样风格自己写在 `components/ui/`。
 
