@@ -107,6 +107,22 @@ fn round1(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }
 
+/// `/proc/stat` 里逐核那几行（`cpu0`、`cpu1`……）的条数，也就是逻辑核数。
+///
+/// 与 psutil 的 `os.cpu_count()` 同口径；整机合计那一行（`cpu `）不算。一条都数不出来（内容读不懂）时为
+/// `None`，由调用方退回进程可用并行度。
+pub(super) fn parse_cpu_count(text: &str) -> Option<u32> {
+    let count = text
+        .lines()
+        .filter(|line| {
+            line.strip_prefix("cpu")
+                .and_then(|rest| rest.chars().next())
+                .is_some_and(|first| first.is_ascii_digit())
+        })
+        .count();
+    u32::try_from(count).ok().filter(|count| *count > 0)
+}
+
 /// `/proc/meminfo` 里用到的几项（kB，与文件里的单位相同）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct MemInfo {
@@ -372,6 +388,17 @@ mod tests {
             None
         );
         assert_eq!(parse_cpu_times("cpu  18446744073709551616 0 0 1\n"), None);
+    }
+
+    #[test]
+    fn the_cpu_count_is_the_number_of_per_cpu_lines() {
+        let stat = "cpu  1 2 3 4\ncpu0 1 2 3 4\ncpu1 1 2 3 4\ncpu10 1 2 3 4\nintr 0\n";
+        assert_eq!(parse_cpu_count(stat), Some(3));
+        // 整机那一行不算，只有它时数不出来。
+        assert_eq!(parse_cpu_count("cpu  1 2 3 4\n"), None);
+        // 读不懂的内容给 None，让调用方退回进程可用并行度。
+        assert_eq!(parse_cpu_count(""), None);
+        assert_eq!(parse_cpu_count("cpux 1 2 3 4\n"), None);
     }
 
     #[test]

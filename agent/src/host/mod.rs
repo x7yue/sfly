@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::clock;
-use crate::proto::{HostCpu, HostDisk, HostInfo, HostMemory, HostProblem, HostSnapshot};
+use crate::proto::{HostCpu, HostInfo, HostMemory, HostProblem, HostSnapshot};
 
 /// 默认上报间隔：10 秒。比 `sfly_std.resources.monitor_system` 的默认采样间隔长——那边跟着单个任务走，
 /// 这边看的是整台机器。
@@ -241,12 +241,11 @@ fn memory_info(problems: &mut Vec<String>) -> Option<HostMemory> {
     })
 }
 
-/// 逻辑核数，与 psutil 的 `os.cpu_count()` 同口径（`_SC_NPROCESSORS_ONLN`）；查不到时退回进程可用并行度。
+/// 逻辑核数：数 `/proc/stat` 里逐核那几行，与 psutil 的 `os.cpu_count()` 同口径；数不出来时退回进程可用并行度。
 fn cpu_count() -> u32 {
-    nix::unistd::sysconf(nix::unistd::SysconfVar::_NPROCESSORS_ONLN)
+    std::fs::read_to_string("/proc/stat")
         .ok()
-        .flatten()
-        .and_then(|count| u32::try_from(count).ok())
+        .and_then(|text| parse::parse_cpu_count(&text))
         .or_else(|| u32::try_from(std::thread::available_parallelism().ok()?.get()).ok())
         .unwrap_or(0)
 }

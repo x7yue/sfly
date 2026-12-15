@@ -126,15 +126,15 @@ fn sample(mounts: &[Mount], failing: &mut HashMap<String, Instant>, home: &Home)
         problems: Vec::new(),
     };
     for mount in mounts {
-        if let Some(since) = failing.get(&mount.mount_point) {
-            if now.duration_since(*since) < FAILING_COOLDOWN {
-                sample.problems.push(format!(
-                    "磁盘 {}: 读取失败，{} 秒内不再尝试",
-                    mount.mount_point,
-                    FAILING_COOLDOWN.as_secs()
-                ));
-                continue;
-            }
+        if let Some(since) = failing.get(&mount.mount_point)
+            && now.duration_since(*since) < FAILING_COOLDOWN
+        {
+            sample.problems.push(format!(
+                "磁盘 {}: 读取失败，{} 秒内不再尝试",
+                mount.mount_point,
+                FAILING_COOLDOWN.as_secs()
+            ));
+            continue;
         }
         let point = Path::new(&mount.mount_point);
         // 绑定挂载的单个文件（容器里的 /etc/hosts 之类）不是一块盘，不占界面。
@@ -159,12 +159,12 @@ fn sample(mounts: &[Mount], failing: &mut HashMap<String, Instant>, home: &Home)
 }
 
 fn disk(mount: &Mount, stats: &Statvfs) -> HostDisk {
-    let block = u64::try_from(stats.fragment_size()).unwrap_or(0);
-    let blocks = u64::try_from(stats.blocks()).unwrap_or(0);
-    let free = u64::try_from(stats.blocks_free()).unwrap_or(0);
-    let available = u64::try_from(stats.blocks_available()).unwrap_or(0);
-    let files = u64::try_from(stats.files()).unwrap_or(0);
-    let files_free = u64::try_from(stats.files_free()).unwrap_or(0);
+    let block = stats.fragment_size();
+    let blocks = stats.blocks();
+    let free = stats.blocks_free();
+    let available = stats.blocks_available();
+    let files = stats.files();
+    let files_free = stats.files_free();
     let total = blocks.saturating_mul(block);
     // 「已用」用 f_bfree、「可用」用 f_bavail：ext4 等给 root 留了保留块，两项相加不一定等于总量
     // （与 monitor_system 的 disk_used_percent 同口径）。
