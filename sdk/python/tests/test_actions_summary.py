@@ -82,6 +82,7 @@ def test_a_change_made_just_before_the_node_ends_is_still_in_the_final_summary()
     # 第一个动作开始时就发了一份摘要，第二个动作的变化不满一秒，靠退出时再发一次才到。
     assert result.action_summary is not None
     assert result.action_summary.total == 2
+    assert [r.name for r in result.action_summary.recent] == ["正常结束"]
 
 
 class _Sink:
