@@ -498,12 +498,14 @@ async fn http_and_https_addresses_behave_as_before() {
     connect(
         &Config::new(cp.url.clone(), "agent-http"),
         HelloContent::default(),
+        &Recent::default(),
     )
     .await
     .expect("http:// 地址连接成功");
     connect(
         &Config::new(cp.url.replacen("http://", "https://", 1), "agent-https"),
         HelloContent::default(),
+        &Recent::default(),
     )
     .await
     .expect("https:// 地址（这个构建没有 TLS）按明文拨号，连接成功");
@@ -519,6 +521,7 @@ async fn http_and_https_addresses_behave_as_before() {
     let error = connect(
         &Config::new(format!("https://{address}"), "agent-https-not-grpc"),
         HelloContent::default(),
+        &Recent::default(),
     )
     .await
     .err()
@@ -539,6 +542,7 @@ async fn connect_errors_do_not_contain_the_credentials_in_the_address() {
     let error = connect(
         &Config::new(server, "agent-refused"),
         HelloContent::default(),
+        &Recent::default(),
     )
     .await
     .err()
