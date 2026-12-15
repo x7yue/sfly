@@ -33,7 +33,7 @@ describe("设计规范", () => {
 		);
 	});
 
-	it("组件不用 outline-none 去掉焦点环（只有 components/ui 的输入类控件改用描边 + 光晕）", () => {
+	it("组件不用 outline-none 去掉焦点环（components/ui 例外：输入类控件改用描边 + 光晕，浮层容器自己管焦点）", () => {
 		expect(offending(/\boutline-none\b/).filter((at) => !at.startsWith("components/ui/"))).toEqual(
 			[],
 		);

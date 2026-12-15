@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { QueryView, TableSkeleton } from "#/components/feedback/states";
 import { MemberText, UntrustedParts } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
-import { MESSAGE, PRESET_INVALID_LABEL, TERM } from "#/lib/copy";
+import { LAST_EDITED_LABEL, MESSAGE, PRESET_INVALID_LABEL, TERM } from "#/lib/copy";
 import { errorText, formatDateTime } from "#/lib/format";
 import { member } from "#/lib/member-fields";
 import { copyTable, own, table, withOwn } from "#/lib/own";
@@ -287,8 +287,9 @@ function PresetList({
 											</div>
 										)}
 										<div className="mt-1 text-xs text-fg-3">
-											{TERM.lastEdited} <MemberText field="account.name" text={preset.updated_by} />{" "}
-											· <span className="font-mono">{formatDateTime(preset.updated_at)}</span>
+											{LAST_EDITED_LABEL}{" "}
+											<MemberText field="account.name" text={preset.updated_by} /> ·{" "}
+											<span className="font-mono">{formatDateTime(preset.updated_at)}</span>
 										</div>
 									</div>
 									<div className="flex shrink-0 gap-1">
