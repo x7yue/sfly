@@ -47,6 +47,8 @@ class Route:
     creates_label: str | None
     removes: bool
     content_type: str | None
+    # 成功时可能返回的 content-type 白名单（按内容认类型的下载，比如产物预览）。
+    content_types: tuple[str, ...] | None
     params: dict[str, Any] | None
     query: dict[str, Any] | None
     body: dict[str, Any] | None
@@ -79,6 +81,7 @@ class Route:
             creates_label=(resource_kinds or {}).get(creates, creates) if creates else None,
             removes=bool(entry.get("removes", False)),
             content_type=entry.get("content_type"),
+            content_types=tuple(entry["content_types"]) if entry.get("content_types") else None,
             params=entry.get("params"),
             query=entry.get("query"),
             body=entry.get("body"),
@@ -106,6 +109,8 @@ class Route:
             entry["removes"] = True
         if self.content_type:
             entry["content_type"] = self.content_type
+        if self.content_types:
+            entry["content_types"] = list(self.content_types)
         for name in ("params", "query", "body", "response", "events"):
             if (schema := getattr(self, name)) is not None:
                 entry[name] = schema

@@ -690,6 +690,98 @@ describe("sfly run logs / artifacts → 控制面", () => {
 			expect(text.stdout).toContain(join(dir, s.taskId, "out", "回放.log"));
 		});
 
+		it("--print 打印文本产物，内容在不可信内容的标记里；--json 里是原文", async () => {
+			const { runId, z1 } = await artifactRun();
+
+			const text = await cli(
+				"run",
+				"artifacts",
+				runId,
+				"--print",
+				"report.txt",
+				"--task",
+				z1.taskId,
+			);
+			expect(text.code, text.stderr).toBe(0);
+			expect(text.stdout).toBe(`main:z#1  ⟦report.txt⟧（11 字节）\n⟦attempt one⟧\n`);
+
+			const json = await cli(
+				"run",
+				"artifacts",
+				runId,
+				"--print",
+				"report.txt",
+				"--task",
+				z1.taskId,
+				"--json",
+			);
+			expect(json.code, json.stderr).toBe(0);
+			expect(JSON.parse(json.stdout)).toEqual({
+				task_id: z1.taskId,
+				name: "report.txt",
+				size: 11,
+				truncated: false,
+				content: "attempt one",
+			});
+		});
+
+		it("--print 只打印文本：图片、HTML 提示下载；重名要说清是哪个任务", async () => {
+			const { runId, z2 } = await artifactRun();
+			// 重名的产物在两次尝试里都有：不加 --task 不猜。
+			const ambiguous = await cli("run", "artifacts", runId, "--print", "report.txt");
+			expect(ambiguous.code).toBe(2);
+			expect(ambiguous.stderr).toContain("多个任务");
+			expect(ambiguous.stderr).toContain("--task");
+
+			const image = await cli(
+				"run",
+				"artifacts",
+				runId,
+				"--print",
+				"图/截图.png",
+				"--task",
+				z2.taskId,
+			);
+			expect(image.code).toBe(2);
+			expect(image.stderr).toContain("不能打印");
+			expect(image.stderr).toContain("--download");
+
+			const missing = await cli("run", "artifacts", runId, "--print", "没有.txt");
+			expect(missing.code).toBe(2);
+			expect(missing.stderr).toContain("没有产物");
+			expect(missing.stderr).toContain("report.txt");
+		});
+
+		it("--print 不打印 HTML 产物（这一刀里它不可预览）", async () => {
+			const { a, runId } = await setup();
+			const task = await a.nextAssign();
+			const html = "<!doctype html><html><body><script>alert(1)</script></body></html>";
+			expect((await upload(a, task, "页面.html", html)).status).toBe(201);
+
+			const result = await cli("run", "artifacts", runId, "--print", "页面.html");
+			expect(result.code).toBe(2);
+			expect(result.stderr).toContain("不能打印");
+			expect(result.stderr).toContain("--download");
+			expect(result.stdout).toBe("");
+		});
+
+		it("--print 截断时说明只显示了前面一部分", async () => {
+			const { a, runId } = await setup();
+			const task = await a.nextAssign();
+			const long = `${"b".repeat(300 * 1024)}尾巴`;
+			expect((await upload(a, task, "long.txt", long)).status).toBe(201);
+
+			const result = await cli("run", "artifacts", runId, "--print", "long.txt");
+			expect(result.code, result.stderr).toBe(0);
+			expect(result.stderr).toBe("");
+			expect(result.stdout).toContain("只显示了前面一部分");
+			expect(result.stdout).toContain("--download");
+			expect(result.stdout.length).toBeLessThan(long.length);
+
+			const json = await cli("run", "artifacts", runId, "--print", "long.txt", "--json");
+			expect(JSON.parse(json.stdout).truncated).toBe(true);
+		});
+
 		it("没有产物、运行不存在时的输出", async () => {
 			const { a, runId } = await setup();
 			await a.nextAssign();

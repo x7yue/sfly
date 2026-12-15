@@ -451,7 +451,9 @@ describe("声明为只读的接口真的不写库", () => {
 			const body = await res.arrayBuffer();
 			expect(res.status, `${where}：${Buffer.from(body).toString().slice(0, 200)}`).toBe(200);
 			expect(Buffer.from(body).includes(PROJECT_SECRET_VALUE), where).toBe(false);
-			expect(res.headers.get("content-type")).toContain(def.contentType.split(";")[0]);
+			// 按内容认类型的下载（产物预览，#460）只能返回声明里的 content-type
+			const types = (def.contentTypes ?? [def.contentType]).map((t) => t.split(";")[0]);
+			expect(types).toContain((res.headers.get("content-type") ?? "").split(";")[0]);
 			return [];
 		}
 		const text = await res.text();

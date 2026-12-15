@@ -2,12 +2,22 @@ import type { ReadStream } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { posix } from "node:path";
 import type { Readable } from "node:stream";
-import { AGENT_MODIFIED_MS_HEADER, artifactsApi } from "@sfly/schema";
+import {
+	AGENT_MODIFIED_MS_HEADER,
+	ARTIFACT_SIZE_HEADER,
+	ARTIFACT_TRUNCATED_HEADER,
+	artifactsApi,
+} from "@sfly/schema";
 import type { FastifyInstance } from "fastify";
 import { recordableAgentTimeMs } from "../agents/agent-clock.js";
+import {
+	decidePreview,
+	PREVIEW_IMAGE_LIMIT_BYTES,
+	PREVIEW_TEXT_LIMIT_BYTES,
+} from "../artifacts/artifact-preview.js";
 import { type ArtifactRow, type ArtifactStore, artifactUrl } from "../artifacts/artifact-store.js";
 import { isUuid } from "../util/uuid.js";
-import { attachment } from "./content-disposition.js";
+import { attachment, inline } from "./content-disposition.js";
 import { contractDownload, contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
@@ -19,6 +29,7 @@ import { sendError } from "./errors.js";
  * | PUT | `/tasks/:id/artifacts/<name>` | Agent 上传（请求体是文件内容）；配置了注册令牌时需要 `Authorization: Bearer <token>`；`x-sfly-agent-modified-ms` 头是文件在 Agent 上的修改时间，可以不带。201 → 产物 |
  * | GET | `/tasks/:id/artifacts` | `{ task_id, artifacts: [{name, size, sha256, created_at, agent_modified_at, url}], expired }`（契约：artifactsApi.list） |
  * | GET | `/tasks/:id/artifacts/<name>` | 下载（attachment）；运行已过保留期被清理时 410 `expired` |
+ * | GET | `/tasks/:id/artifact-preview/<name>` | 预览（inline）：文本、JSON、CSV、图片，按内容认类型；不可预览的 415 `not_previewable`；运行已过保留期被清理时 410 `expired` |
  *
  * `<name>` 是产物目录内的相对路径，每个路径段单独百分号编码。`url` 是对 Agent 可见的完整下载地址，
  * 与 SDK `ctx.artifacts.save()` 返回、节点写进输出里的引用相同。
@@ -127,6 +138,81 @@ export function registerArtifactRoutes(
 			throw error;
 		}
 	});
+
+	// 预览（#460 A）：按内容认类型（artifact-preview.ts），文本超过上限时在服务端截断到完整的字符，
+	// 图片整个返回；HTML 和其他二进制 415 `not_previewable`（HTML 连同隔离头另起一刀，#460 B）。
+	// 越界校验、项目归属和登录用户与下载同一条路（`ArtifactStore.get` + 访问检查）。
+	contractDownload(app, artifactsApi.preview, async ({ params }, reply) => {
+		const taskId = params.id;
+		const found = isUuid(taskId) ? await deps.artifacts.get(taskId, params["*"]) : undefined;
+		if (found === "expired") {
+			return sendError(reply, 410, "expired", "artifacts of this run were removed after retention");
+		}
+		if (!found) return sendError(reply, 404, "not_found", "artifact not found");
+		const opened = await openArtifact(deps.artifacts, found);
+		if (opened === "expired") {
+			return sendError(reply, 410, "expired", "artifacts of this run were removed after retention");
+		}
+		if (!opened) return sendError(reply, 404, "not_found", "artifact not found");
+		const { record, file } = opened;
+		let stream: ReadStream | undefined;
+		try {
+			// 最多读文本上限这么多：再多的部分对预览没有意义（截断在完整的字符上）。
+			const headLength = Math.min(record.size, PREVIEW_TEXT_LIMIT_BYTES);
+			const head = Buffer.alloc(headLength);
+			let read = 0;
+			while (read < headLength) {
+				const { bytesRead } = await file.read(head, read, headLength - read, read);
+				if (bytesRead === 0) break;
+				read += bytesRead;
+			}
+			const decision = decidePreview({ head: head.subarray(0, read), size: record.size });
+			reply
+				.header("x-content-type-options", "nosniff")
+				.header("cache-control", "no-store")
+				.header(ARTIFACT_SIZE_HEADER, String(record.size));
+			if (!decision.previewable) {
+				await file.close();
+				const message = notPreviewableMessage(decision.reason, record.size);
+				return sendError(reply, 415, "not_previewable", message);
+			}
+			reply
+				.header("content-type", decision.contentType)
+				.header("content-disposition", inline(posix.basename(record.name)))
+				.header(
+					ARTIFACT_TRUNCATED_HEADER,
+					decision.body.kind === "text" && decision.body.truncated ? "true" : "false",
+				);
+			if (decision.body.kind === "text") {
+				const text = decision.body.text;
+				await file.close();
+				reply.header("content-length", Buffer.byteLength(text));
+				return reply.send(text);
+			}
+			reply.header("content-length", record.size);
+			stream = file.createReadStream({ start: 0 });
+			return reply.send(stream);
+		} catch (error) {
+			stream?.destroy();
+			await file.close().catch(() => undefined);
+			throw error;
+		}
+	});
+}
+
+/** 不可预览时的说明：都提示用下载看原文（HTML 的正文在这一刀里不给）。 */
+function notPreviewableMessage(
+	reason: "html" | "binary" | "image_too_large",
+	size: number,
+): string {
+	switch (reason) {
+		case "html":
+			return "这个产物是 HTML，不能在内置预览里打开（不可预览），请下载后查看";
+		case "image_too_large":
+			return `图片太大（${size} 字节，预览上限 ${PREVIEW_IMAGE_LIMIT_BYTES} 字节），不能在内置预览里打开，请下载后查看`;
+		default:
+			return "这个产物不是文本或图片，不能预览，请下载后查看";
+	}
 }
 
 /** 打开产物的文件；产物刚被新上传覆盖时，交付现在这一版。 */
