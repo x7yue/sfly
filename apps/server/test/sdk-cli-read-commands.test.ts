@@ -307,10 +307,14 @@ describe("sfly 只读命令 → 控制面", () => {
 				"与控制面一致",
 				"运行中任务",
 				"对外地址",
+				"CPU",
+				"内存",
+				"磁盘",
 				"开发包",
 			]);
+			// 这三台都没有上报过主机快照：CPU、内存、磁盘三栏写「—」（#287）。
 			expect(rows.slice(1)).toEqual([
-				["agent-a", "在线", cp.version, "是", "2/4", "10.0.0.5:9100", "demo-dev"],
+				["agent-a", "在线", cp.version, "是", "2/4", "10.0.0.5:9100", "—", "—", "—", "demo-dev"],
 				[
 					"agent-b",
 					"在线",
@@ -318,9 +322,12 @@ describe("sfly 只读命令 → 控制面", () => {
 					`否（控制面 ${cp.version}）`,
 					"0/4",
 					"127.0.0.1",
+					"—",
+					"—",
+					"—",
 					"-",
 				],
-				["agent-c", "离线", cp.version, "是", "0/4", "127.0.0.1", "-"],
+				["agent-c", "离线", cp.version, "是", "0/4", "127.0.0.1", "—", "—", "—", "-"],
 			]);
 		});
 
@@ -338,6 +345,9 @@ describe("sfly 只读命令 → 控制面", () => {
 				slots: 4,
 				preparing_since: null,
 				address: "10.0.0.5:9100",
+				cpu: "—",
+				memory: "—",
+				disk: "—",
 				dev_packages: ["demo-dev"],
 				last_seen_at: expect.any(String),
 				disabled_at: null,
