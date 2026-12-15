@@ -6,7 +6,7 @@ mod support;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use sfly_agent::process_tree::ProcessTree;
+use sfly_agent::process_tree::{ProcessTree, task_groups};
 use support::{assert_all_gone, wait_until};
 
 /// 等到 pid 文件写好，读出其中的 PID。
@@ -89,4 +89,58 @@ async fn descendants_are_killed_even_when_the_leader_exits_on_sigterm_first() {
     tree.terminate(Duration::from_millis(500)).await.unwrap();
     assert!(started.elapsed() >= Duration::from_millis(500));
     assert_all_gone(&pids).await;
+}
+
+/// 按任务登记的进程组：`spawn_for_task` 之后能在 `task_groups()` 里看到它，[`ProcessTree`] 被丢弃之后没有。
+#[tokio::test]
+async fn a_tree_spawned_for_a_task_is_registered_until_it_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let task_id = "task-groups-registered".to_string();
+    let tree = ProcessTree::spawn_for_task(
+        tokio::process::Command::new("sleep").arg("30"),
+        dir.path().join("cancel"),
+        task_id.clone(),
+        3,
+    )
+    .unwrap();
+    let pid = tree.id().expect("组长还在");
+    let pgid = i32::try_from(pid).unwrap();
+
+    let groups = task_groups();
+    assert!(
+        groups.contains(&(pgid, task_id.clone(), 3)),
+        "进程组 {pgid} 不在任务进程组里：{groups:?}"
+    );
+
+    drop(tree);
+    let groups = task_groups();
+    assert!(
+        !groups.iter().any(|(p, _, _)| *p == pgid),
+        "丢弃之后还在：{groups:?}"
+    );
+
+    // drop 只是不再登记，进程还在（执行器自己会等它）；测试结束时收掉它。
+    let _ = nix::sys::signal::killpg(
+        nix::unistd::Pid::from_raw(pgid),
+        nix::sys::signal::Signal::SIGKILL,
+    );
+}
+
+/// 能力调用（不是任务）的进程组不进 `task_groups()`：主机快照只报任务的占用（#287）。
+#[tokio::test]
+async fn a_tree_that_is_not_a_task_is_not_in_the_task_groups() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut tree = ProcessTree::spawn_cancellable(
+        tokio::process::Command::new("sleep").arg("30"),
+        dir.path().join("cancel"),
+    )
+    .unwrap();
+    let pgid = i32::try_from(tree.id().expect("组长还在")).unwrap();
+
+    assert!(
+        !task_groups().iter().any(|(p, _, _)| *p == pgid),
+        "不是任务的进程组出现在任务进程组里"
+    );
+
+    tree.terminate(Duration::from_secs(5)).await.unwrap();
 }
