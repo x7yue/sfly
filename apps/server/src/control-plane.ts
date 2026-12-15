@@ -738,6 +738,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					if (notifications.handles(message)) return notifications.onMessage(conn, message);
 					if (actions.handles(message)) return actions.onMessage(conn, message);
 					if (message.body.case === "install") return hub.recordInstall(conn, message.body.value);
+					// 开发包清单（#1215）：只改 Agent 记录，和安装状态一样不经过引擎。
+					if (message.body.case === "devPackages") {
+						return hub.recordDevPackages(conn, message.body.value.packages);
+					}
 					// 任务结束：先写入它的指标（Agent 在结果之前发完最后的点）。写不进去时记下来、照常处理结果：
 					// 没写入的点留在内存里，由周期写入重试有限次（src/metrics/task-metrics.ts）。
 					if (message.body.case === "result") {

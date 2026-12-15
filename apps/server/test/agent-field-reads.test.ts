@@ -274,6 +274,9 @@ describe("按用途读到的 Agent 信息", () => {
 		const some = [...names.filter((_, i) => i % 2 === 0), "missing", "big-0"];
 		const chosen = all.filter((row) => some.includes(row.name));
 		const devPackages = (info: AgentInfo) => (info.dev_packages ?? []) as DevPackage[];
+		// 缺键是「从没上报过」（null），空列表是「确实没有」（#1215）。
+		const reported = (info: AgentInfo): DevPackage[] | null =>
+			info.dev_packages === undefined ? null : devPackages(info);
 
 		expect((await agentNames(database.db, OTHER)).sort()).toEqual(all.map((r) => r.name).sort());
 
@@ -302,10 +305,11 @@ describe("按用途读到的 Agent 信息", () => {
 					rows.map((r) => ({
 						name: r.name,
 						status: r.status,
-						devPackages: devPackages(r.info).map((p) => ({
-							name: p.name,
-							nodes: p.metadata?.nodes ?? null,
-						})),
+						devPackages:
+							reported(r.info)?.map((p) => ({
+								name: p.name,
+								nodes: p.metadata?.nodes ?? null,
+							})) ?? null,
 					})),
 				),
 			);
@@ -316,7 +320,7 @@ describe("按用途读到的 Agent 信息", () => {
 				rows.map((r) => ({
 					name: r.name,
 					status: r.status,
-					devNames: devPackages(r.info).map((p) => p.name),
+					devNames: reported(r.info)?.map((p) => p.name) ?? null,
 				})),
 			);
 		expect(byName(await agentDevNames(database.db, OTHER))).toEqual(devNames(all));
@@ -331,6 +335,61 @@ describe("按用途读到的 Agent 信息", () => {
 			}
 		}
 	}, 60_000);
+});
+
+describe("开发包清单的三态（#1215）", () => {
+	const base = { agent_version: "1.0.0", os: "linux", arch: "x86_64", slots: 4 };
+	const names = ["tri-unknown", "tri-empty", "tri-known"];
+
+	beforeAll(async () => {
+		await register(DEFAULT_PROJECT, "tri-unknown", base);
+		await register(DEFAULT_PROJECT, "tri-empty", { ...base, dev_packages: [] });
+		await register(DEFAULT_PROJECT, "tri-known", {
+			...base,
+			dev_packages: [
+				{ name: "demo-dev", source: "/src/demo-dev", metadata: { nodes: [{ name: "ping" }] } },
+			],
+		});
+	});
+
+	it("缺键是未知（null）、空列表是确实没有（[]）、非空是这份清单", async () => {
+		expect(byName(await agentDevNames(database.db, DEFAULT_PROJECT, names))).toEqual([
+			{ name: "tri-empty", status: "online", devNames: [] },
+			{ name: "tri-known", status: "online", devNames: ["demo-dev"] },
+			{ name: "tri-unknown", status: "online", devNames: null },
+		]);
+		expect(byName(await agentDevNodes(database.db, DEFAULT_PROJECT, names))).toEqual([
+			{ name: "tri-empty", status: "online", devPackages: [] },
+			{
+				name: "tri-known",
+				status: "online",
+				devPackages: [{ name: "demo-dev", nodes: [{ name: "ping" }] }],
+			},
+			{ name: "tri-unknown", status: "online", devPackages: null },
+		]);
+	});
+
+	it("从没上报过的在线 Agent 不阻断派发（不知道就不拦）", async () => {
+		const doc = (agent: string) =>
+			({
+				default_agent: agent,
+				nodes: [
+					{ id: "entry", kind: "entry", params: [] },
+					{ id: "p", kind: "package", package: "demo-dev", node: "ping", inputs: {} },
+				],
+				edges: [{ from: "entry", to: "p", kind: "chain" }],
+				packages: { "demo-dev": "dev" },
+			}) as unknown as StoredOrchestrationDocument;
+		expect(await checkDevPackagesLoaded(database.db, DEFAULT_PROJECT, doc("tri-unknown"))).toEqual(
+			[],
+		);
+		// 上报过、确实没有加载的在线 Agent 才阻断。
+		expect(
+			(await checkDevPackagesLoaded(database.db, DEFAULT_PROJECT, doc("tri-empty"))).map(
+				(p) => p.code,
+			),
+		).toEqual(["dev_package_not_loaded"]);
+	});
 });
 
 const SRC = join(import.meta.dirname, "../src");

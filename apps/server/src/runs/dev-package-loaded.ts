@@ -12,6 +12,8 @@ const LISTED_LOADERS = 5;
 /**
  * 在线的 Agent 以开发模式（`sfly dev`）加载的节点包：Agent 名称 → 包名。
  * 不在线的 Agent 不在里面：库里记着的是它上次连接时上报的，现在它重新连上、或者重启之后加载了什么，控制面不知道。
+ * 从没上报过开发包清单的在线 Agent（#1215：新协议 Agent 刚连上、还没发 DevPackages 时是这样）也不在里面，
+ * 按同样「不知道」的规则处理，不在这里阻断。
  */
 type LoadedDevPackages = ReadonlyMap<string, ReadonlySet<string>>;
 
@@ -67,8 +69,10 @@ async function loadedDevPackages(
 	db: Db | Tx,
 	project: ProjectId,
 ): Promise<Map<string, Set<string>>> {
-	const rows = (await agentDevNames(db, project)).filter((r) => r.status === "online");
-	return new Map(rows.map((r) => [r.name, new Set(r.devNames)]));
+	const rows = (await agentDevNames(db, project)).filter(
+		(r) => r.status === "online" && r.devNames !== null,
+	);
+	return new Map(rows.map((r) => [r.name, new Set(r.devNames as string[])]));
 }
 
 /** {@link devPackageProblems}：读在线 Agent 的开发版本。`db` 由调用方传，触发准入在事务里传事务对象。 */

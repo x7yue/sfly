@@ -32,7 +32,8 @@ const devPackage = (source: string) => ({
 
 interface AgentView {
 	name: string;
-	dev_packages: { name: string; source: string; metadata: unknown }[];
+	dev_packages: { name: string; source: string; metadata: unknown }[] | null;
+	dev_packages_reported_at: string | null;
 }
 
 describe("开发模式", () => {
@@ -64,8 +65,33 @@ describe("开发模式", () => {
 
 		expect(await agentView("agent-dev")).toMatchObject({
 			dev_packages: [{ name: "demo-dev", source: "/home/dev/demo-dev", metadata: devMetadata }],
+			// 上报时间取自收到 Hello 的时刻（#1215）。
+			dev_packages_reported_at: expect.any(String),
 		});
 		expect((await agentView("agent-plain"))?.dev_packages).toEqual([]);
+	});
+
+	it("Welcome 要求 Agent 单独上报开发包清单（#1215）", async () => {
+		const agent = await connect({ name: "agent-dev" });
+		expect(agent.welcome.reportDevPackages).toBe(true);
+	});
+
+	it("Agent 用 DevPackages 单独上报：整份替换清单，并更新上报时间（#1215）", async () => {
+		const agent = await connect({ name: "agent-dev", devPackages: [devPackage("/src/old")] });
+		const before = (await agentView("agent-dev"))?.dev_packages_reported_at;
+		expect(before).toEqual(expect.any(String));
+
+		agent.send({ case: "devPackages", value: { packages: [devPackage("/src/new")] } });
+		await eventually(async () =>
+			expect(await agentView("agent-dev")).toMatchObject({
+				dev_packages: [{ name: "demo-dev", source: "/src/new", metadata: devMetadata }],
+			}),
+		);
+
+		// 空列表表示确实没有加载任何开发包，不是「没上报过」。
+		agent.send({ case: "devPackages", value: { packages: [] } });
+		await eventually(async () => expect((await agentView("agent-dev"))?.dev_packages).toEqual([]));
+		expect((await agentView("agent-dev"))?.dev_packages).not.toBeNull();
 	});
 
 	it("sfly dev 加载后，Agent 通过 InstallStatus 实时上报开发版本", async () => {

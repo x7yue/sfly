@@ -583,6 +583,12 @@ describe("每个登记过个数上限的列表", () => {
 			});
 			return { kept: out.devPackages.length, notes };
 		},
+		"DevPackages.packages": (n) => {
+			const { out, notes } = through("devPackages", {
+				packages: many(n, (i) => ({ name: `d${i}` })),
+			});
+			return { kept: out.packages.length, notes };
+		},
 		"LogBatch.lines": (n) => {
 			const { out, notes } = through("logs", {
 				taskId: TASK,

@@ -276,6 +276,7 @@ describe("Agent 上报的各项信息", () => {
 				...hello,
 				installed_packages: [{ name: `installed-${i}`, version: "2" }],
 				dev_packages: [{ name: `dev-${i}`, source: "/src", metadata: { pad, mark: i } }],
+				dev_packages_reported_at: expect.any(String),
 				install,
 				update,
 			});
@@ -287,6 +288,7 @@ describe("Agent 上报的各项信息", () => {
 		for (const conn of connections) {
 			expect(Object.keys(conn.info)).not.toContain("installed_packages");
 			expect(Object.keys(conn.info)).not.toContain("dev_packages");
+			expect(Object.keys(conn.info)).not.toContain("dev_packages_reported_at");
 			const bytes = Buffer.byteLength(JSON.stringify(conn.info));
 			expect(bytes).toBeLessThanOrEqual(CONNECTION_INFO_MAX_BYTES);
 			total += bytes;
