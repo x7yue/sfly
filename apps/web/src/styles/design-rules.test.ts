@@ -404,7 +404,7 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "动效时长取 token",
 		pattern: /\bduration-(?:\d|\[)/,
-		fix: "动效时长取 token（docs/DESIGN-SYSTEM.md §11）：duration-(--motion-fast) / (--motion-base) / (--motion-slow)；不写时默认就是 --motion-base。",
+		fix: "动效时长取 token（docs/DESIGN-SYSTEM.md §11）：duration-(--motion-fast) / (--motion-base) / (--motion-slow)；跨轮询推进的进度条用 (--motion-progress)；不写时默认就是 --motion-base。",
 		blocked: {
 			at: "components/ui/base-node.tsx",
 			line: '<div className="transition-[opacity] duration-150" />',
@@ -413,6 +413,10 @@ const LINE_RULES: LineRule[] = [
 			{
 				at: "monitor/GroupShell.tsx",
 				line: '<div className="transition-[rotate] duration-(--motion-base)" />',
+			},
+			{
+				at: "run-drawer/RunSummary.tsx",
+				line: '<i className="transition-[clip-path] duration-(--motion-progress)" />',
 			},
 			{ at: "components/panel.tsx", line: '<div className="transition-opacity" />' },
 		],
