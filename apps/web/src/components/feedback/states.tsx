@@ -169,7 +169,7 @@ export function ErrorState({
 			<p className="m-0 mb-2.5 text-sm text-fg-2">
 				<UntrustedText text={message} mode="text" />
 			</p>
-			<code className="block font-mono text-xs break-all text-fg-2">
+			<code className="block font-mono text-xs wrap-anywhere text-fg-2">
 				<UntrustedText text={errorSummary(error)} mode="text" />
 			</code>
 			<div className="mt-3 flex gap-2">

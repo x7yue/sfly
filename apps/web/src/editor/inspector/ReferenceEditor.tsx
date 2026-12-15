@@ -268,7 +268,7 @@ export function ReferenceEditor({
 					} as CSSProperties
 				}
 				className={cn(
-					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-border-control bg-sunk font-mono text-xs text-fg-1 transition-colors focus-within:border-signal focus-within:shadow-[0_0_0_3px_var(--signal-soft)] data-invalid:border-danger",
+					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-border-control bg-sunk font-mono text-xs text-fg-1 transition-colors focus-within:border-signal focus-within:focus-glow data-invalid:border-danger",
 					className,
 				)}
 			/>

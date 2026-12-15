@@ -1,0 +1,26 @@
+language js
+
+// 关注项读数和动作摘要各自只有一个入口（docs/DESIGN-SYSTEM.md §8）：
+//   - 一次运行的关注项只用 apps/web/src/focus/use-run-focus.ts 的 useRunFocus（`GET /runs/:id/focus`），
+//     页面不另拼 `runFocusApi.focus` 的查询：轮询间隔、缓存合并和「数据更新于」都在那里。
+//   - 一个任务的动作摘要只用 apps/web/src/actions/use-task-actions.ts 的 useActionSummary
+//     （`GET /tasks/:id/actions/summary`）：缓存只有一份，连着推送时由推送更新，没连着时按调用方给的间隔重读。
+//
+// 确实要在别处失效整个前缀的，用 `queryKey(api)`（不带参数，只取前缀）或 domainKey；这个规则只拦带参数的读取，
+// 那种写法不匹配，不用写 biome-ignore。
+or {
+	or {
+		`apiQuery(runFocusApi.focus, $args)`,
+		`queryKey(runFocusApi.focus, $args)`
+	} as $span where {
+		$filename <: not r".*/apps/web/src/focus/use-run-focus\.ts",
+		register_diagnostic(span=$span, message="关注项读数只用 focus/use-run-focus.ts 的 useRunFocus（GET /runs/:id/focus）：轮询间隔、缓存合并和「数据更新于」都在那里，页面不另拼 runFocusApi.focus 的查询（docs/DESIGN-SYSTEM.md §8）。只失效整个前缀用 queryKey(runFocusApi.focus)。")
+	},
+	or {
+		`apiQuery(actionsApi.summary, $args)`,
+		`queryKey(actionsApi.summary, $args)`
+	} as $span where {
+		$filename <: not r".*/apps/web/src/actions/use-task-actions\.ts",
+		register_diagnostic(span=$span, message="动作摘要只用 actions/use-task-actions.ts 的 useActionSummary（GET /tasks/:id/actions/summary）：缓存只有一份，连着推送时由推送更新（docs/DESIGN-SYSTEM.md §8）。只失效整个前缀用 queryKey(actionsApi.summary)。")
+	}
+}

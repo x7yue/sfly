@@ -206,7 +206,7 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 			</div>
 			<dl className="mt-2 mb-0 grid grid-cols-[64px_1fr] gap-x-3 text-xs">
 				<dt className="text-fg-3">sha256</dt>
-				<dd className="m-0 font-mono break-all text-fg-2">{current.sha256}</dd>
+				<dd className="m-0 font-mono wrap-anywhere text-fg-2">{current.sha256}</dd>
 			</dl>
 
 			<SectionHeading>节点类型</SectionHeading>

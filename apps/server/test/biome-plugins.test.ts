@@ -1,14 +1,15 @@
-// 自定义 lint 规则（biome-plugins/*.grit）的自测。
-//
-// 这些规则匹配的是具体写法（deps.db、runsApi.get、#event……）：被拦的代码改了名，或者规则自己写坏了，
-// 规则就静默地不再拦任何东西，没有哪个检查会报错。所以每个规则配两组样例，这里用真实的 biome 跑一遍：
-//   biome-plugins/fixtures/<规则名>/hit/   应该命中。要命中的那一行，上一行写 `// @hit`（JSX 里写 `{/* @hit */}`）；
-//   biome-plugins/fixtures/<规则名>/miss/  不应命中：同样的写法落在规则的范围之外，或者用了规则允许的写法。
-// 样例文件按规则看的路径存放（例如 hit/apps/web/e2e/xxx.ts）：规则按文件路径划范围。
-// fixtures/ 在 biome.json 的 files.includes 里被排除，`pnpm lint:ts` 不检查它们，否则「应该命中」的样例会让它失败。
-// 每个规则单独跑一遍（只加载这一个规则），报出的诊断才对得上这个规则。
+// 自定义 lint 规则的检查，分两类：
+//   - biome-plugins/*.grit（下面的大段）：匹配的是具体写法（deps.db、runsApi.get、#event……），被拦的代码改了名，
+//     或者规则自己写坏了，规则就静默地不再拦任何东西，没有哪个检查会报错。所以每个规则配两组样例，这里用真实的 biome 跑一遍：
+//     biome-plugins/fixtures/<规则名>/hit/   应该命中。要命中的那一行，上一行写 `// @hit`（JSX 里写 `{/* @hit */}`）；
+//     biome-plugins/fixtures/<规则名>/miss/  不应命中：同样的写法落在规则的范围之外，或者用了规则允许的写法。
+//     样例文件按规则看的路径存放（例如 hit/apps/web/e2e/xxx.ts）：规则按文件路径划范围。
+//     fixtures/ 在 biome.json 的 files.includes 里被排除，`pnpm lint:ts` 不检查它们，否则「应该命中」的样例会让它失败。
+//     每个规则单独跑一遍（只加载这一个规则），报出的诊断才对得上这个规则。
+//   - biome.json 的 overrides（文末）：导入范围的 noRestrictedImports 按目录配了几条，规则本身写错（别名写错、某个目录的
+//     override 整条替换掉了别名规则忘记重复）同样静默失效。用真实的 biome.json 在临时目录里跑几行探针导入。
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { repoRoot } from "./support/agent-binary.js";
@@ -261,5 +262,140 @@ describe("自定义 lint 规则（biome-plugins/）", () => {
 				`biome-plugins/${plugin}.grit 拦了不该拦的写法：收窄规则的匹配条件，或确认这写法本来就该拦、把样例挪到 hit/。`,
 			).toEqual([]);
 		});
+	});
+});
+
+// biome.json 的 overrides 里按目录配的导入范围（noRestrictedImports）。overrides 按顺序生效，同一个规则在更具体的
+// override 里是整条替换、不合并：components/ui/**、components/feedback/** 把自己的 patterns 写全（别名那两条重复写），
+// 漏写一条，那个目录下的别名规则就静默失效。所以这里用真实的 biome.json 跑几行探针导入，逐个目录核对拦了什么、放过了什么。
+const IMPORT_CASES: {
+	path: string;
+	// 探针文件从第 1 行开始，和 `blocked` 里的行号对应；注释说明这一行该被拦还是该放过。
+	lines: string[];
+	blocked: [line: number, message: string][];
+}[] = [
+	{
+		// 页面、业务组件：别名只有 @/components/ui/**，其余用 #/；浮层原语和 sonner 都不直接用。
+		path: "apps/web/src/focus/probe.ts",
+		lines: [
+			'import { Button } from "@/components/ui/button";',
+			'import { STATUS } from "#/components/status";',
+			'import { Thing } from "@/monitor/Thing";',
+			'import { Bad } from "#/components/ui/button";',
+			'import { Dialog } from "@base-ui/react/dialog";',
+			'import { toast } from "sonner";',
+			"export { Button, STATUS, Thing, Bad, Dialog, toast };",
+		],
+		blocked: [
+			[3, "apps/web 的别名只有一条规则"],
+			[4, "components/ui/* 一律用 @/ 引用"],
+			[5, "浮层原语只在 components/ui 里用"],
+			[6, "通知只经 components/feedback/notify.ts 的 notify 发"],
+		],
+	},
+	{
+		// components/ui：别名两条照样生效；浮层原语和 sonner 在这里是入口，放行。
+		path: "apps/web/src/components/ui/probe.ts",
+		lines: [
+			'import { Button } from "@/components/ui/button";',
+			'import { STATUS } from "#/components/status";',
+			'import { Thing } from "@/lib/utils";',
+			'import { Bad } from "#/components/ui/button";',
+			'import { Dialog } from "@base-ui/react/dialog";',
+			'import { Select } from "@base-ui/react/select";',
+			'import { toast } from "sonner";',
+			"export { Button, STATUS, Thing, Bad, Dialog, Select, toast };",
+		],
+		blocked: [
+			[3, "apps/web 的别名只有一条规则"],
+			[4, "components/ui/* 一律用 @/ 引用"],
+		],
+	},
+	{
+		// components/feedback（notify.ts 在这里）：别名两条照样生效，浮层原语照样拦，sonner 放行。
+		path: "apps/web/src/components/feedback/probe.ts",
+		lines: [
+			'import { Dialog } from "@base-ui/react/dialog";',
+			'import { Button } from "@/components/ui/button";',
+			'import { Bad } from "#/components/ui/button";',
+			'import { toast } from "sonner";',
+			'import { STATUS } from "#/components/status";',
+			"export { Dialog, Button, Bad, toast, STATUS };",
+		],
+		blocked: [
+			[1, "浮层原语只在 components/ui 里用"],
+			[3, "components/ui/* 一律用 @/ 引用"],
+		],
+	},
+];
+
+describe("导入范围（biome.json 的 noRestrictedImports）", () => {
+	const webDir = join(scratch, "web-imports");
+	mkdirSync(webDir, { recursive: true });
+	// biome 报的路径是 realpath：macOS 的 /var 是 /private/var 的符号链接，两边要对齐。
+	const webDirReal = realpathSync(webDir);
+	writeFileSync(
+		join(webDir, "biome.json"),
+		JSON.stringify({
+			vcs: { enabled: false },
+			files: { includes: ["**"] },
+			linter: { rules: { recommended: false } },
+			// 照抄仓库的 overrides：这里要测的就是这几条本身的写法。
+			overrides: (
+				JSON.parse(readFileSync(join(repoRoot, "biome.json"), "utf8")) as {
+					overrides: unknown[];
+				}
+			).overrides,
+		}),
+	);
+	for (const { path, lines } of IMPORT_CASES) {
+		mkdirSync(join(webDir, path, ".."), { recursive: true });
+		writeFileSync(join(webDir, path), `${lines.join("\n")}\n`);
+	}
+
+	/** 只报 noRestrictedImports：`path:行` 和它给出的改法。 */
+	function lintImports(): { place: string; message: string }[] {
+		const { diagnostics } = retryOnWorkspaceRace(() => {
+			const result = spawnSync(
+				biomeBin,
+				["lint", `--config-path=${webDir}`, "--reporter=json", join(webDir, "apps")],
+				{ encoding: "utf8" },
+			);
+			let report: { diagnostics: Diagnostic[] };
+			try {
+				report = JSON.parse(result.stdout);
+			} catch {
+				throw new Error(
+					`biome lint 没有给出 JSON 报告（退出码 ${result.status}）：\n${result.stderr}`,
+				);
+			}
+			return report;
+		});
+		return diagnostics
+			.filter((d) => d.category.endsWith("noRestrictedImports"))
+			.map((d) => ({
+				place: `${relative(webDirReal, resolve(webDirReal, d.location?.path ?? "?"))}:${d.location?.start.line}`,
+				message: d.message,
+			}))
+			.sort((a, b) => a.place.localeCompare(b.place));
+	}
+
+	it("该拦的导入都报出来，报的位置和改法对得上", () => {
+		const got = lintImports();
+		const expected = IMPORT_CASES.flatMap(({ path, blocked }) =>
+			blocked.map(([line, message]) => ({ place: `${path}:${line}`, message })),
+		);
+		expect(
+			got.map(({ place }) => place),
+			"biome.json 的 noRestrictedImports 漏拦了下面的导入（或者拦的位置变了）：overrides 按顺序生效，components/ui/** 和 components/feedback/** 里把别名那两条 patterns 重复写全，漏一条那个目录就静默失效。",
+		).toEqual(expected.map(({ place }) => place).sort());
+		for (const { place, message } of expected) {
+			const diagnostic = got.find((d) => d.place === place)?.message ?? "";
+			expect(
+				diagnostic,
+				`${place} 的报错没写清楚换成什么：每条 message 要说清怎么改，并指出 docs/DESIGN-SYSTEM.md 的小节。`,
+			).toContain(message);
+			expect(diagnostic).toContain("docs/DESIGN-SYSTEM.md §");
+		}
 	});
 });

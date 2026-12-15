@@ -280,7 +280,7 @@ function ActiveNode({
 							<i
 								aria-hidden
 								className={cn(
-									"absolute inset-0 rounded-[2px] transition-[clip-path] duration-700 ease-linear motion-reduce:transition-none",
+									"absolute inset-0 rounded-[2px] transition-[clip-path] duration-(--motion-slow) ease-out motion-reduce:transition-none",
 									STATUS.running.area.box,
 								)}
 								style={{ clipPath: `inset(0 ${(1 - ratio) * 100}% 0 0)` }}
