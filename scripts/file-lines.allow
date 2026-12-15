@@ -3,7 +3,6 @@
 # 新文件和不在清单里的文件不许超过 1000 行，不往这里加。
 
 # 测试文件（#844 范围外，见 #1026）
-apps/server/test/secret-texts.test.ts | 2411 | 测试文件，#844 范围外，见 #1026
 sdk/python/tests/test_actions.py | 1345 | 测试文件，#844 范围外，见 #1026
 agent/tests/update.rs | 1282 | 测试文件，#844 范围外，见 #1026
 apps/server/test/feishu-run-notification.test.ts | 1131 | 测试文件，#844 范围外，见 #1026
