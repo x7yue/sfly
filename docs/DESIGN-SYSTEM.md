@@ -12,11 +12,13 @@
 |---|---|---|
 | `src/styles/tokens.css` | 三层设计 token | 只有这里写色值 |
 | `src/styles/app.css` | 样式入口：CSS layer 顺序、Tailwind 主题映射、元素基础样式 | 新样式不要加在这里，写在组件的 Tailwind 类里 |
-| `src/components/ui/*` | shadcn/ui（base-nova，Base UI 原语）拉取后按本规范改写的基础组件 | 归我们维护，不跟随上游；内部用 `@/` 别名（CLI 生成） |
-| `src/components/*` | 应用级组件：外壳、状态、页面版式、反馈、快捷键 | 应用代码用 `#/` 别名 |
+| `src/components/ui/*` | shadcn/ui（base-nova，Base UI 原语）拉取后按本规范改写的基础组件 | 归我们维护，不跟随上游；引用它一律用 `@/`，见下面「别名」 |
+| `src/components/*` | 应用级组件：外壳、状态、页面版式、反馈、快捷键 | 应用代码；引用它一律用 `#/`，见下面「别名」 |
 | `src/routes/p/$project/_shell/*` | 项目下带外壳（侧边栏 + 顶栏）的页面（地址 `/p/<项目>/…`，#499） | 全屏页（编排画布、运行监控）放在 `src/routes/p/$project/` 下、不进 `_shell`；不属于项目的页面（文档、个人令牌）在 `src/routes/_shell/*`；`src/routes/` 下其余的是不带项目的旧地址，只做跳转 |
 | `src/lib/api.ts` | 契约调用 `callApi` / `apiQuery` | 见 §8 |
 | `src/lib/shortcuts.ts` | 快捷键注册表（纯逻辑，有单测） | 见 §7 |
+
+**别名**只有一条规则：引用 `src/components/ui/*` 用 `@/`，引用其他任何模块用 `#/`。看的是被引用的东西，不是写 import 的文件在哪里——`components/ui/*` 里引别的 ui 组件用 `@/`、引 `src/lib/*`、`src/components/*` 的模块用 `#/`；`src/lib/*`、`src/routes/*` 引 ui 组件同样用 `@/`。`components.json` 配的别名是 `@/`，重新拉 shadcn 组件时按它生成，ui 这一侧不改；`#/*` 同时在 `apps/web/package.json` 的 `imports` 里声明，`@/` 只在 `apps/web/tsconfig.json` 的 `paths` 里，所以新代码优先用 `#/`。`pnpm lint:ts` 用 biome 的 `noRestrictedImports` 同时拦着两种写错的方式；它只盖 `apps/web/src/**`——`apps/web/e2e` 与 vite 配置不用别名，哪天开始用了再放宽。
 
 拉取新的 shadcn 组件：在 `apps/web` 下运行 `pnpm dlx shadcn@4.23.0 add <组件>`（配置在 `components.json`），然后**立刻按本规范改写**：把 `bg-popover`、`ring-foreground/10`、`shadow-md`、`text-base` 等换成下面的 token 与字号，去掉 `"use client"`，关闭按钮的 `sr-only` 文案改成 `aria-label="关闭"`，跑 `pnpm format`。缺少的组件（数字输入等）按同样风格自己写在 `components/ui/`。
 

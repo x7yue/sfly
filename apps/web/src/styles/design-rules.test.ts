@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { ANNOTATION_COLORS } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import { STATUS, type StatusKind } from "#/components/status";
-import { buttonVariants } from "#/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * docs/DESIGN-SYSTEM.md 中能静态检查的规则：组件代码里不写色值（只有 styles/tokens.css 写），
