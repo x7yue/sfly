@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """文档里的引用有没有失效（`pnpm lint:docs` 的一部分，规则见 CODING_STANDARDS.md「文档」
-和 AGENTS.md「Agent skills」）。拦七类：
+和 AGENTS.md「Agent skills」）。拦八类：
 
 1. Markdown 里反引号写的仓库路径不存在。只有以仓库顶层目录名或根目录文件名开头的才算仓库路径
    （`apps/web/src/lib/api.ts`、`README.md`）；`task.json`、`out/…`、`~/.sfly/…` 这类运行时才有的
@@ -26,13 +26,16 @@
    scripts/doc_routes.py）。放行时引用原文写报错里的「方法 路径」。
 7. 代码和文档里 `biome-ignore lint/plugin/<名称>` 指的规则要有 `biome-plugins/<名称>.grit`。
    规则按文件名认：改名之后这些注释什么都不拦，也不会报错。不能放行。
+8. 文档里的环境变量名（`SFLY_*`）要在仓库里 Markdown 之外的文件里出现过；只比名字存在，
+   不查默认值和单位。占位写法（`SFLY_*`、`SFLY_<名称>`）不算名字；规则和口径见
+   scripts/doc_env.py，放行时引用原文写名字。
 
 不查：`docs/adr`、`docs/research`（旧名照旧保留）、`docs/perf/<版本>/`（历史报告）、生成的代码、
 测试夹具；符号链接的 .md 只查链接指向的那份。没有可用的 git 时说明跳过了检查，退出码 0
 （和 ADR 检查一样降级）。
 
 确实要写一个不存在的引用时，在 `scripts/doc-references.allow` 加一行 `文件 | 引用原文 | 原因`
-（原因必填；引用不再需要放行时，这一行也会报错，要删掉）。放行名单只管文档引用（第 1–6 类）：
+（原因必填；引用不再需要放行时，这一行也会报错，要删掉）。放行名单只管文档引用（第 1–6、8 类）：
 skill 和 biome 规则名的问题必须改掉，写进放行名单也不认。每处失效的引用报：文件和行、引用原文、
 能猜出来的正确写法。失败时退出码 1。
 
@@ -60,6 +63,7 @@ from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import doc_commands
+import doc_env
 import doc_routes
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -69,6 +73,7 @@ CLI_SOURCE = "sdk/python/src"
 CHECKER_FILES = (
     "scripts/check_doc_references.py",
     "scripts/doc_commands.py",
+    "scripts/doc_env.py",
     "scripts/doc_routes.py",
     "scripts/tests/test_check_doc_references.py",
     "scripts/tests/test_doc_agent_text.py",
@@ -850,6 +855,10 @@ def check_http_routes(repo: Repo) -> list[Finding]:
     return findings
 
 
+def check_env_names(repo: Repo) -> list[Finding]:
+    return [Finding(*p) for p in doc_env.problems(repo.files, repo.is_source, repo.read_lines)]
+
+
 # —— 放行 ——
 
 
@@ -909,6 +918,7 @@ def main() -> int:
     findings.extend(check_pnpm_commands(repo))
     findings.extend(check_sfly_commands(repo))
     findings.extend(check_http_routes(repo))
+    findings.extend(check_env_names(repo))
 
     allowed, problems = load_allow(repo)
     used: set[tuple[str, str]] = set()
@@ -917,7 +927,7 @@ def main() -> int:
     remaining: list[Finding] = []
     for finding in findings:
         key = (finding.path, finding.ref)
-        # 放行名单只管文档引用（第 1–6 类）：skill 和 biome 规则名的问题必须改掉。
+        # 放行名单只管文档引用（第 1–6、8 类）：skill 和 biome 规则名的问题必须改掉。
         if finding.kind == "ref" and key in allowed:
             used.add(key)
         else:

@@ -100,6 +100,7 @@ def make_repo(tmp_path: Path) -> Path:
     (root / "scripts").mkdir(parents=True)
     shutil.copy(SCRIPT, root / "scripts" / "check_doc_references.py")
     shutil.copy(SCRIPT.with_name("doc_commands.py"), root / "scripts" / "doc_commands.py")
+    shutil.copy(SCRIPT.with_name("doc_env.py"), root / "scripts" / "doc_env.py")
     shutil.copy(SCRIPT.with_name("doc_routes.py"), root / "scripts" / "doc_routes.py")
     put(root, BASE_FILES)
     git(root, "init", "-b", "main")
@@ -647,6 +648,7 @@ def run_outside_a_repository(
     (root / "scripts").mkdir(parents=True)
     shutil.copy(SCRIPT, root / "scripts" / "check_doc_references.py")
     shutil.copy(SCRIPT.with_name("doc_commands.py"), root / "scripts" / "doc_commands.py")
+    shutil.copy(SCRIPT.with_name("doc_env.py"), root / "scripts" / "doc_env.py")
     shutil.copy(SCRIPT.with_name("doc_routes.py"), root / "scripts" / "doc_routes.py")
     return subprocess.run(
         [sys.executable, str(root / "scripts" / "check_doc_references.py")],
@@ -1013,6 +1015,111 @@ def test_allow_entry_works_for_section_references_and_links_too(repo: Path) -> N
                 "apps/server/src/engine/ids.ts | docs/SEMANTICS.md §6.4 | 保留当时的写法\n"
                 "docs/guide/page.md | gone.md | 页面还没合入\n"
             ),
+        },
+    )
+
+    result = check(repo)
+
+    assert result.returncode == 0, result.stderr
+
+
+# —— 8：环境变量名 ——
+
+
+def test_env_names_that_the_code_reads_pass(repo: Path) -> None:
+    put(
+        repo,
+        {
+            "apps/server/src/config/env.ts": 'const host = env["SFLY_HTTP_HOST"];\n',
+            "README.md": "设置 `SFLY_HTTP_HOST` 再启动。\n",
+        },
+    )
+
+    result = check(repo)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_env_name_that_no_code_file_uses_fails_and_guesses_the_right_one(repo: Path) -> None:
+    put(
+        repo,
+        {
+            "apps/server/src/config/env.ts": 'const port = env["SFLY_HTTP_PORT"];\n',
+            "README.md": "# sfly\n\n设置 `SFLY_HTTP_PORTT` 再启动。\n",
+        },
+    )
+
+    result = check(repo)
+
+    assert result.returncode == 1
+    assert "README.md:3" in result.stderr
+    assert "SFLY_HTTP_PORTT" in result.stderr
+    assert "SFLY_HTTP_PORT" in result.stderr
+
+
+def test_env_name_with_the_wrong_case_fails_and_offers_the_right_one(repo: Path) -> None:
+    put(
+        repo,
+        {
+            "agent/src/config.rs": '"SFLY_HTTPS_PROXY"\n',
+            "README.md": "经由 `SFLY_https_proxy` 访问。\n",
+        },
+    )
+
+    result = check(repo)
+
+    assert result.returncode == 1
+    assert "SFLY_https_proxy" in result.stderr
+    assert "SFLY_HTTPS_PROXY" in result.stderr
+
+
+def test_env_placeholders_are_not_checked(repo: Path) -> None:
+    put(
+        repo,
+        {
+            "README.md": (
+                "# sfly\n\n"
+                "所有设置都走 `SFLY_*`；写 `SFLY_<名称>`、`SFLY_…` 或 `SFLY_名称` 都指同一件事。\n"
+            ),
+        },
+    )
+
+    result = check(repo)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_env_name_that_only_appears_in_another_markdown_file_does_not_count(repo: Path) -> None:
+    put(
+        repo,
+        {
+            "docs/guide/page.md": "# 页面\n\n设置 `SFLY_GHOST`。\n",
+            "README.md": "# sfly\n\n也设置 `SFLY_GHOST`。\n",
+        },
+    )
+
+    result = check(repo)
+
+    assert result.returncode == 1
+    assert "README.md:3" in result.stderr
+    assert "docs/guide/page.md:3" in result.stderr
+    assert "SFLY_GHOST" in result.stderr
+
+
+def test_env_names_in_adrs_are_not_checked(repo: Path) -> None:
+    put(repo, {"docs/adr/0001-x.md": "# 1. 旧决定\n\n当时用的是 `SFLY_GHOST`。\n"})
+
+    result = check(repo)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_allow_entry_works_for_env_names(repo: Path) -> None:
+    put(
+        repo,
+        {
+            "README.md": "# sfly\n\n用户项目里设置 `SFLY_MINE`。\n",
+            "scripts/doc-references.allow": "README.md | SFLY_MINE | 用户项目里的变量\n",
         },
     )
 
