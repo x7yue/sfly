@@ -2,6 +2,7 @@ import { toBinary } from "@bufbuild/protobuf";
 import {
 	type AgentUpdate,
 	AgentUpdateState,
+	type HostSnapshot,
 	InstallState,
 	type InstallStatus,
 	type ServerMessage,
@@ -52,6 +53,12 @@ import {
 import { agentEndpoint } from "./agent-endpoint.js";
 import { type AgentRef, agentKey } from "./agent-ref.js";
 import { loadAgentTasks, tasksInProject } from "./agent-tasks.js";
+import {
+	hostSnapshotView,
+	hostStale,
+	mergeHostSnapshot,
+	type StoredHostSnapshot,
+} from "./host-snapshot.js";
 import { type InstallStatusTimers, InstallStatusWriter } from "./install-status-writer.js";
 import { MIN_AGENT_VERSION } from "./min-agent-version.js";
 
@@ -223,6 +230,12 @@ export interface AgentView {
 	preparing_since: string | null;
 	/** 最近一次测得的时钟偏差；没有（最近一次连接的版本低于最低支持版本，#436）时为 null。 */
 	clock_offset: ClockOffsetView | null;
+	/** 最近一次收到的主机快照（#287）；还没有收到过时为 null。 */
+	host: StoredHostSnapshot | null;
+	/** 这份主机快照的控制面收到时间；没有快照时为 null。 */
+	host_measured_at: string | null;
+	/** 这份主机快照过期了（离收到它已经超过 3 个上报间隔）；没有快照时为 false。 */
+	host_stale: boolean;
 	/** Agent 共享 venv 中已安装的节点包（Agent 在 Hello 中上报）。 */
 	installed_packages: { name: string; version: string }[];
 	/** 最近一次上报的节点包安装状态；本次连接还没有安装过时为 null。 */
@@ -566,6 +579,30 @@ export class AgentHub {
 		});
 	}
 
+	/**
+	 * Agent 上报主机快照（#287）：保存最新一份，覆盖上一份；不保留历史，不改变任何运行的状态。
+	 * 没采到每个任务的占用时（`tasks` 为空，proto3 分不出「没采到」和「一个都没有」）沿用上一份的那几个字段，
+	 * 一次采集失败不会把上一份清掉。旧连接的上报忽略。
+	 */
+	recordHostSnapshot(conn: AgentConnection, snapshot: HostSnapshot): Promise<void> {
+		const next = hostSnapshotView(snapshot);
+		return this.deps.mutex.run(async () => {
+			if (conn.closed || !this.#current(conn)) return;
+			const measuredAt = this.deps.clock.now();
+			await engineTransaction(this.deps.db, async (tx) => {
+				const [row] = await tx
+					.select({ hostSnapshot: agents.hostSnapshot })
+					.from(agents)
+					.where(agentIs(conn.ref));
+				const merged = mergeHostSnapshot(row?.hostSnapshot ?? null, next);
+				await tx
+					.update(agents)
+					.set({ hostSnapshot: merged, hostMeasuredAt: measuredAt })
+					.where(agentIs(conn.ref));
+			});
+		});
+	}
+
 	/** 它还是这台 Agent 的当前连接（没有被同名新连接替换）。 */
 	#current(conn: AgentConnection): boolean {
 		return this.#connections.get(agentKey(conn.ref)) === conn;
@@ -659,6 +696,9 @@ export class AgentHub {
 				last_seen_at: row.lastSeenAt.toISOString(),
 				preparing_since: this.preparingSince({ project, name: row.name })?.toISOString() ?? null,
 				clock_offset: clockOffsetView(row.clockOffsetMs, row.clockOffsetMeasuredAt),
+				host: row.hostSnapshot ?? null,
+				host_measured_at: row.hostMeasuredAt?.toISOString() ?? null,
+				host_stale: hostStale(row.hostMeasuredAt, this.deps.clock.now()),
 				installed_packages: installed,
 				install:
 					install && install.task_id !== "" && !ownInstalls.has(install.task_id)

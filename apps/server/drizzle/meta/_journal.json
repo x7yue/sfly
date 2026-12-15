@@ -421,6 +421,13 @@
       "when": 1797271624347,
       "tag": "0059_feishu_signature_sealed",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797335932435,
+      "tag": "0060_talented_virginia_dare",
+      "breakpoints": true
     }
   ]
 }

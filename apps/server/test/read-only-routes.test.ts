@@ -822,6 +822,61 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		{ clock: cp.clock },
 	);
 
+	// 主机快照（#287）：磁盘、每个任务的占用、没采到的原因都至少有一条，接口里这几个数组才有数据可对照。
+	agent.send({
+		case: "hostSnapshot",
+		value: {
+			host: {
+				hostname: "box",
+				osPrettyName: "Debian GNU/Linux 13",
+				kernelRelease: "6.12.0",
+				cpuCount: 2,
+				uptimeSeconds: 60n,
+			},
+			cpu: { percent: 1, load1: 0.1, load5: 0.1, load15: 0.1 },
+			memory: {
+				totalBytes: 100n,
+				availableBytes: 50n,
+				usedBytes: 50n,
+				usedPercent: 50,
+				swapTotalBytes: 0n,
+				swapUsedBytes: 0n,
+			},
+			disks: [
+				{
+					mountPoint: "/",
+					device: "/dev/vda1",
+					fsType: "ext4",
+					totalBytes: 100n,
+					availableBytes: 50n,
+					usedBytes: 50n,
+					usedPercent: 50,
+					agentHome: true,
+				},
+			],
+			tasks: [
+				{
+					taskId: "11111111-1111-4111-8111-111111111111",
+					attempt: 1,
+					processes: 1,
+					cpuPercent: 0.5,
+					rssBytes: 1_000n,
+				},
+			],
+			problems: [{ text: "读不到 /proc/meminfo" }],
+		},
+	});
+	await eventually(async () => {
+		const res = await cp.fetch("/projects/default/agents/agent-a");
+		expect(res.status).toBe(200);
+		const view = (await res.json()) as {
+			host?: { disks?: unknown[]; tasks?: unknown[]; problems?: unknown[] };
+		};
+		expect(view.host?.disks).toHaveLength(1);
+		expect(view.host?.tasks).toHaveLength(1);
+		expect(view.host?.problems).toHaveLength(1);
+	});
+
 	/** 触发一次运行，Agent 领到它的任务，上报日志、指标、动作摘要和一个产物；返回运行与任务。 */
 	const start = async (
 		scenarioId: string,

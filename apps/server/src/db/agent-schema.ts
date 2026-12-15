@@ -12,6 +12,7 @@ import {
 	unique,
 	uuid,
 } from "drizzle-orm/pg-core";
+import type { StoredHostSnapshot } from "../agents/host-snapshot.js";
 import type { ProjectId } from "../projects/project-id.js";
 
 import { timestamptz } from "./columns.js";
@@ -121,6 +122,10 @@ export const agents = pgTable(
 		 * 最近一次连接用的凭据（#492）：只签发过、没用它连上过的不记。记下之前连接的 Agent 为空。
 		 */
 		lastAuthKind: text("last_auth_kind").$type<AgentAuthKind>(),
+		/** 最近一次收到的主机快照（#287）：只保留最新一份，不保留历史；还没收到过、或连接的版本不带主机快照时为空。 */
+		hostSnapshot: jsonb("host_snapshot").$type<StoredHostSnapshot>(),
+		/** 收到 host_snapshot 的控制面时间；没有快照时为空。判断快照过期用（接口的 host_stale）。 */
+		hostMeasuredAt: timestamptz("host_measured_at"),
 	},
 	(t) => [
 		primaryKey({ columns: [t.projectId, t.name] }),

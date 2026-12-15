@@ -251,11 +251,12 @@ sfly-package.json     元信息：包名、版本、Python 版本要求、节点
 
 ### 5.2 协议（`proto/sfly/agent/v1/agent.proto`）
 
-消息、字段和字段编号只写在 `proto/sfly/agent/v1/agent.proto`，每条消息的含义和收发规则写在它的注释里，这里不再抄一份。概要：一个服务 `AgentGateway`，一条双向流 `Session`；Agent 发 `AgentMessage`（Hello、心跳、任务开始、日志、进度、结果、安装状态、指标、通知、动作摘要、动作明细），控制面发 `ServerMessage`（Welcome、派发任务、取消、Ack、立即更新、能力端口的公钥）。
+消息、字段和字段编号只写在 `proto/sfly/agent/v1/agent.proto`，每条消息的含义和收发规则写在它的注释里，这里不再抄一份。概要：一个服务 `AgentGateway`，一条双向流 `Session`；Agent 发 `AgentMessage`（Hello、心跳、主机快照、任务开始、日志、进度、结果、安装状态、指标、通知、动作摘要、动作明细），控制面发 `ServerMessage`（Welcome、派发任务、取消、Ack、立即更新、能力端口的公钥）。
 
 - 连接由 Agent 主动发起，任务由控制面在流上推送；一个 Agent 同时最多执行 `slots` 个任务。
 - 结果上报按 `task_id + attempt` 幂等处理。
 - 结果被**永久**拒收时控制面回 `Nack`（带任务、尝试次数和原因，#1231）：Agent 收到后把这条结果从台账删掉、不再重发。永久的（结果本身不合规）与暂时的（数据库暂时不可用、租约刚过期但可重试）怎么分见 6.1「结果被拒收时」。暂时的不回 `Nack`，照常断开重连、重发，直到发满 `MAX_RESULT_SENDS`（10）次。旧版本的 Agent 收到不认识的 `Nack` 按未知消息丢弃，不崩。
+- 主机快照（#287）按 Welcome 里的 `host_snapshot_interval_ms` 定期上报（0 是 Agent 的默认 10 秒），控制面只留每台 Agent 最新的一份，超过 3 个间隔算过期；`tasks` 为空表示这次没采到，控制面沿用上一份的每个任务占用，不清空。采集在 Agent 的独立线程里做，读 `/proc` 的解析都在纯函数里（`agent/src/host/parse.rs`）。
 - 大文件（节点包下载、产物上传）走 HTTP，不经过 gRPC 流。
 
 ### 5.3 任务执行
@@ -415,7 +416,7 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
 | `run_presets` | id, orchestration_id, name（场景内唯一，区分大小写）, description, values（JSONB：参数名 → 普通的值）, secret_refs（JSONB：参数名 → 引用的项目密钥名，ADR 0034，迁移 0045；为空是升级前还没搬的行）, secret_params（升级前的 secret 标记，只给启动时的搬迁用）, created_at, updated_at, updated_by（最后修改人的昵称）, updated_by_user_id（用户 ID，可空，升级之前的为空）；运行预设，场景的设置，不属于版本内容（ADR 0024） |
 | `orchestration_versions` | id, orchestration_id, number, document（JSONB：节点、连线、参数、布局、锁定的包版本）, author, author_user_id（保存人的用户 ID，可空）, author_via（经哪个 AI 编程助手保存，可空）, author_token（经哪个令牌保存：令牌的名称，可空）, created_at；`unique(orchestration_id, number)` |
 | `node_packages` | name, version, project_id（所属项目，外键；标准节点包 `sfly-std` 的版本属于公共项目）, metadata（JSONB）, file_path（`packages/<项目>/<名>/<版本>.sflypkg`，相对数据目录）, sha256, published_at, published_by / published_by_user_id / published_token（发布人：显示名、用户 ID、经哪个令牌，升级之前发布的为空）；主键 `(project_id, name, version)`：`名字@版本` 项目内唯一，两个项目可以各有一个同名同版本的包（#502），按名字找时先找本项目再找公共项目；公共项目和别的项目之间不能同名（发布时检查，#501）。迁移 packages_per_project 之前的归档在 `packages/<名>/<版本>.sflypkg`，启动时（钥匙核对之后）搬到按项目分的路径：只搬记录的路径恰好是旧布局路径、内容和 sha256 一致的，别的算没搬成，有没搬成的就让启动失败（`archive-layout.ts`） |
-| `agents` | name, project_id（所属项目，外键）, info（JSONB）, status, last_seen_at, disabled_at（停用的时间，可空）, last_auth_kind（最近一次连接用的凭据：none 没带凭据 / shared 共享令牌 / agent 按台签发的 Agent 凭据，库里有约束；可空：记下之前连接的 Agent）；主键 `(project_id, name)`：名字项目内唯一，两个项目可以各有一台同名的 Agent（#502） |
+| `agents` | name, project_id（所属项目，外键）, info（JSONB）, status, last_seen_at, disabled_at（停用的时间，可空）, last_auth_kind（最近一次连接用的凭据：none 没带凭据 / shared 共享令牌 / agent 按台签发的 Agent 凭据，库里有约束；可空：记下之前连接的 Agent）, host_snapshot（JSONB，最新一份主机快照的接口视图，可空；#287）, host_measured_at（控制面收到这份快照的时间，可空）；主键 `(project_id, name)`：名字项目内唯一，两个项目可以各有一台同名的 Agent（#502） |
 | `feishu_bots` | name（不能修改）, project_id（所属项目，外键）, webhook_sealed（Webhook 地址的密文，钥匙是 `secrets.key`，附加数据是「项目 + 名字」，`src/feishu/webhook-vault.ts`）, webhook_url（升级前存的明文，启动时搬成密文后置空；两列恰好有一列有值，迁移 `0050_feishu_webhook_sealed`；接口和日志里只有打码的地址）, created_at, last_delivery_at / last_delivery_ok / last_delivery_error（最近一次投递：每发一次请求记一次，丢弃不算；管理页显示）（ADR 0020）；主键 `(project_id, name)`：名字项目内唯一，两个项目可以各有一个同名的机器人（#502） |
 | `feishu_messages` | seq（主键，入队顺序）, project_id（发给哪个项目的机器人：发起它的运行所在的项目，外键；升级前的消息回填运行的项目，没有运行的取同名机器人的项目，都没有的归默认项目，#502）, bot_name, source, run_id, task_id, body（飞书请求体）, enqueued_at, status（queued / delivered / failed / discarded）, attempts, next_attempt_at（可重试的失败之后最早的下一次尝试）, last_error, finished_at；飞书发送队列，投递结果不改变任何节点、任务、链或运行的状态，记录跟随所属运行的保留期（ADR 0020） |
 | `runs` | id, orchestration_version_id, project_id（所属项目：冗余一列，按项目的列表和统计不用联表；索引 `(project_id, started_at, id)`；`(orchestration_id, project_id)` 是指向 `orchestrations (id, project_id)` 的组合外键（NO ACTION），运行的项目恒等于场景的项目，由数据库约束保证；场景不能换项目：有运行的场景改项目会被拒绝）, triggered_by, triggered_by_user_id（可空）, triggered_via（经哪个 AI 编程助手触发，可空）, triggered_token（经哪个令牌触发：令牌的名称，可空）, cancel_requested_via（第一次取消经哪个 AI 编程助手，可空）, cancel_requested_by_user_id / cancel_requested_token（可空）, params, preset_id / preset_name / preset_params（触发时选用的运行预设：ID 不是外键，名称是触发时的，预设参数的名单；不用预设时为空）, status, started_at, ended_at, notification_bot / notification_not_sent（运行通知发给哪个机器人；没进队列时的原因；消息在 `feishu_messages`，source `run_notification`） |

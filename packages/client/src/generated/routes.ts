@@ -176,6 +176,22 @@ export interface Api {
 			}
 		>;
 		/**
+		 * `GET /projects/:project/agents/:name`
+		 *
+		 * 一台 Agent 的详情：和列表里的一项相同，含最近一次主机快照（#287）。
+		 * 没有这台 Agent 404 `not_found`。
+		 */
+		get: Endpoint<
+			{
+				params: {
+					project: string;
+					/** Agent 名称。 */
+					name: string;
+				};
+			},
+			AgentView
+		>;
+		/**
 		 * `POST /projects/:project/agents/:name/update-now`
 		 *
 		 * 立即更新（ADR 0014）：让正在更新（下载中或等待任务结束）的在线 Agent 不再等手上的任务跑完。这些任务立即以 agent_lost 失败、按重试配置重新排队
@@ -1407,6 +1423,7 @@ export const routes = {
 	},
 	agents: {
 		list: { method: "GET", path: "/projects/:project/agents", kind: "endpoint" },
+		get: { method: "GET", path: "/projects/:project/agents/:name", kind: "endpoint" },
 		updateNow: { method: "POST", path: "/projects/:project/agents/:name/update-now", kind: "endpoint" },
 	},
 	artifacts: {

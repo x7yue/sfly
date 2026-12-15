@@ -59,6 +59,10 @@ describe("Agent 注册", () => {
 					measured_at: cp.clock.now().toISOString(),
 					exceeds_threshold: false,
 				},
+				// 还没有收到主机快照（#287）。
+				host: null,
+				host_measured_at: null,
+				host_stale: false,
 				installed_packages: [],
 				install: null,
 				dev_packages: [],

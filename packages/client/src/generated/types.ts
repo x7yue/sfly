@@ -273,6 +273,15 @@ export interface AgentView {
 	 * 没有时为 null：最近一次连接的版本低于最低支持版本（#436），升级后重新连接才有。
 	 */
 	clock_offset: ClockOffsetView | null;
+	/** 最近一次采集到的主机快照（#287）；还没有收到过时为 null。离线时保留断开前最后一份。 */
+	host: HostSnapshotView | null;
+	/** 这份主机快照的控制面收到时间；没有快照时为 null。 */
+	host_measured_at: Timestamp | null;
+	/**
+	 * 这份主机快照过期了：距收到它已经超过 3 个上报间隔（默认每 10 秒一次，即 30 秒）。采集卡住、
+	 * Agent 所在机器刚休眠过时是这样；没有快照时不算过期（是 null，不是旧数字）。
+	 */
+	host_stale: boolean;
 	/** 有多少个场景引用这个 Agent（最新版本里的默认 Agent 或节点另选的 Agent）。 */
 	referencing_orchestrations: number;
 	/** 支持的 Agent 能力及版本，按上报的顺序；最近一次连接的版本低于最低支持版本（#436）的为空。 */
@@ -1183,6 +1192,71 @@ export interface FocusSource {
 	/** 这次尝试开始、结束的时间，图表的横轴从开始画到结束（还没结束就画到 `generated_at`）；没有就是 null。 */
 	started_at: Timestamp | null;
 	ended_at: Timestamp | null;
+}
+
+/** 主机快照里的一块磁盘（#287）。 */
+export interface HostDiskView {
+	/** 挂载点（/proc/mounts 的第二列）。 */
+	mount_point: string;
+	/** 设备名；读不到时为空字符串。 */
+	device: string;
+	fs_type: string;
+	total_bytes: number;
+	/** 非 root 用户可用的空间。 */
+	available_bytes: number;
+	/** 已用（不含给 root 留的保留块），所以与可用之和不一定是总量。 */
+	used_bytes: number;
+	used_percent: number;
+	/** 文件系统不报 inode 时为 null。 */
+	inode_used_percent: number | null;
+	/** 是不是 SFLY_HOME（共享 venv 与工作目录）所在的文件系统：它满了任务一定失败，控制台标黄。 */
+	agent_home: boolean;
+}
+
+/**
+ * 主机快照（#287）：Agent 所在机器最近一次采集到的 CPU、内存和磁盘。控制面每台 Agent 只保存最新一份。
+ * 采集不到的项为 null 或空数组，原因在 problems 里；没采到的那一轮不会把上一份里有的项清掉。
+ */
+export interface HostSnapshotView {
+	host: {
+		hostname: string;
+		/** /etc/os-release 的 PRETTY_NAME；读不到时为空字符串。 */
+		os_pretty_name: string;
+		kernel_release: string;
+		cpu_count: number;
+		uptime_seconds: number;
+	} | null;
+	cpu: {
+		/** 所有核的平均使用率（百分数，1 位小数）。 */
+		percent: number;
+		load1: number;
+		load5: number;
+		load15: number;
+	} | null;
+	memory: {
+		total_bytes: number;
+		available_bytes: number;
+		used_bytes: number;
+		used_percent: number;
+		swap_total_bytes: number;
+		swap_used_bytes: number;
+	} | null;
+	/** 本地文件系统，按 /proc/mounts 的顺序。 */
+	disks: HostDiskView[];
+	/** 正在执行的任务各自的占用；采集失败时保留上一份的值。 */
+	tasks: HostTaskUsageView[];
+	/** 最近一轮没采到的项和原因（给人读的一行），例如「磁盘: 读取超时」。 */
+	problems: string[];
+}
+
+/** 主机快照里一个正在执行的任务占了多少资源（#287，后续切片才采集）。 */
+export interface HostTaskUsageView {
+	task_id: string;
+	attempt: number;
+	processes: number;
+	/** 占整台机器的 CPU 比例（百分数），与 host.cpu.percent 可以直接比较；还没有两个采样点时为 null。 */
+	cpu_percent: number | null;
+	rss_bytes: number;
 }
 
 /** 最近一次节点包安装状态（Agent 上报 InstallStatus）。 */
