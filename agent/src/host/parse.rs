@@ -57,6 +57,8 @@ pub(super) fn parse_cpu_times(text: &str) -> Option<CpuTimes> {
     let value = |index: usize| -> Option<u64> {
         match fields.get(index) {
             Some(text) => text.parse().ok(),
+            // 前四个字段是必需的：少一个说明这行不可信，整行作废；再往后的老内核没有，缺了当 0。
+            None if index < 4 => None,
             None => Some(0),
         }
     };
