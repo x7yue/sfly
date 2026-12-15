@@ -171,12 +171,16 @@ describe("指标与图表声明", () => {
 			...packageMetadata({ name: "demo-dev", version: "dev" }),
 			nodes: [orderGen],
 		};
-		agents.push(
-			await FakeAgent.connect(cp.grpcUrl, {
-				name: "agent-dev",
-				devPackages: [{ name: "demo-dev", source: "/src", metadataJson: JSON.stringify(metadata) }],
-			}),
-		);
+		const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-dev" });
+		agents.push(agent);
+		// 新方案（#1215）：清单在 Welcome 之后单独上报。
+		agent.send({
+			case: "devPackages",
+			value: {
+				packages: [{ name: "demo-dev", source: "/src", metadataJson: JSON.stringify(metadata) }],
+			},
+		});
+		await agent.sync();
 		const { agents: views } = await new ApiClient(cp).getJson<{
 			agents: { name: string; dev_packages: { metadata: { nodes: unknown[] } }[] }[];
 		}>("/projects/default/agents");

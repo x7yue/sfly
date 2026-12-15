@@ -287,6 +287,31 @@ function connectionInfo(info: AgentInfo): ConnectionInfo {
 }
 
 /**
+ * 记录上现存的开发包清单和它的上报时刻（#1215）：新方案的 Hello 不带清单，重连时把这两个键从上一行接回来，
+ * 让清单跨连接存活（ADR 0038）。缺的键不补——「缺键＝从未上报」就是未知，补 `[]` 会把它写成「已知没有」。
+ */
+async function keptDevPackages(
+	tx: Tx,
+	ref: AgentRef,
+): Promise<Pick<AgentInfo, "dev_packages" | "dev_packages_reported_at"> | Record<string, never>> {
+	// 只取这两个键：整份登记信息只在列表和详情里读（1188-R3，agent-field-reads.test.ts 盯着）。
+	const [kept] = await tx
+		.select({
+			devPackages: sql<DevPackageInfo[] | null>`case when ${agents.info} ? 'dev_packages'
+				then ${agents.info} -> 'dev_packages' else null end`,
+			reportedAt: sql<string | null>`case when ${agents.info} ? 'dev_packages_reported_at'
+				then ${agents.info} ->> 'dev_packages_reported_at' else null end`,
+		})
+		.from(agents)
+		.where(agentIs(ref));
+	if (kept === undefined) return {};
+	return {
+		...(kept.devPackages === null ? {} : { dev_packages: kept.devPackages }),
+		...(kept.reportedAt === null ? {} : { dev_packages_reported_at: kept.reportedAt }),
+	};
+}
+
+/**
  * Agent 注册表：按名称维护当前连接（同名重新连接时替换旧连接），
  * 并把注册信息、在线状态写入 agents 表。
  */
@@ -320,6 +345,9 @@ export class AgentHub {
 	) {
 		this.#installs = new InstallStatusWriter<AgentConnection>({
 			write: (conn, patch, install) => this.#writeInstall(conn, patch, install),
+			// 新方案的连接（#1215，版本和控制面一致）改由 DevPackages 单独上报清单：安装状态里的清单是空的，
+			// 照旧写会把「未知」写成「已知为空」。旧 Agent（版本不一致）仍然靠 InstallStatus 实时更新。
+			devPackages: (conn) => conn.info.agent_version !== this.deps.version,
 			...(deps.installStatusTimers === undefined ? {} : { timers: deps.installStatusTimers }),
 			...(deps.installStatusBudgetBytes === undefined
 				? {}
@@ -476,12 +504,19 @@ export class AgentHub {
 						`Agent「${name}」已经带着 Agent 凭据连着：以旧方式连接（共享令牌或没有凭据）的不能顶掉它`,
 					);
 				}
+				// 新方案（#1215）的 Hello 不带开发包清单：这次写入不能把它从记录上抹掉——清单跨连接存活（ADR 0038），
+				// 断开不改它，重连也不该把它变回「未知」。只把这两个键从上一行接回来；别的键照旧以这次 Hello 为准
+				// （不整份合并：已经删掉的字段会被留下来）。
+				const row =
+					stored.dev_packages !== undefined
+						? stored
+						: { ...stored, ...(await keptDevPackages(tx, { project, name })) };
 				await tx
 					.insert(agents)
 					.values({
 						name,
 						projectId: project,
-						info: stored,
+						info: row,
 						status: "online",
 						registeredAt: now,
 						lastSeenAt: now,
@@ -491,7 +526,7 @@ export class AgentHub {
 					.onConflictDoUpdate({
 						target: [agents.projectId, agents.name],
 						set: {
-							info: stored,
+							info: row,
 							status: "online",
 							lastSeenAt: now,
 							lastAuthKind: auth.kind,

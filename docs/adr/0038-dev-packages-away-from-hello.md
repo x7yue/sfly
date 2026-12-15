@@ -17,8 +17,8 @@ Hello 有一条独有的、比其它消息都小的上限：握手那一条消�
 - **三态**：库里的开发包清单有三种状态——**缺键（从未收到过任何一次上报，未知）**、**`[]`（收到过上报，确实没有）**、**非空（收到过，是这份清单）**。未知不等于「没有加载」：未知的在线 Agent 在派发前的 `dev_package_not_loaded` 检查里和离线的一样放行（不拦），界面上显示为未知；已知为空才拦。这个三态写进 API 的 `AgentView.dev_packages`（`null` 表示未知）。
 - **跨连接存活**：开发包清单存在 Agent 记录上，不在连接上；断开不改它，不因为断线改回未知。新鲜度靠三件事：每条连接 Welcome 都会重新请求一次；`.dev/` 变了会重报；控制面在收到上报时记下 `dev_packages_reported_at`（`agents.info` 里的时间戳），界面写「快照是多久前的」。区分「上报中断」用「在线但时间戳超过若干个采集周期」，与断线无关。
 - **配额两侧都留着**：`field-quota.ts` 里 `Hello.dev_packages` 的名额不删——旧 Agent 还在填，删了就是旧 Agent 的数据裸奔进库；`DevPackages.packages` 加一条同额度的名额（4096 项、`keepFirst`），`storable.ts` 两路走同一套清洗（`DevPackage` 的名字、来源、元信息）。
-- **发布顺序**：第一个 PR 只做协议和控制面读侧的三态（旧 Agent 走 Hello 的路径不变、行为零变化），先验证三态没有把 `dev_package_not_loaded` 弄成误拦；第二个 PR 才让 Agent 停填 Hello 并加 `DevPackages` 消息。先上协议、后改 Agent，旧 Agent 在任何阶段都照常工作。
-- **判定哪条 Agent 用新方案**（第二个 PR）：`agent_version === 控制面版本`（ADR 0014 的同一个前提：版本不一致就不派新任务）。判据要落在网关把 Hello 转成存储形式的那一步：今天那里恒定给 `dev_packages: []`，所以 `AgentHub.attach` 里「Hello 没带这个字段」的分支走不到，三态里的「未知」只落在早先写下的旧记录上。第二个 PR 让新 Agent 停填 Hello 时，这一步必须按版本条件地不写这个键，否则新 Agent 每次重连都会把清单写成 `[]`，「已知没有」和「从未上报」就再也分不开，跨连接存活也就不成立了。
+- **发布顺序**：第一个 PR 只做协议和控制面读侧的三态（旧 Agent 走 Hello 的路径不变、行为零变化），先验证三态没有把 `dev_package_not_loaded` 弄成误拦；第二个 PR 才让 Agent 停填 Hello、改发 `DevPackages`，并让控制面按版本条件地不写这个键。两个 PR 都已合入。先上协议、后改 Agent，旧 Agent 在任何阶段都照常工作。
+- **判定哪条 Agent 用新方案**：`agent_version === 控制面版本`（ADR 0014 的同一个前提：版本不一致就不派新任务）。判据落在网关把 Hello 转成存储形式的那一步：新方案的 Agent 不写这个键，库里的清单保持缺键（未知），等 `DevPackages` 到了再写；旧 Agent（版本不一致、空串或没带）仍从 Hello 取。写成「恒定写 `[]`」就会让新 Agent 每次重连都把「未知」变成「已知没有」，三态和跨连接存活都不成立；登记时也要把上一行的清单和上报时间接回来，重连才不丢。
 
 ## Considered Options
 

@@ -11,8 +11,9 @@ use std::time::Duration;
 use prost::Message as _;
 use sfly_agent::proto::agent_gateway_server::{AgentGateway, AgentGatewayServer};
 use sfly_agent::proto::{
-    Ack, AgentMessage, AgentUpdate, AssignTask, Hello, InstallState, InstallStatus, LogLine,
-    ServerMessage, TaskAction, TaskDisposition, TaskResult, Welcome, agent_message, server_message,
+    Ack, AgentMessage, AgentUpdate, AssignTask, DevPackages, Hello, InstallState, InstallStatus,
+    LogLine, ServerMessage, TaskAction, TaskDisposition, TaskResult, Welcome, agent_message,
+    server_message,
 };
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
@@ -71,6 +72,8 @@ struct State {
     project: Mutex<String>,
     /// Welcome 不带项目（#504 之前的控制面）。
     omit_project: AtomicBool,
+    /// Welcome 里不给 `report_dev_packages`（升级前的控制面，#1215）：收到这种 Welcome 的 Agent 一条 DevPackages 都不发。
+    omit_report_dev_packages: AtomicBool,
 }
 
 /// 假控制面：记录收到的全部 AgentMessage，对 Hello 回复 Welcome，对 TaskResult 回复 Ack；
@@ -241,6 +244,17 @@ impl FakeControlPlane {
             .collect()
     }
 
+    /// 已收到的全部开发包清单上报（DevPackages，#1215），按到达顺序。
+    pub fn dev_packages(&self) -> Vec<DevPackages> {
+        self.received()
+            .into_iter()
+            .filter_map(|m| match m.body {
+                Some(agent_message::Body::DevPackages(p)) => Some(p),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// 等到某个包版本的某个安装状态，返回它和它在全部已收消息中的位置。
     pub async fn install_status(
         &self,
@@ -315,6 +329,13 @@ impl FakeControlPlane {
     /// 之后的 Welcome 不带项目（#504 之前的控制面的样子）。
     pub fn omit_project(&self) {
         self.state.omit_project.store(true, Ordering::SeqCst);
+    }
+
+    /// 之后的 Welcome 不给 `report_dev_packages`（升级前的控制面的样子，#1215）：Agent 一条 DevPackages 都不发。
+    pub fn omit_report_dev_packages(&self) {
+        self.state
+            .omit_report_dev_packages
+            .store(true, Ordering::SeqCst);
     }
 
     /// 之后的 Welcome 下发的镜像（PyPI 镜像, GitHub Release 镜像；空串表示未配置）。
@@ -528,8 +549,11 @@ impl AgentGateway for Gateway {
                             },
                             peer_keys: vec![tickets::peer_key()],
                             server_time_ms: tickets::now_ms(),
-                            // 真控制面每条 Welcome 都带这个位（#1215）；假控制面跟着带。
-                            report_dev_packages: true,
+                            // 真控制面每条 Welcome 都带这个位（#1215）；假控制面跟着带。测试旧控制面时用
+                            // [`FakeControlPlane::omit_report_dev_packages`] 去掉它。
+                            report_dev_packages: !state
+                                .omit_report_dev_packages
+                                .load(Ordering::SeqCst),
                         }))
                     }
                     Some(agent_message::Body::Result(r))
