@@ -110,7 +110,7 @@ biome-plugins/      Biome 的自定义检查（GritQL）
 .agents/skills      仓库自带的代理技能；.claude/skills 下是指向它们的软链
 ```
 
-`testdata/` 里的用例表由两端共读：输入 schema 校验的 `input-schema-cases.json`（TS 控制面 `packages/orchestration/src/inputs.ts` 与 Python SDK `sdk/python/src/sfly/inputs.py`）、`agent.env` 读法的 `agent-env-cases.json`（Rust Agent `agent/src/home.rs` 与 Python SDK 命令行 `sdk/python/src/sfly/cli/home.py`），新增一种行为只改表。
+`testdata/` 里的用例表几处共用、只有一份，比如输入 schema 校验的 `input-schema-cases.json`（TS 控制面 `packages/orchestration/src/inputs.ts` 与 Python SDK `sdk/python/src/sfly/inputs.py`）、`agent.env` 读法的 `agent-env-cases.json`（Rust Agent `agent/src/home.rs` 与 Python SDK 命令行 `sdk/python/src/sfly/cli/home.py`），新增一种行为只改表。
 
 - JS/TS 使用 pnpm 的工作区（workspace）；Rust 使用 cargo；Python 使用 uv。
 - 文档和代码里的名称不一一对应（GLOSSARY 不写实现，对照在这里）：
