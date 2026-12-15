@@ -296,7 +296,8 @@ export function useActionTracks(
 		pageVersions.set(JSON.stringify(queryKey), { key: queryKey, version: `${status}|${version}` });
 	}
 	for (const { attempt, summary } of windowed) {
-		// 只有第一页跟着摘要重读；更早的几页的键里带着游标，游标没变就不动。
+		// 只有第一页跟着摘要重读；更早的几页的键里不带游标，只在第一次（或缓存过期后）读一次，
+		// 第一页前进后掉出的那几条由补读的几页接上。
 		const queryKey = windowHeadKey(attempt.task_id);
 		const version = `${attempt.status}|${summary.total}|${summary.recent[0]?.id ?? ""}|${summary.running.length}`;
 		pageVersions.set(JSON.stringify(queryKey), { key: queryKey, version });
