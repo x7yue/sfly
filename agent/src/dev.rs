@@ -152,14 +152,44 @@ pub struct DevReply {
     pub ok: bool,
     pub message: String,
     pub output: String,
+    /// 加载成功时是哪个开发版本：Agent 名、包名、源码目录。`sfly dev --json` 直接读出它们，
+    /// 不用解析 `message`；旧版命令行只读 `message`，所以失败和旧版 Agent 的回复里没有这三项。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl DevReply {
     pub fn error(message: impl Into<String>) -> Self {
+        Self::failed(message, String::new())
+    }
+
+    /// 没成功（安装失败、登记失败……）：`output` 是安装输出，失败时为空。
+    pub fn failed(message: impl Into<String>, output: String) -> Self {
         Self {
             ok: false,
             message: message.into(),
-            output: String::new(),
+            output,
+            agent: None,
+            package: None,
+            source: None,
+        }
+    }
+
+    /// 加载成功：`message` 给人看，`agent` / `package` / `source` 给 `--json`。
+    pub fn loaded(agent: &str, package: &str, source: &str, output: String) -> Self {
+        Self {
+            ok: true,
+            message: format!(
+                "已在 Agent {agent} 上加载开发版本 {package}@{DEV_VERSION}（源码 {source}）"
+            ),
+            output,
+            agent: Some(agent.to_owned()),
+            package: Some(package.to_owned()),
+            source: Some(source.to_owned()),
         }
     }
 }

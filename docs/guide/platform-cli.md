@@ -85,6 +85,7 @@ uv run sfly api --list runs
 - 列表类命令默认最多输出 50 条（`--limit` 修改），超出时最后一行写明还有多少条、怎么看更多。
 - 所有命令都不弹交互式确认，没有终端的 shell 里也能调用。
 - 命令行和控制面的版本不一致时，在 stderr 打印一行告警，写明升级方法（重新运行 `install.sh --dev`，或在项目里 `uv add --dev "sfly[cli]==<控制面版本>"`），命令照常执行。
+- 开发节点命令（`sfly init`、`build`、`publish`、`dev`、`debug`、`skill update`）的 `--json` 遵循同样的约定：stdout 只有 JSON，提示和进度写到 stderr。不同之处是出错时错误文档也写到 stdout（执行它们时 stderr 里是节点自己的日志），退出码和文本时相同。各命令的结构见 [初始化节点包](init-project.md)、[发布](publish.md)、[联调](integration.md)、[本地调试](local-debug.md)。
 
 #### 不可信内容的标记
 

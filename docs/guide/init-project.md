@@ -18,6 +18,7 @@ uv run pytest
 - 参数是节点包目录，必须不存在或为空。包名默认是目录名，用 `--name` 指定别的名称。
 - 包名在项目内唯一（不能和公共项目里的包同名，例如 `sfly-std`），发布后不能改：小写字母、数字、`-`、`_`，以字母或数字开头，不能叫 `sfly`。Python 模块名是包名把 `-` 换成 `_`。
 - 目录在某个 git 仓库里时，uv 不另建 git 仓库。
+- `--json` 时标准输出只有一行结果文档 `{"directory": …, "files": […]}`：生成的文件的相对路径（不含 uv 建的 `.git`）；进度和提示仍写到标准错误，退出码和文本时相同。出错时标准输出是错误文档 `{"error": {"code": …, "message": …, "next": …}}`，`code` 是 `invalid_arguments`（参数不合法）或 `init_failed`。
 
 ## 生成的内容
 
@@ -83,3 +84,5 @@ uv run sfly skill update
 ```
 
 每份 skill 单独检查：目录被改过时它不覆盖这一份，列出改动的文件，最后以 1 退出，另一份照常更新；节点包目录里还没有的 skill（升级前创建的目录没有 `sfly-platform`）直接写入。确认不需要这些改动后加 `--force`。自己的约定写在自己的其他 skill 里。
+
+加 `--json` 时标准输出只有一行结果文档 `{"updated": [{"name", "path", "files"}], "refused": [{"name", "path", "modified", "added", "removed"}]}`：换了内容的 skill（它写入了哪些文件）和改动过而没有更新的 skill（改了、新增、删掉了哪些文件）；拒绝时 `refused` 里有这一份，拒绝的原因仍写到标准错误，退出码 1。

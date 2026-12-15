@@ -15,8 +15,8 @@ description: 用 sfly 命令行操作 sfly 平台：联调节点包（在本机 
 
 1. **确认本机 Agent**：`uv run sfly agent list`。
    完成：本机 Agent 在线，「与控制面一致」是「是」。本机 Agent 叫什么：默认是 `dev-<登录名>-<主机>`（装 Agent 时由控制面按登录生成），名字不一定以 `dev-` 开头（用 `--dev --name` 装的可以叫别的），拿不准就问用户。状态写「在线（准备环境中，已 N 分 N 秒）」说明它刚连上、还在准备环境，这期间触发的运行会排队，等状态变成「在线」再继续（`sfly agent list --json` 里 `preparing_since` 为 null）。没有这台 Agent 时：请用户按开发文档「安装 Agent」的 `--dev` 方式装好，令牌向用户索取。
-2. **加载开发版本**：在节点包目录里 `uv run sfly dev`。
-   完成：输出里有 `<包名>@dev`，`sfly agent list` 的「开发包」列里有这个包。
+2. **加载开发版本**：在节点包目录里 `uv run sfly dev --json`。
+   完成：stdout 的 JSON 里 `package` 是包名、`version` 是 `dev`，`agent` 是加载它的 Agent、`source` 是源码目录（还没更新的旧版 Agent 不给这三项，为 null，这时看 stderr 的文本输出）；`sfly agent list` 的「开发包」列里有这个包。
 3. **准备联调副本**：名称是 `<原名>-联调-<登录名>`，改动都落在它上面，以后每次联调沿用同一份。登录名取 `uv run sfly api GET /account/tokens` 输出里的 `user.login_name`。它只用来给副本起名，身份只看令牌。先找已有的副本，**只认名称完全对得上的**：
    - `uv run sfly scenario list --search <原名>-联调-<登录名>`，名称正好是它的就是。只是以 `<原名>-联调-` 开头的不算：「回归-联调-支付」的副本「回归-联调-支付-联调-<登录名>」也以「回归-联调-」开头，它是另一个原场景的副本。
    - 输出最后写着「还有 N 个…没有显示」时，按提示加大 `--limit` 再列一遍，看全了再判断有没有，不要因为没列出来就再复制一份。

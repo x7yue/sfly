@@ -33,6 +33,7 @@ from sfly.cli.safe_text import printable
 
 
 def _init(args: argparse.Namespace) -> int:
+    from sfly.cli import dev_json
     from sfly.cli.init import InitError, init
 
     try:
@@ -40,14 +41,27 @@ def _init(args: argparse.Namespace) -> int:
             Path(args.directory), args.name, control_plane_url(args.server, DEFAULT_SERVER)
         )
     except InitError as error:
-        write(f"初始化失败：{error}", sys.stderr)
+        if args.json:
+            dev_json.emit(
+                dev_json.error_event(
+                    "invalid_arguments" if error.usage else "init_failed",
+                    f"初始化失败：{error}",
+                    "sfly init --help" if error.usage else None,
+                )
+            )
+        else:
+            write(f"初始化失败：{error}", sys.stderr)
         return 2 if error.usage else 1
+    if args.json:
+        dev_json.emit(dev_json.init_event(project))
+        return 0
     write(f"已创建节点包目录 {project}")
     write(f"下一步：cd {project} && uv sync && uv run pytest")
     return 0
 
 
 def _build(args: argparse.Namespace) -> int:
+    from sfly.cli import dev_json
     from sfly.cli.build import BuildError, build
 
     try:
@@ -55,13 +69,20 @@ def _build(args: argparse.Namespace) -> int:
             Path(args.package_dir).resolve(), Path(args.out).resolve() if args.out else None
         )
     except BuildError as error:
-        write(f"构建失败：{error}", sys.stderr)
+        if args.json:
+            dev_json.emit(dev_json.error_event("build_failed", f"构建失败：{error}"))
+        else:
+            write(f"构建失败：{error}", sys.stderr)
         return 1
-    write(f"已生成节点包 {archive}")
+    if args.json:
+        dev_json.emit(dev_json.build_event(archive))
+    else:
+        write(f"已生成节点包 {archive}")
     return 0
 
 
 def _publish(args: argparse.Namespace) -> int:
+    from sfly.cli import dev_json
     from sfly.cli.build import BuildError, build
     from sfly.cli.client import Client
     from sfly.cli.publish import PublishError, publish
@@ -69,14 +90,25 @@ def _publish(args: argparse.Namespace) -> int:
     path = Path(args.path).resolve()
     try:
         archive = build(path) if path.is_dir() else path
-        result = publish(archive, Client.from_options(args.server), args.project)
+        client = Client.from_options(args.server)
+        result = publish(archive, client, args.project)
     except BuildError as error:
-        write(f"构建失败：{error}", sys.stderr)
+        if args.json:
+            dev_json.emit(dev_json.error_event("build_failed", f"构建失败：{error}"))
+        else:
+            write(f"构建失败：{error}", sys.stderr)
         return 1
     except (PublishError, OSError) as error:
         # 控制面的错误信息是服务端的文字，打到终端之前过一遍（#670）。
-        write(printable(f"发布失败：{error}"), sys.stderr)
+        message = printable(f"发布失败：{error}")
+        if args.json:
+            dev_json.emit(dev_json.error_event("publish_failed", message))
+        else:
+            write(message, sys.stderr)
         return 1
+    if args.json:
+        dev_json.emit(dev_json.publish_event(result, args.project or client.project))
+        return 0
     where = f" 到项目 {args.project}" if args.project else ""
     # 包名、版本是控制面回的（服务端的文字）：同样过一遍。
     write(
@@ -88,25 +120,36 @@ def _publish(args: argparse.Namespace) -> int:
 
 
 def _dev(args: argparse.Namespace) -> int:
+    from sfly.cli import dev_json
     from sfly.cli.build import BuildError
     from sfly.cli.dev import DevError, dev
 
     try:
         reply = dev(Path(args.package_dir).resolve(), dev_socket(args.socket))
     except BuildError as error:
-        write(f"构建失败：{error}", sys.stderr)
+        if args.json:
+            dev_json.emit(dev_json.error_event("build_failed", f"构建失败：{error}"))
+        else:
+            write(f"构建失败：{error}", sys.stderr)
         return 1
     except (DevError, OSError) as error:
         output = getattr(error, "output", "")
         if output:
             write(output.rstrip(), sys.stderr)
-        write(f"加载开发版本失败：{error}", sys.stderr)
+        if args.json:
+            dev_json.emit(dev_json.error_event("dev_failed", f"加载开发版本失败：{error}"))
+        else:
+            write(f"加载开发版本失败：{error}", sys.stderr)
         return 1
-    write(reply.get("message", "已加载开发版本"))
+    if args.json:
+        dev_json.emit(dev_json.dev_event(reply))
+    else:
+        write(reply.get("message", "已加载开发版本"))
     return 0
 
 
 def _debug(args: argparse.Namespace) -> int:
+    from sfly.cli import dev_json
     from sfly.cli.build import BuildError
     from sfly.cli.debug import EXIT_INVALID, DebugError, debug
 
@@ -125,27 +168,50 @@ def _debug(args: argparse.Namespace) -> int:
             args.grace,
             downloads=downloads,
             agents=agents,
+            json_mode=args.json,
         )
     except DebugError as error:
-        write(error, sys.stderr)
+        if args.json:
+            dev_json.emit(
+                dev_json.error_event("invalid_arguments", str(error), "sfly debug --help")
+            )
+        else:
+            write(error, sys.stderr)
         return EXIT_INVALID
     except BuildError as error:
-        write(f"扫描节点失败：{error}", sys.stderr)
+        if args.json:
+            dev_json.emit(dev_json.error_event("scan_failed", f"扫描节点失败：{error}"))
+        else:
+            write(f"扫描节点失败：{error}", sys.stderr)
         return 1
 
 
 def _skill_update(args: argparse.Namespace) -> int:
+    from sfly.cli import dev_json
     from sfly.cli.skill import SkillError, update
 
     try:
         result = update(Path(args.package_dir).resolve(), force=args.force)
     except SkillError as error:
-        write(error, sys.stderr)
+        if args.json:
+            dev_json.emit(
+                dev_json.error_event(
+                    "skill_failed",
+                    str(error),
+                    "sfly skill update --help" if error.usage else None,
+                )
+            )
+        else:
+            write(error, sys.stderr)
         return 2 if error.usage else 1
-    for target in result.updated:
-        write(f"已更新 skill {target.name}（sfly {__version__}）：{target}")
-    for message in result.refused:
-        write(message, sys.stderr)
+    if args.json:
+        dev_json.emit(dev_json.skill_update_event(result))
+    else:
+        for installed in result.updated:
+            write(f"已更新 skill {installed.name}（sfly {__version__}）：{installed.path}")
+    # 拒绝的原因（怎么处理）是提示，`--json` 时也写在标准错误。
+    for refusal in result.refused:
+        write(refusal.message, sys.stderr)
     return 1 if result.refused else 0
 
 
@@ -169,6 +235,14 @@ class _DeprecatedProjectOption(argparse.Action):
             )
             namespace._warned_project_option = True
         setattr(namespace, self.dest, values)
+
+
+def _add_json_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="标准输出只有一个 JSON 文档（结果或错误），进度、日志和提示仍走标准错误",
+    )
 
 
 def _add_package_dir_option(parser: argparse.ArgumentParser) -> None:
@@ -230,6 +304,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="控制面 HTTP 地址（默认 $SFLY_SERVER，其次 $SFLY_HOME/agent.env 的 "
         f"SFLY_CONTROL_PLANE_URL，都没有时 {DEFAULT_SERVER}）",
     )
+    _add_json_option(p_init)
     p_init.set_defaults(func=_init)
 
     p_build = sub.add_parser("build", help="扫描 @node，构建 .sflypkg 节点包")
@@ -241,6 +316,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="节点包目录（默认当前目录）",
     )
     p_build.add_argument("--out", help="输出目录（默认 <节点包目录>/dist）")
+    _add_json_option(p_build)
     p_build.set_defaults(func=_build)
 
     p_publish = sub.add_parser(
@@ -263,6 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="发布到哪个项目：公共项目写 public（标准节点包放在这里，只有平台管理员能发布）；"
         "不写时是 $SFLY_PROJECT，其次 sfly login 时记下的项目，都没有时是默认项目 default",
     )
+    _add_json_option(p_publish)
     p_publish.set_defaults(func=_publish)
 
     p_dev = sub.add_parser(
@@ -281,6 +358,7 @@ def build_parser() -> argparse.ArgumentParser:
         "其次工作目录 SFLY_WORK_DIR 下的 agent.sock，环境变量优先于 $SFLY_HOME/agent.env；"
         "都没有时 $SFLY_HOME/work/agent.sock）",
     )
+    _add_json_option(p_dev)
     p_dev.set_defaults(func=_dev)
 
     p_debug = sub.add_parser(
@@ -320,6 +398,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=10.0,
         help="取消时从 SIGTERM 到强制杀掉的宽限期，秒（默认 10）",
     )
+    _add_json_option(p_debug)
     p_debug.set_defaults(func=_debug)
 
     p_run = sub.add_parser(
@@ -351,6 +430,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="目录改动过也覆盖（改动会丢失）"
     )
     _add_package_dir_option(p_skill_update)
+    _add_json_option(p_skill_update)
     p_skill_update.set_defaults(func=_skill_update)
 
     login.register(sub)

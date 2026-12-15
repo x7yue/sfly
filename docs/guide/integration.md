@@ -14,6 +14,8 @@ uv run sfly dev
 
 `sfly dev` 通过本机 Agent 的本地 socket（默认 `~/.sfly/work/agent.sock`；`agent.env` 里改了 `SFLY_WORK_DIR` 或 `SFLY_DEV_SOCKET` 时按同样的配置找）让 Agent 以可编辑方式安装节点包目录里的源码，注册为 `<包名>@dev`。Agent 管理页面里这个 Agent 的已安装节点包会列出它。
 
+加 `--json` 时标准输出只有一行 `{"agent": …, "package": …, "version": "dev", "source": …}`：哪台 Agent 上加载了哪个包、源码目录（还没有更新的旧版 Agent 不给 `agent`、`package`、`source`，它们是 null）；提示仍写到标准错误，出错时标准输出是 `{"error": {"code": "dev_failed", "message": …, "next": …}}`，退出码不变。
+
 ## 在场景里运行
 
 在浏览器里：

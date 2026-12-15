@@ -414,24 +414,13 @@ impl Runtime {
         let (state, reply) = match outcome {
             Ok(output) => (
                 InstallState::Installed,
-                DevReply {
-                    ok: true,
-                    message: format!(
-                        "已在 Agent {} 上加载开发版本 {package}@{DEV_VERSION}（源码 {}）",
-                        self.host.name, entry.source
-                    ),
-                    output,
-                },
+                DevReply::loaded(&self.host.name, package, &entry.source, output),
             ),
             Err(error) => {
                 eprintln!("{}", error.message);
                 (
                     InstallState::Failed,
-                    DevReply {
-                        ok: false,
-                        output: error.output,
-                        message: error.message,
-                    },
+                    DevReply::failed(error.message, error.output),
                 )
             }
         };
