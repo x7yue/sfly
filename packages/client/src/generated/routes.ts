@@ -237,9 +237,12 @@ export interface Api {
 		 *
 		 * 预览一个产物（inline）：按**内容**认类型（扩展名只是提示），只返回 `ARTIFACT_PREVIEW_CONTENT_TYPES`
 		 * 里的几种；文本超过上限时在服务端截断到完整的字符（`ARTIFACT_SIZE_HEADER` 是完整大小，
-		 * `ARTIFACT_TRUNCATED_HEADER` 说明是否截断）。不可预览的（HTML、其他二进制、超过图片上限的图片）
-		 * 415 `not_previewable`，提示下载；运行已过保留期被清理时 410 `expired`。HTML 要连同它的隔离头一起
-		 * 另起一刀进（#460 B），这一版不吐 `text/html`。
+		 * `ARTIFACT_TRUNCATED_HEADER` 说明是否截断）。不可预览的（其他二进制、超过上限的图片、
+		 * 超过文本上限的 HTML）415 `not_previewable`，提示下载；运行已过保留期被清理时 410 `expired`。
+		 *
+		 * `text/html` 只在这个端点上、只以内联的方式给出，响应带沙箱 CSP（`sandbox allow-scripts`，
+		 * 不给 `allow-same-origin`）和 `nosniff`：节点生成的页面不可信，不能借打开它的人的登录态调平台接口。
+		 * 超过文本上限的 HTML 不截断（截一半的页面没有意义），直接 415 提示下载。
 		 */
 		preview: Download<
 			{

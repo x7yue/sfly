@@ -225,6 +225,8 @@ const artifactRefPath = (value: string) => {
 
 const artifactDownloadPath = (taskId: string, name: string) =>
 	apiUrl(artifactsApi.download, { params: { id: taskId, "*": name } });
+const artifactPreviewPath = (taskId: string, name: string) =>
+	apiUrl(artifactsApi.preview, { params: { id: taskId, "*": name } });
 
 /**
  * JSON 展示；字符串值是产物引用时显示为下载链接。字符串（键和值）是别人写的：`JSON.stringify` 只转义 U+0020 以下的控制字符，
@@ -394,12 +396,85 @@ export function IoTab({
 	);
 }
 
+/** 打开中的产物预览：类型由控制面的响应头决定（这里不猜扩展名）。带上是哪个任务的，换尝试后旧的不再显示。 */
+type PreviewView = { taskId: string; name: string } & (
+	| { kind: "loading" }
+	| { kind: "unavailable"; message: string }
+	| { kind: "text"; text: string; size: number; truncated: boolean }
+	| { kind: "image"; url: string; size: number }
+	| { kind: "html"; url: string; size: number }
+);
+
 export function ArtifactsTab({ attempt }: { attempt: AttemptView }) {
 	// 状态变化（尤其是结束）时重新加载：产物在上报结果之前上传完。
 	const query = useQuery(apiQuery(artifactsApi.list, { params: { id: attempt.task_id } }));
 	const { refetch } = query;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 状态变化时重新获取
 	useEffect(() => void refetch(), [attempt.status, refetch]);
+	const [preview, setPreview] = useState<PreviewView | null>(null);
+	// 晚到的响应按序号丢掉，不覆盖新选中的那个；换了尝试，旧的预览也不显示。
+	const opening = useRef(0);
+	const shown = preview?.taskId === attempt.task_id ? preview : null;
+	const open = async (name: string) => {
+		const token = opening.current + 1;
+		opening.current = token;
+		const { task_id: taskId } = attempt;
+		const url = artifactPreviewPath(taskId, name);
+		setPreview({ taskId, name, kind: "loading" });
+		let response: Response;
+		try {
+			response = await fetch(url);
+		} catch {
+			if (token === opening.current) {
+				setPreview({
+					taskId,
+					name,
+					kind: "unavailable",
+					message: "打不开这个产物，请下载后查看。",
+				});
+			}
+			return;
+		}
+		if (token !== opening.current) {
+			void response.body?.cancel();
+			return;
+		}
+		const size = Number(response.headers.get("x-sfly-artifact-size") ?? "0");
+		if (!response.ok) {
+			const body = (await response.json().catch(() => null)) as {
+				error?: { message?: string };
+			} | null;
+			setPreview({
+				taskId,
+				name,
+				kind: "unavailable",
+				message: body?.error?.message ?? "这个产物不能预览，请下载后查看。",
+			});
+			return;
+		}
+		const type = response.headers.get("content-type") ?? "";
+		// 图片和 HTML 交给浏览器按地址取（HTML 要的是整份文档和它的响应头），手上这份只用来认类型。
+		if (type.startsWith("text/html") || type.startsWith("image/")) {
+			void response.body?.cancel();
+			setPreview(
+				type.startsWith("text/html")
+					? { taskId, name, kind: "html", url, size }
+					: { taskId, name, kind: "image", url, size },
+			);
+			return;
+		}
+		const text = await response.text();
+		if (token !== opening.current) return;
+		setPreview({
+			taskId,
+			name,
+			kind: "text",
+			text,
+			size,
+			truncated: response.headers.get("x-sfly-artifact-truncated") === "true",
+		});
+	};
+
 	if (query.error)
 		return (
 			<Hint>
@@ -411,45 +486,128 @@ export function ArtifactsTab({ attempt }: { attempt: AttemptView }) {
 	if (query.data.expired) return <Hint>这次运行的产物已超过保留期，已被清理。</Hint>;
 	if (query.data.artifacts.length === 0) return <Hint>这次尝试没有产物。</Hint>;
 	return (
-		<ul aria-label="产物" className="m-0 h-full list-none overflow-auto p-3">
-			{query.data.artifacts.map((a) => (
-				<li
-					key={a.name}
-					className="mb-1.5 flex items-center gap-3 rounded-lg border border-border-soft bg-bg px-3 py-2"
-				>
-					<div className="min-w-0 flex-1">
-						<div className="truncate text-sm">
-							<UntrustedText text={a.name} />
-						</div>
-						<div className="truncate font-mono text-2xs text-fg-3" title={a.sha256}>
-							{formatBytes(a.size)} · sha256 {a.sha256.slice(0, 12)}
-						</div>
-					</div>
-					{/* 主列是文件在 Agent 上的修改时间（Agent 时间），上传时间是控制面时间（ADR 0018）。 */}
-					<div className="grid shrink-0 grid-cols-[auto_auto] gap-x-2 text-xs text-fg-3">
-						<span>Agent 修改</span>
-						<span
-							title="文件在 Agent 上的修改时间（Agent 时间）"
-							className={cn("font-mono", a.agent_modified_at && "text-fg")}
-						>
-							{a.agent_modified_at ? formatFullDateTime(a.agent_modified_at) : TIME_NOT_RECORDED}
-						</span>
-						<span>上传</span>
-						<span title="上传到控制面的时间（控制面时间）" className="font-mono">
-							{formatFullDateTime(a.created_at)}
-						</span>
-					</div>
-					<a
-						className={buttonVariants({ size: "sm" })}
-						href={artifactDownloadPath(attempt.task_id, a.name)}
-						download
-						aria-label={`下载 ${untrustedPlain(a.name)}`}
+		<div className="flex h-full min-h-0 flex-col">
+			{shown && <ArtifactPreview view={shown} onClose={() => setPreview(null)} />}
+			<ul aria-label="产物" className="m-0 min-h-0 flex-1 list-none overflow-auto p-3">
+				{query.data.artifacts.map((a) => (
+					<li
+						key={a.name}
+						className="mb-1.5 flex items-center gap-3 rounded-lg border border-border-soft bg-bg px-3 py-2"
 					>
-						<DownloadIcon />
-						下载
+						<div className="min-w-0 flex-1">
+							<div className="truncate text-sm">
+								<UntrustedText text={a.name} />
+							</div>
+							<div className="truncate font-mono text-2xs text-fg-3" title={a.sha256}>
+								{formatBytes(a.size)} · sha256 {a.sha256.slice(0, 12)}
+							</div>
+						</div>
+						{/* 主列是文件在 Agent 上的修改时间（Agent 时间），上传时间是控制面时间（ADR 0018）。 */}
+						<div className="grid shrink-0 grid-cols-[auto_auto] gap-x-2 text-xs text-fg-3">
+							<span>Agent 修改</span>
+							<span
+								title="文件在 Agent 上的修改时间（Agent 时间）"
+								className={cn("font-mono", a.agent_modified_at && "text-fg")}
+							>
+								{a.agent_modified_at ? formatFullDateTime(a.agent_modified_at) : TIME_NOT_RECORDED}
+							</span>
+							<span>上传</span>
+							<span title="上传到控制面的时间（控制面时间）" className="font-mono">
+								{formatFullDateTime(a.created_at)}
+							</span>
+						</div>
+						<Button
+							size="sm"
+							variant="ghost"
+							onClick={() => void open(a.name)}
+							aria-label={`预览 ${untrustedPlain(a.name)}`}
+						>
+							预览
+						</Button>
+						<a
+							className={buttonVariants({ size: "sm" })}
+							href={artifactDownloadPath(attempt.task_id, a.name)}
+							download
+							aria-label={`下载 ${untrustedPlain(a.name)}`}
+						>
+							<DownloadIcon />
+							下载
+						</a>
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
+/**
+ * 一个产物的预览。文本（含 JSON、CSV）按不可信文字显示；图片直接给浏览器取；
+ * HTML 关在 `sandbox="allow-scripts"` 的 iframe 里——控制面的响应还带着
+ * `sandbox allow-scripts` 的 CSP（不给 `allow-same-origin`），两边取交集，页面拿不到平台的
+ * Cookie 和同源接口。
+ */
+function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => void }) {
+	return (
+		<section
+			aria-label="产物预览"
+			className="max-h-[60%] shrink-0 overflow-auto border-b border-border-soft bg-bg-subtle px-3 py-2"
+		>
+			<div className="mb-2 flex flex-wrap items-center gap-2">
+				<span className="min-w-0 flex-1 truncate text-sm">
+					<UntrustedText text={view.name} />
+				</span>
+				{view.kind !== "loading" && view.kind !== "unavailable" && (
+					<span className="font-mono text-2xs text-fg-3">{formatBytes(view.size)}</span>
+				)}
+				{view.kind === "html" && (
+					<a
+						className={buttonVariants({ size: "sm", variant: "ghost" })}
+						href={view.url}
+						target="_blank"
+						rel="noopener"
+						aria-label={`在新标签页打开 ${untrustedPlain(view.name)}`}
+					>
+						在新标签页打开
 					</a>
-				</li>
-			))}
-		</ul>
+				)}
+				<Button size="sm" variant="ghost" onClick={onClose}>
+					关闭预览
+				</Button>
+			</div>
+			{view.kind === "loading" && <Hint>{MESSAGE.loading}</Hint>}
+			{view.kind === "unavailable" && <Hint>{view.message}</Hint>}
+			{view.kind === "text" && (
+				<div>
+					<pre className="m-0 max-h-72 overflow-auto rounded-md border border-border-soft bg-bg p-2.5 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-fg-1">
+						<UntrustedText text={view.text} mode="text" />
+					</pre>
+					{view.truncated && (
+						<p className="m-0 mt-1.5 text-xs text-fg-3">
+							只显示了前面一部分（共 {formatBytes(view.size)}），完整内容请下载。
+						</p>
+					)}
+				</div>
+			)}
+			{view.kind === "image" && (
+				<img
+					src={view.url}
+					alt={`${untrustedPlain(view.name)} 的预览`}
+					className="max-h-72 max-w-full rounded-md border border-border-soft bg-bg object-contain"
+				/>
+			)}
+			{view.kind === "html" && (
+				<div>
+					<iframe
+						sandbox="allow-scripts"
+						src={view.url}
+						title={`${untrustedPlain(view.name)} 的预览`}
+						className="h-72 w-full rounded-md border border-border-soft bg-white"
+					/>
+					<p className="m-0 mt-1.5 text-xs text-fg-3">
+						页面在隔离的沙箱里打开：读不到平台的登录信息，也不能调用平台接口。
+					</p>
+				</div>
+			)}
+		</section>
 	);
 }

@@ -102,6 +102,11 @@ describe("产物预览", () => {
 			expect(res.headers.get(ARTIFACT_TRUNCATED_HEADER), name).toBe("false");
 			expect(ARTIFACT_PREVIEW_CONTENT_TYPES, name).toContain(type);
 		}
+
+		// 下载路径不变：还是 attachment、原始字节（inline 只在这个预览端点上）。
+		const download = await cp.fetch(downloadPath(task.taskId, "notes.txt"));
+		expect(download.headers.get("content-disposition")).toMatch(/^attachment;/);
+		expect(await download.text()).toBe("你好，世界\n第二行");
 	});
 
 	it("四种图片按内容认出来，原样返回整份文件", async () => {
@@ -155,25 +160,55 @@ describe("产物预览", () => {
 		}
 	});
 
-	it("HTML 一律 415「不可预览，请下载」，不看扩展名", async () => {
+	// #460 B：HTML 以内联页面的方式给出，靠响应头把它隔离在不透明来源里；下载照旧按附件。
+	it("HTML 按页面预览：inline、nosniff、沙箱 CSP，且没有 allow-same-origin", async () => {
 		await setup();
 		const html = "<!doctype html><html><body><script>alert(1)</script></body></html>";
 		await upload("页面.html", html);
 		await upload("改了名的页面.txt", html);
 		await upload("没有 doctype.txt", "<html><head></head><body>hi</body></html>");
 
-		for (const name of ["页面.html", "改了名的页面.txt", "没有 doctype.txt"]) {
+		for (const [name, body] of [
+			["页面.html", html],
+			["改了名的页面.txt", html],
+			["没有 doctype.txt", "<html><head></head><body>hi</body></html>"],
+		] as const) {
 			const res = await preview(name);
-			expect(res.status, name).toBe(415);
-			expect(await errorCode(res), name).toMatchObject({ code: "not_previewable" });
+			expect(res.status, name).toBe(200);
+			expect(res.headers.get("content-type"), name).toBe("text/html; charset=utf-8");
+			expect(res.headers.get("content-disposition"), name).toMatch(/^inline;/);
+			expect(res.headers.get("x-content-type-options"), name).toBe("nosniff");
+			expect(await res.text(), name).toBe(body);
 		}
+	});
 
-		// 原样下载不受影响：#460 不动已有的下载。
-		const download = await cp.fetch(downloadPath(task.taskId, "页面.html"));
-		expect(download.status).toBe(200);
-		expect(download.headers.get("content-type")).toBe("application/octet-stream");
-		expect(download.headers.get("content-disposition")).toMatch(/^attachment;/);
-		expect(await download.text()).toBe(html);
+	it("预览响应的 CSP 把页面关在不透明来源里，表单和 base 都不许用", async () => {
+		await setup();
+		await upload("页面.html", "<!doctype html><p>报告</p>");
+
+		const res = await preview("页面.html");
+		const csp = res.headers.get("content-security-policy") ?? "";
+		expect(csp).toContain("sandbox allow-scripts");
+		expect(csp).not.toContain("allow-same-origin");
+		expect(csp).toContain("default-src 'none'");
+		expect(csp).toContain("script-src 'unsafe-inline'");
+		expect(csp).toContain("style-src 'unsafe-inline'");
+		expect(csp).toContain("img-src data:");
+		expect(csp).toContain("font-src data:");
+		expect(csp).toContain("form-action 'none'");
+		expect(csp).toContain("base-uri 'none'");
+	});
+
+	it("超过文本上限的 HTML 不截断，415 提示下载", async () => {
+		await setup();
+		const big = `<!doctype html><p>${"x".repeat(PREVIEW_TEXT_LIMIT_BYTES)}</p>`;
+		await upload("大页面.html", big);
+
+		const res = await preview("大页面.html");
+		expect(res.status).toBe(415);
+		const error = await errorCode(res);
+		expect(error).toMatchObject({ code: "not_previewable" });
+		expect(error.message).toContain("下载");
 	});
 
 	it("看起来像但不是 HTML 的文本照常按文本预览", async () => {
@@ -291,8 +326,12 @@ describe("预览的判定（不起控制面）", () => {
 		expect(previewText(Buffer.from([0xff, 0xfe]), 2)).toBeUndefined();
 	});
 
-	it("HTML 在判定里被单列出来", () => {
+	it("HTML 在判定里单列成页面", () => {
 		const bytes = Buffer.from("  <!DOCTYPE html><p>x</p>");
-		expect(decidePreview(head(bytes))).toEqual({ previewable: false, reason: "html" });
+		expect(decidePreview(head(bytes))).toEqual({
+			previewable: true,
+			contentType: "text/html; charset=utf-8",
+			body: { kind: "html" },
+		});
 	});
 });
