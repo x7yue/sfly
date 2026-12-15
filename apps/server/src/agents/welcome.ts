@@ -40,10 +40,12 @@ export function dispositionsFor(
 type Environment = Awaited<ReturnType<AgentEnvironmentFor>>;
 type Peer = ReturnType<PeerWelcomeFor>;
 
-/** 拼 Welcome：处置、心跳间隔、环境（地址类字段）、项目和公钥。每条 Welcome 都请 Agent 上报开发包清单（#1215）。 */
+/** 拼 Welcome：处置、心跳间隔、主机快照间隔、环境（地址类字段）、项目和公钥。每条 Welcome 都请 Agent 上报开发包清单（#1215）。 */
 export function buildWelcome(parts: {
 	dispositions: TaskDisposition[];
 	heartbeatIntervalMs: number;
+	/** Agent 发主机快照的间隔（#287）；0 表示用 Agent 自己的默认值。 */
+	hostSnapshotIntervalMs: number;
 	environment: Environment;
 	peer: Peer;
 }): ServerMessage {
@@ -53,6 +55,7 @@ export function buildWelcome(parts: {
 			value: {
 				dispositions: parts.dispositions,
 				heartbeatIntervalMs: parts.heartbeatIntervalMs,
+				hostSnapshotIntervalMs: parts.hostSnapshotIntervalMs,
 				reportDevPackages: true,
 				...parts.environment,
 				...parts.peer,

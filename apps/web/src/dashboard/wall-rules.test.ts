@@ -50,6 +50,9 @@ function agent(name: string, overrides: Partial<AgentView> = {}): AgentView {
 		version_mismatch: false,
 		update: { state: "none", remaining_tasks: 0, reason: "" },
 		clock_offset: null,
+		host: null,
+		host_measured_at: null,
+		host_stale: false,
 		referencing_orchestrations: 0,
 		capabilities: [],
 		endpoint: {

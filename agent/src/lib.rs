@@ -23,6 +23,7 @@ pub mod environment;
 pub mod executor;
 mod handshake;
 pub mod home;
+pub mod host;
 pub mod install;
 mod ledger;
 pub mod logs;

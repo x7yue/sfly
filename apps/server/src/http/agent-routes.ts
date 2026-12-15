@@ -31,6 +31,13 @@ export function registerAgentRoutes(
 		accounts: AccountService;
 	},
 ): void {
+	contractRoute(app, agentsApi.get, async ({ params }, reply) => {
+		const project = pathProject(params);
+		const agent = await hub.find(project, params.name);
+		if (agent === undefined) return sendError(reply, 404, "not_found", "没有这台 Agent");
+		const references = agentReferences(await orchestrations.rawHeadDocuments(project));
+		return { ...agent, referencing_orchestrations: references.get(agent.name) ?? 0 };
+	});
 	contractRoute(app, agentsApi.updateNow, async ({ params }, reply, raw) => {
 		const outcome = await engine.updateNow(pathProject(params), params.name);
 		if (!outcome.ok) return sendError(reply, outcome.status, outcome.code, outcome.message);

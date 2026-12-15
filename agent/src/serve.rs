@@ -13,7 +13,7 @@ use crate::proto::{
     AgentMessage, Heartbeat, InstallStatus, TaskResult, agent_message, server_message,
 };
 use crate::runtime::Runtime;
-use crate::{DEFAULT_HEARTBEAT_INTERVAL, clock, logs, proto, update};
+use crate::{DEFAULT_HEARTBEAT_INTERVAL, clock, host, logs, proto, update};
 
 fn result_message(result: TaskResult) -> AgentMessage {
     AgentMessage {
@@ -38,6 +38,8 @@ pub(super) struct Channels<'a> {
     pub(super) installs: &'a mut mpsc::UnboundedReceiver<InstallStatus>,
     /// 日志、进度与指标；先于结果处理，任务的日志和指标总在它的结果之前发出。
     pub(super) telemetry: &'a mut logs::TelemetryReceiver,
+    /// 主机快照（#287）：采集线程在自己的线程里，这里只取成品。
+    pub(super) host: &'a mut host::Host,
 }
 
 /// 发往控制面，并记下最近几条（[`Recent`]）：被网关以「消息超过上限」断开时，靠它说出是哪一条（#745）。
@@ -63,6 +65,7 @@ pub(super) async fn serve(
     let Channels {
         installs,
         telemetry,
+        host,
     } = channels;
     let interval = match connection.welcome.heartbeat_interval_ms {
         0 => DEFAULT_HEARTBEAT_INTERVAL,
@@ -222,6 +225,17 @@ pub(super) async fn serve(
                         body: Some(agent_message::Body::Install(status)),
                     }))
                     .await?;
+            }
+            // 主机快照（#287）：采集线程按 Welcome 下发的间隔在自己的线程里采，这里只发。
+            Some(snapshot) = host.next() => {
+                send(
+                    &connection.outbound,
+                    recent,
+                    Outgoing::plain(AgentMessage {
+                        body: Some(agent_message::Body::HostSnapshot(snapshot)),
+                    }),
+                )
+                .await?;
             }
             () = tokio::time::sleep_until(sweep.next) => {
                 if sweep.due() {
