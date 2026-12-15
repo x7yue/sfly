@@ -54,11 +54,13 @@ export function spansOtherDay(times: Iterable<string | null>, day: string): bool
 	return false;
 }
 
-/** 字节数：`812 B`、`12.4 KB`、`3.1 MB`。 */
+/** 字节数：`812 B`、`12.4 KB`、`3.1 MB`、`9.0 GB`、`1.2 TB`（1024 进制）。 */
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+	if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+	if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+	if (bytes < 1024 ** 4) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+	return `${(bytes / 1024 ** 4).toFixed(1)} TB`;
 }
 
 /**

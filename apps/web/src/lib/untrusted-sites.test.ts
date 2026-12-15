@@ -85,6 +85,8 @@ const REGIONS: Region[] = [
 			"Agent 页：Agent 列表、已安装的节点包、管理操作、立即更新、凭据、版本太旧被拒绝的 Agent",
 		files: [
 			"agents/AgentRack.tsx",
+			"agents/HostReadings.tsx",
+			"agents/host-view.ts",
 			"agents/AgentAdminActions.tsx",
 			"agents/UpdateNowButton.tsx",
 			"agents/RejectedAgents.tsx",
