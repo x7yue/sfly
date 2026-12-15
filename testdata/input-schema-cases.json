@@ -5,7 +5,8 @@
 		"问题的先后：先缺必填（按 required 的顺序），再按输入在 inputs 里的先后；没有声明的输入不检查。",
 		"divergent_cases：确认的、有意或暂不可一致的差异。schema 和 inputs 照旧，ts 是控制面读出的列表，py 是 Python 读出的列表，两端的测试各断言自己那一侧；why 写清原因。只有语言本身的写法差别（JS 的双精度和 JSON.stringify、Python 的 json.dumps、JS 对象的键序）能放进来；通过还是有问题的结论、问题的条数不一致是缺陷，要改一端。",
 		"known_differences：上面这些差异的归类说明，改表时照它判断一条新差异该进 cases 还是 divergent_cases。",
-		"allowNull 不在本表范围内：控制面的 inputProblems 有一个 always 节点专用的选项（引用缺失的输出解析为 null 时不算类型不符），Python 没有对应的参数，两边各自的单端测试覆盖它。"
+		"allowNull 不在本表范围内：控制面的 inputProblems 有一个 always 节点专用的选项（引用缺失的输出解析为 null 时不算类型不符），Python 没有对应的参数，两边各自的单端测试覆盖它。",
+		"NaN 不在本表范围内：JSON 写不出 NaN（控制面的 JSON.parse 也不认），Python 侧由单端测试覆盖。"
 	],
 	"cases": [
 		{
