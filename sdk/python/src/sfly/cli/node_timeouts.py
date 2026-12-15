@@ -123,7 +123,8 @@ def declared_timeouts(client: Client, document: dict[str, Any]) -> dict[str, int
         for a in agents:
             if a.get("name") != agent:
                 continue
-            for dev in a.get("dev_packages", []):
+            # 从没上报过清单的 Agent（null＝未知，#1215）没有可用的元信息。
+            for dev in a.get("dev_packages") or []:
                 nodes = dev.get("metadata", {}).get("nodes") if dev.get("name") == name else None
                 if isinstance(nodes, list):
                     return nodes

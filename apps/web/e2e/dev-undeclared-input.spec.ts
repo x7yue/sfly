@@ -101,8 +101,8 @@ test("节点派到离线的 agent-b（新源码声明了 extra），在线的 ag
 	controlPlane,
 	connectAgent,
 }) => {
-	await connectAgent({ name: "agent-a", devPackages: loaded(OLD) });
-	const b = await connectAgent({ name: "agent-b", devPackages: loaded(NEW) });
+	await connectAgent({ name: "agent-a" }, { devPackages: loaded(OLD) });
+	const b = await connectAgent({ name: "agent-b" }, { devPackages: loaded(NEW) });
 	await b.disconnect();
 	await offline(controlPlane, "agent-b");
 	const id = await createScenario(controlPlane, "派到离线的", scenario("agent-b"));
@@ -119,8 +119,8 @@ test("两台都在线，节点派到 agent-b（新源码），旧源码的 agent
 	connectAgent,
 }) => {
 	// agent-a 排在前面（按名字）：原来画布取列表里第一台，会拿旧的去查新的。
-	await connectAgent({ name: "agent-a", devPackages: loaded(OLD) });
-	await connectAgent({ name: "agent-b", devPackages: loaded(NEW) });
+	await connectAgent({ name: "agent-a" }, { devPackages: loaded(OLD) });
+	await connectAgent({ name: "agent-b" }, { devPackages: loaded(NEW) });
 	const id = await createScenario(controlPlane, "两台都在线", scenario("agent-b"));
 	const panel = await openNode(page, id);
 
@@ -133,7 +133,7 @@ test("只有离线的 agent-a 加载过（旧源码），节点派到它：画�
 	controlPlane,
 	connectAgent,
 }) => {
-	const a = await connectAgent({ name: "agent-a", devPackages: loaded(OLD) });
+	const a = await connectAgent({ name: "agent-a" }, { devPackages: loaded(OLD) });
 	await a.disconnect();
 	await offline(controlPlane, "agent-a");
 	const id = await createScenario(controlPlane, "只有离线的", scenario());
@@ -161,7 +161,7 @@ test("Agent 列表还没拿到时：参数页不列「没有检查」（节点�
 	controlPlane,
 	connectAgent,
 }) => {
-	const a = await connectAgent({ name: "agent-a", devPackages: loaded(OLD) });
+	const a = await connectAgent({ name: "agent-a" }, { devPackages: loaded(OLD) });
 	await a.disconnect();
 	await offline(controlPlane, "agent-a");
 	const id = await createScenario(controlPlane, "列表加载中", scenario());
@@ -227,8 +227,8 @@ test("对照：节点派到的在线 agent-a 确实没有声明 extra：警告�
 	controlPlane,
 	connectAgent,
 }) => {
-	await connectAgent({ name: "agent-a", devPackages: loaded(OLD) });
-	await connectAgent({ name: "agent-b", devPackages: loaded(NEW) });
+	await connectAgent({ name: "agent-a" }, { devPackages: loaded(OLD) });
+	await connectAgent({ name: "agent-b" }, { devPackages: loaded(NEW) });
 	const id = await createScenario(controlPlane, "确实没声明", scenario("agent-a"));
 	await openEditor(page, id, "t");
 	await expect(nodeCard(page, "t")).toContainText("1 警告");
@@ -251,11 +251,11 @@ test("目标（离线）上次加载的源码里还没有这个节点类型，�
 	connectAgent,
 }) => {
 	// agent-b（节点派到它）上次加载的源码里只有 other；在线的 agent-a 上有 tune（新源码，多了 extra）。
-	await connectAgent({ name: "agent-a", devPackages: loaded(NEW) });
-	const b = await connectAgent({
-		name: "agent-b",
-		devPackages: loaded(metadata({ host: HOST }, { node: "other" })),
-	});
+	await connectAgent({ name: "agent-a" }, { devPackages: loaded(NEW) });
+	const b = await connectAgent(
+		{ name: "agent-b" },
+		{ devPackages: loaded(metadata({ host: HOST }, { node: "other" })) },
+	);
 	await b.disconnect();
 	await offline(controlPlane, "agent-b");
 	const id = await createScenario(controlPlane, "目标没有这个节点", scenario("agent-b"));
@@ -317,8 +317,8 @@ for (const order of ["t-first", "u-first"] as const) {
 		connectAgent,
 	}) => {
 		const fixture = withOutput(order);
-		await connectAgent({ name: "agent-a", devPackages: loaded(fixture.agentA) });
-		const b = await connectAgent({ name: "agent-b", devPackages: loaded(fixture.agentB) });
+		await connectAgent({ name: "agent-a" }, { devPackages: loaded(fixture.agentA) });
+		const b = await connectAgent({ name: "agent-b" }, { devPackages: loaded(fixture.agentB) });
 		await b.disconnect();
 		await offline(controlPlane, "agent-b");
 		const id = await createScenario(controlPlane, "补全", fixture.scenario);
@@ -361,9 +361,9 @@ test("保存之后马上刷新 Agent 列表：编辑器打开之后 agent-b 才�
 	controlPlane,
 	connectAgent,
 }) => {
-	await connectAgent({ name: "agent-a", devPackages: loaded(OLD) });
+	await connectAgent({ name: "agent-a" }, { devPackages: loaded(OLD) });
 	// agent-b 先加载旧源码再离线：编辑器打开时它是离线的、声明里没有 extra。
-	const before = await connectAgent({ name: "agent-b", devPackages: loaded(OLD) });
+	const before = await connectAgent({ name: "agent-b" }, { devPackages: loaded(OLD) });
 	await before.disconnect();
 	await offline(controlPlane, "agent-b");
 	const id = await createScenario(controlPlane, "保存刷新", scenario("agent-b"));
@@ -372,7 +372,7 @@ test("保存之后马上刷新 Agent 列表：编辑器打开之后 agent-b 才�
 	await expect(uncheckedRow(panel, "extra")).toBeVisible();
 
 	// agent-b 上线、加载了新源码（编辑器的 Agent 列表要等下一轮轮询，这里不等）。
-	await connectAgent({ name: "agent-b", devPackages: loaded(NEW) });
+	await connectAgent({ name: "agent-b" }, { devPackages: loaded(NEW) });
 	// 改一个输入、保存：保存成功后刷新一次 Agent 列表，agent-b 的新声明马上取到，extra 有了表单字段，「没有检查」的行没了。
 	const host = panel.getByRole("combobox", { name: "输入 host" });
 	await host.click();

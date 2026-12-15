@@ -123,8 +123,11 @@ describe("按项目找 Agent 和节点包（保存、检查、局部编辑、预
 					token: (await cp.current.agentCredentials.issue(project as never, hello.name as string))
 						.token,
 				};
-	const connect = async (hello: HelloInit, project = "default") => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, await helloIn(hello, project));
+	const connect = async ({ devPackages, ...hello }: HelloInit, project = "default") => {
+		// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+		const agent = await FakeAgent.connect(cp.grpcUrl, await helloIn(hello, project), {
+			devPackages,
+		});
 		agents.push(agent);
 		return agent;
 	};

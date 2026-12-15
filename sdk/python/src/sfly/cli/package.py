@@ -161,7 +161,8 @@ def _show_dev(session: Session, name: str, agent: str | None) -> None:
     loaders = [
         (a["name"], a["status"] == "online", d)
         for a in session.client.get(session.client.in_project("/agents"))["agents"]
-        for d in a["dev_packages"]
+        # 从没上报过清单的 Agent（null＝未知，#1215）说明不了加载了什么，跳过。
+        for d in a.get("dev_packages") or []
         if d["name"] == name
     ]
     loaded = [(n, d) for n, online, d in loaders if online]

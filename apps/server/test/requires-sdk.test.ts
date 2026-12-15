@@ -2,7 +2,7 @@
 // 派发前控制面比较两者，不满足时任务以 env_error 失败、提示升级 Agent。触发前预检比较的是控制面版本：控制面只给
 // 同版本的 Agent 派任务（ADR 0014），旧 Agent 会先自更新到控制面的版本，所以提示如实写控制面版本、请升级控制面。
 // 早于 #79 构建的节点包没有这个字段，行为不变（其余测试里的节点包都没有它）。
-import { InstallState } from "@sfly/proto";
+
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
@@ -32,8 +32,13 @@ describe("最低 SDK 版本", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	const agents: FakeAgent[] = [];
-	const connect = async (hello: HelloInit) => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, { agentVersion: VERSION, ...hello });
+	const connect = async ({ devPackages, ...hello }: HelloInit) => {
+		// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+		const agent = await FakeAgent.connect(
+			cp.grpcUrl,
+			{ agentVersion: VERSION, ...hello },
+			{ devPackages },
+		);
 		agents.push(agent);
 		return agent;
 	};
@@ -81,13 +86,11 @@ describe("最低 SDK 版本", () => {
 		await start();
 		const metadata = packageMetadata({ name: "demo-dev", version: "dev", requires_sdk: ">=1.1" });
 		const agent = await connect({ name: "agent-a" });
+		// 新方案的 Agent 在连接之后加载了开发包：用 DevPackages 重报（#1215），不放在 InstallStatus 里。
 		agent.send({
-			case: "install",
+			case: "devPackages",
 			value: {
-				package: "demo-dev",
-				version: "dev",
-				state: InstallState.INSTALLED,
-				devPackages: [
+				packages: [
 					{ name: "demo-dev", source: "/src/demo-dev", metadataJson: JSON.stringify(metadata) },
 				],
 			},

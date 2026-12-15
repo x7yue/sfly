@@ -45,11 +45,13 @@ export interface E2eFixtures {
 	 * 连接一个假 Agent（默认上报控制面的版本，时钟与控制面一致：指标点的控制面时间就是给出的 Unix 秒，
 	 * 见 FakeAgent.connect 的 clock 选项）；测试结束时自动断开。要模拟 Agent 时间不一致，在 hello 里写 agentTimeUnixMs；
 	 * `clock: false` 时是不上报时钟读数的旧版本 Agent。`preparing: true` 时停在准备环境，调用 `agent.ready()` 才准备好
-	 * （见 FakeAgent.connect）。
+	 * （见 FakeAgent.connect）。`devPackages` 是这台 Agent 上报的开发包清单：新方案的 Agent 在 Welcome 之后单独发
+	 * `DevPackages`（#1215），不写就是「没报过」（未知）；要测旧 Agent 在 Hello 里填清单的路径，写进 hello 并让
+	 * `agentVersion` 与控制面不一致。
 	 */
 	connectAgent: (
 		hello: HelloInit,
-		options?: { clock?: false; preparing?: boolean },
+		options?: { clock?: false; preparing?: boolean; devPackages?: HelloInit["devPackages"] },
 	) => Promise<FakeAgent>;
 	/** 假的飞书 Webhook 服务（ADR 0020）：飞书机器人的 Webhook 地址指向它；测试结束时自动关闭。 */
 	feishu: FakeFeishu;
@@ -120,7 +122,11 @@ export const test = base.extend<E2eFixtures>({
 			const agent = await FakeAgent.connect(
 				controlPlane.grpcUrl,
 				{ agentVersion: controlPlane.version, ...hello },
-				{ ...(options.clock === false ? {} : { clock }), preparing: options.preparing },
+				{
+					...(options.clock === false ? {} : { clock }),
+					preparing: options.preparing,
+					devPackages: options.devPackages,
+				},
 			);
 			agents.push(agent);
 			return agent;

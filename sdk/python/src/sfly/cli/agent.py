@@ -137,7 +137,10 @@ def _list(session: Session, args: argparse.Namespace) -> None:
             "slots": a["info"]["slots"],
             "preparing_since": a["preparing_since"],
             "address": _address(a),
-            "dev_packages": [d["name"] for d in a["dev_packages"]],
+            # 开发包清单是三态（#1215）：null 是从没上报过（未知），[] 是上报过、确实没有。
+            "dev_packages": None
+            if a.get("dev_packages") is None
+            else [d["name"] for d in a["dev_packages"]],
             "last_seen_at": a["last_seen_at"],
             "disabled_at": a.get("disabled_at"),
             "auth_kind": a.get("auth_kind"),
@@ -155,7 +158,7 @@ def _list(session: Session, args: argparse.Namespace) -> None:
                     "是" if r["version_matches"] else f"否（控制面 {control_plane}）",
                     f"{r['running_tasks']}/{r['slots']}",
                     r["address"] or "-",
-                    ", ".join(r["dev_packages"]) or "-",
+                    "未知" if r["dev_packages"] is None else (", ".join(r["dev_packages"]) or "-"),
                 ]
                 for r in rows
             ],

@@ -803,7 +803,9 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		await accounts.close();
 	}
 
-	// Agent：一个槽位（还在跑的运行占着它，下一次运行就排队）、有能力、装了节点包、加载了开发版本
+	// Agent：一个槽位（还在跑的运行占着它，下一次运行就排队）、有能力、装了节点包、加载了开发版本；
+	// 清单走新路径（#1215）：连接后单独发 DevPackages，不再放在 Hello 里。
+	const devMetadata = JSON.stringify(packageMetadata({ name: "dev-probe", version: "dev" }));
 	const agent = await FakeAgent.connect(
 		cp.grpcUrl,
 		{
@@ -811,15 +813,11 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 			slots: 1,
 			capabilities: [{ name: "files", version: 1 }],
 			installedPackages: [{ name: "probe", version: "1.0.0" }],
-			devPackages: [
-				{
-					name: "dev-probe",
-					source: "/home/dev/probe",
-					metadataJson: JSON.stringify(packageMetadata({ name: "dev-probe", version: "dev" })),
-				},
-			],
 		},
-		{ clock: cp.clock },
+		{
+			clock: cp.clock,
+			devPackages: [{ name: "dev-probe", source: "/home/dev/probe", metadataJson: devMetadata }],
+		},
 	);
 
 	/** 触发一次运行，Agent 领到它的任务，上报日志、指标、动作摘要和一个产物；返回运行与任务。 */

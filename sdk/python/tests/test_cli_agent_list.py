@@ -168,3 +168,26 @@ def test_a_control_plane_without_the_new_fields_still_lists(
         plane.close()
     assert code == 0, err
     assert "离线" in out
+
+
+def test_an_agent_that_never_reported_dev_packages_shows_unknown(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """从没上报过清单的 Agent（`dev_packages` 为 null，三态里的「未知」）开发包一栏写「未知」。"""
+    agent = _agent("worker-1", status="online")
+    agent["dev_packages"] = None
+    plane = FakeControlPlane([agent])
+    try:
+        code, out, err = run(plane, monkeypatch, capsys)
+        assert code == 0, err
+        row = next(line for line in out.splitlines() if line.startswith("worker-1"))
+        assert "未知" in row
+
+        code, out, err = run(plane, monkeypatch, capsys, "--json")
+    finally:
+        plane.close()
+    assert code == 0, err
+    [json_row] = json.loads(out)
+    assert json_row["dev_packages"] is None

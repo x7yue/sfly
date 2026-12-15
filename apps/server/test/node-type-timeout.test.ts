@@ -36,7 +36,8 @@ describe("节点类型声明的默认超时", () => {
 	let api: ApiClient;
 	const agents: FakeAgent[] = [];
 	const connect = async (init: Pick<HelloInit, "devPackages"> = {}) => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", ...init });
+		// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+		const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" }, init);
 		agents.push(agent);
 		return agent;
 	};

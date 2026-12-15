@@ -72,7 +72,8 @@ describe("写错的输入名、开发版本的节点：保存时的警告和触�
 	let api: ApiClient;
 	const agents: FakeAgent[] = [];
 	const connect = async (name: string, init: Pick<HelloInit, "devPackages"> = {}) => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, { name, ...init });
+		// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+		const agent = await FakeAgent.connect(cp.grpcUrl, { name }, init);
 		agents.push(agent);
 		return agent;
 	};
@@ -292,7 +293,8 @@ describe("写错的输入名、开发版本的节点：保存时的警告和触�
 
 		it("派发目标在线但没加载这个包（别的 Agent 加载了）：预检只指出没有加载，不再按别的 Agent 的声明多报输入名", async () => {
 			await connect("agent-a", loaded("tuner-dev"));
-			await connect("agent-b");
+			// 在线、报过「确实没有开发包」：已知为空才拦（没报过＝未知，放行）。
+			await connect("agent-b", { devPackages: [] });
 			const { id, warnings } = await save(
 				document([tune("t", "tuner-dev", { host: "h", retires: 2 }, "agent-b")], {
 					"tuner-dev": "dev",
