@@ -206,7 +206,7 @@ Agent 在 Hello 里报的文字存下来之后会显示在别人的命令行和�
 
 Agent 发来的标识和文字字段有长度上限，超过的会被拒绝、截断或不收。
 
-安装状态（`InstallStatus`）和心跳里的自报文字同一个处理：`InstallStatus` 的 `package`、`version`、`task_id` 是短的标识类（包名 128、版本和任务 ID 64），已安装包和开发包这些结构（`InstalledPackage`、`DevPackage`）和 Hello 里的一样；心跳里更新失败的原因（`Heartbeat.update.reason`）是长的自由文字，和监听失败的原因同一类。开发包清单单独上报（`DevPackages`，#1215，见下）时，里面的 `DevPackage` 也走同一套处理和同一份名额；Hello 里旧的 `dev_packages` 名额留着，旧 Agent 还在填。
+安装状态（`InstallStatus`）和心跳里的自报文字同一个处理：`InstallStatus` 的 `package`、`version`、`task_id` 是短的标识类（包名 128、版本和任务 ID 64），已安装包和开发包这些结构（`InstalledPackage`、`DevPackage`）和 Hello 里的一样；心跳里更新失败的原因（`Heartbeat.update.reason`）是长的自由文字，和监听失败的原因同一类。开发包清单单独上报（`DevPackages`，#1215）时，里面的 `DevPackage` 也走同一套处理和同一份名额；Hello 里旧的 `dev_packages` 名额留着，旧 Agent 还在填。谁发、什么时候发、控制面怎么记，见 ADR 0038（docs/adr/0038-dev-packages-away-from-hello.md）。
 
 **已经存下的旧值不迁移，显示时怎么处理**：命令行打印服务端的任何文字之前都过一遍（docs/ARCHITECTURE.md §4.3「请求」），所以旧值在命令行里也是处理过的。控制台不按表判断旧值合不合格，也不换掉它们：Agent 列表里升级前存下的名称、版本、系统、架构、包名、对外地址、监听失败的原因，按不可信的文字显示原文（文字方向隔离在自己的范围里，看不见的字符和控制字符写成看得见的样子，docs/DESIGN-SYSTEM.md §6.8），一直到那台 Agent 下次连上来、被新值换掉（**名称这一项换不掉**：名称不合格的旧值，那台 Agent 再也连不上来，这一行一直留在 Agent 列表里；#549 时还没有注销的接口，#777 补上了：管理员注销它（`DELETE /projects/:project/agents/:name`，见 docs/ARCHITECTURE.md 5.1）之后这一行消失，名字让给新的登记，历史记录保留）；只有「经 …」按名称合不合格显示，不合格的显示「未知」。**「经 …」写入时**：请求头里有 `agent/` 但名称不合格（不是只有字母、数字和 `. _ + -`、最多 64 个字符）时存固定的占位值 `?`（不可能是合格的名称，所以 `unknown` 这样合格的名称和它分得开），请求照常成功，控制台和命令行都按「名称不合格显示未知」的规则显示「未知」，和库里旧的不合格值一样；请求头里没有 `agent/` 的没有标注。实现见 docs/ARCHITECTURE.md §6.1「Agent 自己报的文字」。
 
