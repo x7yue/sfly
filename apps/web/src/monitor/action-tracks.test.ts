@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
 	controlPlanePeriodsOf,
 	layoutTracks,
+	partlyImputed,
 	prepareTracks,
 	type ReadWindowPage,
 	rareNames,
@@ -543,7 +544,7 @@ describe("最新一页不是全部明细时", () => {
 		// 没读到的两段还是平均分布的带，标成只有平均数据。
 		const gap = layoutOf([s], view(-9_000, -8_000, -8_000));
 		expect(gap.child.band.length).toBeGreaterThan(0);
-		expect(gap.child.band.every((r) => r.unread)).toBe(true);
+		expect(gap.child.band.every((r) => r.imputed === "all")).toBe(true);
 	});
 
 	it("按窗口读到两段时，两段都不算没读到，带只盖中间空着的那截（#379）", () => {
@@ -611,6 +612,35 @@ describe("最新一页不是全部明细时", () => {
 			[-9_000, 3_000],
 		]);
 		expect(prepared.overview.unread).toBe(true);
+	});
+
+	it("桶里既有读到的动作、又有按平均摊进来的个数时，标成只有一部分是平均的（#1295）", () => {
+		// 失败的那一页是单独读到的，可以早于最新一页（1000ms 起）：那个桶里既有真读到的动作，也有平均摊进来的个数。
+		const s = source({
+			summary: summary({
+				total: 40_000,
+				reported: 30_000,
+				names: [count("下单", 40_000, { reported: 30_000 })],
+			}),
+			details: [
+				action(2, -5_000, { result: "failed" }),
+				...Array.from({ length: 400 }, (_, i) => action(i + 3, 1_000 + i)),
+			],
+			loadedFrom: T0 + 1_000,
+			startedAt: T0 - 9_000,
+		});
+		const tracks = layoutOf([s], view(-5_500, -4_500, -4_500));
+		const mixed = tracks.child.band.find((r) => r.from <= 0.5 && r.to > 0.5);
+		expect(mixed?.imputed).toBe("part");
+		// 那一条以外没读到的桶整段都是平均出来的；读到的时段没有平均成分。
+		expect(tracks.child.band[0]?.imputed).toBe("all");
+		expect(tracks.child.band.at(-1)?.imputed).toBe("all");
+		const read = layoutOf([s], view(1_000, 1_400, 1_400));
+		expect(read.child.band.length).toBeGreaterThan(0);
+		expect(read.child.band.every((r) => r.imputed === "none")).toBe(true);
+		// 可访问名称只在这种混合的段画出来时多说一句。
+		expect(partlyImputed([tracks.child])).toBe(true);
+		expect(partlyImputed([read.child])).toBe(false);
 	});
 });
 
@@ -729,7 +759,7 @@ describe("第一页重读往前走了以后（#379）", () => {
 		// 掉出去的那 20 条正好在 -579s 到 -600s 之间：那段没有明细、整段是没读到的带。
 		const before = layoutOf([s], view(-598_000, -581_000, -581_000));
 		expect(before.child.band.length).toBeGreaterThan(0);
-		expect(before.child.band.every((r) => r.unread)).toBe(true);
+		expect(before.child.band.every((r) => r.imputed === "all")).toBe(true);
 	});
 });
 

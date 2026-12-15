@@ -30,7 +30,8 @@ test("有嵌套动作的节点下面多两条轨道，随链一起收起；可�
 	await expect(tracks).toHaveAccessibleName(
 		new RegExp(
 			`^verify 的动作轨道：正在做「保持 4 小时」；「下单」从 \\d\\d:\\d\\d:\\d\\d 起只计数；${FAILED} 个失败的动作；` +
-				"少见的动作「重连撮合网关」；1 个标记；有的时段只读到了个数，实际分布不知道。逐个查看见下方动作表$",
+				"少见的动作「重连撮合网关」；1 个标记；有的时段只读到了个数，实际分布不知道；" +
+				"有的时段有一部分只读到了个数，那部分实际分布不知道。逐个查看见下方动作表$",
 		),
 	);
 	await expect(tracks).toHaveRole("img");
@@ -48,9 +49,15 @@ test("有嵌套动作的节点下面多两条轨道，随链一起收起；可�
 	// 是白色竖线，标记是小旗。
 	await expect(child.locator("[data-band]").first()).toBeVisible();
 	// 只有个数、没有明细的那一段：点状加虚线边，和实心的密度带分得开；悬停写明实际分布不知道（#379）。
-	const unread = child.locator("[data-band][data-unread]").first();
+	const unread = child.locator('[data-band][data-unread="all"]').first();
 	await expect(unread).toBeVisible();
 	await expect(unread).toHaveAttribute("title", /只读到了个数.*实际分布不知道/);
+	// 读到的和平均出来的混在同一段：照样实心、叠点状，悬停说清只有一部分是平均的（#1295）。
+	const mixed = child.locator('[data-band][data-unread="part"]').first();
+	await expect(mixed).toBeVisible();
+	await expect(mixed).toHaveAttribute("title", /有一部分只读到了个数.*实际分布不知道/);
+	// 完整读到的段两个属性都没有，分得出来。
+	await expect(child.locator("[data-band]:not([data-unread])").first()).toBeVisible();
 	await expect(child.locator("[data-count-only]")).toHaveCount(1);
 	await expect(child.locator('[data-tone="failed"]')).toHaveCount(FAILED);
 	await expect(child.locator('[data-tone="rare"]')).toHaveCount(1);
