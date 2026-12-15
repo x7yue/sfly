@@ -30,6 +30,7 @@ message AgentMessage {
     // 开发包清单（#1215）：控制面在 Welcome 里要求上报（report_dev_packages）之后，Agent 单独发这一条，
     // 不再放进 Hello。空列表也要发：它表示「确实没有加载任何开发包」，与「没有上报过」不同。
     DevPackages dev_packages = 12;
+    HostSnapshot host_snapshot = 13;
   }
 }
 
@@ -151,6 +152,101 @@ enum AgentUpdateState {
   AGENT_UPDATE_STATE_MANUAL_UPGRADE_REQUIRED = 6;
 }
 
+// 主机快照：Agent 所在机器某一时刻的资源状况（#287）。不属于任何任务或运行，控制面每台 Agent 只保存最新一份，
+// 不保留历史。采集在 Agent 的单独线程里做（不占异步运行时），默认每 10 秒发一次
+// （Welcome.host_snapshot_interval_ms），连上之后先发一次。
+//
+// 不放进 Heartbeat：心跳是租约协议的一部分（verify-task-dispatch 的模型验证的就是它），主机快照和租约无关，
+// 不能因为采集变慢、超时而推迟续约。
+message HostSnapshot {
+  // 采集完成时的 Agent 时间（Unix 毫秒）与单调时钟读数（毫秒），含义同 Hello 的同名字段：
+  // 控制面据此记下这份快照的控制面时间（ADR 0018）。
+  int64 agent_time_unix_ms = 1;
+  int64 monotonic_ms = 2;
+  // 主机本身。
+  HostInfo host = 3;
+  HostCpu cpu = 4;
+  HostMemory memory = 5;
+  // 本地文件系统。伪文件系统（proc、sysfs、tmpfs、cgroup 等）、只读镜像（squashfs）和网络文件系统
+  // （nfs、cifs、fuse.sshfs 等）不统计，同一设备挂在多个位置时只报一次。
+  repeated HostDisk disks = 6;
+  // 正在执行的任务的进程树各自占了多少资源。采集失败时整条消息**不带这个字段**（而不是空列表）：
+  // proto3 的 repeated 分不出「这次没采到」和「确实一个任务都没在跑」，控制面只在带了它的时候覆盖上一份的值。
+  repeated HostTaskUsage tasks = 7;
+  // 这一轮没采到的项和原因，例如 `磁盘: 读取超时`。每项一条，控制面按条裁剪、按条显示。
+  repeated HostProblem problems = 8;
+}
+
+// 采集时没采到的一项和原因（给人读的一行）。
+message HostProblem {
+  string text = 1;
+}
+
+message HostInfo {
+  string hostname = 1;
+  // /etc/os-release 的 PRETTY_NAME；读不到时为空，其余项照常上报。
+  string os_pretty_name = 2;
+  // 内核版本（uname 的 release）。
+  string kernel_release = 3;
+  // 逻辑 CPU 核数：CPU 使用率按它取整机平均，任务的 CPU 也按它折算成占整机的比例。
+  uint32 cpu_count = 4;
+  // 开机时长（秒）。
+  uint64 uptime_seconds = 5;
+}
+
+message HostCpu {
+  // 所有核的平均使用率（百分数，1 位小数）：从上一次采样到这一次，算法与
+  // sfly_std.resources.monitor_system 的 cpu_percent 相同（psutil 的非 percpu 口径，idle 与 iowait 都算空闲）。
+  double percent = 1;
+  double load1 = 2;
+  double load5 = 3;
+  double load15 = 4;
+}
+
+message HostMemory {
+  uint64 total_bytes = 1;
+  // MemAvailable：不需要换出就能给新进程用的部分。
+  uint64 available_bytes = 2;
+  // 总量减去可用量，与 monitor_system 的 mem_used_bytes 同口径。
+  uint64 used_bytes = 3;
+  // used_bytes / total_bytes（百分数，1 位小数），与 monitor_system 的 mem_used_percent 同口径。
+  double used_percent = 4;
+  uint64 swap_total_bytes = 5;
+  uint64 swap_used_bytes = 6;
+}
+
+message HostDisk {
+  string mount_point = 1;
+  // 设备名（/proc/mounts 的第一列）；读不到时为空。
+  string device = 2;
+  string fs_type = 3;
+  uint64 total_bytes = 4;
+  // 非 root 用户可用的空间（statvfs 的 f_bavail）。
+  uint64 available_bytes = 5;
+  // f_blocks 减去 f_bfree：与 monitor_system 的 disk_used_percent 同口径，
+  // 所以「已用」与「可用」相加不一定等于总量（ext4 等文件系统给 root 留了保留块）。
+  uint64 used_bytes = 6;
+  // used_bytes / total_bytes（百分数，1 位小数）。
+  double used_percent = 7;
+  // inode 使用率（百分数，1 位小数）；文件系统不报 inode（f_files 为 0）时为空。
+  optional double inode_used_percent = 8;
+  // 是不是 SFLY_HOME 的两个目录（共享 venv 与工作目录）所在的文件系统：节点包环境、日志和产物都在那里，
+  // 它满了任务一定失败。
+  bool agent_home = 9;
+}
+
+message HostTaskUsage {
+  string task_id = 1;
+  uint32 attempt = 2;
+  // 任务进程组里的进程数。
+  uint32 processes = 3;
+  // 这些进程的 CPU 占整台机器的比例（百分数，1 位小数），与 HostCpu.percent 可以直接比较；
+  // 第一次见到这个任务、还没有两个采样点时为空。
+  optional double cpu_percent = 4;
+  // 常驻内存之和（RSS）。
+  uint64 rss_bytes = 5;
+}
+
 // 任务的执行器子进程已经启动（节点包下载、安装完成之后）。控制面收到后才把任务记为 running，
 // 并以收到的时刻作为耗时起点；Agent 也从这一刻开始计算超时（docs/SEMANTICS.md §3.3）。
 // 在此之前任务处于派发阶段（dispatched：下载、安装、启动中）。
@@ -229,6 +325,8 @@ message Welcome {
   // 请 Agent 在收到 Welcome 之后单独上报一次开发包清单（DevPackages，#1215）。新 Agent 的 Hello 里不再填 dev_packages；
   // 旧控制面不下发这个字段（false），所以新 Agent 连旧控制面时不发 DevPackages，天然兼容。旧 Agent 不认识它。
   bool report_dev_packages = 14;
+  // Agent 发送 HostSnapshot 的间隔（毫秒）；0 表示使用 Agent 的默认值（10 秒）。旧版本控制面不带（0）。
+  uint32 host_snapshot_interval_ms = 15;
 }
 
 // 能力端口票据（#504）的一把公钥。票据是 JWT（RFC 7519），头里的 kid 指明用哪一把验签。

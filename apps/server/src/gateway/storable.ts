@@ -6,6 +6,11 @@ import {
 	type Capability,
 	type DevPackage,
 	type Hello,
+	type HostDisk,
+	type HostInfo,
+	type HostProblem,
+	type HostSnapshot,
+	type HostTaskUsage,
 	type InstalledPackage,
 	type LogBatch,
 	type LogLine,
@@ -77,6 +82,7 @@ export function droppedLines(batch: LogBatch): number {
  * | InstallStatus | 节点包名、版本、已安装节点包、开发版节点包 | agents.info |
  * | DevPackages | 节点包名、来源、元信息 | agents.info |
  * | MetricBatch | 指标名、标签键、标签值 | metric_series、metric_segments |
+ * | HostSnapshot | 主机名、系统版本、内核版本、磁盘的挂载点与设备、任务的 ID、没采到的原因 | agents.host_snapshot |
  * | Notification | event_json（键和值） | feishu_messages |
  * | ActionSummary | event_json（键和值） | task_action_summaries |
  * | ActionBatch | 名称、字段的键和值、失败原因 | task_actions |
@@ -191,6 +197,8 @@ function storableBody(body: AgentMessage["body"]): AgentMessage["body"] {
 		}
 		case "metrics":
 			return replaced(body, metrics(body.value));
+		case "hostSnapshot":
+			return replaced(body, hostSnapshot(body.value));
 		case "notification":
 			return replaced(
 				body,
@@ -655,6 +663,54 @@ function labelMap(labels: Record<string, string>): Record<string, string> | unde
 			text(v),
 		]),
 	);
+}
+
+/**
+ * 主机快照（#287）：主机名、系统版本这类标识与自由文字混在一起，磁盘的挂载点是路径（长的自由文字），
+ * 其余是数字。每一项各自裁剪，数量超过上限的按登记的个数处理。
+ */
+function hostSnapshot(s: HostSnapshot): HostSnapshot {
+	const host = s.host && hostInfo(s.host);
+	const disks = list(cap(s.disks, "HostSnapshot.disks"), disk);
+	const tasks = list(cap(s.tasks, "HostSnapshot.tasks"), taskUsage);
+	const problems = list(cap(s.problems, "HostSnapshot.problems"), problem);
+	return host === s.host && disks === s.disks && tasks === s.tasks && problems === s.problems
+		? s
+		: { ...s, host, disks, tasks, problems };
+}
+
+function hostInfo(h: HostInfo): HostInfo {
+	const hostname = shortId(h.hostname, "HostInfo.hostname", ID_CHARS.name);
+	const osPrettyName = freeText(
+		h.osPrettyName,
+		quotaOf("HostInfo.os_pretty_name"),
+		"HostInfo.os_pretty_name",
+	);
+	const kernelRelease = shortId(h.kernelRelease, "HostInfo.kernel_release", ID_CHARS.short);
+	return hostname === h.hostname &&
+		osPrettyName === h.osPrettyName &&
+		kernelRelease === h.kernelRelease
+		? h
+		: { ...h, hostname, osPrettyName, kernelRelease };
+}
+
+function disk(d: HostDisk): HostDisk {
+	const mountPoint = clippedText(d.mountPoint, "HostDisk.mount_point");
+	const device = shortId(d.device, "HostDisk.device", ID_CHARS.address);
+	const fsType = shortId(d.fsType, "HostDisk.fs_type", ID_CHARS.short);
+	return mountPoint === d.mountPoint && device === d.device && fsType === d.fsType
+		? d
+		: { ...d, mountPoint, device, fsType };
+}
+
+function taskUsage(t: HostTaskUsage): HostTaskUsage {
+	const taskId = idOf(t.taskId, "HostTaskUsage.task_id");
+	return taskId === t.taskId ? t : { ...t, taskId };
+}
+
+function problem(p: HostProblem): HostProblem {
+	const body = clippedText(p.text, "HostProblem.text");
+	return body === p.text ? p : { ...p, text: body };
 }
 
 function actionBatch(batch: ActionBatch): ActionBatch {

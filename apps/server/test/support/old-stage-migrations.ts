@@ -87,6 +87,9 @@ export const LATER_COLUMNS: [string, string, string][] = [
 	["runs", "cancel_requested_token", "text"],
 	["run_quotas", "outputs_bytes", "bigint DEFAULT 0 NOT NULL"],
 	["runs", "purge_started_at", "timestamp with time zone"],
+	// 0060：主机快照（#287）。旧版阶段没有这两列，当前代码连上 Agent、列 Agent 时都要读它们。
+	["agents", "host_snapshot", "jsonb"],
+	["agents", "host_measured_at", "timestamp with time zone"],
 ];
 
 /**

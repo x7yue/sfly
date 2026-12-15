@@ -2771,6 +2771,257 @@
                     }
                   ]
                 },
+                "host": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "host": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "hostname": {
+                                  "type": "string"
+                                },
+                                "os_pretty_name": {
+                                  "type": "string"
+                                },
+                                "kernel_release": {
+                                  "type": "string"
+                                },
+                                "cpu_count": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "uptime_seconds": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "hostname",
+                                "os_pretty_name",
+                                "kernel_release",
+                                "cpu_count",
+                                "uptime_seconds"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "cpu": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "percent": {
+                                  "type": "number"
+                                },
+                                "load1": {
+                                  "type": "number"
+                                },
+                                "load5": {
+                                  "type": "number"
+                                },
+                                "load15": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "percent",
+                                "load1",
+                                "load5",
+                                "load15"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "memory": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "total_bytes": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "available_bytes": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "used_bytes": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "used_percent": {
+                                  "type": "number"
+                                },
+                                "swap_total_bytes": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "swap_used_bytes": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "total_bytes",
+                                "available_bytes",
+                                "used_bytes",
+                                "used_percent",
+                                "swap_total_bytes",
+                                "swap_used_bytes"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "disks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "mount_point": {
+                                "type": "string"
+                              },
+                              "device": {
+                                "type": "string"
+                              },
+                              "fs_type": {
+                                "type": "string"
+                              },
+                              "total_bytes": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "available_bytes": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "used_bytes": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "used_percent": {
+                                "type": "number"
+                              },
+                              "inode_used_percent": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "agent_home": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "mount_point",
+                              "device",
+                              "fs_type",
+                              "total_bytes",
+                              "available_bytes",
+                              "used_bytes",
+                              "used_percent",
+                              "inode_used_percent",
+                              "agent_home"
+                            ]
+                          }
+                        },
+                        "tasks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "task_id": {
+                                "type": "string"
+                              },
+                              "attempt": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "processes": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "cpu_percent": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "rss_bytes": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "task_id",
+                              "attempt",
+                              "processes",
+                              "cpu_percent",
+                              "rss_bytes"
+                            ]
+                          }
+                        },
+                        "problems": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "host",
+                        "cpu",
+                        "memory",
+                        "disks",
+                        "tasks",
+                        "problems"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "host_measured_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "host_stale": {
+                  "type": "boolean"
+                },
                 "referencing_orchestrations": {
                   "type": "integer",
                   "minimum": -9007199254740991,
@@ -2878,6 +3129,9 @@
                 "version_mismatch",
                 "update",
                 "clock_offset",
+                "host",
+                "host_measured_at",
+                "host_stale",
                 "referencing_orchestrations",
                 "capabilities",
                 "endpoint",
@@ -2933,6 +3187,898 @@
           "control_plane_version",
           "min_agent_version",
           "rejected_agents"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "GET",
+      "path": "/projects/:project/agents/:name",
+      "key": [
+        "agents",
+        "get"
+      ],
+      "kind": "endpoint",
+      "summary": "一台 Agent 的详情：状态、槽位、任务、已装的节点包、最近一次主机快照",
+      "effect": "read",
+      "resource": {
+        "kind": "agent",
+        "target": {
+          "params": "name"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Agent 名称。"
+          }
+        },
+        "required": [
+          "project",
+          "name"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline"
+            ]
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "agent_version": {
+                "type": "string"
+              },
+              "os": {
+                "type": "string"
+              },
+              "arch": {
+                "type": "string"
+              },
+              "slots": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "installed_packages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "version"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "agent_version",
+              "os",
+              "arch",
+              "slots",
+              "installed_packages"
+            ]
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "在线时是本次连接（或最近一次上报）的时间，离线时是最后在线的时间。"
+          },
+          "preparing_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在线 Agent 正在准备环境（收到 Welcome 之后、第一次心跳之前，不接任务）时，这次连接发出 Welcome 的控制面时间（ADR 0018）；\n已准备好或离线时为 null。只记在控制面内存里，跟着连接走。"
+          },
+          "installed_packages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "version"
+              ]
+            },
+            "description": "Agent 共享 venv 中已安装的节点包。"
+          },
+          "install": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "package": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "installing",
+                      "installed",
+                      "failed"
+                    ]
+                  },
+                  "task_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "package",
+                  "version",
+                  "state",
+                  "task_id"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本次连接还没有安装过节点包时为 null。"
+          },
+          "dev_packages": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "metadata": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "source",
+                    "metadata"
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "以开发模式（sfly dev）加载在这台 Agent 上的节点包（#19、#1215）。null 表示这台 Agent 从没上报过开发包清单（未知）；\n空数组表示上报过、确实没有加载任何开发包。一旦上报过就一直留着，跨连接（断线不改回 null）。"
+          },
+          "dev_packages_reported_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次收到开发包清单的控制面时间（#1215）；从没收到过时为 null。"
+          },
+          "running_tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "run_id": {
+                  "type": "string"
+                },
+                "orchestration_id": {
+                  "type": "string"
+                },
+                "orchestration_name": {
+                  "type": "string"
+                },
+                "node_id": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "node_type": {
+                  "type": "string"
+                },
+                "chain_instance_id": {
+                  "type": "string"
+                },
+                "chain_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "dispatched",
+                    "running"
+                  ]
+                },
+                "started_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "current_action": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "started_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "started_at"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "progress": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "current": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "time": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "agent_time": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "current",
+                        "total",
+                        "message",
+                        "time",
+                        "agent_time"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "task_id",
+                "run_id",
+                "orchestration_id",
+                "orchestration_name",
+                "node_id",
+                "node_type",
+                "chain_instance_id",
+                "chain_name",
+                "attempt",
+                "status",
+                "started_at",
+                "current_action",
+                "progress"
+              ]
+            },
+            "description": "占着槽位的任务，按派发顺序排列；占用的槽位数就是它的长度。"
+          },
+          "queued_tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "run_id": {
+                  "type": "string"
+                },
+                "orchestration_id": {
+                  "type": "string"
+                },
+                "orchestration_name": {
+                  "type": "string"
+                },
+                "node_id": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "node_type": {
+                  "type": "string"
+                },
+                "chain_instance_id": {
+                  "type": "string"
+                },
+                "chain_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "queued_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "queue_expires_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "task_id",
+                "run_id",
+                "orchestration_id",
+                "orchestration_name",
+                "node_id",
+                "node_type",
+                "chain_instance_id",
+                "chain_name",
+                "attempt",
+                "queued_at",
+                "queue_expires_at"
+              ]
+            },
+            "description": "在等这台 Agent 的任务，按排队顺序（也是派发顺序）。"
+          },
+          "version_mismatch": {
+            "type": "boolean",
+            "description": "Agent 版本与控制面版本（列表响应的 control_plane_version）不一致：控制面不给它派新任务（ADR 0014），\n它手上的任务照常跑完。按最近一次连接上报的版本判断。"
+          },
+          "update": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "downloading",
+                  "waiting_for_tasks",
+                  "replacing",
+                  "failed",
+                  "manual_upgrade_required"
+                ]
+              },
+              "remaining_tasks": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "remaining_tasks",
+              "reason"
+            ],
+            "description": "最近一次 Heartbeat 上报的更新状态；本次连接还没上报过时为 none。"
+          },
+          "clock_offset": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "offset_ms": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "measured_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "exceeds_threshold": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "offset_ms",
+                  "measured_at",
+                  "exceeds_threshold"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次 Hello 或 Heartbeat 测得的时钟偏差（ADR 0018）；离线时是断开前最后一次测得的。\n没有时为 null：最近一次连接的版本低于最低支持版本（#436），升级后重新连接才有。"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "hostname": {
+                            "type": "string"
+                          },
+                          "os_pretty_name": {
+                            "type": "string"
+                          },
+                          "kernel_release": {
+                            "type": "string"
+                          },
+                          "cpu_count": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "uptime_seconds": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "hostname",
+                          "os_pretty_name",
+                          "kernel_release",
+                          "cpu_count",
+                          "uptime_seconds"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cpu": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "percent": {
+                            "type": "number"
+                          },
+                          "load1": {
+                            "type": "number"
+                          },
+                          "load5": {
+                            "type": "number"
+                          },
+                          "load15": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "percent",
+                          "load1",
+                          "load5",
+                          "load15"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "memory": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "total_bytes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "available_bytes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "used_bytes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "used_percent": {
+                            "type": "number"
+                          },
+                          "swap_total_bytes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "swap_used_bytes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "total_bytes",
+                          "available_bytes",
+                          "used_bytes",
+                          "used_percent",
+                          "swap_total_bytes",
+                          "swap_used_bytes"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "disks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "mount_point": {
+                          "type": "string"
+                        },
+                        "device": {
+                          "type": "string"
+                        },
+                        "fs_type": {
+                          "type": "string"
+                        },
+                        "total_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "available_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "used_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "used_percent": {
+                          "type": "number"
+                        },
+                        "inode_used_percent": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "agent_home": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mount_point",
+                        "device",
+                        "fs_type",
+                        "total_bytes",
+                        "available_bytes",
+                        "used_bytes",
+                        "used_percent",
+                        "inode_used_percent",
+                        "agent_home"
+                      ]
+                    }
+                  },
+                  "tasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "task_id": {
+                          "type": "string"
+                        },
+                        "attempt": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "processes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cpu_percent": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "rss_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "task_id",
+                        "attempt",
+                        "processes",
+                        "cpu_percent",
+                        "rss_bytes"
+                      ]
+                    }
+                  },
+                  "problems": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "host",
+                  "cpu",
+                  "memory",
+                  "disks",
+                  "tasks",
+                  "problems"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次采集到的主机快照（#287）；还没有收到过时为 null。离线时保留断开前最后一份。"
+          },
+          "host_measured_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "这份主机快照的控制面收到时间；没有快照时为 null。"
+          },
+          "host_stale": {
+            "type": "boolean",
+            "description": "这份主机快照过期了：距收到它已经超过 3 个上报间隔（默认每 10 秒一次，即 30 秒）。采集卡住、\nAgent 所在机器刚休眠过时是这样；没有快照时不算过期（是 null，不是旧数字）。"
+          },
+          "referencing_orchestrations": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "有多少个场景引用这个 Agent（最新版本里的默认 Agent 或节点另选的 Agent）。"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "name",
+                "version"
+              ]
+            },
+            "description": "支持的 Agent 能力及版本，按上报的顺序；最近一次连接的版本低于最低支持版本（#436）的为空。"
+          },
+          "endpoint": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "address_source": {
+                "type": "string",
+                "enum": [
+                  "configured",
+                  "connection"
+                ]
+              },
+              "port": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unavailable_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "address",
+              "address_source",
+              "port",
+              "unavailable_reason"
+            ]
+          },
+          "auth_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "agent",
+                  "shared",
+                  "none"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次连接用的凭据（ADR 0029「迁移与过渡」，#492）：`agent` 是这台 Agent 自己的凭据，`shared` 是共享令牌\n（`SFLY_AGENT_TOKEN`，控制台提示换成 Agent 凭据），`none` 没带凭据（只在过渡版本里被接受）；还没有记过（升级之前连接的）为 null。"
+          },
+          "disabled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "停用这台 Agent 的时间；没有停用为 null。停用的 Agent 不能连接、不参与派发。"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "info",
+          "last_seen_at",
+          "preparing_since",
+          "installed_packages",
+          "install",
+          "dev_packages",
+          "dev_packages_reported_at",
+          "running_tasks",
+          "queued_tasks",
+          "version_mismatch",
+          "update",
+          "clock_offset",
+          "host",
+          "host_measured_at",
+          "host_stale",
+          "referencing_orchestrations",
+          "capabilities",
+          "endpoint",
+          "auth_kind",
+          "disabled_at"
         ]
       },
       "notes": []

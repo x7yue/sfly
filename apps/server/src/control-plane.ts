@@ -725,6 +725,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					action_events: "动作事件超过上限，多出的已丢弃",
 					action_fields: "动作字段超过上限，多出的已丢弃",
 					metric_labels: "指标点的标签个数超过上限，这些点已丢弃",
+					host_disks: "主机快照里的磁盘超过上限，多出的当作没有上报",
+					host_tasks: "主机快照里的任务超过上限，多出的当作没有上报",
+					host_problems: "主机快照里没采到的原因超过上限，多出的已丢弃",
 				}[what];
 				printWarning(`sfly: 项目 ${project} 的 Agent ${agent}：${text}${skipped}`);
 			},
@@ -738,6 +741,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					if (notifications.handles(message)) return notifications.onMessage(conn, message);
 					if (actions.handles(message)) return actions.onMessage(conn, message);
 					if (message.body.case === "install") return hub.recordInstall(conn, message.body.value);
+					// 主机快照（#287）：只保存最新一份，不改变运行状态，不经过引擎。
+					if (message.body.case === "hostSnapshot")
+						return hub.recordHostSnapshot(conn, message.body.value);
 					// 开发包清单（#1215）：只改 Agent 记录，和安装状态一样不经过引擎。
 					if (message.body.case === "devPackages") {
 						return hub.recordDevPackages(conn, message.body.value.packages);

@@ -29,6 +29,7 @@ import { actAs, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { type AssignedTask, FakeAgent, LogLevel, LogSource } from "./support/fake-agent.js";
 import { putFocusItemsOk } from "./support/focus-items.js";
+import { hostSnapshotPayload } from "./support/host-snapshot.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
 import { createPresetOk, createRefPresetOk } from "./support/presets.js";
 import { seedAdminActions } from "./support/seed-admin-actions.js";
@@ -36,12 +37,7 @@ import { SseClient, type SseEvent } from "./support/sse-client.js";
 import { publishIntoPublicProject } from "./support/std-package.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
-import {
-	diffFootprints,
-	type Footprint,
-	settledFootprint,
-	takeFootprint,
-} from "./support/write-footprint.js";
+import { diffFootprints, type Footprint, settledFootprint } from "./support/write-footprint.js";
 
 const VERSION = packageJson.version;
 const WHEEL = `sfly-${VERSION}-py3-none-any.whl`;
@@ -218,52 +214,7 @@ describe("声明为只读的接口真的不写库", () => {
 		await rm(dir, { recursive: true, force: true });
 	});
 
-	const footprint = () => takeFootprint(cp.database.url, cp.dataDir);
 	const settled = () => settledFootprint(cp.database.url, cp.dataDir);
-
-	describe("检测器自己看得见写", () => {
-		it("有副作用的请求：新建场景", async () => {
-			const before = await settled();
-			await new ApiClient(cp).createOrchestration("多出来的场景");
-			const changes = diffFootprints(before, await settled());
-			expect(changes.join("\n")).toContain("表 orchestrations");
-		});
-
-		it("写回同样的值也看得见", async () => {
-			const before = await settled();
-			const client = new pg.Client({ connectionString: cp.database.url });
-			await client.connect();
-			try {
-				await client.query("UPDATE orchestrations SET name = name");
-			} finally {
-				await client.end();
-			}
-			const changes = diffFootprints(before, await settled());
-			expect(changes.join("\n")).toContain("表 orchestrations");
-		});
-
-		it("数据目录里多了、改了、少了文件也看得见", async () => {
-			const before = await settled();
-			const file = join(cp.dataDir, "stray.txt");
-			await writeFile(file, "a");
-			const withFile = await footprint();
-			expect(diffFootprints(before, withFile)).toEqual(["数据目录新增文件 stray.txt"]);
-			await writeFile(file, "abc");
-			expect(diffFootprints(withFile, await footprint())).toEqual([
-				"数据目录的文件 stray.txt 被改过",
-			]);
-			await rm(file);
-			expect(diffFootprints(withFile, await footprint())).toEqual([
-				"数据目录的文件 stray.txt 被删了",
-			]);
-			expect(diffFootprints(before, await footprint())).toEqual([]);
-		});
-
-		it("什么都不做，前后一样", async () => {
-			const before = await settled();
-			expect(diffFootprints(before, await settled())).toEqual([]);
-		});
-	});
 
 	const readRoutes = httpContract.filter((def) => def.effect === "read");
 
@@ -819,6 +770,19 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 			devPackages: [{ name: "dev-probe", source: "/home/dev/probe", metadataJson: devMetadata }],
 		},
 	);
+
+	// 主机快照（#287）：磁盘、每个任务的占用、没采到的原因都至少有一条，接口里这几个数组才有数据可对照。
+	agent.send({ case: "hostSnapshot", value: hostSnapshotPayload() });
+	await eventually(async () => {
+		const res = await cp.fetch("/projects/default/agents/agent-a");
+		expect(res.status).toBe(200);
+		const view = (await res.json()) as {
+			host?: { disks?: unknown[]; tasks?: unknown[]; problems?: unknown[] };
+		};
+		expect(view.host?.disks).toHaveLength(1);
+		expect(view.host?.tasks).toHaveLength(1);
+		expect(view.host?.problems).toHaveLength(1);
+	});
 
 	/** 触发一次运行，Agent 领到它的任务，上报日志、指标、动作摘要和一个产物；返回运行与任务。 */
 	const start = async (

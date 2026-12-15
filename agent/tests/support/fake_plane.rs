@@ -46,6 +46,8 @@ struct State {
     abandon: Mutex<HashSet<String>>,
     /// Welcome 中的心跳间隔（毫秒，0 = Agent 默认值）。
     heartbeat_interval_ms: AtomicU32,
+    /// Welcome 中的主机快照间隔（毫秒，0 = Agent 默认值，#287）。
+    host_snapshot_interval_ms: AtomicU32,
     /// Welcome 中的 SDK 运行时 wheel（下载地址, sha256）。
     sdk_wheel: Mutex<(String, String)>,
     /// Welcome 中的镜像（PyPI 镜像, GitHub Release 镜像）。
@@ -316,6 +318,13 @@ impl FakeControlPlane {
             .store(interval.as_millis() as u32, Ordering::SeqCst);
     }
 
+    /// 之后的 Welcome 要求的主机快照间隔（#287）。
+    pub fn set_host_snapshot_interval(&self, interval: Duration) {
+        self.state
+            .host_snapshot_interval_ms
+            .store(interval.as_millis() as u32, Ordering::SeqCst);
+    }
+
     /// 之后的 Welcome 给出的 SDK 运行时 wheel（下载地址, sha256）。
     pub fn set_sdk_wheel(&self, url: &str, sha256: &str) {
         *self.state.sdk_wheel.lock().unwrap() = (url.to_string(), sha256.to_string());
@@ -549,6 +558,9 @@ impl AgentGateway for Gateway {
                             },
                             peer_keys: vec![tickets::peer_key()],
                             server_time_ms: tickets::now_ms(),
+                            host_snapshot_interval_ms: state
+                                .host_snapshot_interval_ms
+                                .load(Ordering::SeqCst),
                             // 真控制面每条 Welcome 都带这个位（#1215）；假控制面跟着带。测试旧控制面时用
                             // [`FakeControlPlane::omit_report_dev_packages`] 去掉它。
                             report_dev_packages: !state

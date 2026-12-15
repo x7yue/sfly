@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file sfly/agent/v1/agent.proto.
  */
 export const file_sfly_agent_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("ChlzZmx5L2FnZW50L3YxL2FnZW50LnByb3RvEg1zZmx5LmFnZW50LnYxIs4ECgxBZ2VudE1lc3NhZ2USJQoFaGVsbG8YASABKAsyFC5zZmx5LmFnZW50LnYxLkhlbGxvSAASLQoJaGVhcnRiZWF0GAIgASgLMhguc2ZseS5hZ2VudC52MS5IZWFydGJlYXRIABItCgdzdGFydGVkGAMgASgLMhouc2ZseS5hZ2VudC52MS5UYXNrU3RhcnRlZEgAEicKBGxvZ3MYBCABKAsyFy5zZmx5LmFnZW50LnYxLkxvZ0JhdGNoSAASKwoIcHJvZ3Jlc3MYBSABKAsyFy5zZmx5LmFnZW50LnYxLlByb2dyZXNzSAASKwoGcmVzdWx0GAYgASgLMhkuc2ZseS5hZ2VudC52MS5UYXNrUmVzdWx0SAASLwoHaW5zdGFsbBgHIAEoCzIcLnNmbHkuYWdlbnQudjEuSW5zdGFsbFN0YXR1c0gAEi0KB21ldHJpY3MYCCABKAsyGi5zZmx5LmFnZW50LnYxLk1ldHJpY0JhdGNoSAASMwoMbm90aWZpY2F0aW9uGAkgASgLMhsuc2ZseS5hZ2VudC52MS5Ob3RpZmljYXRpb25IABI2Cg5hY3Rpb25fc3VtbWFyeRgKIAEoCzIcLnNmbHkuYWdlbnQudjEuQWN0aW9uU3VtbWFyeUgAEi0KB2FjdGlvbnMYCyABKAsyGi5zZmx5LmFnZW50LnYxLkFjdGlvbkJhdGNoSAASMgoMZGV2X3BhY2thZ2VzGAwgASgLMhouc2ZseS5hZ2VudC52MS5EZXZQYWNrYWdlc0gAQgYKBGJvZHkiwgIKDVNlcnZlck1lc3NhZ2USKQoHd2VsY29tZRgBIAEoCzIWLnNmbHkuYWdlbnQudjEuV2VsY29tZUgAEisKBmFzc2lnbhgCIAEoCzIZLnNmbHkuYWdlbnQudjEuQXNzaWduVGFza0gAEisKBmNhbmNlbBgDIAEoCzIZLnNmbHkuYWdlbnQudjEuQ2FuY2VsVGFza0gAEiEKA2FjaxgEIAEoCzISLnNmbHkuYWdlbnQudjEuQWNrSAASLgoKdXBkYXRlX25vdxgFIAEoCzIYLnNmbHkuYWdlbnQudjEuVXBkYXRlTm93SAASLAoJcGVlcl9rZXlzGAYgASgLMhcuc2ZseS5hZ2VudC52MS5QZWVyS2V5c0gAEiMKBG5hY2sYByABKAsyEy5zZmx5LmFnZW50LnYxLk5hY2tIAEIGCgRib2R5IpMDCgVIZWxsbxIMCgRuYW1lGAEgASgJEg0KBXRva2VuGAIgASgJEhUKDWFnZW50X3ZlcnNpb24YAyABKAkSCgoCb3MYBCABKAkSDAoEYXJjaBgFIAEoCRINCgVzbG90cxgGIAEoDRI7ChJpbnN0YWxsZWRfcGFja2FnZXMYByADKAsyHy5zZmx5LmFnZW50LnYxLkluc3RhbGxlZFBhY2thZ2USLwoMZGV2X3BhY2thZ2VzGAggAygLMhkuc2ZseS5hZ2VudC52MS5EZXZQYWNrYWdlEjEKDXJ1bm5pbmdfdGFza3MYCSADKAsyGi5zZmx5LmFnZW50LnYxLlJ1bm5pbmdUYXNrEhoKEmFnZW50X3RpbWVfdW5peF9tcxgKIAEoAxIUCgxtb25vdG9uaWNfbXMYCyABKAMSLwoMY2FwYWJpbGl0aWVzGAwgAygLMhkuc2ZseS5hZ2VudC52MS5DYXBhYmlsaXR5EikKBHBlZXIYDSABKAsyGy5zZmx5LmFnZW50LnYxLlBlZXJFbmRwb2ludCIrCgpDYXBhYmlsaXR5EgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoDSJKCgxQZWVyRW5kcG9pbnQSDAoEcG9ydBgBIAEoDRIWCg5wdWJsaWNfYWRkcmVzcxgCIAEoCRIUCgxsaXN0ZW5fZXJyb3IYAyABKAkiQAoLUnVubmluZ1Rhc2sSDwoHdGFza19pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEg8KB3N0YXJ0ZWQYAyABKAginAEKCUhlYXJ0YmVhdBIxCg1ydW5uaW5nX3Rhc2tzGAEgAygLMhouc2ZseS5hZ2VudC52MS5SdW5uaW5nVGFzaxIqCgZ1cGRhdGUYAiABKAsyGi5zZmx5LmFnZW50LnYxLkFnZW50VXBkYXRlEhoKEmFnZW50X3RpbWVfdW5peF9tcxgDIAEoAxIUCgxtb25vdG9uaWNfbXMYBCABKAMiZgoLQWdlbnRVcGRhdGUSLgoFc3RhdGUYASABKA4yHy5zZmx5LmFnZW50LnYxLkFnZW50VXBkYXRlU3RhdGUSFwoPcmVtYWluaW5nX3Rhc2tzGAIgASgNEg4KBnJlYXNvbhgDIAEoCSJhCgtUYXNrU3RhcnRlZBIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SGgoSYWdlbnRfdGltZV91bml4X21zGAMgASgDEhQKDG1vbm90b25pY19tcxgEIAEoAyJBCgpEZXZQYWNrYWdlEgwKBG5hbWUYASABKAkSDgoGc291cmNlGAIgASgJEhUKDW1ldGFkYXRhX2pzb24YAyABKAkiMQoQSW5zdGFsbGVkUGFja2FnZRIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkiOgoLRGV2UGFja2FnZXMSKwoIcGFja2FnZXMYASADKAsyGS5zZmx5LmFnZW50LnYxLkRldlBhY2thZ2UipAMKB1dlbGNvbWUSNAoMZGlzcG9zaXRpb25zGAEgAygLMh4uc2ZseS5hZ2VudC52MS5UYXNrRGlzcG9zaXRpb24SHQoVaGVhcnRiZWF0X2ludGVydmFsX21zGAIgASgNEhUKDXNka193aGVlbF91cmwYAyABKAkSGAoQc2RrX3doZWVsX3NoYTI1NhgEIAEoCRITCgtweXBpX21pcnJvchgFIAEoCRIdChVnaXRodWJfcmVsZWFzZV9taXJyb3IYBiABKAkSHAoUdGFyZ2V0X2FnZW50X3ZlcnNpb24YByABKAkSGAoQYWdlbnRfYmluYXJ5X3VybBgIIAEoCRIbChNhZ2VudF9iaW5hcnlfc2hhMjU2GAkgASgJEhkKEXBhY2thZ2VfaW5kZXhfdXJsGAogASgJEg8KB3Byb2plY3QYCyABKAkSKQoJcGVlcl9rZXlzGAwgAygLMhYuc2ZseS5hZ2VudC52MS5QZWVyS2V5EhYKDnNlcnZlcl90aW1lX21zGA0gASgDEhsKE3JlcG9ydF9kZXZfcGFja2FnZXMYDiABKAgiKgoHUGVlcktleRILCgNraWQYASABKAkSEgoKcHVibGljX2tleRgCIAEoDCIwCghQZWVyS2V5cxIkCgRrZXlzGAEgAygLMhYuc2ZseS5hZ2VudC52MS5QZWVyS2V5Il4KD1Rhc2tEaXNwb3NpdGlvbhIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SKQoGYWN0aW9uGAMgASgOMhkuc2ZseS5hZ2VudC52MS5UYXNrQWN0aW9uIowDCgpBc3NpZ25UYXNrEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRIPCgdwYWNrYWdlGAMgASgJEhcKD3BhY2thZ2VfdmVyc2lvbhgEIAEoCRIMCgRub2RlGAUgASgJEhMKC2lucHV0c19qc29uGAYgASgJEhcKD3RpbWVvdXRfc2Vjb25kcxgHIAEoDRIOCgZydW5faWQYCCABKAkSDwoHbm9kZV9pZBgJIAEoCRIWCg5wYWNrYWdlX3NoYTI1NhgKIAEoCRITCgtwYWNrYWdlX3VybBgLIAEoCRIbChNhcnRpZmFjdF91cGxvYWRfdXJsGAwgASgJEjkKEXJlZmVyZW5jZWRfYWdlbnRzGA0gAygLMh4uc2ZseS5hZ2VudC52MS5SZWZlcmVuY2VkQWdlbnQSHgoWcmVmZXJlbmNlZF9mZWlzaHVfYm90cxgOIAMoCRIcChRhcnRpZmFjdF9saW1pdF9ieXRlcxgPIAEoBBISCgp0YXNrX3Rva2VuGBAgASgJImoKD1JlZmVyZW5jZWRBZ2VudBIMCgRuYW1lGAEgASgJEg8KB2FkZHJlc3MYAiABKAkSDAoEcG9ydBgDIAEoDRIaChJ1bmF2YWlsYWJsZV9yZWFzb24YBCABKAkSDgoGdGlja2V0GAUgASgJIj0KCkNhbmNlbFRhc2sSDwoHdGFza19pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEg0KBWZvcmNlGAMgASgIIgsKCVVwZGF0ZU5vdyLsAQoNSW5zdGFsbFN0YXR1cxIPCgdwYWNrYWdlGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSKgoFc3RhdGUYAyABKA4yGy5zZmx5LmFnZW50LnYxLkluc3RhbGxTdGF0ZRIPCgd0YXNrX2lkGAQgASgJEg4KBm91dHB1dBgFIAEoCRI7ChJpbnN0YWxsZWRfcGFja2FnZXMYBiADKAsyHy5zZmx5LmFnZW50LnYxLkluc3RhbGxlZFBhY2thZ2USLwoMZGV2X3BhY2thZ2VzGAcgAygLMhkuc2ZseS5hZ2VudC52MS5EZXZQYWNrYWdlIlMKCExvZ0JhdGNoEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRIlCgVsaW5lcxgDIAMoCzIWLnNmbHkuYWdlbnQudjEuTG9nTGluZSLdAQoHTG9nTGluZRILCgNzZXEYASABKAQSFAoMdGltZV91bml4X21zGAIgASgDEigKBnNvdXJjZRgDIAEoDjIYLnNmbHkuYWdlbnQudjEuTG9nU291cmNlEiYKBWxldmVsGAQgASgOMhcuc2ZseS5hZ2VudC52MS5Mb2dMZXZlbBIMCgR0ZXh0GAUgASgJEhQKDG1vbm90b25pY19tcxgGIAEoAxIOCgZiZWZvcmUYByABKAkSDQoFYWZ0ZXIYCCABKAkSGgoSY29udGludWVzX3ByZXZpb3VzGAkgASgIIpgBCghQcm9ncmVzcxIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SDwoHY3VycmVudBgDIAEoARISCgV0b3RhbBgEIAEoAUgAiAEBEg8KB21lc3NhZ2UYBSABKAkSFAoMdGltZV91bml4X21zGAYgASgDEhQKDG1vbm90b25pY19tcxgHIAEoA0IICgZfdG90YWwicwoLTWV0cmljQmF0Y2gSDwoHdGFza19pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEioKBnBvaW50cxgDIAMoCzIaLnNmbHkuYWdlbnQudjEuTWV0cmljUG9pbnQSFgoOZHJvcHBlZF9wb2ludHMYBCABKAQi1gEKC01ldHJpY1BvaW50EgwKBG5hbWUYASABKAkSEwoLdGltZV91bml4X3MYAiABKAMSDQoFdmFsdWUYAyABKAESCwoDbWluGAQgASgBEgsKA21heBgFIAEoARI2CgZsYWJlbHMYBiADKAsyJi5zZmx5LmFnZW50LnYxLk1ldHJpY1BvaW50LkxhYmVsc0VudHJ5EhQKDG1vbm90b25pY19tcxgHIAEoAxotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkQKDE5vdGlmaWNhdGlvbhIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SEgoKZXZlbnRfanNvbhgDIAEoCSJFCg1BY3Rpb25TdW1tYXJ5Eg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRISCgpldmVudF9qc29uGAMgASgJIlsKC0FjdGlvbkJhdGNoEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRIqCgZldmVudHMYAyADKAsyGi5zZmx5LmFnZW50LnYxLkFjdGlvbkV2ZW50IsIBCgtBY3Rpb25FdmVudBIUCgx0aW1lX3VuaXhfbXMYASABKAMSFAoMbW9ub3RvbmljX21zGAIgASgDEisKBXN0YXJ0GAMgASgLMhouc2ZseS5hZ2VudC52MS5BY3Rpb25TdGFydEgAEicKA2VuZBgEIAEoCzIYLnNmbHkuYWdlbnQudjEuQWN0aW9uRW5kSAASKQoEbWFyaxgFIAEoCzIZLnNmbHkuYWdlbnQudjEuQWN0aW9uTWFya0gAQgYKBGtpbmQikAEKC0FjdGlvblN0YXJ0EgoKAmlkGAEgASgEEhMKBnBhcmVudBgCIAEoBEgAiAEBEg0KBWRlcHRoGAMgASgNEgwKBG5hbWUYBCABKAkSKgoGZmllbGRzGAUgAygLMhouc2ZseS5hZ2VudC52MS5BY3Rpb25GaWVsZBIMCgRsYXRlGAYgASgIQgkKB19wYXJlbnQikAEKCUFjdGlvbkVuZBIKCgJpZBgBIAEoBBIrCgZyZXN1bHQYAiABKA4yGy5zZmx5LmFnZW50LnYxLkFjdGlvblJlc3VsdBITCgZyZWFzb24YAyABKAlIAIgBARIqCgZmaWVsZHMYBCADKAsyGi5zZmx5LmFnZW50LnYxLkFjdGlvbkZpZWxkQgkKB19yZWFzb24igQEKCkFjdGlvbk1hcmsSCgoCaWQYASABKAQSEwoGcGFyZW50GAIgASgESACIAQESDQoFZGVwdGgYAyABKA0SDAoEbmFtZRgEIAEoCRIqCgZmaWVsZHMYBSADKAsyGi5zZmx5LmFnZW50LnYxLkFjdGlvbkZpZWxkQgkKB19wYXJlbnQiKQoLQWN0aW9uRmllbGQSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJIsoBCgpUYXNrUmVzdWx0Eg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRIpCgZzdGF0dXMYAyABKA4yGS5zZmx5LmFnZW50LnYxLlRhc2tTdGF0dXMSFAoMb3V0cHV0c19qc29uGAQgASgJEicKBWVycm9yGAUgASgLMhguc2ZseS5hZ2VudC52MS5UYXNrRXJyb3ISGgoSYWdlbnRfdGltZV91bml4X21zGAYgASgDEhQKDG1vbm90b25pY19tcxgHIAEoAyJWCglUYXNrRXJyb3ISJgoEa2luZBgBIAEoDjIYLnNmbHkuYWdlbnQudjEuRXJyb3JLaW5kEg8KB21lc3NhZ2UYAiABKAkSEAoIbG9jYXRpb24YAyABKAkiJwoDQWNrEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDSI4CgROYWNrEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRIOCgZyZWFzb24YAyABKAkqkgIKEEFnZW50VXBkYXRlU3RhdGUSIgoeQUdFTlRfVVBEQVRFX1NUQVRFX1VOU1BFQ0lGSUVEEAASGwoXQUdFTlRfVVBEQVRFX1NUQVRFX05PTkUQARIiCh5BR0VOVF9VUERBVEVfU1RBVEVfRE9XTkxPQURJTkcQAhIoCiRBR0VOVF9VUERBVEVfU1RBVEVfV0FJVElOR19GT1JfVEFTS1MQAxIgChxBR0VOVF9VUERBVEVfU1RBVEVfUkVQTEFDSU5HEAQSHQoZQUdFTlRfVVBEQVRFX1NUQVRFX0ZBSUxFRBAFEi4KKkFHRU5UX1VQREFURV9TVEFURV9NQU5VQUxfVVBHUkFERV9SRVFVSVJFRBAGKlwKClRhc2tBY3Rpb24SGwoXVEFTS19BQ1RJT05fVU5TUEVDSUZJRUQQABIYChRUQVNLX0FDVElPTl9DT05USU5VRRABEhcKE1RBU0tfQUNUSU9OX0FCQU5ET04QAiqCAQoMSW5zdGFsbFN0YXRlEh0KGUlOU1RBTExfU1RBVEVfVU5TUEVDSUZJRUQQABIcChhJTlNUQUxMX1NUQVRFX0lOU1RBTExJTkcQARIbChdJTlNUQUxMX1NUQVRFX0lOU1RBTExFRBACEhgKFElOU1RBTExfU1RBVEVfRkFJTEVEEAMqfwoJTG9nU291cmNlEhoKFkxPR19TT1VSQ0VfVU5TUEVDSUZJRUQQABIVChFMT0dfU09VUkNFX1NURE9VVBABEhUKEUxPR19TT1VSQ0VfU1RERVJSEAISEgoOTE9HX1NPVVJDRV9TREsQAxIUChBMT0dfU09VUkNFX0FHRU5UEAQqdwoITG9nTGV2ZWwSGQoVTE9HX0xFVkVMX1VOU1BFQ0lGSUVEEAASEwoPTE9HX0xFVkVMX0RFQlVHEAESEgoOTE9HX0xFVkVMX0lORk8QAhISCg5MT0dfTEVWRUxfV0FSThADEhMKD0xPR19MRVZFTF9FUlJPUhAEKoABCgxBY3Rpb25SZXN1bHQSHQoZQUNUSU9OX1JFU1VMVF9VTlNQRUNJRklFRBAAEhkKFUFDVElPTl9SRVNVTFRfU1VDQ0VTUxABEhgKFEFDVElPTl9SRVNVTFRfRkFJTEVEEAISHAoYQUNUSU9OX1JFU1VMVF9VTkZJTklTSEVEEAMqdQoKVGFza1N0YXR1cxIbChdUQVNLX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1RBU0tfU1RBVFVTX1NVQ0NFU1MQARIWChJUQVNLX1NUQVRVU19GQUlMRUQQAhIZChVUQVNLX1NUQVRVU19DQU5DRUxMRUQQAyqsAQoJRXJyb3JLaW5kEhoKFkVSUk9SX0tJTkRfVU5TUEVDSUZJRUQQABIZChVFUlJPUl9LSU5EX05PREVfRVJST1IQARIWChJFUlJPUl9LSU5EX1RJTUVPVVQQAhIZChVFUlJPUl9LSU5EX0FHRU5UX0xPU1QQAxIYChRFUlJPUl9LSU5EX0VOVl9FUlJPUhAEEhsKF0VSUk9SX0tJTkRfQ09ORklHX0VSUk9SEAUyWAoMQWdlbnRHYXRld2F5EkgKB1Nlc3Npb24SGy5zZmx5LmFnZW50LnYxLkFnZW50TWVzc2FnZRocLnNmbHkuYWdlbnQudjEuU2VydmVyTWVzc2FnZSgBMAFiBnByb3RvMw");
+  fileDesc("ChlzZmx5L2FnZW50L3YxL2FnZW50LnByb3RvEg1zZmx5LmFnZW50LnYxIoQFCgxBZ2VudE1lc3NhZ2USJQoFaGVsbG8YASABKAsyFC5zZmx5LmFnZW50LnYxLkhlbGxvSAASLQoJaGVhcnRiZWF0GAIgASgLMhguc2ZseS5hZ2VudC52MS5IZWFydGJlYXRIABItCgdzdGFydGVkGAMgASgLMhouc2ZseS5hZ2VudC52MS5UYXNrU3RhcnRlZEgAEicKBGxvZ3MYBCABKAsyFy5zZmx5LmFnZW50LnYxLkxvZ0JhdGNoSAASKwoIcHJvZ3Jlc3MYBSABKAsyFy5zZmx5LmFnZW50LnYxLlByb2dyZXNzSAASKwoGcmVzdWx0GAYgASgLMhkuc2ZseS5hZ2VudC52MS5UYXNrUmVzdWx0SAASLwoHaW5zdGFsbBgHIAEoCzIcLnNmbHkuYWdlbnQudjEuSW5zdGFsbFN0YXR1c0gAEi0KB21ldHJpY3MYCCABKAsyGi5zZmx5LmFnZW50LnYxLk1ldHJpY0JhdGNoSAASMwoMbm90aWZpY2F0aW9uGAkgASgLMhsuc2ZseS5hZ2VudC52MS5Ob3RpZmljYXRpb25IABI2Cg5hY3Rpb25fc3VtbWFyeRgKIAEoCzIcLnNmbHkuYWdlbnQudjEuQWN0aW9uU3VtbWFyeUgAEi0KB2FjdGlvbnMYCyABKAsyGi5zZmx5LmFnZW50LnYxLkFjdGlvbkJhdGNoSAASMgoMZGV2X3BhY2thZ2VzGAwgASgLMhouc2ZseS5hZ2VudC52MS5EZXZQYWNrYWdlc0gAEjQKDWhvc3Rfc25hcHNob3QYDSABKAsyGy5zZmx5LmFnZW50LnYxLkhvc3RTbmFwc2hvdEgAQgYKBGJvZHkiwgIKDVNlcnZlck1lc3NhZ2USKQoHd2VsY29tZRgBIAEoCzIWLnNmbHkuYWdlbnQudjEuV2VsY29tZUgAEisKBmFzc2lnbhgCIAEoCzIZLnNmbHkuYWdlbnQudjEuQXNzaWduVGFza0gAEisKBmNhbmNlbBgDIAEoCzIZLnNmbHkuYWdlbnQudjEuQ2FuY2VsVGFza0gAEiEKA2FjaxgEIAEoCzISLnNmbHkuYWdlbnQudjEuQWNrSAASLgoKdXBkYXRlX25vdxgFIAEoCzIYLnNmbHkuYWdlbnQudjEuVXBkYXRlTm93SAASLAoJcGVlcl9rZXlzGAYgASgLMhcuc2ZseS5hZ2VudC52MS5QZWVyS2V5c0gAEiMKBG5hY2sYByABKAsyEy5zZmx5LmFnZW50LnYxLk5hY2tIAEIGCgRib2R5IpMDCgVIZWxsbxIMCgRuYW1lGAEgASgJEg0KBXRva2VuGAIgASgJEhUKDWFnZW50X3ZlcnNpb24YAyABKAkSCgoCb3MYBCABKAkSDAoEYXJjaBgFIAEoCRINCgVzbG90cxgGIAEoDRI7ChJpbnN0YWxsZWRfcGFja2FnZXMYByADKAsyHy5zZmx5LmFnZW50LnYxLkluc3RhbGxlZFBhY2thZ2USLwoMZGV2X3BhY2thZ2VzGAggAygLMhkuc2ZseS5hZ2VudC52MS5EZXZQYWNrYWdlEjEKDXJ1bm5pbmdfdGFza3MYCSADKAsyGi5zZmx5LmFnZW50LnYxLlJ1bm5pbmdUYXNrEhoKEmFnZW50X3RpbWVfdW5peF9tcxgKIAEoAxIUCgxtb25vdG9uaWNfbXMYCyABKAMSLwoMY2FwYWJpbGl0aWVzGAwgAygLMhkuc2ZseS5hZ2VudC52MS5DYXBhYmlsaXR5EikKBHBlZXIYDSABKAsyGy5zZmx5LmFnZW50LnYxLlBlZXJFbmRwb2ludCIrCgpDYXBhYmlsaXR5EgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoDSJKCgxQZWVyRW5kcG9pbnQSDAoEcG9ydBgBIAEoDRIWCg5wdWJsaWNfYWRkcmVzcxgCIAEoCRIUCgxsaXN0ZW5fZXJyb3IYAyABKAkiQAoLUnVubmluZ1Rhc2sSDwoHdGFza19pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEg8KB3N0YXJ0ZWQYAyABKAginAEKCUhlYXJ0YmVhdBIxCg1ydW5uaW5nX3Rhc2tzGAEgAygLMhouc2ZseS5hZ2VudC52MS5SdW5uaW5nVGFzaxIqCgZ1cGRhdGUYAiABKAsyGi5zZmx5LmFnZW50LnYxLkFnZW50VXBkYXRlEhoKEmFnZW50X3RpbWVfdW5peF9tcxgDIAEoAxIUCgxtb25vdG9uaWNfbXMYBCABKAMiZgoLQWdlbnRVcGRhdGUSLgoFc3RhdGUYASABKA4yHy5zZmx5LmFnZW50LnYxLkFnZW50VXBkYXRlU3RhdGUSFwoPcmVtYWluaW5nX3Rhc2tzGAIgASgNEg4KBnJlYXNvbhgDIAEoCSK6AgoMSG9zdFNuYXBzaG90EhoKEmFnZW50X3RpbWVfdW5peF9tcxgBIAEoAxIUCgxtb25vdG9uaWNfbXMYAiABKAMSJQoEaG9zdBgDIAEoCzIXLnNmbHkuYWdlbnQudjEuSG9zdEluZm8SIwoDY3B1GAQgASgLMhYuc2ZseS5hZ2VudC52MS5Ib3N0Q3B1EikKBm1lbW9yeRgFIAEoCzIZLnNmbHkuYWdlbnQudjEuSG9zdE1lbW9yeRImCgVkaXNrcxgGIAMoCzIXLnNmbHkuYWdlbnQudjEuSG9zdERpc2sSKwoFdGFza3MYByADKAsyHC5zZmx5LmFnZW50LnYxLkhvc3RUYXNrVXNhZ2USLAoIcHJvYmxlbXMYCCADKAsyGi5zZmx5LmFnZW50LnYxLkhvc3RQcm9ibGVtIhsKC0hvc3RQcm9ibGVtEgwKBHRleHQYASABKAkidwoISG9zdEluZm8SEAoIaG9zdG5hbWUYASABKAkSFgoOb3NfcHJldHR5X25hbWUYAiABKAkSFgoOa2VybmVsX3JlbGVhc2UYAyABKAkSEQoJY3B1X2NvdW50GAQgASgNEhYKDnVwdGltZV9zZWNvbmRzGAUgASgEIkgKB0hvc3RDcHUSDwoHcGVyY2VudBgBIAEoARINCgVsb2FkMRgCIAEoARINCgVsb2FkNRgDIAEoARIOCgZsb2FkMTUYBCABKAEilwEKCkhvc3RNZW1vcnkSEwoLdG90YWxfYnl0ZXMYASABKAQSFwoPYXZhaWxhYmxlX2J5dGVzGAIgASgEEhIKCnVzZWRfYnl0ZXMYAyABKAQSFAoMdXNlZF9wZXJjZW50GAQgASgBEhgKEHN3YXBfdG90YWxfYnl0ZXMYBSABKAQSFwoPc3dhcF91c2VkX2J5dGVzGAYgASgEIuQBCghIb3N0RGlzaxITCgttb3VudF9wb2ludBgBIAEoCRIOCgZkZXZpY2UYAiABKAkSDwoHZnNfdHlwZRgDIAEoCRITCgt0b3RhbF9ieXRlcxgEIAEoBBIXCg9hdmFpbGFibGVfYnl0ZXMYBSABKAQSEgoKdXNlZF9ieXRlcxgGIAEoBBIUCgx1c2VkX3BlcmNlbnQYByABKAESHwoSaW5vZGVfdXNlZF9wZXJjZW50GAggASgBSACIAQESEgoKYWdlbnRfaG9tZRgJIAEoCEIVChNfaW5vZGVfdXNlZF9wZXJjZW50IoEBCg1Ib3N0VGFza1VzYWdlEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRIRCglwcm9jZXNzZXMYAyABKA0SGAoLY3B1X3BlcmNlbnQYBCABKAFIAIgBARIRCglyc3NfYnl0ZXMYBSABKARCDgoMX2NwdV9wZXJjZW50ImEKC1Rhc2tTdGFydGVkEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRIaChJhZ2VudF90aW1lX3VuaXhfbXMYAyABKAMSFAoMbW9ub3RvbmljX21zGAQgASgDIkEKCkRldlBhY2thZ2USDAoEbmFtZRgBIAEoCRIOCgZzb3VyY2UYAiABKAkSFQoNbWV0YWRhdGFfanNvbhgDIAEoCSIxChBJbnN0YWxsZWRQYWNrYWdlEgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoCSI6CgtEZXZQYWNrYWdlcxIrCghwYWNrYWdlcxgBIAMoCzIZLnNmbHkuYWdlbnQudjEuRGV2UGFja2FnZSLHAwoHV2VsY29tZRI0CgxkaXNwb3NpdGlvbnMYASADKAsyHi5zZmx5LmFnZW50LnYxLlRhc2tEaXNwb3NpdGlvbhIdChVoZWFydGJlYXRfaW50ZXJ2YWxfbXMYAiABKA0SFQoNc2RrX3doZWVsX3VybBgDIAEoCRIYChBzZGtfd2hlZWxfc2hhMjU2GAQgASgJEhMKC3B5cGlfbWlycm9yGAUgASgJEh0KFWdpdGh1Yl9yZWxlYXNlX21pcnJvchgGIAEoCRIcChR0YXJnZXRfYWdlbnRfdmVyc2lvbhgHIAEoCRIYChBhZ2VudF9iaW5hcnlfdXJsGAggASgJEhsKE2FnZW50X2JpbmFyeV9zaGEyNTYYCSABKAkSGQoRcGFja2FnZV9pbmRleF91cmwYCiABKAkSDwoHcHJvamVjdBgLIAEoCRIpCglwZWVyX2tleXMYDCADKAsyFi5zZmx5LmFnZW50LnYxLlBlZXJLZXkSFgoOc2VydmVyX3RpbWVfbXMYDSABKAMSGwoTcmVwb3J0X2Rldl9wYWNrYWdlcxgOIAEoCBIhChlob3N0X3NuYXBzaG90X2ludGVydmFsX21zGA8gASgNIioKB1BlZXJLZXkSCwoDa2lkGAEgASgJEhIKCnB1YmxpY19rZXkYAiABKAwiMAoIUGVlcktleXMSJAoEa2V5cxgBIAMoCzIWLnNmbHkuYWdlbnQudjEuUGVlcktleSJeCg9UYXNrRGlzcG9zaXRpb24SDwoHdGFza19pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEikKBmFjdGlvbhgDIAEoDjIZLnNmbHkuYWdlbnQudjEuVGFza0FjdGlvbiKMAwoKQXNzaWduVGFzaxIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SDwoHcGFja2FnZRgDIAEoCRIXCg9wYWNrYWdlX3ZlcnNpb24YBCABKAkSDAoEbm9kZRgFIAEoCRITCgtpbnB1dHNfanNvbhgGIAEoCRIXCg90aW1lb3V0X3NlY29uZHMYByABKA0SDgoGcnVuX2lkGAggASgJEg8KB25vZGVfaWQYCSABKAkSFgoOcGFja2FnZV9zaGEyNTYYCiABKAkSEwoLcGFja2FnZV91cmwYCyABKAkSGwoTYXJ0aWZhY3RfdXBsb2FkX3VybBgMIAEoCRI5ChFyZWZlcmVuY2VkX2FnZW50cxgNIAMoCzIeLnNmbHkuYWdlbnQudjEuUmVmZXJlbmNlZEFnZW50Eh4KFnJlZmVyZW5jZWRfZmVpc2h1X2JvdHMYDiADKAkSHAoUYXJ0aWZhY3RfbGltaXRfYnl0ZXMYDyABKAQSEgoKdGFza190b2tlbhgQIAEoCSJqCg9SZWZlcmVuY2VkQWdlbnQSDAoEbmFtZRgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEgwKBHBvcnQYAyABKA0SGgoSdW5hdmFpbGFibGVfcmVhc29uGAQgASgJEg4KBnRpY2tldBgFIAEoCSI9CgpDYW5jZWxUYXNrEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRINCgVmb3JjZRgDIAEoCCILCglVcGRhdGVOb3ci7AEKDUluc3RhbGxTdGF0dXMSDwoHcGFja2FnZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEioKBXN0YXRlGAMgASgOMhsuc2ZseS5hZ2VudC52MS5JbnN0YWxsU3RhdGUSDwoHdGFza19pZBgEIAEoCRIOCgZvdXRwdXQYBSABKAkSOwoSaW5zdGFsbGVkX3BhY2thZ2VzGAYgAygLMh8uc2ZseS5hZ2VudC52MS5JbnN0YWxsZWRQYWNrYWdlEi8KDGRldl9wYWNrYWdlcxgHIAMoCzIZLnNmbHkuYWdlbnQudjEuRGV2UGFja2FnZSJTCghMb2dCYXRjaBIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SJQoFbGluZXMYAyADKAsyFi5zZmx5LmFnZW50LnYxLkxvZ0xpbmUi3QEKB0xvZ0xpbmUSCwoDc2VxGAEgASgEEhQKDHRpbWVfdW5peF9tcxgCIAEoAxIoCgZzb3VyY2UYAyABKA4yGC5zZmx5LmFnZW50LnYxLkxvZ1NvdXJjZRImCgVsZXZlbBgEIAEoDjIXLnNmbHkuYWdlbnQudjEuTG9nTGV2ZWwSDAoEdGV4dBgFIAEoCRIUCgxtb25vdG9uaWNfbXMYBiABKAMSDgoGYmVmb3JlGAcgASgJEg0KBWFmdGVyGAggASgJEhoKEmNvbnRpbnVlc19wcmV2aW91cxgJIAEoCCKYAQoIUHJvZ3Jlc3MSDwoHdGFza19pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEg8KB2N1cnJlbnQYAyABKAESEgoFdG90YWwYBCABKAFIAIgBARIPCgdtZXNzYWdlGAUgASgJEhQKDHRpbWVfdW5peF9tcxgGIAEoAxIUCgxtb25vdG9uaWNfbXMYByABKANCCAoGX3RvdGFsInMKC01ldHJpY0JhdGNoEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoDRIqCgZwb2ludHMYAyADKAsyGi5zZmx5LmFnZW50LnYxLk1ldHJpY1BvaW50EhYKDmRyb3BwZWRfcG9pbnRzGAQgASgEItYBCgtNZXRyaWNQb2ludBIMCgRuYW1lGAEgASgJEhMKC3RpbWVfdW5peF9zGAIgASgDEg0KBXZhbHVlGAMgASgBEgsKA21pbhgEIAEoARILCgNtYXgYBSABKAESNgoGbGFiZWxzGAYgAygLMiYuc2ZseS5hZ2VudC52MS5NZXRyaWNQb2ludC5MYWJlbHNFbnRyeRIUCgxtb25vdG9uaWNfbXMYByABKAMaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJECgxOb3RpZmljYXRpb24SDwoHdGFza19pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgNEhIKCmV2ZW50X2pzb24YAyABKAkiRQoNQWN0aW9uU3VtbWFyeRIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SEgoKZXZlbnRfanNvbhgDIAEoCSJbCgtBY3Rpb25CYXRjaBIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SKgoGZXZlbnRzGAMgAygLMhouc2ZseS5hZ2VudC52MS5BY3Rpb25FdmVudCLCAQoLQWN0aW9uRXZlbnQSFAoMdGltZV91bml4X21zGAEgASgDEhQKDG1vbm90b25pY19tcxgCIAEoAxIrCgVzdGFydBgDIAEoCzIaLnNmbHkuYWdlbnQudjEuQWN0aW9uU3RhcnRIABInCgNlbmQYBCABKAsyGC5zZmx5LmFnZW50LnYxLkFjdGlvbkVuZEgAEikKBG1hcmsYBSABKAsyGS5zZmx5LmFnZW50LnYxLkFjdGlvbk1hcmtIAEIGCgRraW5kIpABCgtBY3Rpb25TdGFydBIKCgJpZBgBIAEoBBITCgZwYXJlbnQYAiABKARIAIgBARINCgVkZXB0aBgDIAEoDRIMCgRuYW1lGAQgASgJEioKBmZpZWxkcxgFIAMoCzIaLnNmbHkuYWdlbnQudjEuQWN0aW9uRmllbGQSDAoEbGF0ZRgGIAEoCEIJCgdfcGFyZW50IpABCglBY3Rpb25FbmQSCgoCaWQYASABKAQSKwoGcmVzdWx0GAIgASgOMhsuc2ZseS5hZ2VudC52MS5BY3Rpb25SZXN1bHQSEwoGcmVhc29uGAMgASgJSACIAQESKgoGZmllbGRzGAQgAygLMhouc2ZseS5hZ2VudC52MS5BY3Rpb25GaWVsZEIJCgdfcmVhc29uIoEBCgpBY3Rpb25NYXJrEgoKAmlkGAEgASgEEhMKBnBhcmVudBgCIAEoBEgAiAEBEg0KBWRlcHRoGAMgASgNEgwKBG5hbWUYBCABKAkSKgoGZmllbGRzGAUgAygLMhouc2ZseS5hZ2VudC52MS5BY3Rpb25GaWVsZEIJCgdfcGFyZW50IikKC0FjdGlvbkZpZWxkEgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCSLKAQoKVGFza1Jlc3VsdBIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SKQoGc3RhdHVzGAMgASgOMhkuc2ZseS5hZ2VudC52MS5UYXNrU3RhdHVzEhQKDG91dHB1dHNfanNvbhgEIAEoCRInCgVlcnJvchgFIAEoCzIYLnNmbHkuYWdlbnQudjEuVGFza0Vycm9yEhoKEmFnZW50X3RpbWVfdW5peF9tcxgGIAEoAxIUCgxtb25vdG9uaWNfbXMYByABKAMiVgoJVGFza0Vycm9yEiYKBGtpbmQYASABKA4yGC5zZmx5LmFnZW50LnYxLkVycm9yS2luZBIPCgdtZXNzYWdlGAIgASgJEhAKCGxvY2F0aW9uGAMgASgJIicKA0FjaxIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0iOAoETmFjaxIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKA0SDgoGcmVhc29uGAMgASgJKpICChBBZ2VudFVwZGF0ZVN0YXRlEiIKHkFHRU5UX1VQREFURV9TVEFURV9VTlNQRUNJRklFRBAAEhsKF0FHRU5UX1VQREFURV9TVEFURV9OT05FEAESIgoeQUdFTlRfVVBEQVRFX1NUQVRFX0RPV05MT0FESU5HEAISKAokQUdFTlRfVVBEQVRFX1NUQVRFX1dBSVRJTkdfRk9SX1RBU0tTEAMSIAocQUdFTlRfVVBEQVRFX1NUQVRFX1JFUExBQ0lORxAEEh0KGUFHRU5UX1VQREFURV9TVEFURV9GQUlMRUQQBRIuCipBR0VOVF9VUERBVEVfU1RBVEVfTUFOVUFMX1VQR1JBREVfUkVRVUlSRUQQBipcCgpUYXNrQWN0aW9uEhsKF1RBU0tfQUNUSU9OX1VOU1BFQ0lGSUVEEAASGAoUVEFTS19BQ1RJT05fQ09OVElOVUUQARIXChNUQVNLX0FDVElPTl9BQkFORE9OEAIqggEKDEluc3RhbGxTdGF0ZRIdChlJTlNUQUxMX1NUQVRFX1VOU1BFQ0lGSUVEEAASHAoYSU5TVEFMTF9TVEFURV9JTlNUQUxMSU5HEAESGwoXSU5TVEFMTF9TVEFURV9JTlNUQUxMRUQQAhIYChRJTlNUQUxMX1NUQVRFX0ZBSUxFRBADKn8KCUxvZ1NvdXJjZRIaChZMT0dfU09VUkNFX1VOU1BFQ0lGSUVEEAASFQoRTE9HX1NPVVJDRV9TVERPVVQQARIVChFMT0dfU09VUkNFX1NUREVSUhACEhIKDkxPR19TT1VSQ0VfU0RLEAMSFAoQTE9HX1NPVVJDRV9BR0VOVBAEKncKCExvZ0xldmVsEhkKFUxPR19MRVZFTF9VTlNQRUNJRklFRBAAEhMKD0xPR19MRVZFTF9ERUJVRxABEhIKDkxPR19MRVZFTF9JTkZPEAISEgoOTE9HX0xFVkVMX1dBUk4QAxITCg9MT0dfTEVWRUxfRVJST1IQBCqAAQoMQWN0aW9uUmVzdWx0Eh0KGUFDVElPTl9SRVNVTFRfVU5TUEVDSUZJRUQQABIZChVBQ1RJT05fUkVTVUxUX1NVQ0NFU1MQARIYChRBQ1RJT05fUkVTVUxUX0ZBSUxFRBACEhwKGEFDVElPTl9SRVNVTFRfVU5GSU5JU0hFRBADKnUKClRhc2tTdGF0dXMSGwoXVEFTS19TVEFUVVNfVU5TUEVDSUZJRUQQABIXChNUQVNLX1NUQVRVU19TVUNDRVNTEAESFgoSVEFTS19TVEFUVVNfRkFJTEVEEAISGQoVVEFTS19TVEFUVVNfQ0FOQ0VMTEVEEAMqrAEKCUVycm9yS2luZBIaChZFUlJPUl9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVRVJST1JfS0lORF9OT0RFX0VSUk9SEAESFgoSRVJST1JfS0lORF9USU1FT1VUEAISGQoVRVJST1JfS0lORF9BR0VOVF9MT1NUEAMSGAoURVJST1JfS0lORF9FTlZfRVJST1IQBBIbChdFUlJPUl9LSU5EX0NPTkZJR19FUlJPUhAFMlgKDEFnZW50R2F0ZXdheRJICgdTZXNzaW9uEhsuc2ZseS5hZ2VudC52MS5BZ2VudE1lc3NhZ2UaHC5zZmx5LmFnZW50LnYxLlNlcnZlck1lc3NhZ2UoATABYgZwcm90bzM");
 
 /**
  * Agent → 控制面。
@@ -96,6 +96,12 @@ export type AgentMessage = Message<"sfly.agent.v1.AgentMessage"> & {
      */
     value: DevPackages;
     case: "devPackages";
+  } | {
+    /**
+     * @generated from field: sfly.agent.v1.HostSnapshot host_snapshot = 13;
+     */
+    value: HostSnapshot;
+    case: "hostSnapshot";
   } | { case: undefined; value?: undefined };
 };
 
@@ -453,6 +459,340 @@ export const AgentUpdateSchema: GenMessage<AgentUpdate> = /*@__PURE__*/
   messageDesc(file_sfly_agent_v1_agent, 7);
 
 /**
+ * 主机快照：Agent 所在机器某一时刻的资源状况（#287）。不属于任何任务或运行，控制面每台 Agent 只保存最新一份，
+ * 不保留历史。采集在 Agent 的单独线程里做（不占异步运行时），默认每 10 秒发一次
+ * （Welcome.host_snapshot_interval_ms），连上之后先发一次。
+ *
+ * 不放进 Heartbeat：心跳是租约协议的一部分（verify-task-dispatch 的模型验证的就是它），主机快照和租约无关，
+ * 不能因为采集变慢、超时而推迟续约。
+ *
+ * @generated from message sfly.agent.v1.HostSnapshot
+ */
+export type HostSnapshot = Message<"sfly.agent.v1.HostSnapshot"> & {
+  /**
+   * 采集完成时的 Agent 时间（Unix 毫秒）与单调时钟读数（毫秒），含义同 Hello 的同名字段：
+   * 控制面据此记下这份快照的控制面时间（ADR 0018）。
+   *
+   * @generated from field: int64 agent_time_unix_ms = 1;
+   */
+  agentTimeUnixMs: bigint;
+
+  /**
+   * @generated from field: int64 monotonic_ms = 2;
+   */
+  monotonicMs: bigint;
+
+  /**
+   * 主机本身。
+   *
+   * @generated from field: sfly.agent.v1.HostInfo host = 3;
+   */
+  host?: HostInfo | undefined;
+
+  /**
+   * @generated from field: sfly.agent.v1.HostCpu cpu = 4;
+   */
+  cpu?: HostCpu | undefined;
+
+  /**
+   * @generated from field: sfly.agent.v1.HostMemory memory = 5;
+   */
+  memory?: HostMemory | undefined;
+
+  /**
+   * 本地文件系统。伪文件系统（proc、sysfs、tmpfs、cgroup 等）、只读镜像（squashfs）和网络文件系统
+   * （nfs、cifs、fuse.sshfs 等）不统计，同一设备挂在多个位置时只报一次。
+   *
+   * @generated from field: repeated sfly.agent.v1.HostDisk disks = 6;
+   */
+  disks: HostDisk[];
+
+  /**
+   * 正在执行的任务的进程树各自占了多少资源。采集失败时整条消息**不带这个字段**（而不是空列表）：
+   * proto3 的 repeated 分不出「这次没采到」和「确实一个任务都没在跑」，控制面只在带了它的时候覆盖上一份的值。
+   *
+   * @generated from field: repeated sfly.agent.v1.HostTaskUsage tasks = 7;
+   */
+  tasks: HostTaskUsage[];
+
+  /**
+   * 这一轮没采到的项和原因，例如 `磁盘: 读取超时`。每项一条，控制面按条裁剪、按条显示。
+   *
+   * @generated from field: repeated sfly.agent.v1.HostProblem problems = 8;
+   */
+  problems: HostProblem[];
+};
+
+/**
+ * Describes the message sfly.agent.v1.HostSnapshot.
+ * Use `create(HostSnapshotSchema)` to create a new message.
+ */
+export const HostSnapshotSchema: GenMessage<HostSnapshot> = /*@__PURE__*/
+  messageDesc(file_sfly_agent_v1_agent, 8);
+
+/**
+ * 采集时没采到的一项和原因（给人读的一行）。
+ *
+ * @generated from message sfly.agent.v1.HostProblem
+ */
+export type HostProblem = Message<"sfly.agent.v1.HostProblem"> & {
+  /**
+   * @generated from field: string text = 1;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message sfly.agent.v1.HostProblem.
+ * Use `create(HostProblemSchema)` to create a new message.
+ */
+export const HostProblemSchema: GenMessage<HostProblem> = /*@__PURE__*/
+  messageDesc(file_sfly_agent_v1_agent, 9);
+
+/**
+ * @generated from message sfly.agent.v1.HostInfo
+ */
+export type HostInfo = Message<"sfly.agent.v1.HostInfo"> & {
+  /**
+   * @generated from field: string hostname = 1;
+   */
+  hostname: string;
+
+  /**
+   * /etc/os-release 的 PRETTY_NAME；读不到时为空，其余项照常上报。
+   *
+   * @generated from field: string os_pretty_name = 2;
+   */
+  osPrettyName: string;
+
+  /**
+   * 内核版本（uname 的 release）。
+   *
+   * @generated from field: string kernel_release = 3;
+   */
+  kernelRelease: string;
+
+  /**
+   * 逻辑 CPU 核数：CPU 使用率按它取整机平均，任务的 CPU 也按它折算成占整机的比例。
+   *
+   * @generated from field: uint32 cpu_count = 4;
+   */
+  cpuCount: number;
+
+  /**
+   * 开机时长（秒）。
+   *
+   * @generated from field: uint64 uptime_seconds = 5;
+   */
+  uptimeSeconds: bigint;
+};
+
+/**
+ * Describes the message sfly.agent.v1.HostInfo.
+ * Use `create(HostInfoSchema)` to create a new message.
+ */
+export const HostInfoSchema: GenMessage<HostInfo> = /*@__PURE__*/
+  messageDesc(file_sfly_agent_v1_agent, 10);
+
+/**
+ * @generated from message sfly.agent.v1.HostCpu
+ */
+export type HostCpu = Message<"sfly.agent.v1.HostCpu"> & {
+  /**
+   * 所有核的平均使用率（百分数，1 位小数）：从上一次采样到这一次，算法与
+   * sfly_std.resources.monitor_system 的 cpu_percent 相同（psutil 的非 percpu 口径，idle 与 iowait 都算空闲）。
+   *
+   * @generated from field: double percent = 1;
+   */
+  percent: number;
+
+  /**
+   * @generated from field: double load1 = 2;
+   */
+  load1: number;
+
+  /**
+   * @generated from field: double load5 = 3;
+   */
+  load5: number;
+
+  /**
+   * @generated from field: double load15 = 4;
+   */
+  load15: number;
+};
+
+/**
+ * Describes the message sfly.agent.v1.HostCpu.
+ * Use `create(HostCpuSchema)` to create a new message.
+ */
+export const HostCpuSchema: GenMessage<HostCpu> = /*@__PURE__*/
+  messageDesc(file_sfly_agent_v1_agent, 11);
+
+/**
+ * @generated from message sfly.agent.v1.HostMemory
+ */
+export type HostMemory = Message<"sfly.agent.v1.HostMemory"> & {
+  /**
+   * @generated from field: uint64 total_bytes = 1;
+   */
+  totalBytes: bigint;
+
+  /**
+   * MemAvailable：不需要换出就能给新进程用的部分。
+   *
+   * @generated from field: uint64 available_bytes = 2;
+   */
+  availableBytes: bigint;
+
+  /**
+   * 总量减去可用量，与 monitor_system 的 mem_used_bytes 同口径。
+   *
+   * @generated from field: uint64 used_bytes = 3;
+   */
+  usedBytes: bigint;
+
+  /**
+   * used_bytes / total_bytes（百分数，1 位小数），与 monitor_system 的 mem_used_percent 同口径。
+   *
+   * @generated from field: double used_percent = 4;
+   */
+  usedPercent: number;
+
+  /**
+   * @generated from field: uint64 swap_total_bytes = 5;
+   */
+  swapTotalBytes: bigint;
+
+  /**
+   * @generated from field: uint64 swap_used_bytes = 6;
+   */
+  swapUsedBytes: bigint;
+};
+
+/**
+ * Describes the message sfly.agent.v1.HostMemory.
+ * Use `create(HostMemorySchema)` to create a new message.
+ */
+export const HostMemorySchema: GenMessage<HostMemory> = /*@__PURE__*/
+  messageDesc(file_sfly_agent_v1_agent, 12);
+
+/**
+ * @generated from message sfly.agent.v1.HostDisk
+ */
+export type HostDisk = Message<"sfly.agent.v1.HostDisk"> & {
+  /**
+   * @generated from field: string mount_point = 1;
+   */
+  mountPoint: string;
+
+  /**
+   * 设备名（/proc/mounts 的第一列）；读不到时为空。
+   *
+   * @generated from field: string device = 2;
+   */
+  device: string;
+
+  /**
+   * @generated from field: string fs_type = 3;
+   */
+  fsType: string;
+
+  /**
+   * @generated from field: uint64 total_bytes = 4;
+   */
+  totalBytes: bigint;
+
+  /**
+   * 非 root 用户可用的空间（statvfs 的 f_bavail）。
+   *
+   * @generated from field: uint64 available_bytes = 5;
+   */
+  availableBytes: bigint;
+
+  /**
+   * f_blocks 减去 f_bfree：与 monitor_system 的 disk_used_percent 同口径，
+   * 所以「已用」与「可用」相加不一定等于总量（ext4 等文件系统给 root 留了保留块）。
+   *
+   * @generated from field: uint64 used_bytes = 6;
+   */
+  usedBytes: bigint;
+
+  /**
+   * used_bytes / total_bytes（百分数，1 位小数）。
+   *
+   * @generated from field: double used_percent = 7;
+   */
+  usedPercent: number;
+
+  /**
+   * inode 使用率（百分数，1 位小数）；文件系统不报 inode（f_files 为 0）时为空。
+   *
+   * @generated from field: optional double inode_used_percent = 8;
+   */
+  inodeUsedPercent?: number | undefined;
+
+  /**
+   * 是不是 SFLY_HOME 的两个目录（共享 venv 与工作目录）所在的文件系统：节点包环境、日志和产物都在那里，
+   * 它满了任务一定失败。
+   *
+   * @generated from field: bool agent_home = 9;
+   */
+  agentHome: boolean;
+};
+
+/**
+ * Describes the message sfly.agent.v1.HostDisk.
+ * Use `create(HostDiskSchema)` to create a new message.
+ */
+export const HostDiskSchema: GenMessage<HostDisk> = /*@__PURE__*/
+  messageDesc(file_sfly_agent_v1_agent, 13);
+
+/**
+ * @generated from message sfly.agent.v1.HostTaskUsage
+ */
+export type HostTaskUsage = Message<"sfly.agent.v1.HostTaskUsage"> & {
+  /**
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * @generated from field: uint32 attempt = 2;
+   */
+  attempt: number;
+
+  /**
+   * 任务进程组里的进程数。
+   *
+   * @generated from field: uint32 processes = 3;
+   */
+  processes: number;
+
+  /**
+   * 这些进程的 CPU 占整台机器的比例（百分数，1 位小数），与 HostCpu.percent 可以直接比较；
+   * 第一次见到这个任务、还没有两个采样点时为空。
+   *
+   * @generated from field: optional double cpu_percent = 4;
+   */
+  cpuPercent?: number | undefined;
+
+  /**
+   * 常驻内存之和（RSS）。
+   *
+   * @generated from field: uint64 rss_bytes = 5;
+   */
+  rssBytes: bigint;
+};
+
+/**
+ * Describes the message sfly.agent.v1.HostTaskUsage.
+ * Use `create(HostTaskUsageSchema)` to create a new message.
+ */
+export const HostTaskUsageSchema: GenMessage<HostTaskUsage> = /*@__PURE__*/
+  messageDesc(file_sfly_agent_v1_agent, 14);
+
+/**
  * 任务的执行器子进程已经启动（节点包下载、安装完成之后）。控制面收到后才把任务记为 running，
  * 并以收到的时刻作为耗时起点；Agent 也从这一刻开始计算超时（docs/SEMANTICS.md §3.3）。
  * 在此之前任务处于派发阶段（dispatched：下载、安装、启动中）。
@@ -489,7 +829,7 @@ export type TaskStarted = Message<"sfly.agent.v1.TaskStarted"> & {
  * Use `create(TaskStartedSchema)` to create a new message.
  */
 export const TaskStartedSchema: GenMessage<TaskStarted> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 8);
+  messageDesc(file_sfly_agent_v1_agent, 15);
 
 /**
  * 以本地开发模式（sfly dev）加载的节点包：本地源码目录以可编辑方式安装进共享 venv，注册为 `包名@dev`。
@@ -525,7 +865,7 @@ export type DevPackage = Message<"sfly.agent.v1.DevPackage"> & {
  * Use `create(DevPackageSchema)` to create a new message.
  */
 export const DevPackageSchema: GenMessage<DevPackage> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 9);
+  messageDesc(file_sfly_agent_v1_agent, 16);
 
 /**
  * 安装在 Agent 共享 venv 中的一个节点包版本。
@@ -549,7 +889,7 @@ export type InstalledPackage = Message<"sfly.agent.v1.InstalledPackage"> & {
  * Use `create(InstalledPackageSchema)` to create a new message.
  */
 export const InstalledPackageSchema: GenMessage<InstalledPackage> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 10);
+  messageDesc(file_sfly_agent_v1_agent, 17);
 
 /**
  * 以开发模式（sfly dev）加载在这个 Agent 上的节点包（#1215）：Welcome 里 report_dev_packages 之后上报，
@@ -572,7 +912,7 @@ export type DevPackages = Message<"sfly.agent.v1.DevPackages"> & {
  * Use `create(DevPackagesSchema)` to create a new message.
  */
 export const DevPackagesSchema: GenMessage<DevPackages> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 11);
+  messageDesc(file_sfly_agent_v1_agent, 18);
 
 /**
  * 控制面对 Hello 的回应，表示连接已被接受。Agent 收到后先准备环境，准备好时发出第一次 Heartbeat；
@@ -688,6 +1028,13 @@ export type Welcome = Message<"sfly.agent.v1.Welcome"> & {
    * @generated from field: bool report_dev_packages = 14;
    */
   reportDevPackages: boolean;
+
+  /**
+   * Agent 发送 HostSnapshot 的间隔（毫秒）；0 表示使用 Agent 的默认值（10 秒）。旧版本控制面不带（0）。
+   *
+   * @generated from field: uint32 host_snapshot_interval_ms = 15;
+   */
+  hostSnapshotIntervalMs: number;
 };
 
 /**
@@ -695,7 +1042,7 @@ export type Welcome = Message<"sfly.agent.v1.Welcome"> & {
  * Use `create(WelcomeSchema)` to create a new message.
  */
 export const WelcomeSchema: GenMessage<Welcome> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 12);
+  messageDesc(file_sfly_agent_v1_agent, 19);
 
 /**
  * 能力端口票据（#504）的一把公钥。票据是 JWT（RFC 7519），头里的 kid 指明用哪一把验签。
@@ -721,7 +1068,7 @@ export type PeerKey = Message<"sfly.agent.v1.PeerKey"> & {
  * Use `create(PeerKeySchema)` to create a new message.
  */
 export const PeerKeySchema: GenMessage<PeerKey> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 13);
+  messageDesc(file_sfly_agent_v1_agent, 20);
 
 /**
  * 校验能力端口票据用的公钥变了（轮换，#504）：整份替换 Welcome 里的 peer_keys。
@@ -740,7 +1087,7 @@ export type PeerKeys = Message<"sfly.agent.v1.PeerKeys"> & {
  * Use `create(PeerKeysSchema)` to create a new message.
  */
 export const PeerKeysSchema: GenMessage<PeerKeys> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 14);
+  messageDesc(file_sfly_agent_v1_agent, 21);
 
 /**
  * 控制面对 Agent 手上一个任务的处置。
@@ -769,7 +1116,7 @@ export type TaskDisposition = Message<"sfly.agent.v1.TaskDisposition"> & {
  * Use `create(TaskDispositionSchema)` to create a new message.
  */
 export const TaskDispositionSchema: GenMessage<TaskDisposition> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 15);
+  messageDesc(file_sfly_agent_v1_agent, 22);
 
 /**
  * 控制面派发给 Agent 的一个任务（节点的一次尝试）。输入中的引用已经解析。
@@ -900,7 +1247,7 @@ export type AssignTask = Message<"sfly.agent.v1.AssignTask"> & {
  * Use `create(AssignTaskSchema)` to create a new message.
  */
 export const AssignTaskSchema: GenMessage<AssignTask> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 16);
+  messageDesc(file_sfly_agent_v1_agent, 23);
 
 /**
  * 任务通过「Agent」类型的输入引用的一台 Agent：节点收到的参数值是它的名称，调用它的能力时连接这里的地址和端口。
@@ -950,7 +1297,7 @@ export type ReferencedAgent = Message<"sfly.agent.v1.ReferencedAgent"> & {
  * Use `create(ReferencedAgentSchema)` to create a new message.
  */
 export const ReferencedAgentSchema: GenMessage<ReferencedAgent> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 17);
+  messageDesc(file_sfly_agent_v1_agent, 24);
 
 /**
  * 取消一个正在执行的任务（docs/SEMANTICS.md §3.4）。Agent 先写入取消标记文件（SFLY_CANCEL），
@@ -983,7 +1330,7 @@ export type CancelTask = Message<"sfly.agent.v1.CancelTask"> & {
  * Use `create(CancelTaskSchema)` to create a new message.
  */
 export const CancelTaskSchema: GenMessage<CancelTask> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 18);
+  messageDesc(file_sfly_agent_v1_agent, 25);
 
 /**
  * 立即更新（ADR 0014）：只发给版本与控制面不一致的 Agent。控制面发出前已经让它手上的任务以 agent_lost 失败
@@ -1000,7 +1347,7 @@ export type UpdateNow = Message<"sfly.agent.v1.UpdateNow"> & {
  * Use `create(UpdateNowSchema)` to create a new message.
  */
 export const UpdateNowSchema: GenMessage<UpdateNow> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 19);
+  messageDesc(file_sfly_agent_v1_agent, 26);
 
 /**
  * Agent 安装或切换节点包的状态（安装期间 Agent 不启动新任务）。
@@ -1061,7 +1408,7 @@ export type InstallStatus = Message<"sfly.agent.v1.InstallStatus"> & {
  * Use `create(InstallStatusSchema)` to create a new message.
  */
 export const InstallStatusSchema: GenMessage<InstallStatus> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 20);
+  messageDesc(file_sfly_agent_v1_agent, 27);
 
 /**
  * 一个任务新增的日志行（Agent 批量转发）。执行器的标准输出、标准错误和 SDK 日志合并成同一条日志流。
@@ -1092,7 +1439,7 @@ export type LogBatch = Message<"sfly.agent.v1.LogBatch"> & {
  * Use `create(LogBatchSchema)` to create a new message.
  */
 export const LogBatchSchema: GenMessage<LogBatch> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 21);
+  messageDesc(file_sfly_agent_v1_agent, 28);
 
 /**
  * @generated from message sfly.agent.v1.LogLine
@@ -1173,7 +1520,7 @@ export type LogLine = Message<"sfly.agent.v1.LogLine"> & {
  * Use `create(LogLineSchema)` to create a new message.
  */
 export const LogLineSchema: GenMessage<LogLine> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 22);
+  messageDesc(file_sfly_agent_v1_agent, 29);
 
 /**
  * 任务的最新进度（ctx.progress）；Agent 端合并，每个任务每秒最多上报一次，任务结束前补发最后一次。
@@ -1229,7 +1576,7 @@ export type Progress = Message<"sfly.agent.v1.Progress"> & {
  * Use `create(ProgressSchema)` to create a new message.
  */
 export const ProgressSchema: GenMessage<Progress> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 23);
+  messageDesc(file_sfly_agent_v1_agent, 30);
 
 /**
  * 一个任务新增的指标点（ctx.metric）。Agent 按「任务 × 序列 × 单调时钟秒」合并，每个任务每秒最多发一批，
@@ -1268,7 +1615,7 @@ export type MetricBatch = Message<"sfly.agent.v1.MetricBatch"> & {
  * Use `create(MetricBatchSchema)` to create a new message.
  */
 export const MetricBatchSchema: GenMessage<MetricBatch> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 24);
+  messageDesc(file_sfly_agent_v1_agent, 31);
 
 /**
  * 一个序列（指标名 + 标签）在一秒内合并后的点。
@@ -1332,7 +1679,7 @@ export type MetricPoint = Message<"sfly.agent.v1.MetricPoint"> & {
  * Use `create(MetricPointSchema)` to create a new message.
  */
 export const MetricPointSchema: GenMessage<MetricPoint> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 25);
+  messageDesc(file_sfly_agent_v1_agent, 32);
 
 /**
  * 节点调用 ctx.notify 发的一条飞书通知（ADR 0020）。Agent 从事件管道读到后转发，断线期间与日志一样排队；
@@ -1366,7 +1713,7 @@ export type Notification = Message<"sfly.agent.v1.Notification"> & {
  * Use `create(NotificationSchema)` to create a new message.
  */
 export const NotificationSchema: GenMessage<Notification> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 26);
+  messageDesc(file_sfly_agent_v1_agent, 33);
 
 /**
  * 任务最新的一份动作摘要（ctx.action、ctx.mark，规格 #345）。每一份都是完整的，只有最新一份有用：Agent 只保留
@@ -1400,7 +1747,7 @@ export type ActionSummary = Message<"sfly.agent.v1.ActionSummary"> & {
  * Use `create(ActionSummarySchema)` to create a new message.
  */
 export const ActionSummarySchema: GenMessage<ActionSummary> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 27);
+  messageDesc(file_sfly_agent_v1_agent, 34);
 
 /**
  * 一个任务新增的动作和标记的明细（ctx.action、ctx.mark，规格 #345）：事件管道里的 action_start、action_end、mark
@@ -1432,7 +1779,7 @@ export type ActionBatch = Message<"sfly.agent.v1.ActionBatch"> & {
  * Use `create(ActionBatchSchema)` to create a new message.
  */
 export const ActionBatchSchema: GenMessage<ActionBatch> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 28);
+  messageDesc(file_sfly_agent_v1_agent, 35);
 
 /**
  * @generated from message sfly.agent.v1.ActionEvent
@@ -1482,7 +1829,7 @@ export type ActionEvent = Message<"sfly.agent.v1.ActionEvent"> & {
  * Use `create(ActionEventSchema)` to create a new message.
  */
 export const ActionEventSchema: GenMessage<ActionEvent> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 29);
+  messageDesc(file_sfly_agent_v1_agent, 36);
 
 /**
  * 一个动作开始（action_start）。
@@ -1536,7 +1883,7 @@ export type ActionStart = Message<"sfly.agent.v1.ActionStart"> & {
  * Use `create(ActionStartSchema)` to create a new message.
  */
 export const ActionStartSchema: GenMessage<ActionStart> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 30);
+  messageDesc(file_sfly_agent_v1_agent, 37);
 
 /**
  * 一个动作结束（action_end）。没有结束的动作没有这一条，控制面在任务结束时把它记为未结束。
@@ -1574,7 +1921,7 @@ export type ActionEnd = Message<"sfly.agent.v1.ActionEnd"> & {
  * Use `create(ActionEndSchema)` to create a new message.
  */
 export const ActionEndSchema: GenMessage<ActionEnd> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 31);
+  messageDesc(file_sfly_agent_v1_agent, 38);
 
 /**
  * 一个标记（mark）：只有一个时刻，没有结束。
@@ -1615,7 +1962,7 @@ export type ActionMark = Message<"sfly.agent.v1.ActionMark"> & {
  * Use `create(ActionMarkSchema)` to create a new message.
  */
 export const ActionMarkSchema: GenMessage<ActionMark> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 32);
+  messageDesc(file_sfly_agent_v1_agent, 39);
 
 /**
  * 一个说明字段（值都是 SDK 转好的文字）。
@@ -1639,7 +1986,7 @@ export type ActionField = Message<"sfly.agent.v1.ActionField"> & {
  * Use `create(ActionFieldSchema)` to create a new message.
  */
 export const ActionFieldSchema: GenMessage<ActionField> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 33);
+  messageDesc(file_sfly_agent_v1_agent, 40);
 
 /**
  * 任务的最终结果；控制面按 task_id + attempt 幂等处理，处理后回复 Ack。
@@ -1696,7 +2043,7 @@ export type TaskResult = Message<"sfly.agent.v1.TaskResult"> & {
  * Use `create(TaskResultSchema)` to create a new message.
  */
 export const TaskResultSchema: GenMessage<TaskResult> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 34);
+  messageDesc(file_sfly_agent_v1_agent, 41);
 
 /**
  * @generated from message sfly.agent.v1.TaskError
@@ -1726,7 +2073,7 @@ export type TaskError = Message<"sfly.agent.v1.TaskError"> & {
  * Use `create(TaskErrorSchema)` to create a new message.
  */
 export const TaskErrorSchema: GenMessage<TaskError> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 35);
+  messageDesc(file_sfly_agent_v1_agent, 42);
 
 /**
  * 控制面确认已处理 Agent 的某条上报（目前是 TaskResult，重复上报同样会收到 Ack）。
@@ -1750,7 +2097,7 @@ export type Ack = Message<"sfly.agent.v1.Ack"> & {
  * Use `create(AckSchema)` to create a new message.
  */
 export const AckSchema: GenMessage<Ack> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 36);
+  messageDesc(file_sfly_agent_v1_agent, 43);
 
 /**
  * 控制面拒收一条任务结果，而且同一条结果再发也不会被接受（#1231）：结果本身不合规，例如数据库拒绝其中的内容、
@@ -1791,7 +2138,7 @@ export type Nack = Message<"sfly.agent.v1.Nack"> & {
  * Use `create(NackSchema)` to create a new message.
  */
 export const NackSchema: GenMessage<Nack> = /*@__PURE__*/
-  messageDesc(file_sfly_agent_v1_agent, 37);
+  messageDesc(file_sfly_agent_v1_agent, 44);
 
 /**
  * @generated from enum sfly.agent.v1.AgentUpdateState

@@ -9,6 +9,7 @@
 // 停在 t=0，不往前推的话顺延量会把数据库还好的那 25 秒也算进去。恢复之后哪一轮第一次读得到不定（连接池里还有断开的
 // 连接），不按固定时长等，而是等租约在库里真的被往后推了。
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isBorrowTimeout } from "../src/db/engine-waits.js";
 import { ApiClient, type RunView } from "./support/api-client.js";
 import { queryRows } from "./support/assign-size-fixture.js";
 import { eventually } from "./support/eventually.js";
@@ -70,6 +71,8 @@ describe("读不到数据库过后顺延租约（#646）", () => {
 	});
 	afterEach(async () => {
 		await Promise.all(agents.splice(0).map((a) => a.disconnect()));
+		// 用例中途失败时转发可能还卡着：先放开，`cp.close()` 断开连接才不会等到钩子超时。
+		await proxy?.resume();
 		await cp.close();
 		await proxy?.close();
 		proxy = undefined;
@@ -223,6 +226,39 @@ describe("读不到数据库过后顺延租约（#646）", () => {
 		await agent.heartbeat();
 		expect((await api.run(runId)).status).toBe("running");
 		expect(statuses(await api.run(runId))).toMatchObject({ a: "running" });
+	});
+
+	it("借不到连接只算断连、不推迟下一轮：下一轮照常读库，恢复后马上按断连的那一段顺延（#1332）", async () => {
+		const { runId } = await running();
+		const leasedFor = await leaseOf(runId, 1);
+
+		// t=25 秒数据库卡住：「读不到的那一段」从这一刻起算（上一轮读得到）。
+		clock.advance(25 * SECOND);
+		await cleanRound();
+		// 先推进时钟、再让这一轮借不到连接：失败发生在 t=45 秒。旧实现把「繁忙」也记成借不到连接，会在这里把下一轮
+		// 推迟到 47 秒；之后时钟不再推进，推迟就永远不解除。
+		proxy?.stall();
+		clock.advance(20 * SECOND);
+		// 掐断连接后头一轮可能先以连接错误结束（那条连接是在查询中途被掐断的）；再往后就是借不到连接（池里的连接
+		// 都断了，新连接只被接受、握不上手：BorrowTimeoutError）。这次注入要的正是这一种。
+		let borrowedOut = false;
+		for (let round = 0; round < 10 && !borrowedOut; round++) {
+			const failure = await sweep().then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			borrowedOut = isBorrowTimeout(failure);
+		}
+		expect(borrowedOut).toBe(true);
+
+		// 借不到连接只算断连，不算繁忙：下一轮不推迟，照样去读库（读不到，仍以借不到连接失败）。推迟了的话这一轮
+		// 在 t=45 秒直接返回 0——库还卡着，返回 0 就说明它压根没读。
+		await expect(sweep()).rejects.toThrow();
+
+		await proxy?.resume();
+		// 没有新的时钟推进：下一轮直接按 25..45 这 20 秒顺延（30 → 50 秒），任务不被判丢。
+		await shifted(runId, leasedFor, 20 * SECOND);
+		expect(await attempts(runId)).toEqual([[1, "running", undefined]]);
 	});
 
 	it("过时的一轮（时钟推进之前开始、推进之后才失败）不能把断连的起点算早（#1320）", async () => {

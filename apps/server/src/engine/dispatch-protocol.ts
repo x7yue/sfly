@@ -16,6 +16,7 @@ import type { AgentConnection, AgentHub } from "../agents/agent-hub.js";
 import { type AgentRef, agentKey } from "../agents/agent-ref.js";
 import { loadAgentTasks } from "../agents/agent-tasks.js";
 import { connectionBlock, freeSlots } from "../agents/dispatch-gate.js";
+import { HOST_SNAPSHOT_INTERVAL_MS } from "../agents/host-snapshot.js";
 import type { PeerWelcomeFor } from "../agents/peer-welcome.js";
 import { slotHolders, type VersionDocuments } from "../agents/slot-holders.js";
 import { buildWelcome, dispositionsFor, fitWelcome } from "../agents/welcome.js";
@@ -26,7 +27,6 @@ import {
 	ENGINE_LOCK_TIMEOUT_MS,
 	engineTransaction,
 	isBorrowTimeout,
-	isBusy,
 	isContention,
 	isStatementTimeout,
 } from "../db/engine-waits.js";
@@ -414,7 +414,10 @@ export class DispatchProtocol {
 	 * （{@link Releases#nacked}）。按 Agent 分，重新连上之后同样适用；心跳成功了才从清单里拿掉。
 	 */
 	readonly #nacked = new Map<string, { taskId: string; attempt: number }[]>();
-	/** 周期扫描在这个时刻之前不做事（上一轮碰到数据库繁忙之后隔一段再来）。 */
+	/**
+	 * 周期扫描在这个时刻之前不做事（上一轮碰到数据库繁忙：争用、语句超时，之后隔一段再来）。借不到连接不算繁忙，
+	 * 不推这个时刻（#1332）。
+	 */
 	#idleUntil = 0;
 	/**
 	 * 最后一次确认数据库读得到的时刻（#646、#1320）：读不到的那一段按「从这里到重新读得到」算，顺延租约。
@@ -512,6 +515,7 @@ export class DispatchProtocol {
 				buildWelcome({
 					dispositions,
 					heartbeatIntervalMs: Math.min(Math.round(this.leaseMs / 3), 0xffff_ffff),
+					hostSnapshotIntervalMs: HOST_SNAPSHOT_INTERVAL_MS,
 					environment,
 					peer: this.deps.peerWelcome(conn.project),
 				}),
@@ -965,7 +969,10 @@ export class DispatchProtocol {
 			if (!this.#outage) this.#reachableAt = this.deps.clock.now().getTime();
 			return count;
 		} catch (error) {
-			if (isBusy(error)) this.#idleUntil = this.deps.clock.now().getTime() + ENGINE_LOCK_TIMEOUT_MS;
+			// 争用、语句超时是库忙：隔一段再来。借不到连接不是——那是读不到库（借连接已经等过了），按下面记下「断过」，
+			// 恢复后马上按那一段顺延；再推迟一轮只会把恢复往后拖（#1332）。
+			if (isContention(error) || isStatementTimeout(error))
+				this.#idleUntil = this.deps.clock.now().getTime() + ENGINE_LOCK_TIMEOUT_MS;
 			// 读库真的失败：只记下「断过」，起点是最后一次读到库的时刻，不用这一轮开始时抓的 now——它可能已经过时（#1320）。
 			if (isConnectionError(error) || isBorrowTimeout(error)) this.#outage = true;
 			throw error;

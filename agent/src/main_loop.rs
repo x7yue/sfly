@@ -56,6 +56,9 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let venv =
         std::fs::canonicalize(&config.venv).or_else(|_| std::path::absolute(&config.venv))?;
 
+    // 主机快照的采集线程（#287）：整个进程一个，连上时开始、断开时停止（`crate::host`）。
+    let mut host_snapshots = crate::host::Host::spawn(work_dir.clone(), venv.clone());
+
     let scratch = work_dir.join(".install");
     let local_socket = config
         .local_socket
@@ -217,9 +220,12 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                 }
                 // 版本与控制面不一致：控制面不再派新任务；能自更新时开始（或继续）更新，在心跳里上报更新状态（ADR 0014）。
                 updater.on_welcome(&connection.welcome);
+                // 主机快照（#287）：按 Welcome 下发的间隔开始采集，连上先发一份（旧版本控制面不带这个字段，0 用默认值）。
+                host_snapshots.connected(connection.welcome.host_snapshot_interval_ms);
                 let channels = Channels {
                     installs: &mut installs_rx,
                     telemetry: &mut telemetry_rx,
+                    host: &mut host_snapshots,
                 };
                 let served_at = tokio::time::Instant::now();
                 match serve(
@@ -249,6 +255,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                         }
                     }
                 }
+                // 这条连接结束了（正常关闭或断线）：停止采集，重连后再开始。
+                host_snapshots.disconnected();
                 if served_at.elapsed() >= config.stable_connection {
                     backoff.stable();
                 }

@@ -87,6 +87,9 @@ const LIMITED_LISTS = {
 	"ActionEnd.fields": "action_fields",
 	"ActionMark.fields": "action_fields",
 	"MetricPoint.labels": "metric_labels",
+	"HostSnapshot.disks": "host_disks",
+	"HostSnapshot.tasks": "host_tasks",
+	"HostSnapshot.problems": "host_problems",
 } as const satisfies Record<string, string>;
 
 type LimitedList = (typeof LIMITED_LISTS)[keyof typeof LIMITED_LISTS];

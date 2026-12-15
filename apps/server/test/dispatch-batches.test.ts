@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Actor } from "../src/actor.js";
 import { queryRows } from "./support/assign-size-fixture.js";
 import {
 	badDocument,
@@ -13,6 +14,7 @@ import type { FakeAgent } from "./support/fake-agent.js";
 import type { ManualClock } from "./support/manual-clock.js";
 
 const ATTEMPTS = 2;
+const ACTOR: Actor = { name: "tester", via: null, userId: null, token: null };
 
 interface Collected {
 	taskId: string;
@@ -113,10 +115,13 @@ describe("排队任务的接续派发：每个任务恰好处理一次，没有�
 
 	it("第一批结束时取消一个还没轮到的排队任务：它不被处理，别的照常", async () => {
 		const { runs } = await sixRuns("agent-a", 20);
-		const done = atFirstBoundary(() => rig.api.cancelOk(runs[5] as string));
+		// 取消直接走引擎、在边界钩子里同步发起：取消进引擎互斥锁的先后决定它跟第 3 批谁先跑。
+		// 走 HTTP 时这一段是网络往返，负载高（CI 2 核、3 个分片并行）时会晚于第 3 批的派发事件进锁，
+		// 任务先被派出去再被取消，用例就偶发失败（#1344）。HTTP 路由另有测试覆盖。
+		const done = atFirstBoundary(() => rig.cp.current.engine.cancel(runs[5] as string, ACTOR));
 		await agent.ready();
 		const seen = await drain(agent, 5);
-		await Promise.all(done);
+		expect(await Promise.all(done)).toEqual([{ ok: true, force: false }]);
 		expect(seen.map((s) => s.runId)).toEqual(runs.slice(0, 5));
 		await agent.expectNoAssign();
 		expect((await rig.api.run(runs[5] as string)).status).toBe("cancelled");
