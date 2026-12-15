@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -29,13 +30,30 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _as_float(value: Any) -> float | None:
+    """值的浮点写法；超出浮点范围的整数（JSON 读出来是整数，JS 那边是无穷大）没有。"""
+    try:
+        return float(value)
+    except OverflowError:
+        return None
+
+
+def _same_value(a: Any, b: Any) -> bool:
+    """enum 的备选值和输入是不是同一个：数字按值比（1 与 1.0 相同），其余按 JSON 文字比。"""
+    if _is_number(a) and _is_number(b):
+        return bool(a == b)
+    return _show(a) == _show(b)
+
+
 def _matches_type(kind: Any, value: Any) -> bool:
     if kind == "string":
         return isinstance(value, str)
     if kind == "integer":
-        return _is_number(value) and float(value).is_integer()
+        number = _as_float(value) if _is_number(value) else None
+        return number is not None and number.is_integer()
     if kind == "number":
-        return _is_number(value) and float(value) not in (float("inf"), float("-inf"))
+        number = _as_float(value) if _is_number(value) else None
+        return number is not None and math.isfinite(number)
     if kind == "boolean":
         return isinstance(value, bool)
     if kind == "null":
@@ -49,7 +67,7 @@ def _matches_type(kind: Any, value: Any) -> bool:
 
 def _matches(schema: Mapping[str, Any], value: Any) -> bool:
     enum = schema.get("enum")
-    if isinstance(enum, list) and not any(_show(e) == _show(value) for e in enum):
+    if isinstance(enum, list) and not any(_same_value(e, value) for e in enum):
         return False
     any_of = schema.get("anyOf")
     if isinstance(any_of, list) and not any(_matches(s, value) for s in any_of):
