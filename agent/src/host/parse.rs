@@ -5,6 +5,7 @@
 //! `HostSnapshot.problems`，其余项照常上报，采集线程不会因为一个读不懂的文件退出或 panic。
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 /// 整台机器的 CPU 时间片（jiffies），口径同 psutil 的 `cpu_times()`。
 ///
@@ -123,6 +124,90 @@ pub(super) fn parse_cpu_count(text: &str) -> Option<u32> {
         })
         .count();
     u32::try_from(count).ok().filter(|count| *count > 0)
+}
+
+/// `/proc/<pid>/stat` 里用到的一项（proc(5)）。时间片的单位是 [`USER_HZ`]，`rss_pages` 的单位是页。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ProcStat {
+    /// 进程状态：`R` 运行、`S` 睡眠、`Z` 僵尸、`X` 已经退出……
+    pub state: char,
+    /// 进程组 ID，任务按它把进程归到一起。
+    pub pgrp: i32,
+    /// 用户态、内核态的时间片，以及已经回收的子进程留下的时间片。
+    pub utime: u64,
+    pub stime: u64,
+    pub cutime: u64,
+    pub cstime: u64,
+    /// 常驻内存的页数（乘页大小才是字节）。
+    pub rss_pages: u64,
+}
+
+impl ProcStat {
+    /// 这个进程还在跑：僵尸（`Z`）和已经退出（`X`）的不算，它们还占着进程组的号。
+    pub fn running(self) -> bool {
+        !matches!(self.state, 'Z' | 'X')
+    }
+
+    /// CPU 时间片之和。
+    ///
+    /// 含 `cutime` / `cstime`（已经回收的子进程留下的时间）：进程组里一个成员中途退出时，它自己的
+    /// `utime` / `stime` 就此消失，不含这两个字段的话总和会倒退。它们是子进程结束时被父进程回收之后
+    /// 才累加到父进程上的，所以「成员退出」这一刻总和是连续的。
+    pub fn ticks(self) -> u64 {
+        [self.utime, self.stime, self.cutime, self.cstime]
+            .into_iter()
+            .fold(0, u64::saturating_add)
+    }
+}
+
+/// `/proc/<pid>/stat` 的一行（进程中途退出、读不懂时为 `None`）。
+///
+/// comm 在括号里，可能含空格和 `)`，所以字段从**最后一个** `)` 之后开始切。用到的几个字段都必需：
+/// 少了、不是数字、超出范围都返回 `None`——这一条跳过，不是这一轮的问题。
+pub(super) fn parse_proc_stat(text: &str) -> Option<ProcStat> {
+    let fields: Vec<&str> = text.rsplit_once(')')?.1.split_whitespace().collect();
+    let field = |index: usize| -> Option<&str> { fields.get(index).copied() };
+    Some(ProcStat {
+        state: field(0)?.chars().next()?,
+        pgrp: field(2)?.parse().ok()?,
+        utime: field(11)?.parse().ok()?,
+        stime: field(12)?.parse().ok()?,
+        cutime: signed(field(13)?)?,
+        cstime: signed(field(14)?)?,
+        rss_pages: signed(field(21)?)?,
+    })
+}
+
+/// 内核里是 s64 的字段（`cutime`、`cstime`、`rss`）：负数当 0，读不出来时为 `None`。
+fn signed(text: &str) -> Option<u64> {
+    let value: i64 = text.parse().ok()?;
+    Some(u64::try_from(value).unwrap_or(0))
+}
+
+/// `/proc/<pid>/stat` 的时间片单位：USER_HZ。Linux 的 `/proc` 对所有架构都按 100 ticks/秒报，
+/// 所以写死，不从 `getconf CLK_TCK` 读。
+const USER_HZ: f64 = 100.0;
+
+/// 一个任务的进程组两次采样之间的 CPU 占用（百分数，1 位小数）：占**整台机器**的比例，与
+/// [`cpu_percent`] 同一尺度，两者可以直接比较。
+///
+/// `previous` 为空（第一次见到这个任务）、`elapsed` 为 0（两轮几乎同时采到）、`cores` 为 0 时为 `None`。
+/// `current < previous` 按 0 算：离开进程组的成员会让总和变小，这时不报负数。
+pub(super) fn task_cpu_percent(
+    previous: Option<u64>,
+    current: u64,
+    elapsed: Duration,
+    cores: u32,
+) -> Option<f64> {
+    let previous = previous?;
+    let seconds = elapsed.as_secs_f64();
+    if seconds <= 0.0 || cores == 0 {
+        return None;
+    }
+    let ticks = current.saturating_sub(previous);
+    Some(round1(
+        ticks as f64 / USER_HZ / seconds * 100.0 / f64::from(cores),
+    ))
 }
 
 /// `/proc/meminfo` 里用到的几项（kB，与文件里的单位相同）。
@@ -425,6 +510,130 @@ mod tests {
         assert_eq!(percent(2, 3), 66.7);
         assert_eq!(percent(0, 0), 0.0);
         assert_eq!(percent(5, 5), 100.0);
+    }
+
+    #[test]
+    fn a_complete_stat_line_reads_the_fields_we_need() {
+        // pid (comm) state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt
+        // utime stime cutime cstime priority nice num_threads itrealvalue starttime vsize rss
+        let line = "1234 (python3) S 1 1234 1234 0 -1 4194560 100 0 0 0 12 34 5 6 20 0 1 0 999 12345678 67 0\n";
+        let stat = parse_proc_stat(line).expect("完整的一行");
+        assert_eq!(stat.state, 'S');
+        assert_eq!(stat.pgrp, 1234);
+        assert_eq!(stat.utime, 12);
+        assert_eq!(stat.stime, 34);
+        assert_eq!(stat.cutime, 5);
+        assert_eq!(stat.cstime, 6);
+        assert_eq!(stat.rss_pages, 67);
+        assert!(stat.running());
+        // 时间片之和含已回收子进程的时间。
+        assert_eq!(stat.ticks(), 12 + 34 + 5 + 6);
+    }
+
+    #[test]
+    fn the_comm_field_may_contain_spaces_and_parentheses() {
+        // comm 是 `a b) (c`，包成 `(a b) (c)`：字段要从最后一个 ')' 之后开始切。
+        let line = "7 (a b) (c) R 1 7 7 0 -1 0 0 0 0 0 1 2 3 4 20 0 1 0 9 100 5 0\n";
+        let stat = parse_proc_stat(line).expect("带括号的 comm");
+        assert_eq!(stat.state, 'R');
+        assert_eq!(stat.pgrp, 7);
+        assert_eq!(stat.utime, 1);
+        assert_eq!(stat.stime, 2);
+        assert_eq!(stat.rss_pages, 5);
+    }
+
+    #[test]
+    fn a_stat_line_with_a_missing_field_or_garbage_is_not_guessed() {
+        // 少了 rss：用到的字段有一个不在就不认。
+        assert_eq!(
+            parse_proc_stat("1 (x) S 1 1 1 0 -1 0 0 0 0 0 1 2 3 4 20 0 1 0 9 100\n"),
+            None
+        );
+        // utime 不是数字。
+        assert_eq!(
+            parse_proc_stat("1 (x) S 1 1 1 0 -1 0 0 0 0 0 x 2 3 4 20 0 1 0 9 100 5\n"),
+            None
+        );
+        // 溢出 u64。
+        assert_eq!(
+            parse_proc_stat(
+                "1 (x) S 1 1 1 0 -1 0 0 0 0 0 18446744073709551616 2 3 4 20 0 1 0 9 100 5\n"
+            ),
+            None
+        );
+        // 空内容、没有 comm 的括号。
+        assert_eq!(parse_proc_stat(""), None);
+        assert_eq!(parse_proc_stat("1234 python3 S 1 1234\n"), None);
+    }
+
+    #[test]
+    fn a_negative_cutime_counts_as_zero() {
+        // 内核里 cutime / cstime 是 s64；负数（不可能出现）当 0，不整条作废。
+        let line = "1 (x) S 1 1 1 0 -1 0 0 0 0 0 1 2 -3 -4 20 0 1 0 9 100 5\n";
+        let stat = parse_proc_stat(line).expect("负的 cutime");
+        assert_eq!(stat.cutime, 0);
+        assert_eq!(stat.cstime, 0);
+        assert_eq!(stat.ticks(), 3);
+    }
+
+    #[test]
+    fn a_zombie_is_not_running() {
+        for state in ['Z', 'X'] {
+            assert!(
+                !parse_proc_stat(&format!(
+                    "1 (x) {state} 1 1 1 0 0 0 0 0 0 0 1 2 3 4 20 0 1 0 9 100 5\n"
+                ))
+                .expect("僵尸也读得出来")
+                .running()
+            );
+        }
+        assert!(
+            parse_proc_stat("1 (x) S 1 1 1 0 0 0 0 0 0 0 1 2 3 4 20 0 1 0 9 100 5\n")
+                .expect("睡眠中的进程")
+                .running()
+        );
+    }
+
+    #[test]
+    fn the_task_cpu_percent_needs_a_previous_sample() {
+        assert_eq!(task_cpu_percent(None, 100, Duration::from_secs(1), 4), None);
+    }
+
+    #[test]
+    fn the_task_cpu_percent_is_the_tick_difference_over_the_span_and_the_cores() {
+        // 50 个时间片 ÷ 100 ticks/秒 = 0.5 秒的 CPU，摊到 1 秒、4 核上是 12.5%。
+        assert_eq!(
+            task_cpu_percent(Some(100), 150, Duration::from_secs(1), 4),
+            Some(12.5)
+        );
+        // 4 个核全部跑满：一秒里 400 个时间片。
+        assert_eq!(
+            task_cpu_percent(Some(0), 400, Duration::from_secs(1), 4),
+            Some(100.0)
+        );
+        // 同样 50 个时间片，压在一半的时间（500ms）、单核上：0.5 秒的 CPU 摊到 0.5 秒就是 100%。
+        assert_eq!(
+            task_cpu_percent(Some(0), 50, Duration::from_millis(500), 1),
+            Some(100.0)
+        );
+    }
+
+    #[test]
+    fn the_task_cpu_percent_needs_a_span_and_cores() {
+        assert_eq!(task_cpu_percent(Some(1), 2, Duration::ZERO, 4), None);
+        assert_eq!(
+            task_cpu_percent(Some(1), 2, Duration::from_secs(1), 0),
+            None
+        );
+    }
+
+    #[test]
+    fn a_task_that_lost_ticks_does_not_report_a_negative_cpu_percent() {
+        // 离开进程组的成员会让总和变小：按 0 算，不出负数、不出 NaN。
+        assert_eq!(
+            task_cpu_percent(Some(200), 100, Duration::from_secs(1), 4),
+            Some(0.0)
+        );
     }
 
     #[test]

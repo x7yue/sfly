@@ -6,10 +6,11 @@ import type { TestControlPlane } from "./test-control-plane.js";
 /**
  * 直接写库种一个任务（不经过引擎和 Agent）：默认项目里的一个场景、绑定它的一个运行、一个链实例，和一个派给 `agent` 的任务。
  * 测试里要的是「某台 Agent 手上有这样一个任务」，不是真的把它跑起来。
+ * `id` 指定任务 id（宿主快照的用例要拿它当 Agent 上报的 task_id），不给就随机。
  */
 export async function seedTask(
 	cp: TestControlPlane,
-	options: { agent: string; status: "running" | "success" },
+	options: { agent: string; status: "running" | "success"; id?: string },
 ): Promise<{ run: string; task: string }> {
 	const scenario = await new ApiClient(cp).orchestrationWith({
 		nodes: [{ id: "entry", kind: "entry", params: [] }],
@@ -18,7 +19,7 @@ export async function seedTask(
 	});
 	const run = randomUUID();
 	const chain = randomUUID();
-	const task = randomUUID();
+	const task = options.id ?? randomUUID();
 	const at = "2026-01-01T00:00:00Z";
 	const client = new pg.Client({ connectionString: cp.database.url });
 	await client.connect();

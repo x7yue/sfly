@@ -649,7 +649,9 @@ export class AgentHub {
 	/**
 	 * Agent 上报主机快照（#287）：保存最新一份，覆盖上一份；不保留历史，不改变任何运行的状态。
 	 * 没采到每个任务的占用时（`tasks` 为空，proto3 分不出「没采到」和「一个都没有」）沿用上一份的那几个字段，
-	 * 一次采集失败不会把上一份清掉。旧连接的上报忽略。
+	 * 一次采集失败不会把上一份清掉；但只留控制面记着这台 Agent 还在跑的任务（`ON_AGENT`，与 AgentView 的
+	 * `running_tasks` 同一个口径），所以任务全部结束之后条目随之消失，不会留下幽灵条目。这段判断和快照的读写
+	 * 在同一个事务里，读到的是同一时刻的视图。旧连接的上报忽略。
 	 */
 	recordHostSnapshot(conn: AgentConnection, snapshot: HostSnapshot): Promise<void> {
 		const next = hostSnapshotView(snapshot);
@@ -661,7 +663,21 @@ export class AgentHub {
 					.select({ hostSnapshot: agents.hostSnapshot })
 					.from(agents)
 					.where(agentIs(conn.ref));
-				const merged = mergeHostSnapshot(row?.hostSnapshot ?? null, next);
+				const live = new Set(
+					(
+						await tx
+							.select({ id: tasks.id })
+							.from(tasks)
+							.where(
+								and(
+									eq(tasks.projectId, conn.ref.project),
+									eq(tasks.agentName, conn.ref.name),
+									inArray(tasks.status, [...ON_AGENT]),
+								),
+							)
+					).map((held) => held.id),
+				);
+				const merged = mergeHostSnapshot(row?.hostSnapshot ?? null, next, live);
 				await tx
 					.update(agents)
 					.set({ hostSnapshot: merged, hostMeasuredAt: measuredAt })
