@@ -8,6 +8,7 @@ use tokio::sync::{mpsc, watch};
 use crate::handshake::Connection;
 use crate::logs::Outgoing;
 use crate::main_loop::Sweep;
+use crate::oversize::Recent;
 use crate::proto::{
     AgentMessage, Heartbeat, InstallStatus, TaskResult, agent_message, server_message,
 };
@@ -39,6 +40,17 @@ pub(super) struct Channels<'a> {
     pub(super) telemetry: &'a mut logs::TelemetryReceiver,
 }
 
+/// 发往控制面，并记下最近几条（[`Recent`]）：被网关以「消息超过上限」断开时，靠它说出是哪一条（#745）。
+async fn send(
+    outbound: &mpsc::Sender<Outgoing>,
+    recent: &Recent,
+    message: Outgoing,
+) -> anyhow::Result<()> {
+    recent.record(message.sent());
+    outbound.send(message).await?;
+    Ok(())
+}
+
 /// 在一条连接上收发消息，直到连接结束。
 pub(super) async fn serve(
     mut connection: Connection,
@@ -46,6 +58,7 @@ pub(super) async fn serve(
     channels: Channels<'_>,
     updater: &Arc<update::Updater>,
     sweep: &mut Sweep,
+    recent: &Recent,
 ) -> anyhow::Result<()> {
     let Channels {
         installs,
@@ -82,27 +95,30 @@ pub(super) async fn serve(
         );
     }
     for result in resent {
-        connection
-            .outbound
-            .send(Outgoing::plain(result_message(result)))
-            .await?;
+        send(
+            &connection.outbound,
+            recent,
+            Outgoing::plain(result_message(result)),
+        )
+        .await?;
     }
     // 准备好环境、开始接收任务：立即发一次心跳，不等第一个心跳周期。控制面把 Welcome 之后的第一次心跳当作
     // 已准备好，从这时起才派发（#219）；它同时为重连前手上的任务续约，需要更新时界面上也马上能看到更新状态。
-    connection
-        .outbound
-        .send(Outgoing::plain(heartbeat_message(
-            runtime.ledger.held(),
-            &mut status,
-        )))
-        .await?;
+    send(
+        &connection.outbound,
+        recent,
+        Outgoing::plain(heartbeat_message(runtime.ledger.held(), &mut status)),
+    )
+    .await?;
     loop {
         // 排空：手上的任务都结束、结果都被 Ack 后替换并 execve（成功时不返回）。
         if updater.poll(runtime.ledger.held().len()) == update::Drain::Replace {
-            connection
-                .outbound
-                .send(Outgoing::plain(heartbeat_message(Vec::new(), &mut status)))
-                .await?;
+            send(
+                &connection.outbound,
+                recent,
+                Outgoing::plain(heartbeat_message(Vec::new(), &mut status)),
+            )
+            .await?;
             updater.replace_and_exec().await;
         }
         tokio::select! {
@@ -168,33 +184,33 @@ pub(super) async fn serve(
                 }
             }
             Some(message) = telemetry.recv() => {
-                connection.outbound.send(message).await?;
+                send(&connection.outbound, recent, message).await?;
             }
             _ = heartbeat.tick() => {
                 // 只为手上的任务续约；控制面据此发现 Agent 已经丢失的任务。
-                connection
-                    .outbound
-                    .send(Outgoing::plain(heartbeat_message(
-                        runtime.ledger.held(),
-                        &mut status,
-                    )))
-                    .await?;
+                send(
+                    &connection.outbound,
+                    recent,
+                    Outgoing::plain(heartbeat_message(runtime.ledger.held(), &mut status)),
+                )
+                .await?;
             }
             // 更新状态变化时立即上报。
             Ok(()) = status.changed() => {
-                connection
-                    .outbound
-                    .send(Outgoing::plain(heartbeat_message(
-                        runtime.ledger.held(),
-                        &mut status,
-                    )))
-                    .await?;
+                send(
+                    &connection.outbound,
+                    recent,
+                    Outgoing::plain(heartbeat_message(runtime.ledger.held(), &mut status)),
+                )
+                .await?;
             }
             result = runtime.ledger.next_result() => {
-                connection
-                    .outbound
-                    .send(Outgoing::plain(result_message(result)))
-                    .await?;
+                send(
+                    &connection.outbound,
+                    recent,
+                    Outgoing::plain(result_message(result)),
+                )
+                .await?;
             }
             // 被放弃的任务结束：没有结果要发，手上却少了一个任务。回到循环顶部重新判断排空，
             // 不等下一次心跳（自更新在排空时等着手上的任务都结束）。

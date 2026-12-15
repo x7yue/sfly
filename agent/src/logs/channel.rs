@@ -9,6 +9,7 @@ use prost::Message as _;
 use tokio::sync::mpsc;
 
 use crate::metrics::MetricQueue;
+use crate::oversize::Sent;
 use crate::proto::{ActionSummary, AgentMessage, MetricBatch, agent_message};
 
 /// 发往控制面的任务消息（`TaskStarted` / `LogBatch` / `Progress` / `MetricBatch` / `Notification` / `ActionSummary` /
@@ -75,11 +76,44 @@ impl Outgoing {
         }
     }
 
+    /// 交给 [`Recent`](crate::oversize::Recent) 记一笔用的：编码之后的大小、标准错误里的叫法、属于哪个任务。
+    /// 日志、通知和动作明细的字节数在排队时已经算过（[`Held`]），不重算。
+    pub(crate) fn sent(&self) -> Sent<'_> {
+        let (kind, task) = kind_and_task(&self.message);
+        let size = match &self.held {
+            Some(held) => held.size,
+            None => self.message.encoded_len(),
+        };
+        Sent { size, kind, task }
+    }
+
     /// 拿出来交给传输层：从这时起不再占用排队上限。
     pub fn into_message(self) -> AgentMessage {
         let Outgoing { message, held } = self;
         drop(held);
         message
+    }
+}
+
+/// 消息在标准错误里的叫法，和它属于哪个任务（没有任务时为空）。不带任何内容。
+fn kind_and_task(message: &AgentMessage) -> (&'static str, &str) {
+    match &message.body {
+        Some(agent_message::Body::Hello(_)) => ("hello", ""),
+        Some(agent_message::Body::Heartbeat(_)) => ("heartbeat", ""),
+        Some(agent_message::Body::Started(started)) => ("task started", started.task_id.as_str()),
+        Some(agent_message::Body::Logs(batch)) => ("log lines", batch.task_id.as_str()),
+        Some(agent_message::Body::Progress(progress)) => ("progress", progress.task_id.as_str()),
+        Some(agent_message::Body::Result(result)) => ("result", result.task_id.as_str()),
+        Some(agent_message::Body::Install(status)) => ("install status", status.task_id.as_str()),
+        Some(agent_message::Body::Metrics(batch)) => ("metrics", batch.task_id.as_str()),
+        Some(agent_message::Body::Notification(notification)) => {
+            ("notification", notification.task_id.as_str())
+        }
+        Some(agent_message::Body::ActionSummary(summary)) => {
+            ("action summary", summary.task_id.as_str())
+        }
+        Some(agent_message::Body::Actions(batch)) => ("action details", batch.task_id.as_str()),
+        None => ("message", ""),
     }
 }
 
@@ -118,14 +152,7 @@ pub fn telemetry(limit: usize, metric_limit: usize) -> (Telemetry, TelemetryRece
 /// 丢掉一条比整个队列还大的消息时写进标准错误的一行：哪一种、哪个任务、多大。不带消息的内容
 /// （日志行、通知、动作明细里可能有 secret 值）。
 pub(super) fn oversize_note(message: &AgentMessage, size: usize, limit: usize) -> String {
-    let (kind, task_id) = match &message.body {
-        Some(agent_message::Body::Logs(batch)) => ("log lines", batch.task_id.as_str()),
-        Some(agent_message::Body::Notification(notification)) => {
-            ("notification", notification.task_id.as_str())
-        }
-        Some(agent_message::Body::Actions(batch)) => ("action details", batch.task_id.as_str()),
-        _ => ("message", ""),
-    };
+    let (kind, task_id) = kind_and_task(message);
     format!(
         "telemetry message ({kind}) of task {task_id} is {size} bytes, larger than the whole queue ({limit} bytes): dropping this one message; the ones before and after it are not affected"
     )

@@ -91,6 +91,14 @@ def short_dir() -> Iterator[Path]:
 
 
 @pytest.fixture
+def code_dir(tmp_path: Path) -> Path:
+    """执行器测试写节点模块的空目录（`tmp_path / "code"`）。"""
+    path = tmp_path / "code"
+    path.mkdir()
+    return path
+
+
+@pytest.fixture
 def sigterm_after(monkeypatch: pytest.MonkeyPatch) -> Callable[[Any, str], None]:
     """`sigterm_after(对象, 名称)`：之后调用 `对象.名称(...)` 时，在它返回之后、调用方拿到结果之前
     「收到 SIGTERM」：调用执行器装的处理函数（`sfly.context.on_sigterm`），和真实的信号落在这里
