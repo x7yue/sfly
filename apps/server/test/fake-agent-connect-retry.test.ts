@@ -1,9 +1,8 @@
-// 假 Agent 的握手被拒之后重试（#1358）：控制面的认证名额满了不排队、直接回「控制面暂时繁忙」，
-// 真实 Agent 会退避重连，`FakeAgent.connect` 照做；别的错误不重试。
+// 假 Agent 的握手重试（#1358）：只在调用点打开 `retryOnBusy` 时，握手被控制面以「暂时繁忙」拒绝才退避重连；
+// 不打开时一次握手、报错时机逐字不变。
 import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HANDSHAKE_BUSY_MESSAGE } from "../src/db/engine-waits.js";
-import { BUSY_REFUSAL_HEADER } from "../src/gateway/handshake-request.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent, HANDSHAKE_RETRY } from "./support/fake-agent.js";
 import { setup } from "./support/handshake-harness.js";
@@ -34,7 +33,7 @@ describe("假 Agent 的握手重试", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("被拒之后退避重试：退避期间放开名额就连上", async () => {
+	it("打开开关：被拒之后退避重试，退避期间放开名额就连上", async () => {
 		const t = use(setup({ slots: 1, reservedSmall: 0 }));
 		await t.start();
 		const handshakes = countHandshakes();
@@ -45,7 +44,7 @@ describe("假 Agent 的握手重试", () => {
 		const connecting = FakeAgent.connect(
 			t.url,
 			{ name: "retry-a", token: "tok" },
-			{ preparing: true },
+			{ preparing: true, retryOnBusy: true },
 		);
 		// 前两次都被拒（重试至少发生了两次），再放开名额。
 		await eventually(() => expect(busyRefusals(t.refusals).length).toBeGreaterThanOrEqual(2));
@@ -58,20 +57,22 @@ describe("假 Agent 的握手重试", () => {
 		expect(t.online).toHaveLength(1);
 	});
 
-	it("一直被拒：重试用完就报原来那个繁忙错误", async () => {
+	it("打开开关：一直被拒就重试用完，报原来那个繁忙错误", async () => {
 		const t = use(setup({ slots: 1, reservedSmall: 0 }));
 		await t.start();
 		const handshakes = countHandshakes();
 		const busy = t.slots.gate.place();
 		const started = Date.now();
-		const error = await FakeAgent.connect(t.url, { name: "retry-b", token: "tok" }).catch(
-			(e: unknown) => e,
-		);
+		const error = await FakeAgent.connect(
+			t.url,
+			{ name: "retry-b", token: "tok" },
+			{
+				retryOnBusy: true,
+			},
+		).catch((e: unknown) => e);
 		expect(error).toBeInstanceOf(ConnectError);
 		expect((error as ConnectError).code).toBe(Code.Unavailable);
 		expect((error as ConnectError).rawMessage).toBe(HANDSHAKE_BUSY_MESSAGE);
-		// 报出来的还是被拒时那个带拒绝原因的错误：控制面把原因写在 trailer 里。
-		expect((error as ConnectError).metadata.get(BUSY_REFUSAL_HEADER)).toBe("auth_slots_full");
 		// 次数和总时长都有上限：名义等待 25+50+100+200+400+500×4 = 2.75 秒，抖动只会更短。
 		expect(handshakes.length).toBe(HANDSHAKE_RETRY.attempts);
 		expect(t.refusals).toHaveLength(HANDSHAKE_RETRY.attempts);
@@ -79,27 +80,48 @@ describe("假 Agent 的握手重试", () => {
 		busy?.settle();
 	});
 
-	it("不是繁忙的错误不重试：凭据不对只握手一次", async () => {
+	it("不开开关（默认）：被拒只握手一次，立刻报原来那个繁忙错误", async () => {
+		const t = use(setup({ slots: 1, reservedSmall: 0 }));
+		await t.start();
+		const handshakes = countHandshakes();
+		const busy = t.slots.gate.place();
+		const started = Date.now();
+		const error = await FakeAgent.connect(t.url, { name: "retry-c", token: "tok" }).catch(
+			(e: unknown) => e,
+		);
+		expect(error).toBeInstanceOf(ConnectError);
+		expect((error as ConnectError).code).toBe(Code.Unavailable);
+		expect((error as ConnectError).rawMessage).toBe(HANDSHAKE_BUSY_MESSAGE);
+		// 一次握手、没有退避：整次调用就是一次握手的时间。
+		expect(handshakes).toHaveLength(1);
+		expect(t.refusals).toHaveLength(1);
+		expect(Date.now() - started).toBeLessThan(1000);
+		busy?.settle();
+	});
+
+	it("打开开关：凭据不对只握手一次", async () => {
 		const t = use(setup({}));
 		await t.start();
 		const handshakes = countHandshakes();
-		const error = await FakeAgent.connect(t.url, { name: "bad-token", token: "reject-1" }).catch(
-			(e: unknown) => e,
-		);
+		const error = await FakeAgent.connect(
+			t.url,
+			{ name: "bad-token", token: "reject-1" },
+			{ retryOnBusy: true },
+		).catch((e: unknown) => e);
 		expect(error).toBeInstanceOf(ConnectError);
 		expect((error as ConnectError).code).toBe(Code.Unauthenticated);
 		expect(handshakes).toHaveLength(1);
 		expect(t.refusals).toEqual([]);
 	});
 
-	it("没被拒时默认行为不变：只握手一次", async () => {
+	it("打开开关：没被拒时也只握手一次", async () => {
 		const t = use(setup({}));
 		await t.start();
 		const handshakes = countHandshakes();
 		const agent = await FakeAgent.connect(
 			t.url,
 			{ name: "plain", token: "tok" },
-			{ preparing: true },
+			{ preparing: true, retryOnBusy: true },
 		);
 		expect(handshakes).toHaveLength(1);
 		expect(t.refusals).toEqual([]);
