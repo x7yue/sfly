@@ -18,7 +18,8 @@ describe("指标上报与存储", () => {
 	const agents: FakeAgent[] = [];
 
 	const connect = async (name = "agent-a", devPackages: HelloInit["devPackages"] = []) => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, { name, devPackages }, { clock: cp.clock });
+		// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+		const agent = await FakeAgent.connect(cp.grpcUrl, { name }, { clock: cp.clock, devPackages });
 		agents.push(agent);
 		return agent;
 	};

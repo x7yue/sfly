@@ -80,8 +80,9 @@ describe("最低 Agent 版本", () => {
 		);
 		expect(res.status).toBe(201);
 	};
-	const connect = async (hello: HelloInit) => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, hello);
+	const connect = async ({ devPackages, ...hello }: HelloInit) => {
+		// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+		const agent = await FakeAgent.connect(cp.grpcUrl, hello, { devPackages });
 		agents.push(agent);
 		return agent;
 	};

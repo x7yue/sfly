@@ -155,7 +155,9 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         let installed_packages = runtime.inventory.refresh().await;
         let hello = HelloContent {
             installed_packages,
-            dev_packages: runtime.dev.list().iter().map(|e| e.to_proto()).collect(),
+            // 开发包清单不在 Hello 里了（#1215）：它挂在握手那条最小的上限（1 MiB）上，元信息却可以是几十到几百 KiB。
+            // 现在由 Welcome 要求后在连接上单独发 DevPackages（serve.rs），Hello 的字段只为旧 Agent 保留。
+            dev_packages: Vec::new(),
             // 手上的任务：正在执行的，加上已经结束、结果还没收到 Ack 的（断线期间结束的也算）。
             // 清点已安装的包可能很慢，期间结束的任务也要算上（#132）：任务的清点排在它之后。
             running_tasks: runtime.ledger.hello(),

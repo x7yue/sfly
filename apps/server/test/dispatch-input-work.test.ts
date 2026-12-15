@@ -207,15 +207,19 @@ describe("任务输入的处理：处理不了的任务以 config_error 失败�
 		const metadata = packageMetadata({ name: "demo-dev", version: "dev", requires_sdk: ">=99" });
 		agent = await FakeAgent.connect(
 			rig.cp.grpcUrl,
-			{
-				name: "worker",
-				slots: 10,
-				devPackages: [
+			{ name: "worker", slots: 10 },
+			{ preparing: true },
+		);
+		// 新方案（#1215）：清单在 Welcome 之后单独上报，派发前等到控制面处理完。
+		agent.send({
+			case: "devPackages",
+			value: {
+				packages: [
 					{ name: "demo-dev", source: "/src/demo-dev", metadataJson: JSON.stringify(metadata) },
 				],
 			},
-			{ preparing: true },
-		);
+		});
+		await agent.sync();
 		const id = await rig.api.orchestrationWith(
 			{
 				default_agent: "worker",

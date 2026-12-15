@@ -479,30 +479,34 @@ describe("sfly scenario list / show → 控制面", () => {
 				const before = JSON.parse((await cli("scenario", "show", id, "--json")).stdout);
 				expect(before.nodes[0].timeout).toEqual({ seconds: null, source: "unknown" });
 
-				const agent = await FakeAgent.connect(cp.grpcUrl, {
-					name: "agent-dev",
-					devPackages: [
-						{
-							name: "devpkg",
-							source: "/src/devpkg",
-							metadataJson: JSON.stringify({
+				const agent = await FakeAgent.connect(
+					cp.grpcUrl,
+					{ name: "agent-dev" },
+					{
+						// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+						devPackages: [
+							{
 								name: "devpkg",
-								version: "dev",
-								requires_python: ">=3.10",
-								nodes: [
-									{
-										name: "job",
-										title: "job",
-										entry: "devpkg:job",
-										timeout: 900,
-										inputs: { type: "object", properties: {}, required: [] },
-										outputs: { type: "object", properties: {} },
-									},
-								],
-							}),
-						},
-					],
-				});
+								source: "/src/devpkg",
+								metadataJson: JSON.stringify({
+									name: "devpkg",
+									version: "dev",
+									requires_python: ">=3.10",
+									nodes: [
+										{
+											name: "job",
+											title: "job",
+											entry: "devpkg:job",
+											timeout: 900,
+											inputs: { type: "object", properties: {}, required: [] },
+											outputs: { type: "object", properties: {} },
+										},
+									],
+								}),
+							},
+						],
+					},
+				);
 				try {
 					const after = JSON.parse((await cli("scenario", "show", id, "--json")).stdout);
 					expect(after.nodes[0].timeout).toEqual({ seconds: 900, source: "type" });

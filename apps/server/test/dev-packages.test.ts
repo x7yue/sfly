@@ -2,6 +2,7 @@
 // Agent 列表里能看到它们（画布据此提供 dev 版本选项）；锁定 `包名@dev` 的编排可以保存、触发，
 // 任务派发给节点指定的 Agent，不带下载地址；在线的 Agent 没有加载它时触发前的预检阻断（preflight-dev-package-loaded.test.ts），
 // 触发时不在线、上线后才发现没有加载它的 Agent 以 env_error 失败。
+import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
@@ -32,6 +33,7 @@ const devPackage = (source: string) => ({
 
 interface AgentView {
 	name: string;
+	installed_packages: { name: string; version: string }[];
 	dev_packages: { name: string; source: string; metadata: unknown }[] | null;
 	dev_packages_reported_at: string | null;
 }
@@ -49,6 +51,20 @@ describe("开发模式", () => {
 		const { agents } = await api.getJson<{ agents: AgentView[] }>("/projects/default/agents");
 		return agents.find((a) => a.name === name);
 	};
+	/** 库里这一行原始的 info（看有没有某个键，而不是 API 映射后的 null）。 */
+	const agentInfo = async (name: string): Promise<Record<string, unknown>> => {
+		const client = new pg.Client({ connectionString: cp.database.url });
+		await client.connect();
+		try {
+			const { rows } = await client.query<{ info: Record<string, unknown> }>(
+				"select info from agents where project_id = $1 and name = $2",
+				["default", name],
+			);
+			return rows[0]?.info ?? {};
+		} finally {
+			await client.end();
+		}
+	};
 
 	beforeEach(async () => {
 		cp = await startTestControlPlane();
@@ -59,9 +75,14 @@ describe("开发模式", () => {
 		await cp.close();
 	});
 
-	it("Agent 在 Hello 中上报的开发版本（源码目录与元信息）出现在 Agent 列表里", async () => {
-		await connect({ name: "agent-dev", devPackages: [devPackage("/home/dev/demo-dev")] });
-		await connect({ name: "agent-plain" });
+	it("旧 Agent 在 Hello 中上报的开发版本（源码目录与元信息）出现在 Agent 列表里；Hello 里没有清单就是确实没有，写 []", async () => {
+		// 版本与控制面不一致＝旧 Agent（ADR 0014 的同一个前提）：清单仍从 Hello 取。
+		await connect({
+			name: "agent-dev",
+			agentVersion: "1.0.0",
+			devPackages: [devPackage("/home/dev/demo-dev")],
+		});
+		await connect({ name: "agent-plain", agentVersion: "1.0.0" });
 
 		expect(await agentView("agent-dev")).toMatchObject({
 			dev_packages: [{ name: "demo-dev", source: "/home/dev/demo-dev", metadata: devMetadata }],
@@ -71,15 +92,61 @@ describe("开发模式", () => {
 		expect((await agentView("agent-plain"))?.dev_packages).toEqual([]);
 	});
 
+	it("新方案的 Agent 在 Hello 里的开发包不再采信：连上来是未知（缺键），收到 DevPackages 才写（#1215）", async () => {
+		// 默认版本＝控制面的版本：走新方案，清单由 Welcome 之后的 DevPackages 单独上报。
+		const agent = await connect({ name: "agent-dev", devPackages: [devPackage("/src/hello")] });
+
+		// 库里的 info 连这个键都没有：不是被写成 []，是「从未收到过上报」。
+		expect((await agentView("agent-dev"))?.dev_packages).toBeNull();
+		expect((await agentView("agent-dev"))?.dev_packages_reported_at).toBeNull();
+		const info = await agentInfo("agent-dev");
+		expect(Object.keys(info)).not.toContain("dev_packages");
+		expect(Object.keys(info)).not.toContain("dev_packages_reported_at");
+
+		agent.send({ case: "devPackages", value: { packages: [devPackage("/src/report")] } });
+		await eventually(async () =>
+			expect(await agentView("agent-dev")).toMatchObject({
+				dev_packages: [{ name: "demo-dev", source: "/src/report", metadata: devMetadata }],
+				dev_packages_reported_at: expect.any(String),
+			}),
+		);
+	});
+
+	it("新方案的 Agent 重连后清单仍在：重连的 Hello 不带清单，不会把它抹掉或变成 []（#1215）", async () => {
+		const first = await connect({ name: "agent-dev" });
+		first.send({ case: "devPackages", value: { packages: [devPackage("/src/kept")] } });
+		await eventually(async () =>
+			expect((await agentView("agent-dev"))?.dev_packages).toEqual([
+				{ name: "demo-dev", source: "/src/kept", metadata: devMetadata },
+			]),
+		);
+		await first.close();
+
+		// 重连：新方案的 Hello 不带清单，登记时把上一行的清单和上报时间接回来。
+		await connect({ name: "agent-dev" });
+		const view = await agentView("agent-dev");
+		expect(view?.dev_packages).toEqual([
+			{ name: "demo-dev", source: "/src/kept", metadata: devMetadata },
+		]);
+		expect(view?.dev_packages_reported_at).toEqual(expect.any(String));
+	});
+
 	it("Welcome 要求 Agent 单独上报开发包清单（#1215）", async () => {
 		const agent = await connect({ name: "agent-dev" });
 		expect(agent.welcome.reportDevPackages).toBe(true);
 	});
 
 	it("Agent 用 DevPackages 单独上报：整份替换清单，并更新上报时间（#1215）", async () => {
-		const agent = await connect({ name: "agent-dev", devPackages: [devPackage("/src/old")] });
-		const before = (await agentView("agent-dev"))?.dev_packages_reported_at;
-		expect(before).toEqual(expect.any(String));
+		const agent = await connect({ name: "agent-dev" });
+		expect((await agentView("agent-dev"))?.dev_packages).toBeNull();
+
+		agent.send({ case: "devPackages", value: { packages: [devPackage("/src/old")] } });
+		await eventually(async () => {
+			expect((await agentView("agent-dev"))?.dev_packages_reported_at).toEqual(expect.any(String));
+			expect((await agentView("agent-dev"))?.dev_packages).toEqual([
+				{ name: "demo-dev", source: "/src/old", metadata: devMetadata },
+			]);
+		});
 
 		agent.send({ case: "devPackages", value: { packages: [devPackage("/src/new")] } });
 		await eventually(async () =>
@@ -94,8 +161,8 @@ describe("开发模式", () => {
 		expect((await agentView("agent-dev"))?.dev_packages).not.toBeNull();
 	});
 
-	it("sfly dev 加载后，Agent 通过 InstallStatus 实时上报开发版本", async () => {
-		const agent = await connect({ name: "agent-dev" });
+	it("旧 Agent 的 InstallStatus 仍带着开发包清单，实时上报后照旧写库", async () => {
+		const agent = await connect({ name: "agent-dev", agentVersion: "1.0.0" });
 		agent.send({
 			case: "install",
 			value: {
@@ -115,6 +182,44 @@ describe("开发模式", () => {
 				dev_packages: [{ name: "demo-dev", source: "/src/demo-dev", metadata: devMetadata }],
 			}),
 		);
+	});
+
+	it("新方案的 InstallStatus 不写开发包清单：没收到 DevPackages 时保持未知，已上报的也不被它覆盖（#1215）", async () => {
+		const agent = await connect({ name: "agent-dev" });
+		const install = (source: string) => ({
+			case: "install" as const,
+			value: {
+				package: "demo-dev",
+				version: "dev",
+				state: 2, // INSTALLED
+				taskId: "",
+				output: "Installed 1 package",
+				installedPackages: [{ name: "demo-dev", version: "dev" }],
+				devPackages: [devPackage(source)],
+			},
+		});
+
+		// 还没收到 DevPackages：安装状态不能把「未知」写成 []。
+		agent.send(install("/src/install"));
+		await eventually(async () =>
+			expect((await agentView("agent-dev"))?.installed_packages).toEqual([
+				{ name: "demo-dev", version: "dev" },
+			]),
+		);
+		expect((await agentView("agent-dev"))?.dev_packages).toBeNull();
+
+		// 收到过一次之后：安装状态带的那份也不写进来，清单只由 DevPackages 管。
+		agent.send({ case: "devPackages", value: { packages: [devPackage("/src/report")] } });
+		await eventually(async () =>
+			expect((await agentView("agent-dev"))?.dev_packages).toEqual([
+				{ name: "demo-dev", source: "/src/report", metadata: devMetadata },
+			]),
+		);
+		agent.send(install("/src/install"));
+		await agent.sync();
+		expect((await agentView("agent-dev"))?.dev_packages).toEqual([
+			{ name: "demo-dev", source: "/src/report", metadata: devMetadata },
+		]);
 	});
 
 	it("锁定 包名@dev 的编排可以保存和触发：任务派发给节点指定的 Agent，不带下载地址", async () => {

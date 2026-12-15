@@ -189,12 +189,14 @@ test("开发版本（Agent 上报的元信息）的节点类型也在菜单里�
 			},
 		],
 	};
-	await connectAgent({
-		name: "agent-dev",
-		devPackages: [
-			{ name: "demo-dev", source: "/home/dev/demo-dev", metadataJson: JSON.stringify(metadata) },
-		],
-	});
+	await connectAgent(
+		{ name: "agent-dev" },
+		{
+			devPackages: [
+				{ name: "demo-dev", source: "/home/dev/demo-dev", metadataJson: JSON.stringify(metadata) },
+			],
+		},
+	);
 	const id = await createScenario(controlPlane, "联调", {
 		default_agent: "agent-dev",
 		nodes: [{ id: "entry", kind: "entry", position: { x: 0, y: 0 } }],

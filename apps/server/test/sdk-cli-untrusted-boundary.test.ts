@@ -85,7 +85,11 @@ describe("命令行文本输出里不可信内容的边界标记 → 控制面",
 		await cp.users.user("alice");
 		api = new ApiClient(cp);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
-		agent = await FakeAgent.connect(cp.grpcUrl, { name: reserved("agent-a"), slots: 4 }, { clock });
+		agent = await FakeAgent.connect(
+			cp.grpcUrl,
+			{ name: reserved("agent-a"), slots: 4 },
+			{ clock, devPackages: [] },
+		);
 
 		// 主链 entry → a（失败）→ b（a 失败了也执行，成功，有输出）。
 		const id = await api.orchestrationWith(

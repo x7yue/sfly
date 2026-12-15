@@ -36,3 +36,5 @@ Hello 有一条独有的、比其它消息都小的上限：握手那一条消�
 - `DevPackages` 是一条握手之后的消息，上限 80 MiB，和字段名额（文字 8 MiB、解析 8 MiB）自洽；不用再和 1 MiB 的握手上限对齐。
 - 控制面的读侧要一直认三态：`agentDevNames`、`agentDevNodes` 回 `null` 表示未知，四个消费方（派发前检查、编辑时的候选、节点类型、指标页）各自把未知当「不知道」处理，不当「没有」。旧库里早于 #19 的 Agent 记录没有这个键，正好归入未知。
 - 新控制面对旧 Agent、旧控制面对新 Agent 都照常工作：前者靠 Hello 路径，后者靠 Welcome 里没有 `report_dev_packages`、Agent 不发 `DevPackages`。
+
+- 落地情况：这条决定已随两个 PR 合入（#1351 协议与读侧三态、#1355 Agent 改发 `DevPackages` 并让控制面按连接版本条件写）；现行实现说明见 `docs/ARCHITECTURE.md` 与 `docs/SEMANTICS.md`。

@@ -274,8 +274,21 @@ async fn after_self_update_uv_is_updated_once_and_dev_packages_are_still_loaded(
     cp.end_session();
 
     let hello = hello_as(&cp, "agent-dev-update", AGENT_VERSION).await;
-    let dev: Vec<&str> = hello.dev_packages.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(dev, ["sfly-devup"]);
+    // Hello 不再带开发包清单（#1215）：这次连接的 DevPackages 上报它。
+    assert!(hello.dev_packages.is_empty(), "{hello:?}");
+    let reported = cp
+        .wait_for("the dev package list after reconnect", |all| {
+            all.iter().find_map(|r| match &r.message.body {
+                Some(agent_message::Body::DevPackages(p))
+                    if r.session == 1 && p.packages.iter().any(|p| p.name == "sfly-devup") =>
+                {
+                    Some(p.clone())
+                }
+                _ => None,
+            })
+        })
+        .await;
+    assert_eq!(reported.packages.len(), 1, "{reported:?}");
     let mut task = stub_task("task-dev", "about", json!({}));
     task.package = "sfly-devup".into();
     task.package_version = "dev".into();

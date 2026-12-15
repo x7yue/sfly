@@ -90,6 +90,11 @@ interface Job<K> {
 
 export interface InstallStatusWriterOptions<K> {
 	write(owner: K, patch: string, install: InstallProgress): Promise<boolean>;
+	/**
+	 * 这条连接上的 InstallStatus 要不要把开发包清单写进记录（#1215）。新方案的 Agent 改由 DevPackages 单独上报，
+	 * 安装状态里的清单是空的；照旧写会把「未知」写成「已知为空」。默认写（旧 Agent 仍然靠它实时更新）。
+	 */
+	devPackages?(owner: K): boolean;
 	timers?: InstallStatusTimers;
 	budgetBytes?: number;
 	allocate?: (bytes: number) => Buffer;
@@ -151,7 +156,10 @@ function encode(
 	return out;
 }
 
-function patchOf(payload: Buffer): { patch: string; install: InstallProgress } {
+function patchOf(
+	payload: Buffer,
+	withDevPackages: boolean,
+): { patch: string; install: InstallProgress } {
 	let at = 0;
 	const u32 = () => {
 		const n = payload.readUInt32LE(at);
@@ -172,19 +180,20 @@ function patchOf(payload: Buffer): { patch: string; install: InstallProgress } {
 		const version = text();
 		parts.push(`${i > 0 ? "," : ""}${JSON.stringify({ name, version })}`);
 	}
-	parts.push('],"dev_packages":[');
+	parts.push("]");
+	// 开发包清单照样读完（它按顺序排在已安装包之后），只是新方案（#1215）不写进记录：清单由 DevPackages 管。
+	const devEntries: string[] = [];
 	for (let i = 0; i < dev; i++) {
 		const name = text();
 		const source = text();
 		const metadataJson = text();
-		parts.push(
-			`${i > 0 ? "," : ""}${JSON.stringify(devPackageInfo({ name, source, metadataJson }))}`,
-		);
+		devEntries.push(JSON.stringify(devPackageInfo({ name, source, metadataJson })));
 	}
+	if (withDevPackages) parts.push(`,"dev_packages":[${devEntries.join(",")}]`);
 	const state = STATES[payload.readUInt8(at)] ?? "failed";
 	at += 1;
 	const install: InstallProgress = { package: text(), version: text(), state, task_id: text() };
-	parts.push(`],"install":${JSON.stringify(install)}}`);
+	parts.push(`,"install":${JSON.stringify(install)}}`);
 	return { patch: parts.join(""), install };
 }
 
@@ -433,7 +442,10 @@ export class InstallStatusWriter<K extends object> {
 		let wrote = false;
 		try {
 			if (!slot.gone) {
-				const { patch, install } = patchOf(pending.payload);
+				const { patch, install } = patchOf(
+					pending.payload,
+					this.#options.devPackages?.(slot.owner) ?? true,
+				);
 				wrote = await this.#options.write(slot.owner, patch, install);
 			}
 		} catch (error) {

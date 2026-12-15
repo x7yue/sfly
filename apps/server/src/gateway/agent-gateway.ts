@@ -475,7 +475,13 @@ async function handshake(args: HandshakeArgs): Promise<Online> {
 					name: p.name,
 					version: p.version,
 				})),
-				dev_packages: hello.devPackages.map(devPackageInfo),
+				// 开发包清单（#1215）：新方案的 Agent（版本和控制面一致，和 ADR 0014 派新任务同一个前提）在 Welcome
+				// 之后用 DevPackages 单独上报，这里整个不传这个键——库里保持「缺键＝从未收到过上报」，等 DevPackages 到了
+				// 再写。传 `[]` 会把「未知」写成「已知没有」，三态就再也分不开了，重连一次清单还会被抹掉。
+				// 旧 Agent（版本不一致、空串或没带）仍然把清单填在 Hello 里：照旧从 Hello 取，行为和以前一样。
+				...(hello.agentVersion === options.hub.version
+					? {}
+					: { dev_packages: hello.devPackages.map(devPackageInfo) }),
 				capabilities: hello.capabilities.map((c) => ({ name: c.name, version: c.version })),
 				...(hello.peer && {
 					peer: {

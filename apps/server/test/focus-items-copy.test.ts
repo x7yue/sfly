@@ -96,11 +96,12 @@ describe("复制场景时复制关注项", () => {
 	});
 
 	it("联调副本：复制后改成开发版本，关注项按开发版本里 Agent 加载的源码声明的图表判断", async () => {
-		agent = await FakeAgent.connect(
-			cp.grpcUrl,
-			{
-				name: "agent-a",
-				devPackages: [
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" }, { clock: cp.clock });
+		// 新方案（#1215）：清单在 Welcome 之后单独上报。
+		agent.send({
+			case: "devPackages",
+			value: {
+				packages: [
 					{
 						name: "bench",
 						source: "/src/bench",
@@ -123,8 +124,8 @@ describe("复制场景时复制关注项", () => {
 					},
 				],
 			},
-			{ clock: cp.clock },
-		);
+		});
+		await agent.sync();
 		const source = await api.orchestrationWith(benchDocument([["load", "load"]]), "撮合浸泡");
 		await putFocusItemsOk(api, source, [LOAD_TPS, LOAD_LATENCY], "小红");
 

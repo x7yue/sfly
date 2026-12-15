@@ -27,14 +27,14 @@ import { createHistogram, type RecordableHistogram } from "node:perf_hooks";
 import { systemClock } from "../clock.js";
 
 /** 定时器的间隔（毫秒）：也就是空闲时能记到的最小延迟，和 max 的判定精度。 */
-export const EVENT_LOOP_RESOLUTION_MS = 10;
+const EVENT_LOOP_RESOLUTION_MS = 10;
 /** `/block` 忙等之后等多久再回话（毫秒）：让事件循环空出来、定时器把这次迟到记下来。 */
 const BLOCK_SETTLE_MS = 20;
 /** `/block` 最多让忙等多久（毫秒）：性能测试只用来做仪器自检，别拿它把控制面卡住一分钟。 */
 const MAX_BLOCK_MS = 60_000;
 
 /** `/latency` 的响应：直方图给的是纳秒，这里换算成毫秒。 */
-export interface EventLoopLatency {
+interface EventLoopLatency {
 	/** 一轮里事件循环最长被占住多久（纳秒 → 毫秒）。 */
 	max_ms: number;
 	p50_ms: number;

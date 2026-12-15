@@ -33,7 +33,8 @@ pub struct Connection {
 pub struct HelloContent {
     /// 共享 venv 中已安装的节点包。
     pub installed_packages: Vec<InstalledPackage>,
-    /// 以开发模式加载的节点包。
+    /// 以开发模式加载的节点包。新的 Agent 不再填（#1215）：收到 Welcome 的 `report_dev_packages` 之后在连接上
+    /// 单独发 `DevPackages`（见 [`serve`](crate::serve)）。字段留着是因为旧 Agent 仍在 Hello 里填它，控制面照常收。
     pub dev_packages: Vec<DevPackage>,
     /// 手上的任务：正在执行（含安装中）的，以及已经结束、结果还没收到 Ack 的。
     pub running_tasks: Vec<RunningTask>,
