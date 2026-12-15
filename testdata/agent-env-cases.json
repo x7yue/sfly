@@ -1,0 +1,752 @@
+{
+	"$comment": [
+		"`agent.env` 的两个读取端共用的用例表：Agent（agent/src/home.rs 的 parse_env_file，agent/src/main.rs 的 env_file_args 把条目按顺序变成 --长选项=值）和 SDK 命令行（sdk/python/src/sfly/cli/home.py 的 parse_env_file / agent_env）。两端各有一份读取实现，每个用例两端都要通过自己那一份；新增一种行为只改这张表。",
+		"text 是文件内容。每一端分开写自己的期望，不要用一份让另一份迁就：rust 是有序的 entries（[键, 值] 的数组，同名键按出现顺序都保留）和 invalid_lines（格式不对的行号，从 1 起：没有 = 的行、键为空的行）；python 是 effective（键到值的对象，同名的后一个覆盖前一个；格式不对的行直接跳过，不报告）。",
+		"两端除了各断言自己那份，还都断言同一件事：把 rust.entries 按顺序覆盖成对象（同名的后一个赢）等于 python.effective。它把「两端读同一个文件」写成了一条会红的规则：只改一端的读法、另一端的期望没跟上的话，用例过不去。",
+		"行只按 \\n 分开（\\r\\n 的 \\r 去掉；末尾没有换行的最后一行照常读）。值里的 \\r、\\v、\\f、\\x85、\\u2028、\\u2029 是值的一部分，不断行。两侧去掉的空白是 Unicode White_Space（\\x1c 到 \\x1f 是信息分隔符，不算空白）。依据见 docs/ARCHITECTURE.md §5.1。",
+		"值为空（含去掉引号之后为空）等于没有这一行；值两侧的空白在去引号之前去掉，引号里面的空白保留。整个值被一对相同的 \\\" 或 ' 包住时去掉这一对（不处理转义），不成对的不动。",
+		"known_differences：两端形状不同、但有效配置一样的地方。每端各断言自己那份，why 写清楚为什么这样算、凭什么可以不一样。"
+	],
+	"cases": [
+		{
+			"name": "empty_text",
+			"text": "",
+			"rust": {
+				"entries": [],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {}
+			}
+		},
+		{
+			"name": "whitespace_only",
+			"text": "   \t \n\n\t \n   ",
+			"rust": {
+				"entries": [],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {}
+			}
+		},
+		{
+			"name": "comments_only",
+			"text": "# 注释\n   # 带缩进的注释\n\t#制表符开头",
+			"rust": {
+				"entries": [],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {}
+			}
+		},
+		{
+			"name": "basic",
+			"text": "SFLY_AGENT_NAME=worker-1\nSFLY_SLOTS=4",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_AGENT_NAME",
+						"worker-1"
+					],
+					[
+						"SFLY_SLOTS",
+						"4"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_AGENT_NAME": "worker-1",
+					"SFLY_SLOTS": "4"
+				}
+			}
+		},
+		{
+			"name": "trim_sides",
+			"text": "  SFLY_AGENT_NAME  =  worker-1  \n\tSFLY_SLOTS=\t8\t",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_AGENT_NAME",
+						"worker-1"
+					],
+					[
+						"SFLY_SLOTS",
+						"8"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_AGENT_NAME": "worker-1",
+					"SFLY_SLOTS": "8"
+				}
+			}
+		},
+		{
+			"name": "empty_value",
+			"text": "SFLY_SLOTS=\nSFLY_AGENT_NAME=worker-1\nSFLY_TOKEN=   \nSFLY_OTHER= \"\" ",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_AGENT_NAME",
+						"worker-1"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_AGENT_NAME": "worker-1"
+				}
+			}
+		},
+		{
+			"name": "empty_quoted_value",
+			"text": "SFLY_SLOTS=\"\"\nSFLY_AGENT_NAME=''\nSFLY_TOKEN=1",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_TOKEN",
+						"1"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_TOKEN": "1"
+				}
+			}
+		},
+		{
+			"name": "missing_equals",
+			"text": "SFLY_SLOTS=4\n这一行没有等号\n  \nSFLY_AGENT_NAME=worker-1",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_SLOTS",
+						"4"
+					],
+					[
+						"SFLY_AGENT_NAME",
+						"worker-1"
+					]
+				],
+				"invalid_lines": [
+					2
+				]
+			},
+			"python": {
+				"effective": {
+					"SFLY_SLOTS": "4",
+					"SFLY_AGENT_NAME": "worker-1"
+				}
+			}
+		},
+		{
+			"name": "empty_key",
+			"text": "=value\nSFLY_SLOTS=4\n  =  v  ",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_SLOTS",
+						"4"
+					]
+				],
+				"invalid_lines": [
+					1,
+					3
+				]
+			},
+			"python": {
+				"effective": {
+					"SFLY_SLOTS": "4"
+				}
+			}
+		},
+		{
+			"name": "only_equals",
+			"text": "=",
+			"rust": {
+				"entries": [],
+				"invalid_lines": [
+					1
+				]
+			},
+			"python": {
+				"effective": {}
+			}
+		},
+		{
+			"name": "double_quotes",
+			"text": "SFLY_TOKEN=\"secret value\"",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_TOKEN",
+						"secret value"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_TOKEN": "secret value"
+				}
+			}
+		},
+		{
+			"name": "single_quotes",
+			"text": "SFLY_AGENT_NAME='开发 Agent'",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_AGENT_NAME",
+						"开发 Agent"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_AGENT_NAME": "开发 Agent"
+				}
+			}
+		},
+		{
+			"name": "unclosed_quote",
+			"text": "SFLY_A=\"abc\nSFLY_B=abc'\nSFLY_C=\"\nSFLY_D='\nSFLY_E=\" x",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"\"abc"
+					],
+					[
+						"SFLY_B",
+						"abc'"
+					],
+					[
+						"SFLY_C",
+						"\""
+					],
+					[
+						"SFLY_D",
+						"'"
+					],
+					[
+						"SFLY_E",
+						"\" x"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "\"abc",
+					"SFLY_B": "abc'",
+					"SFLY_C": "\"",
+					"SFLY_D": "'",
+					"SFLY_E": "\" x"
+				}
+			}
+		},
+		{
+			"name": "value_is_quotes_only",
+			"text": "SFLY_A=\"\"\nSFLY_B=\"'\nSFLY_C='\"\nSFLY_D=\"\"\"\nSFLY_E='''",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_B",
+						"\"'"
+					],
+					[
+						"SFLY_C",
+						"'\""
+					],
+					[
+						"SFLY_D",
+						"\""
+					],
+					[
+						"SFLY_E",
+						"'"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_B": "\"'",
+					"SFLY_C": "'\"",
+					"SFLY_D": "\"",
+					"SFLY_E": "'"
+				}
+			}
+		},
+		{
+			"name": "value_with_equals",
+			"text": "SFLY_A=a=b=c\nSFLY_B=x = y\nSFLY_C===\nSFLY_D=\"=v\"",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"a=b=c"
+					],
+					[
+						"SFLY_B",
+						"x = y"
+					],
+					[
+						"SFLY_C",
+						"=="
+					],
+					[
+						"SFLY_D",
+						"=v"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "a=b=c",
+					"SFLY_B": "x = y",
+					"SFLY_C": "==",
+					"SFLY_D": "=v"
+				}
+			}
+		},
+		{
+			"name": "key_equals_equals",
+			"text": "SFLY_A==value",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"=value"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "=value"
+				}
+			}
+		},
+		{
+			"name": "quoted_with_inner_whitespace",
+			"text": "SFLY_A=\" a b \"\nSFLY_B='  '",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						" a b "
+					],
+					[
+						"SFLY_B",
+						"  "
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": " a b ",
+					"SFLY_B": "  "
+				}
+			}
+		},
+		{
+			"name": "quote_inside_value",
+			"text": "SFLY_A=\"a\"b\"\nSFLY_B=a\"b\"\nSFLY_C=\"a\"b",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"a\"b"
+					],
+					[
+						"SFLY_B",
+						"a\"b\""
+					],
+					[
+						"SFLY_C",
+						"\"a\"b"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "a\"b",
+					"SFLY_B": "a\"b\"",
+					"SFLY_C": "\"a\"b"
+				}
+			}
+		},
+		{
+			"name": "crlf",
+			"text": "SFLY_A=1\r\nSFLY_B=2\r\n",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"1"
+					],
+					[
+						"SFLY_B",
+						"2"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "1",
+					"SFLY_B": "2"
+				}
+			}
+		},
+		{
+			"name": "last_line_no_newline",
+			"text": "SFLY_A=1\nSFLY_B=2",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"1"
+					],
+					[
+						"SFLY_B",
+						"2"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "1",
+					"SFLY_B": "2"
+				}
+			}
+		},
+		{
+			"name": "lone_cr_mid_value",
+			"text": "SFLY_A=1\rSFLY_B=2\nSFLY_C=3",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"1\rSFLY_B=2"
+					],
+					[
+						"SFLY_C",
+						"3"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "1\rSFLY_B=2",
+					"SFLY_C": "3"
+				}
+			}
+		},
+		{
+			"name": "lone_cr_at_end",
+			"text": "SFLY_A=1\r",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"1"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "1"
+				}
+			}
+		},
+		{
+			"name": "hash_at_start",
+			"text": "#SFLY_A=1\nSFLY_B=2",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_B",
+						"2"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_B": "2"
+				}
+			}
+		},
+		{
+			"name": "hash_indented",
+			"text": "   # SFLY_A=1\n\t#SFLY_B=2\nSFLY_C=3",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_C",
+						"3"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_C": "3"
+				}
+			}
+		},
+		{
+			"name": "hash_in_value",
+			"text": "SFLY_A=1#2\nSFLY_B=x # 注释不是注释\nSFLY_C=#",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"1#2"
+					],
+					[
+						"SFLY_B",
+						"x # 注释不是注释"
+					],
+					[
+						"SFLY_C",
+						"#"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "1#2",
+					"SFLY_B": "x # 注释不是注释",
+					"SFLY_C": "#"
+				}
+			}
+		},
+		{
+			"name": "non_ascii",
+			"text": "SFLY_AGENT_NAME=节点一\n名称=值\nSFLY_INDEX_URL=https://镜像.example/索引",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_AGENT_NAME",
+						"节点一"
+					],
+					[
+						"名称",
+						"值"
+					],
+					[
+						"SFLY_INDEX_URL",
+						"https://镜像.example/索引"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_AGENT_NAME": "节点一",
+					"名称": "值",
+					"SFLY_INDEX_URL": "https://镜像.example/索引"
+				}
+			}
+		},
+		{
+			"name": "u2028_in_value",
+			"text": "SFLY_A=1\u2028SFLY_B=2",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"1\u2028SFLY_B=2"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "1\u2028SFLY_B=2"
+				}
+			}
+		},
+		{
+			"name": "more_line_separators_in_value",
+			"text": "SFLY_A=1\u2029SFLY_B=2\nSFLY_C=3\u0085SFLY_D=4",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"1\u2029SFLY_B=2"
+					],
+					[
+						"SFLY_C",
+						"3\u0085SFLY_D=4"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "1\u2029SFLY_B=2",
+					"SFLY_C": "3\u0085SFLY_D=4"
+				}
+			}
+		},
+		{
+			"name": "vt_ff_in_value",
+			"text": "SFLY_A=1\u000bSFLY_B=2\nSFLY_C=3\fSFLY_D=4",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"1\u000bSFLY_B=2"
+					],
+					[
+						"SFLY_C",
+						"3\fSFLY_D=4"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "1\u000bSFLY_B=2",
+					"SFLY_C": "3\fSFLY_D=4"
+				}
+			}
+		},
+		{
+			"name": "separators_at_line_end",
+			"text": "SFLY_A=1\u2028\nSFLY_B=2\u0085\nSFLY_C=3\u000b\nSFLY_D=4\f\nSFLY_E=\u2029\nSFLY_F=\u0085\u3000",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_A",
+						"1"
+					],
+					[
+						"SFLY_B",
+						"2"
+					],
+					[
+						"SFLY_C",
+						"3"
+					],
+					[
+						"SFLY_D",
+						"4"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_A": "1",
+					"SFLY_B": "2",
+					"SFLY_C": "3",
+					"SFLY_D": "4"
+				}
+			}
+		},
+		{
+			"name": "info_separators_not_whitespace",
+			"text": "\u001cSFLY_A=1\nSFLY_B=2\u001e\n\u001fSFLY_C=3\u001d",
+			"rust": {
+				"entries": [
+					[
+						"\u001cSFLY_A",
+						"1"
+					],
+					[
+						"SFLY_B",
+						"2\u001e"
+					],
+					[
+						"\u001fSFLY_C",
+						"3\u001d"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"\u001cSFLY_A": "1",
+					"SFLY_B": "2\u001e",
+					"\u001fSFLY_C": "3\u001d"
+				}
+			}
+		},
+		{
+			"name": "key_with_space",
+			"text": "SFLY AGENT NAME=worker\nSFLY_A = 1",
+			"rust": {
+				"entries": [
+					[
+						"SFLY AGENT NAME",
+						"worker"
+					],
+					[
+						"SFLY_A",
+						"1"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY AGENT NAME": "worker",
+					"SFLY_A": "1"
+				}
+			}
+		}
+	],
+	"known_differences": [
+		{
+			"name": "duplicate_keys_agent_keeps_both",
+			"text": "SFLY_SLOTS=2\nSFLY_AGENT_NAME=worker-1\nSFLY_SLOTS=8",
+			"rust": {
+				"entries": [
+					[
+						"SFLY_SLOTS",
+						"2"
+					],
+					[
+						"SFLY_AGENT_NAME",
+						"worker-1"
+					],
+					[
+						"SFLY_SLOTS",
+						"8"
+					]
+				],
+				"invalid_lines": []
+			},
+			"python": {
+				"effective": {
+					"SFLY_SLOTS": "8",
+					"SFLY_AGENT_NAME": "worker-1"
+				}
+			},
+			"why": "同名键写了两行：Agent 按出现顺序保留两条（entries 里两条都在），SDK 用字典所以只留后一条（effective 是 8）。有效的配置一样——Agent 把条目按顺序变成 --slots=2 --slots=8，clap 对同一个参数取后一个。文档没有规定同名键写多行会怎样，两端各自的做法都合理，所以不归成 bug。"
+		}
+	]
+}

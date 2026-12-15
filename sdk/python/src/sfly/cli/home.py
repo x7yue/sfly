@@ -2,7 +2,8 @@
 
 `agent.env` 的格式与 Agent 读取的规则一致（agent/src/home.rs）：每行一个 `KEY=VALUE`，
 空行和 `#` 开头的行忽略，值两侧的空白去掉，整个值被一对 `"` 或 `'` 包住时去掉引号（不处理转义），
-值为空视为没有设置。CLI 用到的键：
+值为空视为没有设置。行只按 `\n` 分开，去掉的空白是 Unicode White_Space，两端一样
+（docs/ARCHITECTURE.md §5.1，用例表 `testdata/agent-env-cases.json`）。CLI 用到的键：
 - `SFLY_CONTROL_PLANE_URL`：控制面 HTTP 地址（`sfly publish` 等）；
 - `SFLY_DEV_SOCKET`、`SFLY_WORK_DIR`：本机 Agent 的本地 socket 和工作目录（与 Agent 的同名配置相同，
   `sfly dev` 按 Agent 的规则找到它的 socket）；
@@ -29,13 +30,25 @@ def sfly_home() -> Path:
     return Path(os.environ.get("SFLY_HOME") or Path.home() / ".sfly")
 
 
+# 行两侧去掉的空白：Unicode White_Space，和 Agent 的 `str::trim` 一样。不用 `str.strip()`
+# 的默认集合：Python 的 `str.isspace` 还把 `\x1c` 到 `\x1f`（信息分隔符）当空白，Agent 那边不算。
+WHITESPACE = (
+    "\t\n\x0b\x0c\r \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
+
+
 def parse_env_file(text: str) -> dict[str, str]:
     entries: dict[str, str] = {}
-    for line in text.splitlines():
-        line = line.strip()
+    # 只按 `\n` 断行（`\r\n` 的 `\r` 由下面的 strip 去掉）。不用 `splitlines`：它还在 `\r`、
+    # `\v`、`\f`、`\x85`、`\u2028`、`\u2029` 上断行，值里的这些字符会被拆成一行，
+    # Agent 用的 `str::lines` 只认 `\n`。
+    for line in text.split("\n"):
+        line = line.strip(WHITESPACE)
         if not line or line.startswith("#") or "=" not in line:
             continue
-        key, value = (part.strip() for part in line.split("=", 1))
+        key, value = (part.strip(WHITESPACE) for part in line.split("=", 1))
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         if key and value:

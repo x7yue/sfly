@@ -228,7 +228,7 @@ sfly-package.json     元信息：包名、版本、Python 版本要求、节点
 
 ### 5.1 身份与连接
 
-- Agent 的配置项、统一目录 `SFLY_HOME` 和 `agent.env`、启动后准备环境的步骤见用户文档「安装 Agent」的「配置与文件」「安装」。读 `agent.env` 在 `agent/src/home.rs`（优先级：命令行参数 > 环境变量 > `agent.env` > 默认值），`name` 在项目内唯一，项目从凭据来（Agent 凭据的项目，以旧方式连接的是默认项目，#502）。
+- Agent 的配置项、统一目录 `SFLY_HOME` 和 `agent.env`、启动后准备环境的步骤见用户文档「安装 Agent」的「配置与文件」「安装」。读 `agent.env` 在 `agent/src/home.rs`（优先级：命令行参数 > 环境变量 > `agent.env` > 默认值），`agent.env` 的行只按 `\n` 分开（`\r\n` 的 `\r` 去掉，末尾没有换行的最后一行照常读），两侧去掉的空白是 Unicode White_Space（`\x1c` 到 `\x1f` 是信息分隔符，不算空白），值里的 `\r`、`\v`、`\f`、`\x85`、`\u2028`、`\u2029` 不断行；SDK 命令行（`sdk/python/src/sfly/cli/home.py`）按同一份规则读，两端的用例在 `testdata/agent-env-cases.json`，新增一种行为只改这张表。`name` 在项目内唯一，项目从凭据来（Agent 凭据的项目，以旧方式连接的是默认项目，#502）。
 - 启动顺序：连接控制面、收到 Welcome → 准备环境（准备 uv → 准备共享 venv → 安装 SDK 运行时）→ 立即发一次心跳、开始接任务。每次连上都要准备环境，环境已就绪时只做几项检查。
 - 「开始接任务」以 Welcome 之后的第一次心跳为界：控制面收到它才把这条连接记为已准备好，从这时起给它派发；准备环境期间 Agent 不发心跳，算在线，排队的任务留在队列里。已准备好只记在控制面内存里，跟着连接走，断开就没了。
 - 启动后主动建立 gRPC 双向流。**Hello 里的 `token` 是什么、能不能连上**（`apps/server/src/agents/agent-auth.ts`，ADR 0029「迁移与过渡」、ADR 0014）：

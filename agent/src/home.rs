@@ -11,6 +11,8 @@
 //! `agent.env` 每行一个 `KEY=VALUE`，键是 Agent 对应参数的环境变量名（如 `SFLY_SERVER`、`SFLY_AGENT_NAME`）；
 //! 空行和 `#` 开头的行忽略，值两侧的空白去掉，整个值被一对 `"` 或 `'` 包住时去掉引号（不处理转义）。
 //! 优先级：命令行参数 > 环境变量 > `agent.env` > 默认值。值为空的行视为没有设置。
+//! 行只按 `\n` 分开，两侧去掉的空白是 Unicode White_Space（docs/ARCHITECTURE.md §5.1）；格式细节与 SDK 命令行
+//! 共读 `testdata/agent-env-cases.json`。
 
 use std::path::{Path, PathBuf};
 
@@ -96,7 +98,39 @@ pub fn read_env_file(home: &Path) -> anyhow::Result<Vec<(String, String)>> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use serde::Deserialize;
+
     use super::parse_env_file;
+
+    /// 用例表 `testdata/agent-env-cases.json`：正常用例和已知差异，断言方式相同。
+    #[derive(Deserialize)]
+    struct Table {
+        cases: Vec<Case>,
+        known_differences: Vec<Case>,
+    }
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        text: String,
+        rust: RustSide,
+        python: PythonSide,
+    }
+
+    /// Agent（这里的 `parse_env_file`）的期望：有序条目（同名键都保留）和格式不对的行号（从 1 起）。
+    #[derive(Deserialize)]
+    struct RustSide {
+        entries: Vec<(String, String)>,
+        invalid_lines: Vec<usize>,
+    }
+
+    /// SDK 命令行（sdk/python/src/sfly/cli/home.py）的期望：有效配置，同名的后一个覆盖。
+    #[derive(Deserialize)]
+    struct PythonSide {
+        effective: BTreeMap<String, String>,
+    }
 
     #[test]
     fn parses_comments_quotes_and_blank_values() {
@@ -117,5 +151,35 @@ mod tests {
             ]
         );
         assert_eq!(invalid, [7]);
+    }
+
+    /// 读两端共用的用例表：先断言 Agent 自己那份（有序条目、格式不对的行号），再断言两端读同一个文件
+    /// ——把条目按顺序覆盖成对象（同名的后一个赢）应与 SDK 的 effective 相同。
+    #[test]
+    fn reads_the_shared_agent_env_cases() {
+        let table: Table =
+            serde_json::from_str(include_str!("../../testdata/agent-env-cases.json"))
+                .expect("testdata/agent-env-cases.json 是 JSON");
+        assert!(!table.cases.is_empty(), "用例表里没有用例");
+        for case in table.cases.iter().chain(&table.known_differences) {
+            let (entries, invalid) = parse_env_file(&case.text);
+            assert_eq!(entries, case.rust.entries, "{}: 条目", case.name);
+            assert_eq!(
+                invalid, case.rust.invalid_lines,
+                "{}: 格式不对的行号",
+                case.name
+            );
+            let folded: BTreeMap<&str, &str> = entries
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            let effective: BTreeMap<&str, &str> = case
+                .python
+                .effective
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            assert_eq!(folded, effective, "{}: 覆盖后应与 SDK 的有效配置相同", case.name);
+        }
     }
 }
