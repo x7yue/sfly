@@ -71,6 +71,10 @@ const MIN_LEVELS: [MinLevel, string][] = [
 const levelsFrom = (min: MinLevel): LogLineView["level"][] =>
 	min === "all" ? [] : LOG_LEVELS.slice(LOG_LEVELS.indexOf(min));
 
+/** 第 `index` 个匹配行的键：下标为负或越界时给 `null`（`noUncheckedIndexedAccess` 下 `keys[index]` 是 `string | undefined`）。 */
+const keyAt = (keys: readonly string[], index: number): string | null =>
+	index < 0 ? null : (keys[index] ?? null);
+
 const COLLAPSED_HEIGHT = 37;
 
 /**
@@ -212,10 +216,11 @@ export function BottomPanel({
 	useEffect(() => {
 		const anchor = pendingOlder.current;
 		if (anchor === null) return;
-		const at = matchKeys.indexOf(anchor);
-		if (at > 0) {
+		// anchor 不在列表里（`-1`）或是第一处（`0`）时下标为负，`keyAt` 给 `null`。
+		const previous = keyAt(matchKeys, matchKeys.indexOf(anchor) - 1);
+		if (previous !== null) {
 			pendingOlder.current = null;
-			setCursor({ grep, key: matchKeys[at - 1] });
+			setCursor({ grep, key: previous });
 			return;
 		}
 		// 更早的匹配已经没有了：不再等，停在原处。
@@ -225,22 +230,26 @@ export function BottomPanel({
 	const moveMatch = useCallback(
 		(step: 1 | -1) => {
 			if (matchKeys.length === 0) return;
+			const first = keyAt(matchKeys, 0);
+			const last = keyAt(matchKeys, matchKeys.length - 1);
+			// 空列表上面已经返回，这里只是让下标访问都换成确切的值。
+			if (first === null || last === null) return;
 			const at = current === null ? -1 : matchKeys.indexOf(current);
 			if (step === 1) {
-				const next = at + 1;
-				setCursor({ grep, key: next < matchKeys.length ? matchKeys[next] : matchKeys[0] });
+				setCursor({ grep, key: keyAt(matchKeys, at + 1) ?? first });
 				return;
 			}
-			if (at > 0) {
-				setCursor({ grep, key: matchKeys[at - 1] });
+			const previous = keyAt(matchKeys, at - 1);
+			if (previous !== null) {
+				setCursor({ grep, key: previous });
 				return;
 			}
 			if (at === 0 && searchLogs.hasOlder) {
-				pendingOlder.current = matchKeys[0];
+				pendingOlder.current = first;
 				searchLogs.loadOlder();
 				return;
 			}
-			setCursor({ grep, key: matchKeys[matchKeys.length - 1] });
+			setCursor({ grep, key: last });
 		},
 		[matchKeys, current, grep, searchLogs.hasOlder, searchLogs.loadOlder],
 	);
