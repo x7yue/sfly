@@ -528,6 +528,8 @@ impl AgentGateway for Gateway {
                             },
                             peer_keys: vec![tickets::peer_key()],
                             server_time_ms: tickets::now_ms(),
+                            // 真控制面每条 Welcome 都带这个位（#1215）；假控制面跟着带。
+                            report_dev_packages: true,
                         }))
                     }
                     Some(agent_message::Body::Result(r))

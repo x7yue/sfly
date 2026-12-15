@@ -62,7 +62,9 @@ export function AgentRack({
 			parts: packageVersionParts(p.name, p.version),
 			link: { name: p.name, version: p.version },
 		})),
-		...agent.dev_packages.map((p) => ({ parts: [member("package.name", p.name), fixed`@dev`] })),
+		...(agent.dev_packages ?? []).map((p) => ({
+			parts: [member("package.name", p.name), fixed`@dev`],
+		})),
 	];
 	return (
 		<Panel

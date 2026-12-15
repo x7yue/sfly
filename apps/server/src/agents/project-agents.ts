@@ -74,41 +74,55 @@ export async function agentReferenceInfo(
 		.where(inProject(project, names));
 }
 
-/** Agent（给出名字时只取这些）的状态和它以开发模式加载着的节点包的名字。 */
+/**
+ * Agent（给出名字时只取这些）的状态和它以开发模式加载着的节点包的名字。
+ * `devNames` 为 null 表示这台 Agent 从没上报过开发包清单（未知），`[]` 表示上报过、确实没有（#1215）。
+ */
 export async function agentDevNames(
 	db: Db | Tx,
 	project: ProjectId,
 	names?: readonly string[],
-): Promise<{ name: string; status: AgentStatus; devNames: string[] }[]> {
+): Promise<{ name: string; status: AgentStatus; devNames: string[] | null }[]> {
 	if (names !== undefined && names.length === 0) return [];
 	return db
 		.select({
 			name: agents.name,
 			status: agents.status,
-			devNames: sql<string[]>`jsonb_path_query_array(${agents.info}, '$.dev_packages[*].name')`,
+			devNames: sql<string[] | null>`case when ${agents.info} ? 'dev_packages'
+				then jsonb_path_query_array(${agents.info}, '$.dev_packages[*].name')
+				else null end`,
 		})
 		.from(agents)
 		.where(inProject(project, names));
 }
 
-/** 这几台 Agent 的状态和它以开发模式加载着的每个节点包上报的节点类型。 */
+/**
+ * 这几台 Agent 的状态和它以开发模式加载着的每个节点包上报的节点类型。
+ * `devPackages` 为 null 表示这台 Agent 从没上报过开发包清单（未知），`[]` 表示上报过、确实没有（#1215）。
+ */
 export async function agentDevNodes(
 	db: Db | Tx,
 	project: ProjectId,
 	names: readonly string[],
 ): Promise<
-	{ name: string; status: AgentStatus; devPackages: { name: string; nodes: unknown }[] }[]
+	{
+		name: string;
+		status: AgentStatus;
+		devPackages: { name: string; nodes: unknown }[] | null;
+	}[]
 > {
 	if (names.length === 0) return [];
 	return db
 		.select({
 			name: agents.name,
 			status: agents.status,
-			devPackages: sql<{ name: string; nodes: unknown }[]>`coalesce((
+			devPackages: sql<
+				{ name: string; nodes: unknown }[] | null
+			>`case when ${agents.info} ? 'dev_packages' then coalesce((
 				select jsonb_agg(jsonb_build_object('name', p -> 'name', 'nodes', p -> 'metadata' -> 'nodes') order by i)
 				from jsonb_array_elements(case when jsonb_typeof(${agents.info} -> 'dev_packages') = 'array'
 					then ${agents.info} -> 'dev_packages' else '[]'::jsonb end) with ordinality as e(p, i)
-			), '[]'::jsonb)`,
+			), '[]'::jsonb) else null end`,
 		})
 		.from(agents)
 		.where(inProject(project, names));

@@ -31,7 +31,8 @@ export async function devNodeTypes(
 	const reports: AgentDevReport[] = rows.map((row) => ({
 		name: row.name,
 		online: row.status === "online",
-		devPackages: new Map(row.devPackages.map((p) => [p.name, p.nodes ?? undefined])),
+		// 从没上报过开发包清单的 Agent（#1215）没有开发版本的节点类型，和离线的一样。
+		devPackages: new Map((row.devPackages ?? []).map((p) => [p.name, p.nodes ?? undefined])),
 	}));
 	return pickDevNodeTypes(doc, reports);
 }
