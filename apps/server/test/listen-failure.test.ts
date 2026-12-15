@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startControlPlane } from "../src/control-plane.js";
+import { eventually } from "./support/eventually.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
 
@@ -31,14 +32,18 @@ describe("控制面监听失败", () => {
 			}).catch((e: unknown) => e);
 			expect(error).toMatchObject({ name: "ListenError", code: "EADDRINUSE" });
 
-			// 没有挂着的连接池：这个库上只有观察者自己这一条连接。
+			// 没有挂着的连接池：这个库上最终只有观察者自己这一条连接。
+			// 连接池的 `end()` 不等服务端回收后端（Terminate 刚发出去，连接已经从池里拿掉了），紧接着数会偶尔多算一条，机器忙时更明显；
+			// 所以断言的是终值而不是这一刻的瞬时值（#1322）。连接池真没关的话，那条空闲连接会一直在，轮询到超时仍然数得到两条。
 			const observer = new pg.Client({ connectionString: database.url });
 			await observer.connect();
 			try {
-				const { rows } = await observer.query<{ n: number }>(
-					"select count(*)::int as n from pg_stat_activity where datname = current_database()",
-				);
-				expect(rows[0]?.n).toBe(1);
+				await eventually(async () => {
+					const { rows } = await observer.query<{ n: number }>(
+						"select count(*)::int as n from pg_stat_activity where datname = current_database()",
+					);
+					expect(rows[0]?.n).toBe(1);
+				});
 			} finally {
 				await observer.end();
 			}
