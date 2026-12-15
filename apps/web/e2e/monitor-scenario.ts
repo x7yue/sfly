@@ -256,6 +256,20 @@ export async function openMonitor(
 	await expect(page.getByRole("region", { name: "链路时间线" })).toBeVisible();
 }
 
+/** 在时间线的 fetch 行上拖选轨道宽度的 from 到 to（0 到 1）：缩放时间范围。 */
+export async function dragZoom(page: Page, from: number, to: number) {
+	const timeline = page.getByRole("region", { name: "链路时间线" });
+	const track = await timeline.locator('[data-node-row="fetch"] > div').boundingBox();
+	if (!track) throw new Error("没有轨道");
+	const y = track.y + track.height / 2;
+	await page.mouse.move(track.x + track.width * from, y);
+	await page.mouse.down();
+	await page.mouse.move(track.x + track.width * ((from + to) / 2), y, { steps: 5 });
+	await expect(timeline.locator("[data-brush]")).toBeVisible();
+	await page.mouse.move(track.x + track.width * to, y, { steps: 5 });
+	await page.mouse.up();
+}
+
 /**
  * 推进手动时钟；每 15 秒心跳一次，手上任务的租约（30 秒）不会过期。`each` 在每一步推进之后、心跳之前调用
  * （例如让某个节点每一步都上报一个点）。

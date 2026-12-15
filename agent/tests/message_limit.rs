@@ -409,7 +409,8 @@ async fn two_results_rejected_one_after_another_are_both_replaced() {
     }
 }
 
-/// 握手成功、马上又被断开：重连的等待逐次翻倍（0.5、1、2 秒……），不是握手一成功就回到 0.5 秒。
+/// 握手成功、马上又被断开：重连的名义等待逐次翻倍（0.5、1、2 秒……），不是握手一成功就回到 0.5 秒。
+/// 实际等的是名义值的一半到全部（#1132 的抖动），所以每个下界取名义值的一半再让一点。
 #[tokio::test]
 async fn a_connection_dropped_right_after_the_welcome_is_retried_with_growing_waits() {
     let cp = FakeControlPlane::start().await;
@@ -425,11 +426,12 @@ async fn a_connection_dropped_right_after_the_welcome_is_retried_with_growing_wa
         .collect();
     let gaps: Vec<Duration> = hellos.windows(2).map(|w| w[1] - w[0]).collect();
     assert!(gaps.len() >= 4, "{gaps:?}");
-    // 每次连上都被断开：等待从 0.5 秒起翻倍，下限比实际的小一点（握手、准备环境各占一点时间）
-    assert!(gaps[0] >= Duration::from_millis(450), "{gaps:?}");
-    assert!(gaps[1] >= Duration::from_millis(950), "{gaps:?}");
-    assert!(gaps[2] >= Duration::from_millis(1950), "{gaps:?}");
-    assert!(gaps[3] >= Duration::from_millis(3950), "{gaps:?}");
+    // 每次连上都被断开：名义等待从 0.5 秒起翻倍，实际等的是名义值的一半到全部（#1132 的抖动），
+    // 下限取名义值的一半再让一点（握手、准备环境各占一点时间）。
+    assert!(gaps[0] >= Duration::from_millis(200), "{gaps:?}");
+    assert!(gaps[1] >= Duration::from_millis(450), "{gaps:?}");
+    assert!(gaps[2] >= Duration::from_millis(950), "{gaps:?}");
+    assert!(gaps[3] >= Duration::from_millis(1950), "{gaps:?}");
 }
 
 /// 连得稳（撑过了 `--stable-connection-ms`）之后被断开：重连的等待回到最短（0.5 秒），不接着翻倍。
@@ -457,8 +459,8 @@ async fn a_connection_that_lasted_long_enough_is_retried_after_the_shortest_wait
             .expect("下一个 Hello");
         waits.push(hello_at.saturating_duration_since(ended));
     }
-    // 每次都是 0.5 秒加上握手、准备环境的时间；不重置的话第三次要等 2 秒
-    assert!(waits[0] >= Duration::from_millis(450), "{waits:?}");
+    // 每次都是最短名义等待（0.5 秒）的一半到全部，加上握手、准备环境的时间；不重置的话第三次要等 2 秒
+    assert!(waits[0] >= Duration::from_millis(200), "{waits:?}");
     assert!(
         waits.iter().all(|w| *w < Duration::from_millis(1500)),
         "{waits:?}"

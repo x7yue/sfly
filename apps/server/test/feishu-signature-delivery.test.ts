@@ -67,6 +67,28 @@ describe("签名校验", () => {
 			await client.end();
 		}
 	};
+	/**
+	 * 等控制面记下第一次尝试的失败、把下一次重试排上（#1316）：退避是 503 回来、这次尝试有了结果时按那一刻的控制面
+	 * 时间算的（`feishu-delivery.ts` 的 `#deliver`）。拨钟赶在它之前，`nextAttemptAt` 会按拨过之后的现在再加一秒，
+	 * 第二次尝试就永远等不到。
+	 */
+	const retryScheduled = async (runId: string): Promise<void> => {
+		const client = new pg.Client({ connectionString: cp.database.url });
+		await client.connect();
+		try {
+			await eventually(async () => {
+				const { rows } = await client.query<{ attempts: number; next_attempt_at: Date | null }>(
+					"select attempts, next_attempt_at from feishu_messages where run_id = $1",
+					[runId],
+				);
+				expect(rows).toHaveLength(1);
+				expect(rows[0]?.attempts).toBe(1);
+				expect(rows[0]?.next_attempt_at).not.toBeNull();
+			});
+		} finally {
+			await client.end();
+		}
+	};
 	const testMessage = (name: string) => api.postEmpty(`/projects/default/feishu-bots/${name}/test`);
 
 	describe("登记了签名密钥的机器人", () => {
@@ -112,6 +134,7 @@ describe("签名校验", () => {
 			const run = await source.run();
 			await run.text("retry");
 			const first = await request(1);
+			await retryScheduled(run.runId);
 			// 退避 1 秒：第二次尝试在下一秒。
 			clock.advance(SECOND);
 			const second = await request(2);

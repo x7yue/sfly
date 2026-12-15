@@ -7,7 +7,7 @@
  *      shadcn/ui 组件用的 --background / --primary / --ring… 也映射到这一层。
  *   3. 画布专用 --canvas-*：节点、端口、连线、区域、运行状态（#35 起画布组件使用）。
  *
- * 以后加浅色主题时只需要在 [data-theme="light"] 下重新给第 2、3 层赋值。
+ * 只做深色主题，不按 prefers-color-scheme 切换；将来真加浅色主题时，是在 [data-theme="light"] 下重新给第 2、3 层赋值。
  * 本文件位于 theme 层（app.css 中 @import … layer(theme)）。
  */
 
