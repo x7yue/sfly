@@ -50,6 +50,10 @@ export class PgProxy {
 	#stalled = false;
 	/** 卡住时接受下来、一直没转发的连接。 */
 	readonly #stalledSockets = new Set<Socket>();
+	/** 扣住的语句（{@link hold}）：不转发、不回话，等 {@link killHeld} 或 {@link releaseHeld}。 */
+	readonly #held: { forward: () => void; kill: () => void }[] = [];
+	/** 等着扣住下一条匹配语句的（{@link hold}），一次性。 */
+	#holds: { match: RegExp }[] = [];
 	readonly fired: Fired[] = [];
 	/**
 	 * `terminate-backend` 没做成的原因（这条连接还没收到后端进程号、管理连接连不上……）：不是没人接的拒绝（vitest 会把它报成
@@ -87,6 +91,31 @@ export class PgProxy {
 		return this.#arms.length;
 	}
 
+	/**
+	 * 一次性：客户端下一次发出匹配 `match` 的语句时把它扣住——不转发、不回话，发这条语句的那一轮就一直停在这里
+	 * （{@link heldCount} 看得出扣住了）。之后 {@link killHeld} 让等的一方以连接错误结束，或者 {@link releaseHeld} 照常
+	 * 转发。用来造「一轮在某个时刻开始、好一阵之后才因为断连失败」的场景（#1320）：语句一发出就断（`arm` 的 `drop`）
+	 * 或者把库整个卡住（{@link stall}）都做不到这一点。
+	 */
+	hold(match: RegExp): void {
+		this.#holds.push({ match });
+	}
+
+	/** 扣着几条语句（{@link hold}）。 */
+	get heldCount(): number {
+		return this.#held.length;
+	}
+
+	/** 扣着的语句按连接错误结束：掐断这些连接（语句没有执行；在事务里的话数据库回滚）。 */
+	killHeld(): void {
+		for (const entry of this.#held.splice(0)) entry.kill();
+	}
+
+	/** 扣着的语句照常转发。 */
+	releaseHeld(): void {
+		for (const entry of this.#held.splice(0)) entry.forward();
+	}
+
 	#listen(port: number): Promise<void> {
 		const server = createServer((client) => {
 			// 卡住：接受下来、什么都不做（不连上游、不回话），直到 resume()。
@@ -101,6 +130,8 @@ export class PgProxy {
 			let buffer = Buffer.alloc(0);
 			let started = false;
 			let marked: Arm | undefined;
+			// 正在扣住的一组帧：扩展协议一条语句从 Parse 到 Sync，少了哪一帧上游都会报错，所以整组扣住。
+			let holdBatch: Buffer[] | undefined;
 			let dropServerReplies = false;
 			let dead = false;
 			// 数据库发来的 BackendKeyData（`K`）里的后端进程号：`terminate-backend` 用它结束这一条连接的后端。
@@ -161,7 +192,29 @@ export class PgProxy {
 						const queryEnd = body.indexOf(0, nameEnd + 1);
 						sql = body.subarray(nameEnd + 1, queryEnd).toString("utf8");
 					}
+					if (holdBatch) {
+						holdBatch.push(frame);
+						if (type === "S") {
+							const frames = holdBatch;
+							holdBatch = undefined;
+							this.#held.push({
+								forward: () => {
+									for (const f of frames) upstream.write(f);
+								},
+								kill,
+							});
+						}
+						continue;
+					}
 					if (sql !== undefined) {
+						const heldIndex = this.#holds.findIndex((h) => h.match.test(sql));
+						const held = heldIndex >= 0 ? this.#holds.splice(heldIndex, 1)[0] : undefined;
+						if (held) {
+							// 扣住：不转发、不回话，这一轮就一直停在发出这条语句的时刻。
+							if (type === "Q") this.#held.push({ forward: () => upstream.write(frame), kill });
+							else holdBatch = [frame];
+							continue;
+						}
 						if (marked && /^\s*commit\b/i.test(sql)) {
 							const arm = marked;
 							marked = undefined;

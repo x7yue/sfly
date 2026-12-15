@@ -4,10 +4,10 @@
 // recover() 在同一个端口上重新监听；stall() 掐断现有连接、新连接只接受不转发（数据库卡住：借不到连接、每轮扫描都以
 // BorrowTimeoutError 失败）。时间只由手动时钟推进；扫描每 20 毫秒跑一次（test-control-plane.ts 的 sweepIntervalMs）。
 //
-// 「读不到的那一段」从第一次读库真的失败起算，所以需要时由用例自己跑一轮扫描（`unreadable()`）把起点钉在某个时刻；
-// 断开之前先跑一轮读得到的扫描（`cleanRound()`），把启动阶段偶发失败记下的起点清掉——手动时钟在推进之前一直是 t=0，
-// 不清的话顺延量会把数据库还好的那 25 秒也算进去。恢复之后哪一轮第一次读得到不定（连接池里还有断开的连接），
-// 不按固定时长等，而是等租约在库里真的被往后推了。
+// 「读不到的那一段」从最后一次读到库起算（#1320：`dispatch-protocol.ts` 里的 `#reachableAt`），所以断开之前先跑一轮
+// 读得到的扫描（`cleanRound()`）把起点推到当前时刻——手动时钟在推进之前一直是 t=0，启动阶段偶发的借连接超时会让起点
+// 停在 t=0，不往前推的话顺延量会把数据库还好的那 25 秒也算进去。恢复之后哪一轮第一次读得到不定（连接池里还有断开的
+// 连接），不按固定时长等，而是等租约在库里真的被往后推了。
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient, type RunView } from "./support/api-client.js";
 import { queryRows } from "./support/assign-size-fixture.js";
@@ -100,7 +100,7 @@ describe("读不到数据库过后顺延租约（#646）", () => {
 
 	/**
 	 * 读得到的时候先跑一轮，把之前记下的「读不到」清掉（恢复后的第一轮无论如何都会清）。手动时钟在推进之前一直是 t=0，
-	 * 启动阶段偶发的借连接超时（借连接的上限在这里只有 100 毫秒）也会记成「从 t=0 起读不到」：不清掉的话，
+	 * 启动阶段偶发的借连接超时（借连接的上限在这里只有 100 毫秒）也会把「最后一次读到库」留在 t=0：不清掉的话，
 	 * 顺延量会从 t=0 算起，把数据库还好的那 25 秒也算进去。
 	 */
 	const cleanRound = async () => {
@@ -223,5 +223,28 @@ describe("读不到数据库过后顺延租约（#646）", () => {
 		await agent.heartbeat();
 		expect((await api.run(runId)).status).toBe("running");
 		expect(statuses(await api.run(runId))).toMatchObject({ a: "running" });
+	});
+
+	it("过时的一轮（时钟推进之前开始、推进之后才失败）不能把断连的起点算早（#1320）", async () => {
+		const { runId } = await running();
+		const leasedFor = await leaseOf(runId, 1);
+
+		// 扣住周期扫描下一轮发出的那条查询：这一轮停在 t=0（手动时钟还没推进），好一阵之后才失败。
+		// CI 上偶发失败走的就是这条路：一轮在时钟推进之前开始、推进之后才以连接错误结束。
+		proxy?.hold(/select "id" from "tasks"/);
+		await eventually(async () => expect(proxy?.heldCount).toBe(1), 10_000);
+
+		// t=25 秒：库读得到，先跑一轮，把「最后一次读到库」推到 25 秒（旧实现把断连的起点记在这一轮失败时
+		// 抓的 now 上，也就是 t=0）。
+		clock.advance(25 * SECOND);
+		await cleanRound();
+		// 从这一刻起卡住：卡在 t=0 的那一轮这时才以连接错误结束。
+		proxy?.stall();
+		clock.advance(20 * SECOND); // t=45
+
+		await proxy?.resume();
+		// 真正断连的是 25..45 这 20 秒：顺延 20 秒（30 → 50 秒），不能按那一轮开始时的 t=0 算成 45 秒。
+		await shifted(runId, leasedFor, 20 * SECOND);
+		expect(await attempts(runId)).toEqual([[1, "running", undefined]]);
 	});
 });
