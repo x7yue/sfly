@@ -14,7 +14,7 @@ import { actionCount } from "#/actions/action-table";
 import type { TimeRange } from "./timeline-model";
 
 /**
- * 链路时间线上的动作轨道（规格 #345，原型 `tlSvg` 的「动作」「子动作」两条）：一个节点每次尝试读到的动作和摘要合在一起
+ * 链路时间线上的动作轨道（规格 #345）：一个节点每次尝试读到的动作和摘要合在一起
  * （prepareTracks，数据变了才重算），再按看的范围和轨道的像素宽度排成要画的东西（layoutTracks，每秒随「现在」重算）。
  * 纯逻辑，单测见 action-tracks.test.ts；读哪些数据见 use-action-tracks.ts，取舍写在 docs/ARCHITECTURE.md §6.3。
  *
@@ -46,7 +46,7 @@ const MAX_BARS = 200;
 const LEVEL_FROM = [2, 8, 32] as const;
 
 /**
- * 少见的名称：个数不到最常见那种名称的 1%（{@link RARE_SHARE}），并且不超过 {@link RARE_MAX} 个。原型里「重连撮合网关」
+ * 少见的名称：个数不到最常见那种名称的 1%（{@link RARE_SHARE}），并且不超过 {@link RARE_MAX} 个。比如「重连撮合网关」
  * （1 个，「下单」有 128 万个）是少见的，「下单」不是。名称都不多时没有少见的：能分开时本来就一个个画出来。
  * 依据是摘要里每种名称的个数（`names`），动作和标记一起算。
  */

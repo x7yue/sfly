@@ -10,7 +10,7 @@ import {
 	triggerRun,
 } from "./support";
 
-// 运行记录页（原型 #/runs）：进行中的运行是卡片，历史运行是表格。
+// 运行记录页：进行中的运行是卡片，历史运行是表格。
 
 const MINUTE = 60_000;
 

@@ -4,7 +4,7 @@ import { logLine } from "./monitor-scenario";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
 import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
 
-// 运行抽屉（原型 #/scenarios 的运行抽屉）：入口参数、触发前检查、触发后的运行摘要。
+// 运行抽屉：入口参数、触发前检查、触发后的运行摘要。
 
 test("填写入口参数并触发：字段校验、检查清单，触发后抽屉显示运行摘要并实时更新", async ({
 	page,

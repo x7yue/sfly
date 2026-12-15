@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 /**
  * React Flow UI 的 BaseNode（https://reactflow.dev/ui/components/base-node，拉取后按设计体系改写）：
  * 画布节点卡片的外壳。选中由 React Flow 给外层 `.react-flow__node` 加 `.selected`，这里用
- * `in-[.selected]:` 变体在卡片外面先垫 3px 画布底色、再画 2px 中性的 `selected` 描边（原型第四版），不用青色。
+ * `in-[.selected]:` 变体在卡片外面先垫 3px 画布底色、再画 2px 中性的 `selected` 描边，不用青色。
  * 卡片自己的描边不变：执行中的青色、失败的红色选中后照样看得见；键盘焦点环再往外一圈（NodeCard 的 `outline-offset`）。
  * 强制颜色模式下 box-shadow 没有了，改画隔开一圈的 `Highlight` 轮廓（styles/app.css）。
  * 尺寸由使用方给出（编排画布的几何常量在 components/canvas/geometry.ts）。

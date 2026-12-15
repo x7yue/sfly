@@ -58,7 +58,7 @@ function LabelText({ text, required }: { text: string; required: boolean | undef
 }
 
 /**
- * 检查器里的一个字段（原型 `.field`）：左列名称（必填星号、类型），中列控件，右列按钮（`aside`），
+ * 检查器里的一个字段：左列名称（必填星号、类型），中列控件，右列按钮（`aside`），
  * 控件下面是错误与说明。必须放在 `FieldList` 里。
  *
  * 控件由使用方渲染，把收到的属性原样传上去：
@@ -172,7 +172,7 @@ export function focusField(key: string, { select = false } = {}): () => void {
 	return () => cancelAnimationFrame(frame);
 }
 
-/** 检查器里的小节标题（原型 `.sec-h`）。 */
+/** 检查器里的小节标题。 */
 export function SectionTitle({ children }: { children: ReactNode }) {
 	return (
 		<h3 className="mt-4 mb-2 flex items-center gap-2 text-xs font-semibold text-fg-3 first:mt-0">

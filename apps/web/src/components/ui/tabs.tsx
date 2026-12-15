@@ -2,7 +2,7 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cn } from "cn";
 
 /**
- * 页签（shadcn/ui base-nova 拉取后按设计体系改写，只保留原型 `.tabs` 的下划线样式）：
+ * 页签（shadcn/ui base-nova 拉取后按设计体系改写，只保留下划线样式）：
  * 选中的页签白色文字 + 2px 白色下划线（中性高亮），其余二级文字。
  */
 function Tabs({ className, ...props }: TabsPrimitive.Root.Props) {

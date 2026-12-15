@@ -22,7 +22,7 @@ import { useMonitor, useMonitorActions } from "./monitor-state";
 import type { TimeRange } from "./timeline-model";
 
 /**
- * 一张指标图表（原型 chartHTML / plotSVG）：折线、面积、柱状、数值卡四种类型，多序列时显示图例。
+ * 一张指标图表：折线、面积、柱状、数值卡四种类型，多序列时显示图例。
  * 每个序列（指标名 + 标签，#78）一条线，颜色与线型按序列在这张图表里首次出现的顺序轮换（之后不变），
  * 颜色相近的序列靠线型分开；
  * 点图例项显示或隐藏这条线，序列多于 10 个时默认只显示横轴范围内平均值最高的 10 个（charts.ts 的 defaultShown），

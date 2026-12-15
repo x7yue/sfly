@@ -17,7 +17,7 @@ import { PLATFORM_KEY } from "./monitor-state";
 import { chainParts } from "./run-model";
 
 /**
- * 「节点：全部节点 ▾」多选筛选（原型 nodeFilterMenu）：按链整组勾选、搜索节点、快速选择（执行中、失败、有数据、
+ * 「节点：全部节点 ▾」多选筛选：按链整组勾选、搜索节点、快速选择（执行中、失败、有数据、
  * 全选、清空），可以单独勾选平台自带图表。选中全部时等于不筛选（null）。
  */
 export function NodeFilter({
