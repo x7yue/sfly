@@ -3,13 +3,17 @@
 和 AGENTS.md「Agent skills」）。拦八类：
 
 1. Markdown 里反引号写的仓库路径不存在。只有以仓库顶层目录名或根目录文件名开头的才算仓库路径
-   （`apps/web/src/lib/api.ts`、`README.md`）；`task.json`、`out/…`、`~/.sfly/…` 这类运行时才有的
-   不查，带 `*`、`<…>`、`{a,b}`、`…`、`X.Y.Z` 的占位写法不查，被 .gitignore 忽略的（构建产物）不查，
-   代码块里的不查。可以带 `:行号` 或 `#符号`。
+   （`apps/web/src/lib/api.ts`、`README.md`）；`./` 开头的剥掉 `./` 再查
+   （`./docs/x.md` 是在说仓库根）；
+   `task.json`、`out/…`、`~/.sfly/…` 这类运行时才有的不查，带 `*`、`<…>`、`{a,b}`、`…`、`X.Y.Z` 的
+   占位写法不查，被 .gitignore 忽略的（构建产物）不查，代码块里的不查。可以带 `:行号` 或 `#符号`。
+   顶层目录整个改名或删掉的（历史里有过、现在没有），报「顶层目录已经不在」，改名的给改到哪去了，
+   删掉的报出删除它的提交；
+   顶层名字大小写写错（`Apps/…`）报「顶层名字大小写不对」并给对的写法。
 2. 章节引用（`docs/SEMANTICS.md §3.4`）指向的标题不存在。写法只有一种：文档的仓库路径、空格、
-   `§`、章节号；一组沿用前面的文档（`docs/SEMANTICS.md §1.2、§2.4`）；章节里的某一条写在后面
-   （`§4 第 6 条`）。SEMANTICS、ARCHITECTURE、DESIGN-SYSTEM 三份文档自己里面，裸的 `§4.1` 指本文档。
-   源码注释里的也查。
+   `§`、章节号；一组沿用前面的文档（`docs/SEMANTICS.md §1.2、§2.4`），组里每个号都要写 `§`
+   （`§4.1、4.2` 报后一个）；章节里的某一条写在后面（`§4 第 6 条`）。SEMANTICS、ARCHITECTURE、
+   DESIGN-SYSTEM 三份文档自己里面，裸的 `§4.1` 指本文档。源码注释里的也查。
 3. Markdown 相对链接指向的文件或标题（锚点）不存在。
 4. 仓库自带的 skill（AGENTS.md）：真实文件在 `.agents/skills/<名称>/`（要有 SKILL.md），
    `.claude/skills/<名称>` 是指向它的软链接（`../../.agents/skills/<名称>`），两边一一对应：缺软链、
@@ -20,15 +24,17 @@
    skill 的问题不能放行。
 5. Markdown 正文和代码块里的 `pnpm <名字>` 不是 pnpm 的命令，也不是根目录、文件所在包或 `--filter`
    写的包的 script；`sfly <命令> <子命令>` 不在命令行的子命令表里（`sdk/python/src` 的
-   `sfly.cli.build_parser()`）。规则在 scripts/doc_commands.py。放行时引用原文写报错里的命令原文。
+   `sfly.cli.build_parser()`），命令后面的选项要在这个命令的定义里，位置参数个数不能超过它接受的
+   （占位符不算一个参数，选项该带值的带值）。规则在 scripts/doc_commands.py。放行时引用原文写报错
+   里的命令原文。
 6. README、docs/ARCHITECTURE.md、docs/guide/、apps/*/README.md、evals/**/README.md 里手写的
    「方法 + 路径」（`POST /runs/:id/cancel`）不在控制面的契约里（规则在
    scripts/doc_routes.py）。放行时引用原文写报错里的「方法 路径」。
 7. 代码和文档里 `biome-ignore lint/plugin/<名称>` 指的规则要有 `biome-plugins/<名称>.grit`。
    规则按文件名认：改名之后这些注释什么都不拦，也不会报错。不能放行。
 8. 文档里的环境变量名（`SFLY_*`）要在仓库里 Markdown 之外的文件里出现过；只比名字存在，
-   不查默认值和单位。占位写法（`SFLY_*`、`SFLY_<名称>`）不算名字；规则和口径见
-   scripts/doc_env.py，放行时引用原文写名字。
+   不查默认值和单位。占位写法（`SFLY_*`、`SFLY_<名称>`、文档模板的 `{{SFLY_VERSION}}`）不算名字；
+   规则和口径见 scripts/doc_env.py，放行时引用原文写名字。
 
 不查：`docs/adr`、`docs/research`（旧名照旧保留）、`docs/perf/<版本>/`（历史报告）、生成的代码、
 测试夹具；符号链接的 .md 只查链接指向的那份。没有可用的 git 时说明跳过了检查，退出码 0
@@ -39,9 +45,11 @@
 skill 和 biome 规则名的问题必须改掉，写进放行名单也不认。每处失效的引用报：文件和行、引用原文、
 能猜出来的正确写法。失败时退出码 1。
 
-已知的盲点（查不出，不会报错）：章节号存在但指错了节；顶层目录整个改名后旧名开头的路径（顶层名取自
-现在的仓库）；顶层名大小写写错的路径；`./` 开头的路径；`§4.1、4.2` 里没有 `§` 的后一个号。
-已知的误报（会报错，要放行或改写）：碰巧以顶层目录名开头的运行时路径（写进放行名单）；三份文档里
+已知的盲点（查不出，不会报错）：章节号存在但指错了节（标题和引用之间没有稳定的对应关系，只能核对
+号在不在）；仓库没有提交历史（或历史被压掉）时看不到顶层目录的改名和删除；`sfly` 命令里以位置参数
+形式出现、其实是子命令或一边的词（位置参数优先，与 argparse 一致）。
+已知的误报（会报错，要放行或改写）：碰巧以顶层目录名开头、或以历史上某个顶层名开头的运行时路径
+（写进放行名单）；三份文档里
 指别的文档的「第 N 节」也会被要求改成 `§N`；没有围栏的缩进代码块（缩进 4 格以上、前面是空行）里的
 链接和反引号路径会被当正文检查（改成带围栏的代码块，或写进放行名单）。
 已知的问题：`git rev-parse` 因别的原因失败（例如 safe.directory 拒绝）时，也说成「不是 git 工作区」
@@ -50,14 +58,12 @@ skill 和 biome 规则名的问题必须改掉，写进放行名单也不认。�
 
 from __future__ import annotations
 
-import argparse
 import difflib
 import os
 import posixpath
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
@@ -65,6 +71,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import doc_commands
 import doc_env
 import doc_routes
+import doc_sections
+from doc_finding import Finding
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOW_FILE = "scripts/doc-references.allow"
@@ -74,13 +82,16 @@ CHECKER_FILES = (
     "scripts/doc_commands.py",
     "scripts/doc_env.py",
     "scripts/doc_routes.py",
+    "scripts/doc_sections.py",
+    "scripts/doc_finding.py",
     "scripts/tests/test_check_doc_references.py",
+    "scripts/tests/test_check_doc_paths.py",
+    "scripts/tests/test_check_doc_sections.py",
+    "scripts/tests/test_check_doc_sfly_commands.py",
     "scripts/tests/test_doc_agent_text.py",
     "scripts/tests/test_doc_references_allow.py",
     ALLOW_FILE,
 )
-# 章节号标题检查的三份文档（标题写成 `## 4. …`、`### 4.1 …`）。
-NUMBERED_DOCS = ("docs/SEMANTICS.md", "docs/ARCHITECTURE.md", "docs/DESIGN-SYSTEM.md")
 # 不检查的位置：历史材料、生成物、测试夹具（以及检查自己和它的测试里故意写错的例子）。
 EXCLUDED_PREFIXES = (
     "docs/adr/",
@@ -92,24 +103,6 @@ EXCLUDED_PREFIXES = (
     "sdk/python/src/sfly/schemas/",
 )
 EXCLUDED_PATTERNS = (re.compile(r"^docs/perf/[^/]+/"),)
-
-DOC_NAMES = "SEMANTICS|ARCHITECTURE|DESIGN-SYSTEM"
-SECTION_NUMBER = r"\d+(?:\.\d+)*"
-SECTION_SIGN = re.compile(rf"§ ?({SECTION_NUMBER})")
-CANONICAL_BEFORE = re.compile(rf"(docs/(?:{DOC_NAMES})\.md) $")
-LOOSE_BEFORE = re.compile(rf"((?:docs/)?(?P<stem>{DOC_NAMES})(?:\.md)?`?\s*(?:的\s*)?)$")
-# 两个 § 之间的空档：「、」「，」「,」，前面可以带「标题」或「第 N 条」。
-LIST_SEPARATOR = re.compile(r"(?:「[^」]*」|\s?第\s?\d+(?:\.\d+)?\s?条)?[、，,]\s?")
-# 别的规范的章节（RFC 9110 §15.5.20、ADR 0024 §2）不是这三份文档的。
-EXTERNAL_BEFORE = re.compile(r"(?:\b(?:RFC|ADR)\s?-?\d+|docs/adr/[\w./-]+\.md)`?\s*(?:的\s*)?$")
-# `第 4.1 节`、`第 3.3、3.4 节`、`见 7.4 节`；「4.2 节点包格式」里的「节点」不算。
-SECTION_WORD = re.compile(
-    rf"第\s?{SECTION_NUMBER}(?:[、,]\s?{SECTION_NUMBER})*\s?节(?!点)"
-    rf"|(?<![\w.])\d+\.\d+\s?节(?!点)"
-)
-SECTION_WORD_AFTER_DOC = re.compile(
-    rf"(?:docs/)?(?P<stem>{DOC_NAMES})(?:\.md)?`?\s?(?:的\s?)?(?P<word>{SECTION_WORD.pattern})"
-)
 HEADING_NUMBER = re.compile(r"^#{2,6}\s+(\d+(?:\.\d+)*)\.?\s")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
@@ -121,16 +114,6 @@ LINK_DEFINITION = re.compile(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*(<[^>]*>|\S+)")
 PATH_SPAN = re.compile(r"[A-Za-z0-9_.@+\-/]+(?::\d+(?:-\d+)*)*(?:#\S*)?")
 PLACEHOLDERS = ("...", "X.Y.Z")
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
-
-
-@dataclass
-class Finding:
-    path: str
-    line: int
-    ref: str  # 放行时写的引用原文
-    message: str
-    hints: list[str] = field(default_factory=list)  # 以「$ 」开头的是可以照着执行的命令
-    kind: str = "ref"  # ref：文档引用；skill、plugin：skill 列表、biome 规则名（不能放行）
 
 
 def run_git(*args: str, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[str]:
@@ -186,6 +169,7 @@ class Repo:
         self._headings: dict[str, set[str]] = {}
         self._slugs: dict[str, list[str]] = {}
         self._history: dict[str, tuple[str, str, str]] | None = None
+        self._old_top: dict[str, tuple[str, str, str]] | None = None
 
     def exists(self, path: str, _depth: int = 0) -> bool:
         if path in self.files or path in self.dirs:
@@ -270,6 +254,17 @@ class Repo:
                     self._history.setdefault(paths[0], ("D", "", commit))
         return self._history
 
+    def old_top(self) -> dict[str, tuple[str, str, str]]:
+        """历史上是顶层、现在不是的名字 → (R 或 D, 改到的顶层名字或空, 提交)，取最近的一次。"""
+        if self._old_top is None:
+            self._old_top = {}
+            for old, (kind, new, commit) in self.history().items():
+                head = old.split("/")[0]
+                if head not in self.top:
+                    moved = new.split("/")[0] if kind == "R" else ""
+                    self._old_top.setdefault(head, (kind, moved, commit))
+        return self._old_top
+
     def where_did_it_go(self, path: str) -> list[str]:
         """缺失的路径可能的正确写法：改名之后的位置、被删除的提交、同名的文件。"""
         path = path.rstrip("/")
@@ -350,17 +345,41 @@ def check_path_span(repo: Repo, path: str, number: int, span: str) -> Finding | 
     if not PATH_SPAN.fullmatch(span) or any(p in span for p in PLACEHOLDERS):
         return None
     target = re.split(r"[:#]", span, maxsplit=1)[0]
-    if target.split("/")[0] not in repo.top or repo.exists(target.rstrip("/")):
-        return None
-    if repo.is_ignored(target):
-        return None
-    return Finding(
-        path,
-        number,
-        span,
-        f"引用的路径 {span} 不存在。",
-        repo.where_did_it_go(target),
-    )
+    while target.startswith("./"):  # `./docs/x.md` 明确写在仓库根下：剥掉 ./ 再核对
+        target = target[2:]
+    head = target.split("/")[0]
+    rest = target[len(head) :]
+    if head in repo.top:
+        if repo.exists(target.rstrip("/")) or repo.is_ignored(target):
+            return None
+        return Finding(
+            path,
+            number,
+            span,
+            f"引用的路径 {span} 不存在。",
+            repo.where_did_it_go(target),
+        )
+    # 顶层名字大小写不对（`Apps/…`）：按小写找回真正的顶层名字。
+    folded = next((name for name in repo.top if name.lower() == head.lower()), None)
+    if folded and folded != head:
+        return Finding(
+            path,
+            number,
+            span,
+            f"引用的路径 {span} 不存在：顶层名字大小写不对。",
+            [f"是不是 {folded}{rest}？"],
+        )
+    # 顶层目录整个改名或删掉了（旧名开头的路径）：看历史。删掉的那条也在这里。
+    if gone := repo.old_top().get(head):
+        kind, moved, commit = gone
+        hints = repo.where_did_it_go(target)
+        if not hints:
+            if kind == "R":
+                hints = [f"顶层目录 {head} 改名为 {moved}/：是不是 {moved}{rest}？"]
+            else:
+                hints = [f"顶层目录 {head} 在 {commit} 删除了。"]
+        return Finding(path, number, span, f"引用的路径 {span} 不存在：顶层目录已经不在。", hints)
+    return None
 
 
 def resolve_link(base: str, file_part: str) -> str | None:
@@ -421,133 +440,6 @@ def check_link(repo: Repo, path: str, number: int, target: str) -> Finding | Non
 # —— 2：章节引用 ——
 
 
-def version_key(number: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in number.split("."))
-
-
-def section_hints(repo: Repo, doc: str, num: str) -> list[str]:
-    """不存在的章节号：列出现有的小节。不给「第几条」的改法：那种写法检查不核对。"""
-    numbers = repo.section_numbers(doc)
-    parts = num.split(".")
-    for size in range(len(parts) - 1, 0, -1):  # 有标题的最长前缀
-        prefix = ".".join(parts[:size])
-        if prefix not in numbers:
-            continue
-        children = [n for n in numbers if n.startswith(prefix + ".") and n.count(".") == size]
-        if children:
-            return [f"§{prefix} 下的小节是 {'、'.join(sorted(children, key=version_key))}。"]
-        return [f"§{prefix} 没有再分的小节。"]
-    chapters = sorted((n for n in numbers if "." not in n), key=int)
-    if not chapters:
-        return [f"{doc} 里没有带章节号的标题。"]
-    return [f"{doc} 有 §{chapters[0]} 到 §{chapters[-1]} 章。"]
-
-
-def unqualified_hints(repo: Repo, num: str) -> list[str]:
-    """没写文档的引用：不替人猜是哪份，列出三份里哪几份有这个章节号。"""
-    having = [doc for doc in NUMBERED_DOCS if num in repo.section_numbers(doc)]
-    if not having:
-        return [
-            f"三份文档（{'、'.join(NUMBERED_DOCS)}）里都没有章节号 {num}，先确认引用的是哪份文档。"
-        ]
-    if len(having) == 1:
-        return [f"三份文档里只有 {having[0]} 有 §{num}：引用的是它时，写成 `{having[0]} §{num}`。"]
-    return [
-        f"三份文档里 {'、'.join(having)} 都有 §{num}：写成 `<引用的那份文档的仓库路径> §{num}`"
-        f"（{AGREED_FORM}）。"
-    ]
-
-
-AGREED_FORM = "文档的仓库路径、空格、§、章节号"
-
-
-def check_sections_in_line(repo: Repo, path: str, number: int, text: str) -> list[Finding]:
-    findings: list[Finding] = []
-    local_doc = path if path in NUMBERED_DOCS else None
-    prev_end = -1
-    chain_doc: str | None = None
-    chain_external = False
-    for m in SECTION_SIGN.finditer(text):
-        num = m.group(1)
-        before = text[: m.start()]
-        continuation = prev_end >= 0 and LIST_SEPARATOR.fullmatch(text[prev_end : m.start()])
-        if continuation and chain_external:
-            prev_end = m.end()
-            continue
-        if not continuation and EXTERNAL_BEFORE.search(before):
-            chain_doc, chain_external, prev_end = None, True, m.end()
-            continue
-        chain_external = False
-        doc: str | None
-        if continuation:
-            doc = chain_doc  # 「docs/SEMANTICS.md §1.2、§2.4」：沿用前面的文档
-        elif canonical := CANONICAL_BEFORE.search(before):
-            doc = canonical.group(1)
-        elif loose := LOOSE_BEFORE.search(before):
-            doc = f"docs/{loose.group('stem')}.md"
-            written = text[m.start() - len(loose.group(1)) : m.end()]
-            findings.append(
-                Finding(
-                    path,
-                    number,
-                    written,
-                    f"章节引用 {written} 的写法不统一。",
-                    [f"写成 `{doc} §{num}`（{AGREED_FORM}）。"],
-                )
-            )
-            chain_doc, prev_end = doc, m.end()
-            continue
-        elif local_doc:
-            doc = local_doc
-        else:
-            doc = None
-            findings.append(
-                Finding(
-                    path,
-                    number,
-                    f"§{num}",
-                    f"章节引用 §{num} 没有写明是哪份文档，检查不了。",
-                    unqualified_hints(repo, num),
-                )
-            )
-        chain_doc, prev_end = doc, m.end()
-        if doc and num not in repo.section_numbers(doc):
-            ref = f"{doc} §{num}"
-            message = f"{ref} 指向的章节不存在：{doc} 里没有标题 {num}。"
-            findings.append(Finding(path, number, ref, message, section_hints(repo, doc, num)))
-    findings.extend(check_section_words(path, number, text, local_doc))
-    return findings
-
-
-def check_section_words(path: str, number: int, text: str, local_doc: str | None) -> list[Finding]:
-    """`第 4.1 节`、`7.4 节` 这类写法：三份文档自己里面和写了文档路径的地方都统一成 §。"""
-    findings: list[Finding] = []
-    covered: list[tuple[int, int]] = []
-    for m in SECTION_WORD_AFTER_DOC.finditer(text):
-        doc = f"docs/{m.group('stem')}.md"
-        written = m.group(0)
-        fixed = f"{doc} {to_section_sign(m.group('word'))}"
-        message = f"章节引用 {written} 的写法不统一。"
-        findings.append(
-            Finding(path, number, written, message, [f"写成 `{fixed}`（{AGREED_FORM}）。"])
-        )
-        covered.append(m.span())
-    if local_doc:
-        for m in SECTION_WORD.finditer(text):
-            if any(start <= m.start() < end for start, end in covered):
-                continue
-            fixed = to_section_sign(m.group(0))
-            message = f"文档里的章节引用 {m.group(0)} 的写法不统一。"
-            hint = f"写成 `{fixed}`（本文档里的章节引用用 §，不写「第 N 节」）。"
-            findings.append(Finding(path, number, m.group(0), message, [hint]))
-    return findings
-
-
-def to_section_sign(word: str) -> str:
-    numbers = re.findall(SECTION_NUMBER, word)
-    return "、".join(f"§{n}" for n in numbers)
-
-
 def check_sections(repo: Repo) -> list[Finding]:
     excluded = [f":(exclude){prefix.rstrip('/')}" for prefix in EXCLUDED_PREFIXES]
     excluded += [":(exclude,glob)docs/perf/*/**"]
@@ -576,7 +468,7 @@ def check_sections(repo: Repo) -> list[Finding]:
         line, _, text = rest.partition(":")
         if path in repo.symlinks or not line.isdigit():
             continue
-        findings.extend(check_sections_in_line(repo, path, int(line), text))
+        findings.extend(doc_sections.check_sections_in_line(repo, path, int(line), text))
     return findings
 
 
@@ -813,21 +705,10 @@ def check_pnpm_commands(repo: Repo) -> list[Finding]:
     return findings
 
 
-def sfly_commands() -> doc_commands.CommandTree:
-    """这个仓库里的命令行（sdk/python/src，不是装在环境里的那份）的子命令表。"""
-    sys.path.insert(0, str(ROOT / CLI_SOURCE))
-    from sfly.cli import build_parser, subcommands
-
-    def walk(parser: argparse.ArgumentParser) -> doc_commands.CommandTree:
-        return {name: walk(child) for name, child in subcommands(parser).items()}
-
-    return walk(build_parser())
-
-
 def check_sfly_commands(repo: Repo) -> list[Finding]:
     if f"{CLI_SOURCE}/sfly/cli/__init__.py" not in repo.files:
         return []
-    tree = sfly_commands()
+    tree = doc_commands.sfly_commands()
     findings: list[Finding] = []
     for path in sorted(repo.files):
         if not (path.endswith(".md") and repo.is_source(path)):
