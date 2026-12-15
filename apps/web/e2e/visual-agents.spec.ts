@@ -107,6 +107,212 @@ test("Agent 列表", async ({ page, connectAgent, controlPlane, clock }) => {
 	});
 });
 
+test("Agent 列表：主机读数和每个任务的占用（正常、没采到、过期、从未采到，#287）", async ({
+	page,
+	connectAgent,
+	controlPlane,
+	clock,
+}) => {
+	const helloFor = (name: string, slots = 2) => ({
+		name,
+		agentVersion: "0.1.0",
+		os: "linux",
+		arch: "x86_64",
+		slots,
+	});
+	const ready = await connectAgent(helloFor("host-ready"));
+	const partial = await connectAgent(helloFor("host-partial"));
+	const stale = await connectAgent(helloFor("host-stale"));
+	// 从未上报过快照：读数的位置只有一句「主机 还没有收到过快照」（#287）。
+	await connectAgent(helloFor("host-never"));
+
+	// 一个正在跑的任务：槽位格里要显示这一次尝试的进程占用。
+	await publishPackage(controlPlane);
+	const run = await triggerRun(
+		controlPlane,
+		await createScenario(controlPlane, "巡检", scenarioUsing("host-ready")),
+	);
+	const assigned = await ready.nextAssign();
+	const GiB = 1024n ** 3n;
+	const host = (hostname: string) => ({
+		hostname,
+		osPrettyName: "Debian GNU/Linux 13",
+		kernelRelease: "6.12.0-1-amd64",
+		cpuCount: 16,
+		uptimeSeconds: 9n * 86_400n,
+	});
+
+	// 过期的那一份先发，再一起走过 45 秒（超过 3 个上报间隔）；之后发正常和没采到的，它们仍是新的。
+	stale.send({
+		case: "hostSnapshot",
+		value: {
+			host: host("build-02"),
+			cpu: { percent: 43.2, load1: 6.1, load5: 5.4, load15: 4.8 },
+			memory: {
+				totalBytes: 32n * GiB,
+				availableBytes: 9n * GiB,
+				usedBytes: 23n * GiB,
+				usedPercent: 71.9,
+				swapTotalBytes: 4n * GiB,
+				swapUsedBytes: 1n * GiB,
+			},
+			// 数据报全之后掉线：读数完整、只是过期，和「这一项没采到」是两回事。
+			disks: [
+				{
+					mountPoint: "/",
+					device: "/dev/vda1",
+					fsType: "ext4",
+					totalBytes: 100n * GiB,
+					availableBytes: 30n * GiB,
+					usedBytes: 70n * GiB,
+					usedPercent: 70,
+					agentHome: false,
+				},
+				{
+					mountPoint: "/home/qa/.local/share/sfly",
+					device: "/dev/vdb1",
+					fsType: "ext4",
+					totalBytes: 50n * GiB,
+					availableBytes: 22n * GiB,
+					usedBytes: 28n * GiB,
+					usedPercent: 56,
+					agentHome: true,
+				},
+			],
+			tasks: [],
+			problems: [],
+		},
+	});
+	await stale.sync();
+	await elapseWithHeartbeats(clock, [ready, partial, stale], 45_000);
+
+	ready.send({
+		case: "hostSnapshot",
+		value: {
+			host: host("build-01"),
+			cpu: { percent: 18.5, load1: 1.2, load5: 1, load15: 0.8 },
+			memory: {
+				totalBytes: 32n * GiB,
+				availableBytes: 12n * GiB,
+				usedBytes: 20n * GiB,
+				usedPercent: 62.5,
+				swapTotalBytes: 0n,
+				swapUsedBytes: 0n,
+			},
+			disks: [
+				{
+					mountPoint: "/",
+					device: "/dev/vda1",
+					fsType: "ext4",
+					totalBytes: 100n * GiB,
+					availableBytes: 40n * GiB,
+					usedBytes: 60n * GiB,
+					usedPercent: 60,
+					agentHome: false,
+				},
+				{
+					// SFLY_HOME 所在的分区：可用不到 2 GiB，按绝对量标警告。
+					mountPoint: "/home/qa/.local/share/sfly",
+					device: "/dev/vdb1",
+					fsType: "ext4",
+					totalBytes: 20n * GiB,
+					availableBytes: GiB / 2n,
+					usedBytes: 20n * GiB - GiB / 2n,
+					usedPercent: 97.5,
+					agentHome: true,
+				},
+			],
+			tasks: [
+				{
+					taskId: assigned.taskId,
+					attempt: assigned.attempt,
+					processes: 3,
+					cpuPercent: 12.5,
+					rssBytes: 96n * 1024n * 1024n,
+				},
+			],
+			problems: [],
+		},
+	});
+	await ready.sync();
+
+	partial.send({
+		case: "hostSnapshot",
+		value: {
+			host: host("build-03"),
+			// 这一轮 CPU 没采到，另外一条采集问题。
+			memory: {
+				totalBytes: 16n * GiB,
+				availableBytes: 6n * GiB,
+				usedBytes: 10n * GiB,
+				usedPercent: 62.5,
+				swapTotalBytes: 0n,
+				swapUsedBytes: 0n,
+			},
+			disks: [
+				{
+					mountPoint: "/",
+					device: "/dev/vda1",
+					fsType: "ext4",
+					totalBytes: 50n * GiB,
+					availableBytes: 20n * GiB,
+					usedBytes: 30n * GiB,
+					usedPercent: 60,
+					agentHome: true,
+				},
+			],
+			tasks: [],
+			problems: [{ text: "读不到 /proc/stat" }],
+		},
+	});
+	await partial.sync();
+
+	await page.setViewportSize({ width: 1440, height: 1200 });
+	await page.goto("/agents");
+	// 三种「没有数据」在 DOM 上分得开（docs/DESIGN-SYSTEM.md 6.1）。
+	const readings = (name: string) =>
+		page.getByRole("region", { name, exact: true }).locator('[data-slot="host-readings"]');
+	await expect(readings("host-ready")).toHaveAttribute("data-state", "ready");
+	await expect(readings("host-ready")).toContainText("整机 CPU");
+	await expect(readings("host-ready")).toContainText("18.5%");
+	await expect(readings("host-ready")).toContainText("SFLY_HOME");
+	await expect(readings("host-ready")).toContainText("快照");
+	await expect(readings("host-partial")).toHaveAttribute("data-state", "partial");
+	await expect(readings("host-partial")).toContainText("— 这轮没采到");
+	await expect(readings("host-partial")).toContainText("采集问题");
+	// 过期是独立的一维：读数完整（ready）也可能过期，不等于没有值。
+	await expect(readings("host-stale")).toHaveAttribute("data-state", "ready");
+	await expect(readings("host-stale")).toHaveAttribute("data-stale", "true");
+	await expect(readings("host-stale")).toContainText("已过期");
+	await expect(readings("host-never")).toHaveAttribute("data-state", "never");
+	await expect(readings("host-never")).toContainText("还没有收到过快照");
+	// 槽位格里这一次尝试的占用。
+	await expect(page.getByRole("region", { name: "host-ready", exact: true })).toContainText(
+		"整机 CPU 12.5% · 96.0 MB · 3 个进程",
+	);
+	// 运行编号是随机的。
+	await expect(page).toHaveScreenshot("agents-host.png", {
+		mask: [page.getByText(run.slice(0, 8))],
+	});
+
+	// 最小支持宽度 1280。
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await expect(page).toHaveScreenshot("agents-host-1280.png", {
+		mask: [page.getByText(run.slice(0, 8))],
+	});
+
+	// 320：折叠侧边栏后读数条要能换行、不横向溢出（整条侧栏展开时内容列只剩几十像素，不是这一条的问题）。
+	await page.setViewportSize({ width: 320, height: 900 });
+	await page.getByRole("button", { name: "折叠侧边栏" }).click();
+	const bar = page.locator('[data-slot="host-readings"]').first();
+	await expect(bar).toBeVisible();
+	const overflow = await bar.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+	expect(overflow, "读数条撑出了横向滚动").toBe(false);
+	await expect(page).toHaveScreenshot("agents-host-320.png", {
+		mask: [page.getByText(run.slice(0, 8))],
+	});
+});
+
 test("Agent 列表：版本不一致与更新状态", async ({ page, connectAgent }) => {
 	await connectAgent({
 		name: "agent-current",
@@ -158,8 +364,9 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	clock.advance(90_000);
 	await setAgentDisabled(controlPlane, "agent-stopped", true);
 
-	// 四个机架一屏放下：只有深色主题，没有浅色。
-	await page.setViewportSize({ width: 1440, height: 1000 });
+	// 四个机架一屏放下：只有深色主题，没有浅色。机架多了一条主机读数（#287），视口相应放高一点。
+	const viewportHeight = 1060;
+	await page.setViewportSize({ width: 1440, height: viewportHeight });
 	await page.goto("/agents");
 	await expect(page.getByRole("region", { name: "agent-stopped", exact: true })).toContainText(
 		"已停用",
@@ -169,7 +376,7 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	);
 	// 四个机架都在视口里（第一次的视口放不下，第四个被截了）。
 	const last = await page.getByRole("region", { name: "agent-stopped", exact: true }).boundingBox();
-	expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(1000);
+	expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(viewportHeight);
 	await expect(page).toHaveScreenshot("agents-credentials.png");
 });
 
