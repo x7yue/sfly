@@ -1,5 +1,5 @@
-// 迁移前的指标数据（#29、#505）：旧版阶段的库结构里写下的点，升级控制面之后作为不带标签的序列照常可查，
-// 之后的点接着累计；跨升级仍在执行的任务按 Agent 时间判断重复、不覆盖旧段。
+// 升级之前写入的指标数据不再支持读取（#437）：旧版阶段的库结构里写下的点（只有 Agent 时间）升级控制面之后
+// 不出现在摘要和序列里，之后的新点从新数据开始累计。
 // 上报与存储、单任务上限在 task-metrics.test.ts；控制面时间与 Agent 时间在 task-metrics-agent-time.test.ts（#1026）。
 import { rm } from "node:fs/promises";
 import { metricsApi } from "@sfly/schema";
@@ -19,7 +19,7 @@ import { publishPackage } from "./support/package-archive.js";
 import { at, iso, ORCHESTRATION } from "./support/task-metrics-harness.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-describe("迁移前的指标数据", () => {
+describe("升级之前的指标数据不再读取", () => {
 	let cp: TestControlPlane;
 	let oldMigrations: string;
 	const agents: FakeAgent[] = [];
@@ -124,26 +124,18 @@ describe("迁移前的指标数据", () => {
 		return { again, task, summaryOf, seriesOf };
 	};
 
-	it("升级控制面后作为不带标签的序列照常可查，之后的点接着累计", async () => {
-		const { again, task, summaryOf, seriesOf } = await upgradeWithLegacyPoints(1);
+	it("摘要里没有旧数据，序列没有桶", async () => {
+		const { summaryOf, seriesOf } = await upgradeWithLegacyPoints(1);
 
-		// 升级之前写入的数据只有 Agent 时间（原来的时间列）：控制面时间没有记录，不猜一个值（#174）。
-		expect(await summaryOf()).toEqual([
-			expect.objectContaining({
-				points: 3,
-				first_time: null,
-				last_time: null,
-				first_agent_time: iso(1),
-				last_agent_time: iso(3),
-			}),
-		]);
-		expect(
-			(await seriesOf()).series[0]?.buckets.map((b) => [b.time, b.agent_time, b.last]),
-		).toEqual([
-			[null, iso(1), 10],
-			[null, iso(2), 20],
-			[null, iso(3), 30],
-		]);
+		expect(await summaryOf()).toEqual([]);
+		const series = await seriesOf();
+		expect(series.from).toBeNull();
+		expect(series.to).toBeNull();
+		expect(series.series.flatMap((s) => s.buckets)).toEqual([]);
+	});
+
+	it("升级之后的新点从新数据开始累计，首尾时间只覆盖新数据", async () => {
+		const { again, task, summaryOf, seriesOf } = await upgradeWithLegacyPoints(1);
 
 		again.metrics(task, [["tps", at(4), 40]]);
 		await again.succeed(task);
@@ -152,32 +144,28 @@ describe("迁移前的指标数据", () => {
 			{
 				name: "tps",
 				labels: {},
-				points: 4,
-				min: 10,
+				points: 1,
+				min: 40,
 				max: 40,
-				avg: 25,
+				avg: 40,
 				last: 40,
-				first_time: iso(1),
+				first_time: iso(4),
 				last_time: iso(4),
-				first_agent_time: iso(1),
+				first_agent_time: iso(4),
 				last_agent_time: iso(4),
 			},
 		]);
-		const series = await seriesOf();
-		expect(series.series.map((s) => [s.name, s.labels, s.buckets.map((b) => b.last)])).toEqual([
-			["tps", {}, [10, 20, 30, 40]],
-		]);
-		// 旧的段仍然没有控制面时间，之后的点两种时间都有。
-		expect(series.series[0]?.buckets.map((b) => [b.time, b.agent_time])).toEqual([
-			[null, iso(1)],
-			[null, iso(2)],
-			[null, iso(3)],
-			[iso(4), iso(4)],
-		]);
+		expect(
+			(await seriesOf()).series.map((s) => [
+				s.name,
+				s.labels,
+				s.buckets.map((b) => [b.time, b.agent_time, b.last]),
+			]),
+		).toEqual([["tps", {}, [[iso(4), iso(4), 40]]]]);
 	});
 
-	it("跨升级仍在执行的任务：Agent 时间比控制面快时，升级后的点不因为与旧数据的 Agent 时间比较而丢弃", async () => {
-		// 旧数据是 Agent 时间第 101–103 秒（Agent 比控制面快 100 秒），控制面时间没有记录。
+	it("Agent 时间比控制面快时，升级后的点不因为旧数据的 Agent 时间而丢弃", async () => {
+		// 旧数据是 Agent 时间第 101–103 秒（Agent 比控制面快 100 秒），不需要读取。
 		const { again, task, summaryOf, seriesOf } = await upgradeWithLegacyPoints(101);
 
 		// 升级后的点：控制面时间第 4、5 秒，早于旧数据的 Agent 时间。
@@ -193,28 +181,29 @@ describe("迁移前的指标数据", () => {
 		await again.succeed(task);
 
 		expect(await summaryOf()).toEqual([
-			expect.objectContaining({
-				points: 5,
+			{
+				name: "tps",
+				labels: {},
+				points: 2,
+				min: 40,
 				max: 50,
+				avg: 45,
 				last: 50,
-				// 首尾时间包住新旧数据（旧数据在 Agent 时间上），默认的查询范围两边都取得到。
 				first_time: iso(4),
-				last_time: iso(103),
+				last_time: iso(5),
+				first_agent_time: iso(104),
 				last_agent_time: iso(105),
-			}),
+			},
 		]);
 		expect(
 			(await seriesOf()).series[0]?.buckets.map((b) => [b.time, b.agent_time, b.last]),
 		).toEqual([
 			[iso(4), iso(104), 40],
 			[iso(5), iso(105), 50],
-			[null, iso(101), 10],
-			[null, iso(102), 20],
-			[null, iso(103), 30],
 		]);
 	});
 
-	it("跨升级后的新点正好落在旧段的起始时间上时不覆盖旧段：排到后一秒", async () => {
+	it("新点的控制面时间正好落在旧段的起始秒上：旧段不读，新点照常写入和返回", async () => {
 		// 旧段从 Agent 时间第 101 秒开始；Agent 比控制面快 100 秒，升级后第一个点的控制面时间也是第 101 秒。
 		const { again, task, summaryOf, seriesOf } = await upgradeWithLegacyPoints(101);
 		again.metrics(task, [
@@ -229,9 +218,9 @@ describe("迁移前的指标数据", () => {
 		]);
 		await again.succeed(task);
 
-		expect(await summaryOf()).toEqual([expect.objectContaining({ points: 4, last: 40 })]);
-		const buckets = (await seriesOf()).series[0]?.buckets ?? [];
-		expect(buckets.reduce((n, b) => n + b.points, 0)).toBe(4);
-		expect(buckets.map((b) => b.max)).toEqual(expect.arrayContaining([10, 30, 40]));
+		expect(await summaryOf()).toEqual([expect.objectContaining({ points: 1, last: 40 })]);
+		expect(
+			(await seriesOf()).series[0]?.buckets.map((b) => [b.time, b.agent_time, b.last]),
+		).toEqual([[iso(101), iso(201), 40]]);
 	});
 });

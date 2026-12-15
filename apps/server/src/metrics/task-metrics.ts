@@ -50,8 +50,8 @@ import { nodeTypeOf } from "./node-types.js";
  * - 不是重复、控制面时间却不晚于序列最后一个点时（重连后对应关系重新建立，误差是一次网络延迟；或者没有读数的点
  *   在同一秒收到），紧接着排在它后一秒，不丢弃。
  * - 没带读数的点（协议里的 0；最低支持的 Agent 版本起不会出现，#436）控制面时间取收到这一批的时刻，没法判断重复。
- * - 序列里已有的点是升级之前写入的（只有 Agent 时间）时，新点不与它们比较：不去重，也不往后排；只避开旧段的
- *   起始时间（段按起始时间区分）。摘要的首尾时间这时取能包住新旧数据的范围。
+ * - 升级之前写入的数据（只有 Agent 时间）不再支持读取（#437）：没有 Agent 时间列的摘要与没有 `agent_offsets` 的段
+ *   在读取时跳过，新点只与升级之后写入的数据比较。
  * - 控制面时间超出可接收范围（保留期内到最后一个提前创建的分区为止，见 src/metrics/metric-retention.ts）的点被丢弃。
  *
  * ## 分段表 `metric_segments`
@@ -59,7 +59,7 @@ import { nodeTypeOf } from "./node-types.js";
  * 值、每秒最小 / 最大值的类型化数组 + 段摘要，以及每个点的「Agent 时间 − 控制面时间」（秒，`agent_offsets`）。
  * 这个差值在一段里通常不变，全段相同时只存一个元素（一段多十几个字节）；Agent 时间中途被改动、或合并的那一秒
  * 正好跨过 Agent 时间的整秒时才逐点存（120 个点约 1 KB，值只有两三种，随整行一起压缩）。
- * 升级之前写入的段没有这一列（NULL）：它的时间列是 Agent 时间，控制面时间没有记录。
+ * 升级之前写入的段没有这一列（NULL），已过保留期，不再读取。
  * 分区的创建与到期删除见 src/metrics/metric-retention.ts（#32）。
  *
  * 段的大小按实测确定：PostgreSQL 只在一行超过约 2 KB（TOAST_TUPLE_THRESHOLD，与 toast_tuple_target 无关）时
@@ -153,21 +153,14 @@ interface Series {
 	sum: number;
 	last: number;
 	/**
-	 * 摘要里首尾的控制面时间（Unix 秒）。升级之前写入的序列（只有 Agent 时间）这两项是 Agent 时间；之后收到新点时
-	 * 取能包住新旧数据的范围（序列查询的默认范围据此取），不用来和新点比较。
+	 * 摘要里首尾的控制面时间（Unix 秒）。序列查询的默认范围据此取，不用来和新点比较。
 	 */
 	firstAt: number;
 	lastAt: number;
 	/**
-	 * 已收到的最后一个带控制面时间的点的控制面时间（Unix 秒），排序和去重用；还没有这样的点时是负无穷
-	 * （新序列，或序列里只有升级之前写入的数据：新点不与旧数据的 Agent 时间比较）。
+	 * 已收到的最后一个点的控制面时间（Unix 秒），排序和去重用；还没有点时是负无穷。
 	 */
 	lastT: number;
-	/**
-	 * 升级之前写入的段的起始时间（Unix 秒，Agent 时间）；只有这样的序列才有。新点的控制面时间避开它们：
-	 * 段按起始时间区分，撞上了会覆盖旧段。
-	 */
-	legacyStarts?: Set<number>;
 	/** 首尾的 Agent 时间（Unix 秒）。 */
 	firstAgentAt: number;
 	lastAgentAt: number;
@@ -330,7 +323,6 @@ export class TaskMetrics {
 			if (series && series.points > 0) {
 				if (isDuplicate(series, t, mono)) continue;
 				if (t <= series.lastT) t = series.lastT + 1;
-				if (series.legacyStarts) while (series.legacyStarts.has(t)) t++;
 			}
 			// 控制面时间超出可接收范围的丢弃（例如排队太久、已经过了保留期的点），不为它建分区（#32）。
 			if (!this.deps.retention.accepts(t)) continue;
@@ -734,6 +726,8 @@ export class TaskMetrics {
 			.where(eq(metricSeries.taskId, taskId));
 		const series = new Map<string, Series>();
 		for (const r of rows) {
+			// 升级之前写入的摘要没有 Agent 时间（已过保留期，不再支持读取，#437）：跳过。
+			if (r.firstAgentAt === null || r.lastAgentAt === null) continue;
 			const labels = sortedLabels(r.labels);
 			const summary: Summary = {
 				points: r.points,
@@ -743,9 +737,8 @@ export class TaskMetrics {
 				last: r.last,
 				firstAt: r.firstAt.getTime() / 1000,
 				lastAt: r.lastAt.getTime() / 1000,
-				// 升级之前写入的摘要没有 Agent 时间：它的首尾时间就是 Agent 时间。
-				firstAgentAt: (r.firstAgentAt ?? r.firstAt).getTime() / 1000,
-				lastAgentAt: (r.lastAgentAt ?? r.lastAt).getTime() / 1000,
+				firstAgentAt: r.firstAgentAt.getTime() / 1000,
+				lastAgentAt: r.lastAgentAt.getTime() / 1000,
 			};
 			series.set(seriesKey(r.metric, labels), {
 				name: r.metric,
@@ -753,29 +746,13 @@ export class TaskMetrics {
 				...summary,
 				stored: { ...summary },
 				storedSeg: 0,
-				// 升级之前写入的摘要没有可以和新点比较的控制面时间。
-				lastT: r.lastAgentAt === null ? Number.NEGATIVE_INFINITY : r.lastAt.getTime() / 1000,
-				...(r.lastAgentAt === null && { legacyStarts: new Set<number>() }),
+				lastT: r.lastAt.getTime() / 1000,
 				lastMono: undefined,
 				// 重启前没关闭的段不再续写：之后的点从新的一段开始。
 				segment: [],
 				closed: [],
 				dirtySince: undefined,
 			});
-		}
-		if ([...series.values()].some((s) => s.legacyStarts)) {
-			// 只在跨升级仍在执行的任务第一次收到点时查一次。
-			const starts = await this.deps.db.execute<{
-				metric: string;
-				labels: Labels;
-				start_s: number;
-			}>(
-				sql`select metric, labels, extract(epoch from start_at)::float8 as start_s
-					from metric_segments where task_id = ${taskId}`,
-			);
-			for (const row of starts.rows) {
-				series.get(seriesKey(row.metric, sortedLabels(row.labels)))?.legacyStarts?.add(row.start_s);
-			}
 		}
 		return {
 			taskId,
@@ -836,6 +813,8 @@ export async function seriesSummaries(
 	const rows = await db.select().from(metricSeries).where(eq(metricSeries.runId, runId));
 	const byTask = new Map<string, MetricSummary[]>();
 	for (const row of rows) {
+		// 升级之前写入的行没有 Agent 时间（已过保留期，不再支持读取，#437）：跳过。
+		if (row.firstAgentAt === null || row.lastAgentAt === null) continue;
 		const list = byTask.get(row.taskId) ?? [];
 		list.push({
 			name: row.metric,
@@ -845,7 +824,10 @@ export async function seriesSummaries(
 			max: row.max,
 			avg: row.sum / row.points,
 			last: row.last,
-			...summaryTimes(row),
+			first_time: row.firstAt.toISOString(),
+			last_time: row.lastAt.toISOString(),
+			first_agent_time: row.firstAgentAt.toISOString(),
+			last_agent_time: row.lastAgentAt.toISOString(),
 		});
 		byTask.set(row.taskId, list);
 	}
@@ -895,14 +877,10 @@ function addPoint(series: Series, p: Point): void {
 function foldPoint(a: Summary, p: Point): void {
 	if (a.points === 0) {
 		a.firstAt = p.t;
-		a.lastAt = p.t;
 		a.firstAgentAt = p.agentT;
-	} else {
-		// 通常 lastAt 就是这个点的时间（序列内严格递增）；取最小最大是为了序列里还有升级之前写入的数据
-		// （Agent 时间）时首尾时间能包住新旧数据。
-		a.firstAt = Math.min(a.firstAt, p.t);
-		a.lastAt = Math.max(a.lastAt, p.t);
 	}
+	// 序列内的控制面时间严格递增（见 #accept），最后一个点就是最晚的点。
+	a.lastAt = p.t;
 	a.points++;
 	a.min = Math.min(a.min, p.min);
 	a.max = Math.max(a.max, p.max);
@@ -928,32 +906,6 @@ function isDuplicate(series: Series, t: number, mono: number | undefined): boole
 function agentOffsets(segment: Point[]): number[] {
 	const offsets = segment.map((p) => p.agentT - p.t);
 	return offsets.every((d) => d === offsets[0]) ? offsets.slice(0, 1) : offsets;
-}
-
-/**
- * 摘要行的首尾时间。升级之前写入的行（没有 Agent 时间列）只有 Agent 时间：它的时间列就是 Agent 时间，
- * 控制面时间没有记录（null）。
- */
-function summaryTimes(
-	row: Pick<
-		typeof metricSeries.$inferSelect,
-		"firstAt" | "lastAt" | "firstAgentAt" | "lastAgentAt"
-	>,
-): Pick<MetricSummary, "first_time" | "last_time" | "first_agent_time" | "last_agent_time"> {
-	if (row.firstAgentAt === null || row.lastAgentAt === null) {
-		return {
-			first_time: null,
-			last_time: null,
-			first_agent_time: row.firstAt.toISOString(),
-			last_agent_time: row.lastAt.toISOString(),
-		};
-	}
-	return {
-		first_time: row.firstAt.toISOString(),
-		last_time: row.lastAt.toISOString(),
-		first_agent_time: row.firstAgentAt.toISOString(),
-		last_agent_time: row.lastAgentAt.toISOString(),
-	};
 }
 
 const DROPPED_COUNT_MAX = Number.MAX_SAFE_INTEGER;

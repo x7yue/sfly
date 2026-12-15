@@ -113,11 +113,12 @@ describe("点都不在尝试的时段里（#389）", () => {
 		expect(pointsOutsideAttempt(lines, running, s(60), 1)).toEqual({ start: s(100), end: s(400) });
 	});
 
-	it("有桶没有换算后的时间（升级之前存下的，只有 Agent 时间）：不推断", () => {
-		const old = { ...bucket(70), time: null, agent_time: at(70) };
-		expect(
-			pointsOutsideAttempt([line(80), { name: "cpu", buckets: [old] }], running, s(60), 1),
-		).toBeNull();
+	it("桶的位置只看控制面时间，Agent 时间相差很远也不影响", () => {
+		const moved = { ...bucket(70), agent_time: at(70 + 613 * 86_400) };
+		expect(pointsOutsideAttempt([{ name: "cpu", buckets: [moved] }], running, s(60), 1)).toEqual({
+			start: s(70),
+			end: s(71),
+		});
 	});
 
 	it("没有点、还没开始执行时不算", () => {
@@ -339,16 +340,16 @@ describe("控制面时间与 Agent 时间（#174，ADR 0018）", () => {
 		expect(bucketsOf(result)).toEqual([[at(0), at(4 + DAYS_613), 3]]);
 	});
 
-	it("桶在横轴上按控制面时间放；没有记录控制面时间的旧数据按 Agent 时间放", () => {
+	it("桶在横轴上按控制面时间放，Agent 时间相差很远也不影响", () => {
 		const bucket = { points: 1, min: 1, max: 1, avg: 1, last: 1 };
-		expect(bucketStartMs({ ...bucket, time: at(3), agent_time: at(3 + DAYS_613) })).toBe(s(3));
-		expect(bucketStartMs({ ...bucket, time: null, agent_time: at(7) })).toBe(s(7));
+		const moved = { ...bucket, time: at(3), agent_time: at(3 + DAYS_613) };
+		expect(bucketStartMs(moved)).toBe(s(3));
 		// 悬停时也按同一个位置找桶。
-		const legacy = [{ ...bucket, time: null, agent_time: at(7) }];
+		const legacy = [{ ...bucket, time: at(7), agent_time: at(7 + DAYS_613) }];
 		expect(bucketAt(legacy, s(7.5), 1)).toBe(legacy[0]);
 	});
 
-	it("悬停提示给出两种时间，都带日期；旧数据的控制面时间显示未记录；平台自带图表的桶没有 Agent 时间", () => {
+	it("悬停提示给出两种时间，都带日期；平台自带图表的桶没有 Agent 时间", () => {
 		const bucket = { points: 1, min: 1, max: 1, avg: 1, last: 1 };
 		// 按本地时区显示：用本地时间构造，结果与时区无关。
 		const local = (y: number, m: number, d: number, h: number) =>
@@ -360,10 +361,6 @@ describe("控制面时间与 Agent 时间（#174，ADR 0018）", () => {
 				agent_time: local(2026, 11, 10, 9),
 			}),
 		).toEqual({ controlPlane: "2025-03-07 08:00:05", agent: "2026-11-10 09:00:05" });
-		expect(bucketTimes({ ...bucket, time: null, agent_time: local(2026, 1, 1, 8) })).toEqual({
-			controlPlane: "未记录",
-			agent: "2026-01-01 08:00:05",
-		});
 		expect(bucketTimes({ ...bucket, time: at(0), agent_time: null })).toBeNull();
 	});
 });

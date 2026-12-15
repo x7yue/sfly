@@ -14,7 +14,7 @@ import {
 	seriesKey,
 	sortedLabels,
 } from "@sfly/schema";
-import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { agentSlots } from "../agents/project-agents.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
@@ -69,8 +69,8 @@ interface Acc {
 	max: number;
 	sum: number;
 	last: number;
-	/** last 对应的点的 Agent 时间（Unix 秒）；没有记录控制面时间的点（升级之前写入的段）为 null。 */
-	agentAt: number | null;
+	/** last 对应的点的 Agent 时间（Unix 秒）。 */
+	agentAt: number;
 	/** last 对应的点在时间轴上的位置（Unix 秒）。 */
 	lastAt: number;
 }
@@ -90,10 +90,10 @@ interface SegmentRow extends Record<string, unknown> {
 	avg: number;
 	last: number;
 	offsets: Buffer | null;
-	/** 每点的「Agent 时间 − 控制面时间」（秒），全段相同时只有一个元素；升级之前写入的段为 null。 */
+	/** 每点的「Agent 时间 − 控制面时间」（秒），全段相同时只有一个元素；整段用摘要时不读（为 null）。 */
 	agent_offsets: Buffer | null;
-	/** 段里最后一个点的这个差值；升级之前写入的段为 null（它的时间列是 Agent 时间，控制面时间没有记录）。 */
-	agent_last: number | null;
+	/** 段里最后一个点的这个差值。 */
+	agent_last: number;
 	values: Buffer | null;
 	mins: Buffer | null;
 	maxs: Buffer | null;
@@ -170,8 +170,7 @@ export class MetricQueries {
 	 * bucket_seconds 的桶，每个桶给出点数、最小（每秒最小值中的最小）、最大（每秒最大值中的最大，尖峰可见）、
 	 * 平均、最新值。每个序列（指标名 + 标签，#78）分别降采样，按指标名查询时返回这个指标的全部序列。
 	 * 整段落在一个桶里时直接用段摘要，不展开数组；内存里尚未写库的点覆盖库里同一范围的数据。
-	 * 每个桶另带 Agent 时间（桶里最后一个点的）。升级之前写入的段没有记录控制面时间：按它的时间列（Agent 时间）
-	 * 落桶，桶的 `time` 为 null（ADR 0018）。
+	 * 每个桶另带 Agent 时间（桶里最后一个点的）。升级之前写入的段（没有控制面时间）不再支持读取（#437）。
 	 */
 	async series(runId: string, query: MetricSeriesQuery): Promise<SeriesOutcome> {
 		const run = await this.#run(runId);
@@ -364,6 +363,7 @@ export class MetricQueries {
 					from (
 						select start_at, offsets, points from metric_segments m
 						where m.task_id = s.task_id and m.metric = s.metric and m.labels = s.labels
+							and m.agent_offsets is not null
 						order by start_at desc limit ${n}
 					) latest
 				) g
@@ -406,7 +406,14 @@ export class MetricQueries {
 					lastAt: metricSeries.lastAt,
 				})
 				.from(metricSeries)
-				.where(and(eq(metricSeries.taskId, taskId), inArray(metricSeries.metric, names)));
+				.where(
+					and(
+						eq(metricSeries.taskId, taskId),
+						inArray(metricSeries.metric, names),
+						// 升级之前写入的行没有 Agent 时间（已过保留期，不再支持读取，#437）。
+						isNotNull(metricSeries.firstAgentAt),
+					),
+				);
 			for (const r of rows) {
 				first = Math.min(first, r.firstAt.getTime() / 1000);
 				last = Math.max(last, r.lastAt.getTime() / 1000);
@@ -464,7 +471,9 @@ export class MetricQueries {
 				names.map((n) => sql`${n}`),
 				sql`, `,
 			)})
-				and start_at <= ${toIso}::timestamptz and end_at >= ${fromIso}::timestamptz`);
+				and start_at <= ${toIso}::timestamptz and end_at >= ${fromIso}::timestamptz
+				-- 升级之前写入的段没有 Agent 时间（已过保留期，不再支持读取，#437）。
+				and agent_offsets is not null`);
 		// 不排序：分桶按序列键累计，与行的顺序无关（同一序列的段在时间上互不重叠）。按 labels 排序要逐次比较
 		// 存在行外（TOAST）的 jsonb，带标签时比查询本身还慢（#153）。
 
@@ -507,13 +516,14 @@ export class MetricQueries {
 					max: row.max,
 					sum: row.avg * row.points,
 					last: row.last,
-					agentAt: row.agent_last === null ? null : row.end_s + row.agent_last,
+					agentAt: row.end_s + row.agent_last,
 				});
 				continue;
 			}
 			const offsets = decodeInt4Array(row.offsets);
 			// 每点的「Agent 时间 − 控制面时间」（秒）：全段相同时数组只有一个元素（见 task-metrics.ts 的 agentOffsets）。
-			const agentOffsets = row.agent_offsets && decodeInt8Array(row.agent_offsets);
+			// 整段用摘要时数组不读（为 null），那条路不需要它；没有 Agent 时间的段已被查询排除。
+			const agentOffsets = row.agent_offsets === null ? null : decodeInt8Array(row.agent_offsets);
 			const sameOffset = agentOffsets?.length === 1 ? (agentOffsets[0] as number) : undefined;
 			const values = decodeFloat8Array(row.values);
 			const mins = decodeFloat8Array(row.mins);
@@ -528,7 +538,7 @@ export class MetricQueries {
 					max: maxs[i] as number,
 					sum: value,
 					last: value,
-					agentAt: agentOffsets ? t + (sameOffset ?? (agentOffsets[i] as number)) : null,
+					agentAt: t + (sameOffset ?? (agentOffsets?.[i] as number)),
 				});
 			}
 		}
@@ -557,9 +567,8 @@ export class MetricQueries {
 				[...byBucket.entries()]
 					.sort(([a], [b]) => a - b)
 					.map(([k, acc]) => ({
-						// 没有记录控制面时间的桶：桶是按 Agent 时间划分的，起始时间放在 agent_time。
-						time: acc.agentAt === null ? null : isoOf(from + k * width),
-						agent_time: isoOf(acc.agentAt ?? from + k * width),
+						time: isoOf(from + k * width),
+						agent_time: isoOf(acc.agentAt),
 						points: acc.points,
 						min: acc.min,
 						max: acc.max,
