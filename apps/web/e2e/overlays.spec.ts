@@ -144,6 +144,69 @@ test("带「撤销」的通知在右下角、不自动消失，Alt+T 跳过去�
 	await expect(more).toBeFocused();
 });
 
+test("从通知区域点空白离开之后，页面再渲染一次也不会让通知列表再收到 focus", async ({
+	page,
+	controlPlane,
+	connectAgent,
+}) => {
+	await connectAgent({ name: "agent-a" });
+	await publishPackage(controlPlane);
+	await createScenario(controlPlane, "甲", scenarioUsing("agent-a"));
+	await createScenario(controlPlane, "乙", scenarioUsing("agent-a"));
+	await page.goto("/orchestrations");
+	await expect(page.locator("article[data-list-item]")).toHaveCount(2);
+	await page.getByRole("article", { name: "乙" }).getByLabel("更多操作").click();
+	await page.getByRole("menuitem", { name: /归档/ }).click();
+	await page
+		.getByRole("dialog", { name: "归档「乙」？" })
+		.getByRole("button", { name: "归档", exact: true })
+		.click();
+	await expect(
+		page
+			.getByRole("region", { name: /通知/ })
+			.locator("[data-sonner-toast]")
+			.filter({ hasText: "已归档「乙」" }),
+	).toBeVisible();
+
+	// 数通知列表收到多少次 focus：它每拿到一次焦点，读屏就把「通知（Alt+T 跳到这里）」读一遍。
+	await page.evaluate(() => {
+		const probe = window as unknown as { toastFocus: number };
+		probe.toastFocus = 0;
+		document.addEventListener(
+			"focus",
+			(event) => {
+				if ((event.target as Element | null)?.closest?.("[data-sonner-toaster]"))
+					probe.toastFocus += 1;
+			},
+			true,
+		);
+	});
+	const focusCount = () =>
+		page.evaluate(() => (window as unknown as { toastFocus: number }).toastFocus);
+
+	// 焦点在 body 上按 Alt+T 进入通知区域；再点页面空白，焦点回到 body。
+	const main = await page.locator("#main").boundingBox();
+	if (!main) throw new Error("找不到主区域");
+	const blank = { x: main.x + 24, y: main.y + main.height - 24 };
+	await page.mouse.click(blank.x, blank.y);
+	await page.keyboard.press("Alt+t");
+	await expect(page.locator("[data-sonner-toaster]")).toBeFocused();
+	await page.mouse.click(blank.x, blank.y);
+	await expect(page.locator("body")).toBeFocused();
+
+	// 之后任意一次渲染（收起侧边栏）都不该再把焦点在通知列表上闪一下。
+	await page.evaluate(() => {
+		(window as unknown as { toastFocus: number }).toastFocus = 0;
+	});
+	await page.keyboard.press("Control+b");
+	await expect(page.getByRole("complementary", { name: "侧边栏" })).toHaveAttribute(
+		"data-collapsed",
+		"true",
+	);
+	expect(await focusCount()).toBe(0);
+	await expect(page.locator("[data-sonner-toaster]")).not.toBeFocused();
+});
+
 test("下拉菜单的禁用项不降整项透明度，原因读得清；菜单不是模态，打开时页面照常可滚动", async ({
 	page,
 	controlPlane,
