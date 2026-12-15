@@ -302,7 +302,14 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		`${options.publicHttpUrl?.replace(/\/+$/, "") ?? ""}${runPagePath(project, runId)}`;
 	const preflight = createPreflight({ version, now: () => clock.now(), runLink });
 	// 遥测的累计确认（#1166）：日志、指标、动作三处的最终处置都在这里推进水位，合并在一个窗口里发出去。
-	const telemetry = new TelemetryAcks({ clock });
+	const telemetry = new TelemetryAcks({
+		clock,
+		onAckTooLarge: (tasks) => {
+			logError(
+				`sfly: 遥测累计确认消息超过 Agent 出站消息上限，没有发出（包含 ${tasks} 个任务）；下一次水位前进再带`,
+			);
+		},
+	});
 	const logs = new TaskLogs({
 		db: database.db,
 		clock,
@@ -362,6 +369,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const engine = new Engine({
 		masking: new WriteMasking(runSecrets, projectSecrets),
 		releases,
+		telemetry,
 		runLink,
 		db: database.db,
 		clock,

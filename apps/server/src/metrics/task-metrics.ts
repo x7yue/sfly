@@ -80,6 +80,12 @@ import { nodeTypeOf } from "./node-types.js";
  * 为了让控制面崩溃时最多丢失约 10 秒的点，还没攒满的当前段每约 {@link FLUSH_AFTER_MS} 毫秒把已有的点整段重写一次
  * （按 task_id + metric + labels + start_at upsert）；攒满后关闭，之后不再修改。任务结束时立即写入。
  *
+ * ## 累计确认的水位（#1166）
+ * `tasks.metric_agent_seq` 说的是「序号不大于它的批次，点全都写进库了」：只在一次写库把这个任务**全部**未写的
+ * 序列都写下去（或者明确不要）时推进，只写下去一部分不推；否则 ack 会让 Agent 丢掉还没落库的点，崩溃时就悄悄没了。
+ * 因此还有批次等确认时，周期扫描把全部未写的序列一起写下去再推进（最新的点永远等不到 10 秒，否则安静的任务
+ * 永远排不空），任务结束、控制面关闭时同样。重连后重新成形的重复批次不解析点，但按库里的水位回一次 ack。
+ *
  * ## 摘要
  * 每个「任务 × 序列」一行 `metric_series`（点数、最小、最大、总和、最新值、首尾的控制面时间和 Agent 时间），与段在同一个事务里更新；
  * 任务行记录已写入的点数（不含内存里还没写库的点，崩溃后与摘要一致）、截断标记和 Agent 丢弃的点数。
@@ -160,9 +166,16 @@ interface TaskState {
 	writeFailures: number;
 	/**
 	 * 已经写进库里、被最终处置到的批次序号（`tasks.metric_agent_seq`，#1166）：重连之后重新成形的重复批次按它挡掉。
-	 * 旧行没有这一列，按 0 算。`lastMono` 只在进程里，重启之后挡重发就靠它。
+	 * 只在**这次写库把任务所有未写的点都写下去了**（或者明确不要）时才推进：只写下去一部分时不推，
+	 * 否则 ack 说「都落库了」，进程在周期写入之前挂掉就悄悄丢掉剩下的点。旧行没有这一列，按 0 算。
+	 * `lastMono` 只在进程里，重启之后挡重发就靠它。
 	 */
 	metricAgentSeq: bigint;
+	/**
+	 * 收到过的最大批次序号（#1166）：有待确认的批次（它大于 {@link metricAgentSeq}）时，周期写入、任务结束
+	 * 要把该任务全部未写的序列一起写下去，再把水位推到它并回 ack。安静的任务（点不满一整段）靠它排空。
+	 */
+	receivedSeq: bigint;
 }
 
 /**
@@ -197,7 +210,7 @@ export class TaskMetrics {
 			/** 单个任务指标数据的上限（字节，按每点 28 字节折算成点数），默认 {@link DEFAULT_METRIC_LIMIT_BYTES}。 */
 			limitBytes?: number;
 			/** 遥测的累计确认（#1166）：这一批的点写进库、或者明确不要之后，按它的序号推进水位。 */
-			telemetry: Pick<TelemetryAcks, "advance">;
+			telemetry: Pick<TelemetryAcks, "advance" | "advanceForTask" | "track">;
 		},
 	) {}
 
@@ -223,15 +236,31 @@ export class TaskMetrics {
 		// 收到的时刻在这里取（之后同一任务的写入要排队）：没有单调时钟读数时用它作控制面时间。
 		const receivedAt = this.deps.clock.now();
 		return this.#serial(batch.taskId, async () => {
-			// 挡重发（#1166）：序号不大于已经写进库的水位的批次，是重连之后重新成形的重复——不解析点、不动计数，
-			// 水位也就没变（不会因此再发一条 ack）。点还在内存里、没写进库的批次不在水位里，靠各序列自己的去重。
+			// 这批是从哪条连接来的（#1166）：周期写库、任务结束时没有上报在手边，也要按它回 ack。
+			if (telemetry !== undefined)
+				this.deps.telemetry.track(telemetry, batch.taskId, batch.attempt);
+			// 挡重发（#1166）：序号不大于已经写进库的水位的批次，是重连之后重新成形的重复——不解析点、不动计数。
+			// 点都落库了（水位就是这么来的），按库里的水位回一次 ack：断线之后重发的、周期写入已经写下去的那部分，
+			// 都要让 Agent 知道可以丢；同一条连接里水位没前进，不会再发。
 			if (batch.seq > 0n) {
 				const known = await this.#state(batch.taskId);
-				if (known !== undefined && batch.seq <= known.metricAgentSeq) return;
+				if (known !== undefined && batch.seq <= known.metricAgentSeq) {
+					if (telemetry !== undefined) {
+						this.deps.telemetry.advance(
+							telemetry,
+							batch.taskId,
+							batch.attempt,
+							"metrics",
+							known.metricAgentSeq,
+						);
+					}
+					return;
+				}
 			}
 			const full = new Set<Series>();
 			let state: TaskState | undefined;
-			let wrote = false;
+			// 这次写库把任务所有未写的点都写下去了（或者明确不要）：水位才能推到收到的最大序号。
+			let raised = false;
 			try {
 				// 加密副本已经删除（#505）：迟到的点丢弃，已经计过数。
 				state = await admitReport(
@@ -254,16 +283,13 @@ export class TaskMetrics {
 						this.#accept(task, batch, controlPlaneTime, secrets, full),
 				);
 				if (state && (full.size > 0 || state.countersDirty)) {
-					// 水位先提到这一批，和点、计数在同一个事务里写下去；写失败就退回去，这批还能重发。
-					const before = state.metricAgentSeq;
-					if (batch.seq > state.metricAgentSeq) state.metricAgentSeq = batch.seq;
-					try {
-						await this.#write(state, [...full]);
-					} catch (error) {
-						state.metricAgentSeq = before;
-						throw error;
-					}
-					wrote = true;
+					// 整段攒满的序列一起写下去；只有这次写完之后任务在内存里没有未写的点，水位才能推。
+					const unwritten = [...state.series.values()].filter((s) => s.dirtySince !== undefined);
+					raised = await this.#write(
+						state,
+						[...full],
+						unwritten.every((s) => full.has(s)),
+					);
 				}
 			} catch (error) {
 				// 连续写失败到上限、内存里的点被丢弃：不会再有第二次机会，按最终处置推进水位，免得 Agent 一直重放。
@@ -272,8 +298,14 @@ export class TaskMetrics {
 				throw error;
 			}
 			// 准入拒绝（任务不是这台 Agent 的、尝试号不对、已过指标保留期）：明确不要，也算最终处置。
-			if (telemetry !== undefined && (state === undefined || wrote)) {
-				this.deps.telemetry.advance(telemetry, batch.taskId, batch.attempt, "metrics", batch.seq);
+			if (telemetry !== undefined && (state === undefined || raised)) {
+				this.deps.telemetry.advance(
+					telemetry,
+					batch.taskId,
+					batch.attempt,
+					"metrics",
+					state === undefined ? batch.seq : state.metricAgentSeq,
+				);
 			}
 		});
 	}
@@ -288,6 +320,8 @@ export class TaskMetrics {
 	): Promise<TaskState> {
 		const now = this.deps.clock.now().getTime();
 		state.lastSeen = now;
+		// 收到的最大序号（#1166）：写库把全部未写的点写下去之后，水位推到它。
+		if (batch.seq > state.receivedSeq) state.receivedSeq = batch.seq;
 		if (batch.droppedPoints > 0n) {
 			state.dropped = Math.min(state.dropped + Number(batch.droppedPoints), DROPPED_COUNT_MAX);
 			state.countersDirty = true;
@@ -382,7 +416,8 @@ export class TaskMetrics {
 
 	/**
 	 * 周期扫描：写入已经攒了约 10 秒的当前段，移除长时间没有上报的任务状态。
-	 * 一个任务写不进去不影响其他任务，扫描完再一起报告。
+	 * 还有批次等确认（{@link TaskState.receivedSeq}）的任务要把全部未写的点一起写下去，水位才追得上最新的点
+	 * （最新的点永远不到 10 秒）；没有等确认的按原来的节奏只写老段。一个任务写不进去不影响其他任务，扫描完再一起报告。
 	 */
 	async flushDue(): Promise<void> {
 		const now = this.deps.clock.now().getTime();
@@ -391,10 +426,14 @@ export class TaskMetrics {
 			const state = await pending.catch(() => undefined);
 			if (!state) continue;
 			const flushed = this.#serial(taskId, async () => {
-				const due = [...state.series.values()].filter(
-					(s) => s.dirtySince !== undefined && now - s.dirtySince >= FLUSH_AFTER_MS,
-				);
-				if (due.length > 0 || state.countersDirty) await this.#write(state, due);
+				if (state.receivedSeq > state.metricAgentSeq) {
+					await this.#flushAll(state);
+				} else {
+					const due = [...state.series.values()].filter(
+						(s) => s.dirtySince !== undefined && now - s.dirtySince >= FLUSH_AFTER_MS,
+					);
+					if (due.length > 0 || state.countersDirty) await this.#write(state, due, false);
+				}
 				const dirty = [...state.series.values()].some((s) => s.dirtySince !== undefined);
 				if (!dirty && now - state.lastSeen >= IDLE_MS && this.#states.get(taskId) === pending) {
 					this.#states.delete(taskId);
@@ -486,19 +525,51 @@ export class TaskMetrics {
 		};
 	}
 
+	/**
+	 * 把这个任务还没写的点全部写下去，再把水位推到收到的最大序号（有批次等确认时），并回 ack：
+	 * 周期扫描、任务结束共用（#1166）。没有等确认的批次时什么都不推进。
+	 */
 	async #flushAll(state: TaskState): Promise<void> {
-		const dirty = [...state.series.values()].filter((s) => s.dirtySince !== undefined);
-		if (dirty.length > 0 || state.countersDirty) await this.#write(state, dirty);
+		const unwritten = [...state.series.values()].filter((s) => s.dirtySince !== undefined);
+		const awaiting = state.receivedSeq > state.metricAgentSeq;
+		let raised = false;
+		if (unwritten.length > 0 || state.countersDirty) {
+			raised = await this.#write(state, unwritten, awaiting);
+		} else if (awaiting) {
+			// 点都写下去了，只差水位（例如整段写完之后没赶上下一次的批次）：不再写一遍，只推进水位。
+			await this.#raiseWatermark(state, state.receivedSeq);
+			raised = true;
+		}
+		if (raised) {
+			this.deps.telemetry.advanceForTask(
+				state.taskId,
+				state.attempt,
+				"metrics",
+				state.metricAgentSeq,
+			);
+		}
+	}
+
+	/** 只把水位推到 `target`（没有点要写时）：`greatest` 原子写，重复推进不会倒退。 */
+	async #raiseWatermark(state: TaskState, target: bigint): Promise<void> {
+		await this.deps.db
+			.update(tasks)
+			.set({ metricAgentSeq: sql`greatest(${tasks.metricAgentSeq}, ${Number(target)})` })
+			.where(eq(tasks.id, state.taskId));
+		if (target > state.metricAgentSeq) state.metricAgentSeq = target;
 	}
 
 	/**
 	 * {@link #writeOnce}；连续失败 {@link MAX_WRITE_ATTEMPTS} 次时丢弃这个任务在内存里的状态（还没写入的点），
 	 * 之后收到的点重新从库里加载状态接着记。错误照常抛出，由调用方记下来。
+	 * `advance` 表示 `list` 是这个任务全部未写的序列：写下去的同时把水位推到收到的最大序号。
+	 * 返回这次是不是把水位推进到了收到的最大序号。
 	 */
-	async #write(state: TaskState, list: Series[]): Promise<void> {
+	async #write(state: TaskState, list: Series[], advance: boolean): Promise<boolean> {
 		try {
-			await this.#writeOnce(state, list);
+			const raised = await this.#writeOnce(state, list, advance);
 			state.writeFailures = 0;
+			return raised;
 		} catch (error) {
 			state.writeFailures++;
 			if (state.writeFailures < MAX_WRITE_ATTEMPTS) throw error;
@@ -512,7 +583,7 @@ export class TaskMetrics {
 		}
 	}
 
-	async #writeOnce(state: TaskState, list: Series[]): Promise<void> {
+	async #writeOnce(state: TaskState, list: Series[], advance: boolean): Promise<boolean> {
 		const items = list.flatMap((s) =>
 			[
 				...s.closed.map((points) => ({ s, points, current: false })),
@@ -525,24 +596,31 @@ export class TaskMetrics {
 		items.forEach((item, i) => {
 			lastItem.set(item.s, i);
 		});
+		let raised = false;
 		for (let from = 0; from < Math.max(items.length, 1); from += WRITE_CHUNK_SEGMENTS) {
 			const to = from + WRITE_CHUNK_SEGMENTS;
 			const finishing = [...lastItem].filter(([, i]) => i >= from && i < to).map(([s]) => s);
-			if (await this.#writeChunk(state, items.slice(from, to), finishing)) {
-				// 运行已过保留期：丢弃内存中的点，之后收到的点也直接丢弃。
+			// 水位只在最后一个事务里推：前面的块还没写完，水位不能先到。A1 期间没有序号（0）的批次不推。
+			const raiseTo =
+				advance && to >= items.length && state.receivedSeq > 0n ? state.receivedSeq : undefined;
+			if (await this.#writeChunk(state, items.slice(from, to), finishing, raiseTo)) {
+				// 运行已过保留期：丢弃内存中的点，之后收到的点也直接丢弃。明确不要，也是最终处置。
 				state.purged = true;
 				state.series = new Map();
 				state.countersDirty = false;
-				return;
+				return raiseTo !== undefined;
 			}
+			if (raiseTo !== undefined) raised = true;
 		}
 		state.countersDirty = false;
+		return raised;
 	}
 
 	async #writeChunk(
 		state: TaskState,
 		segments: Array<{ s: Series; points: Point[]; current: boolean; skip: number }>,
 		finishing: Series[],
+		raiseTo: bigint | undefined,
 	): Promise<boolean> {
 		const starts = segments.map(({ points }) => (points[0] as Point).t);
 		const next = new Map<Series, Summary>();
@@ -571,7 +649,16 @@ export class TaskMetrics {
 					await purgeRunMetrics(tx, [state.runId], this.deps.clock.now());
 					expired = true;
 				}
-				if (expired) return;
+				if (expired) {
+					// 明确不要（运行已过保留期）：水位照样推到收到的最大序号，免得这批永远等不到确认。
+					if (raiseTo !== undefined) {
+						await tx
+							.update(tasks)
+							.set({ metricAgentSeq: sql`greatest(${tasks.metricAgentSeq}, ${Number(raiseTo)})` })
+							.where(eq(tasks.id, state.taskId));
+					}
+					return;
+				}
 				if (segments.length > 0) {
 					const rows = segments.map(({ s, points: segment }) => {
 						const start = segment[0] as Point;
@@ -645,7 +732,10 @@ export class TaskMetrics {
 						metricSeriesCapped: state.seriesCapped,
 						metricDropped: state.dropped,
 						// 挡住重连之后的重复批次（#1166）：旧行是 null，greatest 忽略 null。只升不降。
-						metricAgentSeq: sql`greatest(${tasks.metricAgentSeq}, ${Number(state.metricAgentSeq)})`,
+						// 只在这次写把任务全部未写的点都写下去时推（`raiseTo` 有值），只写一部分时不推。
+						...(raiseTo === undefined
+							? {}
+							: { metricAgentSeq: sql`greatest(${tasks.metricAgentSeq}, ${Number(raiseTo)})` }),
 					})
 					.where(eq(tasks.id, state.taskId));
 			});
@@ -659,6 +749,8 @@ export class TaskMetrics {
 			this.deps.retention.forgetPartitions(starts);
 			await attempt();
 		}
+		// 事务已经提交：内存里的水位跟上库里（过期丢弃的那批也推了水位）。
+		if (raiseTo !== undefined && raiseTo > state.metricAgentSeq) state.metricAgentSeq = raiseTo;
 		if (expired) return true;
 		for (const [s, summary] of next) s.stored = summary;
 		const committed = new Map<Series, number>();
@@ -788,6 +880,7 @@ export class TaskMetrics {
 			purged: row.purgedAt !== null,
 			writeFailures: 0,
 			metricAgentSeq: BigInt(task.metricAgentSeq ?? 0),
+			receivedSeq: BigInt(task.metricAgentSeq ?? 0),
 		};
 	}
 

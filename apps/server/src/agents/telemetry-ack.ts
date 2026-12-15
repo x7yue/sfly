@@ -22,6 +22,19 @@ export type TelemetryStream = "logs" | "metrics" | "actions" | "summary";
 /** 同一条连接里的 ack 最多每这么多毫秒发一条（#1166）：窗口内前进过的任务合并成一条，只带最新水位。 */
 const TELEMETRY_ACK_INTERVAL_MS = 200;
 
+/**
+ * 每条连接最多留这么多个已结束任务的水位，用来兜住紧随结果之后的迟到遥测：被拒的批次也要回 ack，
+ * 重生时用旧水位续上，不能倒退。结果发出之后的任务不再有新的遥测；重连时 Agent 先重发结果、再补发缓冲里的遥测，
+ * 所以这些迟到批次都紧跟结果到来；超过上限的更早任务按「不会再发」丢掉，内存与 #flush 遍历的任务数都有上限。
+ */
+const RECENT_FINISHED_LIMIT = 1024;
+
+/**
+ * 最多记这么多个任务「最近一次推进水位的那条连接」（弱引用）：周期写库、任务结束之后按它补发 ack。
+ * 超过上限时忘掉最早的——那之后它的 ack 由下一次上报或重连补上，只是多一次重放。
+ */
+const TRACKED_TASK_LIMIT = 4096;
+
 type Streams = Record<TelemetryStream, bigint>;
 
 /** 一个任务的当前水位。`attempt` 变了就是新的一次尝试，水位从头开始。 */
@@ -30,10 +43,15 @@ interface TaskWatermark {
 	streams: Streams;
 	/** 这个任务的水位在这次窗口里前进过：下一次 flush 要带上它。 */
 	dirty: boolean;
+	/** 结果已经处理并回了 Ack：这一轮 flush 之后从活动任务里收起来。 */
+	finished: boolean;
 }
 
 interface ConnectionState {
+	/** 还在执行的（以及刚结束、这一轮还没 flush 完的）任务。 */
 	tasks: Map<string, TaskWatermark>;
+	/** 最近结束的任务的水位（有上限），只用来给结果之后迟到的遥测续上旧水位，不参与 #flush 遍历。 */
+	finished: Map<string, TaskWatermark>;
 	/** 这个窗口的发条；已经在等就复用，不每来一条遥测排一个新的。 */
 	timer: ClockTimer | undefined;
 }
@@ -53,12 +71,24 @@ const zero = (): Streams => ({ logs: 0n, metrics: 0n, actions: 0n, summary: 0n }
  */
 export class TelemetryAcks {
 	readonly #states = new WeakMap<TelemetryTarget, ConnectionState>();
+	/**
+	 * 任务 → 最近一次推进它的水位的那条连接（弱引用，不留住连接）。周期写库、任务结束之后没有上报在手边，
+	 * 按它补发 ack（{@link advanceForTask}）。连接对象还在、已经关了，就按关掉了处理（不发）。
+	 */
+	readonly #targets = new Map<string, { ref: WeakRef<TelemetryTarget>; attempt: number }>();
 	readonly #clock: Clock;
 	readonly #intervalMs: number;
+	readonly #onAckTooLarge: ((taskCount: number) => void) | undefined;
 
-	constructor(deps: { clock: Clock; intervalMs?: number }) {
+	constructor(deps: {
+		clock: Clock;
+		intervalMs?: number;
+		/** ack 超过出站消息上限、没有发出去时调用（记一条日志用）。 */
+		onAckTooLarge?: (taskCount: number) => void;
+	}) {
 		this.#clock = deps.clock;
 		this.#intervalMs = deps.intervalMs ?? TELEMETRY_ACK_INTERVAL_MS;
+		this.#onAckTooLarge = deps.onAckTooLarge;
 	}
 
 	/**
@@ -76,13 +106,36 @@ export class TelemetryAcks {
 		if (seq <= 0n) return;
 		const state = this.#state(conn);
 		let task = state.tasks.get(taskId);
-		if (task === undefined || task.attempt !== attempt) {
-			task = { attempt, streams: zero(), dirty: false };
+		if (task === undefined) {
+			const finished = state.finished.get(taskId);
+			if (finished !== undefined) {
+				// 旧尝试的迟到批次丢弃：既不动水位，也不另建条目（同一任务的水位只前进不后退）。
+				if (attempt < finished.attempt) return;
+				if (attempt === finished.attempt) {
+					// 同一次尝试的迟到（被拒的）遥测：用已经发出去的水位续上，不能从 0 重新开始。
+					if (seq <= finished.streams[stream]) return;
+					state.finished.delete(taskId);
+					task = finished;
+					task.finished = true;
+					state.tasks.set(taskId, task);
+				} else {
+					state.finished.delete(taskId);
+					task = { attempt, streams: zero(), dirty: false, finished: false };
+					state.tasks.set(taskId, task);
+				}
+			} else {
+				task = { attempt, streams: zero(), dirty: false, finished: false };
+				state.tasks.set(taskId, task);
+			}
+		} else if (task.attempt !== attempt) {
+			if (attempt < task.attempt) return;
+			task = { attempt, streams: zero(), dirty: false, finished: false };
 			state.tasks.set(taskId, task);
 		}
 		if (seq <= task.streams[stream]) return;
 		task.streams[stream] = seq;
 		task.dirty = true;
+		this.#remember(taskId, attempt, conn);
 		if (state.timer !== undefined) return;
 		const timer = this.#clock.setTimeout(() => {
 			state.timer = undefined;
@@ -92,13 +145,72 @@ export class TelemetryAcks {
 		state.timer = timer;
 	}
 
+	/**
+	 * 记下这个任务这次尝试的遥测是从哪条连接来的（#1166）：周期写库、任务结束之后没有上报在手边，
+	 * 也要按它回 ack。没有声明能力的连接不记（也不会给它发 ack）。
+	 */
+	track(conn: TelemetryTarget, taskId: string, attempt: number): void {
+		if (!conn.telemetryAcks) return;
+		this.#remember(taskId, attempt, conn);
+	}
+
+	/**
+	 * 没有连接在手边时推进水位（#1166）：周期写库、任务结束之后，按这个任务最近一次上报所用的那条连接回 ack。
+	 * 那条连接的对象已经回收就什么都不做——重连之后 Agent 会重发，ingest 的早退路径用库里的水位补上 ack。
+	 */
+	advanceForTask(taskId: string, attempt: number, stream: TelemetryStream, seq: bigint): void {
+		const conn = this.#targets.get(taskId)?.ref.deref();
+		if (conn === undefined) return;
+		this.advance(conn, taskId, attempt, stream, seq);
+	}
+
+	/**
+	 * 任务的结果已经处理并回了 Ack：把它从活动任务里收起来，下一次 flush 把还没发出的最后水位带走。
+	 * 只清理和这次尝试相同的条目；更早尝试的迟到结果不碰当前水位。已结束的任务放在有上限的 finished 表里，
+	 * 结果之后迟到的遥测（被拒的业务、重连补发）再来时用旧水位续上，不会发出倒退的 ack。
+	 */
+	finish(conn: TelemetryTarget, taskId: string, attempt: number): void {
+		if (!conn.telemetryAcks) return;
+		const state = this.#states.get(conn);
+		if (state === undefined) return;
+		const task = state.tasks.get(taskId);
+		if (task === undefined || task.attempt !== attempt) return;
+		task.finished = true;
+		if (task.dirty) return;
+		state.tasks.delete(taskId);
+		this.#retire(state, taskId, task);
+	}
+
 	#state(conn: TelemetryTarget): ConnectionState {
 		let state = this.#states.get(conn);
 		if (state === undefined) {
-			state = { tasks: new Map(), timer: undefined };
+			state = { tasks: new Map(), finished: new Map(), timer: undefined };
 			this.#states.set(conn, state);
 		}
 		return state;
+	}
+
+	/** 记下这个任务最近一次推进水位用的连接（弱引用）：周期写库、任务结束之后按它补发 ack。 */
+	#remember(taskId: string, attempt: number, conn: TelemetryTarget): void {
+		const known = this.#targets.get(taskId);
+		// 更早的尝试不收（迟到的重复批次）：当前水位只跟新的一次尝试走。
+		if (known !== undefined && known.attempt > attempt) return;
+		this.#targets.delete(taskId);
+		this.#targets.set(taskId, { ref: new WeakRef(conn), attempt });
+		if (this.#targets.size <= TRACKED_TASK_LIMIT) return;
+		const oldest = this.#targets.keys().next().value;
+		if (oldest !== undefined) this.#targets.delete(oldest);
+	}
+
+	#retire(state: ConnectionState, taskId: string, task: TaskWatermark): void {
+		task.finished = true;
+		task.dirty = false;
+		state.finished.delete(taskId);
+		state.finished.set(taskId, task);
+		if (state.finished.size > RECENT_FINISHED_LIMIT) {
+			const oldest = state.finished.keys().next().value;
+			if (oldest !== undefined) state.finished.delete(oldest);
+		}
 	}
 
 	/** 把窗口内前进过的任务合成一条 TelemetryAck 发出去。没有前进过就不发（不发空消息）。 */
@@ -107,26 +219,32 @@ export class TelemetryAcks {
 		if (conn.closed) return;
 		const streams = [];
 		for (const [taskId, task] of state.tasks) {
-			if (!task.dirty) continue;
-			task.dirty = false;
-			// 四路都带上当前水位：没前进过的流是 0，说的就是「这条连接里还没有一条被最终处置」。
-			streams.push(
-				create(TelemetryStreamsSchema, {
-					taskId,
-					attempt: task.attempt,
-					logs: task.streams.logs,
-					metrics: task.streams.metrics,
-					actions: task.streams.actions,
-					summary: task.streams.summary,
-				}),
-			);
+			if (task.dirty) {
+				task.dirty = false;
+				// 四路都带上当前水位：没前进过的流是 0，说的就是「这条连接里还没有一条被最终处置」。
+				streams.push(
+					create(TelemetryStreamsSchema, {
+						taskId,
+						attempt: task.attempt,
+						logs: task.streams.logs,
+						metrics: task.streams.metrics,
+						actions: task.streams.actions,
+						summary: task.streams.summary,
+					}),
+				);
+			}
+			if (task.finished) {
+				state.tasks.delete(taskId);
+				this.#retire(state, taskId, task);
+			}
 		}
 		if (streams.length === 0) return;
-		// 发送结果不管：ack 丢了由下一次前进补上；连接关了水位也跟着丢掉。
-		conn.send(
+		// ack 丢了由下一次前进补上；连接关了水位也跟着丢掉。超过出站上限时至少记一条日志，免得静默消失。
+		const outcome = conn.send(
 			create(ServerMessageSchema, {
 				body: { case: "telemetryAck", value: create(TelemetryAckSchema, { streams }) },
 			}),
 		);
+		if (outcome === "too_large") this.#onAckTooLarge?.(streams.length);
 	}
 }
