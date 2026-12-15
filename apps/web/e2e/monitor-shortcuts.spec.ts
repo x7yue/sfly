@@ -3,7 +3,7 @@
 import type { Page } from "@playwright/test";
 import { type AssignedTask, ErrorKind } from "../../server/test/support/fake-agent.js";
 import { expect, test } from "./fixtures";
-import { openMonitor, runningScenario } from "./monitor-scenario";
+import { dragZoom, openMonitor, runningScenario } from "./monitor-scenario";
 
 const timeline = (page: Page) => page.getByRole("region", { name: "链路时间线" });
 
@@ -11,19 +11,6 @@ const panel = (page: Page) => page.getByRole("region", { name: "底部面板" })
 
 const nodeButton = (page: Page, id: string) =>
 	timeline(page).locator(`[data-node-row="${id}"] button`);
-
-/** 在时间线的 fetch 行上拖选轨道宽度的 from 到 to（0 到 1）：缩放时间范围。 */
-async function dragZoom(page: Page, from: number, to: number) {
-	const track = await timeline(page).locator('[data-node-row="fetch"] > div').boundingBox();
-	if (!track) throw new Error("没有轨道");
-	const y = track.y + track.height / 2;
-	await page.mouse.move(track.x + track.width * from, y);
-	await page.mouse.down();
-	await page.mouse.move(track.x + track.width * ((from + to) / 2), y, { steps: 5 });
-	await expect(timeline(page).locator("[data-brush]")).toBeVisible();
-	await page.mouse.move(track.x + track.width * to, y, { steps: 5 });
-	await page.mouse.up();
-}
 
 /** 运行结束：probe 与 verify 都失败（两个失败的节点，主链在前、子流程在后），cleanup 成功。 */
 async function failedRun(...scenarioArgs: Parameters<typeof runningScenario>) {
