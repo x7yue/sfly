@@ -17,7 +17,12 @@ import type { ArtifactPreviewContentType } from "@sfly/schema";
 /** 文本预览最多显示多少字节（截断后一定落在完整的字符上）。 */
 export const PREVIEW_TEXT_LIMIT_BYTES = 256 * 1024;
 
-/** 图片预览的最大字节数：再大就不在内置预览里打开（原样下载）。 */
+/**
+ * 图片预览的最大字节数：再大就不在内置预览里打开（原样下载）。
+ *
+ * 上传默认能到 1 GB（`DEFAULT_ARTIFACT_LIMIT_BYTES`），所以超过这个量的图片确实会出现。
+ * 整张内联给浏览器，内存和带宽都按整个文件算；到这个量级已经不划算，让用户走下载更实在。
+ */
 export const PREVIEW_IMAGE_LIMIT_BYTES = 8 * 1024 * 1024;
 
 type TextPreviewContentType = Extract<ArtifactPreviewContentType, `${string}; charset=utf-8`>;
