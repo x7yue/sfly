@@ -9,7 +9,11 @@ export type StoredHostSnapshot = z.infer<typeof HostSnapshotView>;
 /** Agent 默认的上报间隔：Welcome 里的 `host_snapshot_interval_ms` 为 0 时 Agent 用它（proto 的 HostSnapshot 注释）。 */
 export const HOST_SNAPSHOT_INTERVAL_MS = 10_000;
 
-/** 距收到快照超过这么多个间隔就算过期：采集卡住了，或者 Agent 所在的机器刚休眠过。 */
+/**
+ * 距收到快照超过这么多个间隔就算过期：采集卡住了，或者 Agent 所在的机器刚休眠过。
+ * 按控制面下发的间隔（`HOST_SNAPSHOT_INTERVAL_MS`）算，不跟 Agent 把它 clamp 到下限之后的实际间隔：
+ * 实际间隔只会更长，晚一点判过期比误报好。
+ */
 export const HOST_SNAPSHOT_STALE_AFTER_MS = 3 * HOST_SNAPSHOT_INTERVAL_MS;
 
 /**
