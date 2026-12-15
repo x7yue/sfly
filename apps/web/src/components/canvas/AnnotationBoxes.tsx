@@ -161,7 +161,7 @@ export function AnnotationBoxes({
 		<ViewportPortal>
 			{boxes.map(({ annotation, box, members }) => {
 				const { id } = annotation;
-				const lift = lifts.get(id);
+				const lift = lifts.get(id) ?? 0;
 				return (
 					<section
 						key={id}
@@ -179,15 +179,14 @@ export function AnnotationBoxes({
 						<Heading
 							annotation={annotation}
 							width={box.w}
-							bottom={titleBandOffset(box.h, lift ?? 0)}
-							hidden={lift === null}
+							bottom={titleBandOffset(box.h, lift)}
 							bandRef={registerBand(id)}
 							selected={selected === id}
 							onSelect={onSelect && (() => onSelect(id))}
 							onHover={onHover}
 							drag={onMove && { members, positions, onMove }}
 							toolbar={
-								edit && toolbar && selected === id && lift !== null ? (
+								edit && toolbar && selected === id ? (
 									<AnnotationToolbar annotation={annotation} edit={edit} />
 								) : null
 							}
@@ -204,7 +203,6 @@ function Heading({
 	annotation,
 	width,
 	bottom,
-	hidden,
 	bandRef,
 	selected,
 	onSelect,
@@ -215,8 +213,6 @@ function Heading({
 	annotation: Annotation;
 	width: number;
 	bottom: number;
-	/** 这一格只能放下别的带和备注时这行就不能用（annotation-bands 没挑到行）：画出来量尺寸，但不显示、点不到。 */
-	hidden: boolean;
 	/** 标题带这个元素交给画布量尺寸（量到才知道它有多宽）。 */
 	bandRef: (element: HTMLElement | null) => void;
 	selected: boolean;
@@ -250,11 +246,10 @@ function Heading({
 			onHover(null);
 		},
 	};
-	// 藏起来的标题带不显示、点不到，只留在原地好让画布量到尺寸（visibility 不影响布局）。
-	const selectable = onSelect !== undefined && !hidden;
+	const selectable = onSelect !== undefined;
 	// 能拖动时加 nopan：按在标题或备注卡片上拖动移动成员，不平移画布（抓手工具下不能拖动，照常平移）。
 	const handle = cn(
-		hidden ? "invisible" : "pointer-events-auto",
+		"pointer-events-auto",
 		selectable && (drag ? "nopan cursor-grab active:cursor-grabbing" : "cursor-pointer"),
 	);
 	const interactive = selectable ? { onClick: onSelect, ...dragHandlers } : {};
@@ -292,8 +287,6 @@ function Heading({
 					<div
 						ref={bandRef}
 						data-annotation-band=""
-						data-annotation-band-hidden={hidden || undefined}
-						aria-hidden={hidden || undefined}
 						aria-describedby={note ? noteId : undefined}
 						className={titleClass}
 						style={titleStyle}

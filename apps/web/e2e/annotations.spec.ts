@@ -430,7 +430,7 @@ test("子流程成员：往子流程里加节点，框跟着变大；画在子�
 	const first = await box(annotationFrame(page, "annotation_1"));
 	expect(frames(first, await box(region))).toBe(true);
 
-	// 两个注释框范围相同：标题带重在一起，点到的是后添加的那个。
+	// 两个注释框范围相同：后添加的那个标题带被抬到上面一行，点它的带选中它自己。
 	expect(await box(annotationFrame(page, "annotation_2"))).toEqual(first);
 	const band = await box(annotationBand(page, "同一个子流程"));
 	await page.mouse.click(band.x + 8, band.y + band.height / 2);
