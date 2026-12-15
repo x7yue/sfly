@@ -241,7 +241,7 @@
 	box-shadow: inset 2px 0 0 var(--primary);
 }
 
-/* 输入框聚焦的青色光晕：No-Glow 规则唯一的静态例外（DESIGN.md），只给可输入的控件 */
+/* 输入框聚焦的青色光晕：No-Glow 规则（docs/DESIGN-SYSTEM.md §2.4「不用零偏移的彩色发光」）唯一的静态例外，只给可输入的控件 */
 @utility focus-glow {
 	box-shadow: 0 0 0 3px var(--signal-soft);
 }
