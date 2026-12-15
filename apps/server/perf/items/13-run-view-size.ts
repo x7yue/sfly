@@ -7,9 +7,13 @@
 // 取回来和种进去的一样。
 // 子流程实例的参数是同一个形状（#735）：再种一个运行，30 个子流程实例各有 1 MiB 的参数（写入时打码的运行，大参数不从数据库读出来），
 // 响应体同样不超过 2 MiB（内联的参数和输入输出用同一个合计），被省略的参数用 `GET /runs/:id/chains/:chain/params` 取回来和种进去的一样。
-// 读一次的耗时是软目标（p95，没达到照实写）；读的过程中同时发出的小请求的最长等待只记录、不比目标：它量到的是探测方法自己的延迟，
-// 和大读无关（没有并发的大读时同样的小请求也要等差不多久；审查用别的客户端直接请求只要 1 毫秒）。事件循环被占住多久的正经量法在
-// 控制面进程里量（#736）。控制面的内存增长也只记录。
+// 读一次的耗时是软目标（p95，没达到照实写）；控制面的事件循环被占住多久，由控制面进程里自己量（#736）：启动时设置
+// `SFLY_PERF_EVENT_LOOP_PORT`，控制面里开一个只监听 127.0.0.1 的监控（src/diagnostics/event-loop-monitor.ts），读之前清空
+// 直方图、读完取最长的一次迟到，就是事件循环被同步占住的最长时间。监控每 10 毫秒检查一次自己有没有按时醒来，记下晚了多少
+// （node:perf_hooks 的 monitorEventLoopDelay 在这里用不了：在 Node 26 上 interval 模式看不到同步占用，见那个文件开头的实测）。
+// 以前的量法是读的同时每 5 毫秒发一个小请求、量它的最长等待：那量到的是探测方法自己的延迟（没有并发的大读时同样的小请求也要
+// 等差不多久，审查用别的客户端直接请求只要 1 毫秒），和大读无关，所以换掉了。每次跑还做一次仪器自检：先让控制面同步忙等
+// 300 毫秒，再读直方图，看不到这次占用就说明量法坏了（硬性断言）。控制面的内存增长也只记录。
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { startSourceServer } from "../../test/support/source-server.js";
@@ -18,7 +22,7 @@ import { definePerfItem, hard, type ItemRun, target } from "../item.js";
 import { distribution } from "../latency.js";
 import { CONTROL_PLANE, usageMeasurements } from "../measure.js";
 import type { Measurement } from "../report.js";
-import { sampleProcess, sleep } from "../stack.js";
+import { sampleProcess } from "../stack.js";
 
 const TASKS = 60;
 /** 每个任务的输入、输出各多少个字符（接近每个值 1 MiB 的上限）。 */
@@ -28,6 +32,42 @@ const CHAINS = 30;
 const PARAM_CHARS = 1_000_000;
 const READS = 5;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+/**
+ * 读运行视图期间控制面事件循环最长被占住的软目标（毫秒）。改之前（#633 之前）同样形状的运行一次被占住 338 毫秒；改之后
+ * 本机（Apple M4，Darwin 27.2.0）三次是 2.1、2.8、4.8 毫秒。定 50：比改之前低 6.8 倍，比实测的最大值高一个数量级，
+ * 两边都不贴着（改了不生效的话会落在几百毫秒那一档）。
+ */
+const EVENT_LOOP_TARGET_MS = 50;
+/** 事件循环监控启动时打印的那一行的开头（实际端口在行尾，见 src/diagnostics/event-loop-monitor.ts）。 */
+const MONITOR_LINE = "sfly perf: event loop monitor on ";
+/** 仪器自检时让控制面同步忙等多久（毫秒）：直方图里必须看得到这次占用。 */
+const BLOCK_MS = 300;
+
+/** 控制面里的事件循环监控的地址：从启动输出里读（设置了 `SFLY_PERF_EVENT_LOOP_PORT` 才打印这一行），读不到就让这一项失败。 */
+function eventLoopMonitorUrl(output: string[]): string {
+	const line = output.find((text) => text.startsWith(MONITOR_LINE));
+	const url = line?.slice(MONITOR_LINE.length).trim();
+	if (url === undefined || url === "") {
+		throw new Error(`启动输出里没有「${MONITOR_LINE}…」这一行：事件循环监控没起来，这一项量不了`);
+	}
+	return url;
+}
+
+/** 调一次监控的接口，返回解析后的 JSON。 */
+async function monitorCall(url: string, method: "GET" | "POST", path: string): Promise<unknown> {
+	const response = await fetch(`${url}${path}`, { method });
+	if (!response.ok) throw new Error(`事件循环监控 ${method} ${path}：HTTP ${response.status}`);
+	return response.json();
+}
+
+interface EventLoopLatency {
+	max_ms: number;
+	p50_ms: number;
+	p99_ms: number;
+	mean_ms: number;
+	count: number;
+	resolution_ms: number;
+}
 
 /**
  * 读事件流，量第一条 `event: run` 那一块的字节数（含结尾的空行）。边读边量，不把整条留在内存里
@@ -215,10 +255,15 @@ export default definePerfItem({
 		const database = await createTestDatabase("sfly_perf");
 		ctx.defer(() => database.drop());
 		// 带初始管理员并登录：没有登录读不了运行视图（401），那时响应体很小，「有上界」的断言会白白通过。
-		const server = await startSourceServer({ databaseUrl: database.url, admin: true });
+		// `SFLY_PERF_EVENT_LOOP_PORT=0`：在控制面进程里开事件循环监控，端口由系统选（实际端口打在启动日志里）。
+		const server = await startSourceServer({
+			databaseUrl: database.url,
+			admin: true,
+			env: { SFLY_PERF_EVENT_LOOP_PORT: "0" },
+		});
 		ctx.defer(() => server.stop());
+		const monitor = eventLoopMonitorUrl(server.output);
 		const big = await seedRun(database.url, TASKS, VALUE_CHARS);
-		const small = await seedRun(database.url, 1, 100);
 		const subflows = await seedSubflowRun(database.url, CHAINS, PARAM_CHARS);
 		ctx.log(
 			`种了一个运行：${TASKS} 个任务，输入、输出各 ${VALUE_CHARS} 个字符；另一个运行：${CHAINS} 个子流程实例，参数各 ${PARAM_CHARS} 个字符`,
@@ -231,30 +276,23 @@ export default definePerfItem({
 		const serverSampler = sampleProcess(server.child.pid as number);
 
 		const times: number[] = [];
-		const stalls: number[] = [];
 		let bodyBytes = 0;
+		// 读之前清空直方图：之后的最长一次迟到就是这几次读期间事件循环被同步占住的最长时间。
+		await monitorCall(monitor, "POST", "/reset");
 		for (let i = 0; i < READS; i++) {
-			// 读大的视图的同时，每 5 毫秒发一个小请求：它的等待就是控制面的事件循环被占住的时间。
-			let reading = true;
-			const probes: number[] = [];
-			const prober = (async () => {
-				while (reading) {
-					const started = performance.now();
-					await (await server.fetch(`/runs/${small}`)).arrayBuffer();
-					probes.push(performance.now() - started);
-					await sleep(5);
-				}
-			})();
 			const started = performance.now();
 			const response = await server.fetch(`/runs/${big}`);
 			if (!response.ok) throw new Error(`读运行视图：HTTP ${response.status}`);
 			const body = await response.arrayBuffer();
 			times.push(performance.now() - started);
-			reading = false;
-			await prober;
 			bodyBytes = Math.max(bodyBytes, body.byteLength);
-			stalls.push(Math.max(...probes));
 		}
+		const readLatency = (await monitorCall(monitor, "GET", "/latency")) as EventLoopLatency;
+
+		// 仪器自检：让控制面同步忙等 300 毫秒，直方图里必须看得到这次占用。看不到就是量法坏了，不是「事件循环没问题」。
+		await monitorCall(monitor, "POST", "/reset");
+		await monitorCall(monitor, "POST", `/block?ms=${BLOCK_MS}`);
+		const blockLatency = (await monitorCall(monitor, "GET", "/latency")) as EventLoopLatency;
 
 		// 子流程实例的参数（#735）：读一次视图、量响应体，再取第一个和最后一个被省略的参数的全 text。
 		let subflowBodyBytes = 0;
@@ -379,10 +417,20 @@ export default definePerfItem({
 				check: target("<=", 300),
 			},
 			{
-				id: "max_stall_ms",
-				label: "读运行视图时同时发出的小请求的最长等待（只记录：量到的是探测方法自己的延迟，#736）",
-				value: Math.max(...stalls),
+				id: "server_event_loop_max_ms",
+				label: `读运行视图期间控制面事件循环最长被占住（每 ${readLatency.resolution_ms} ms 采样一次，记超出的部分）`,
+				value: readLatency.max_ms,
 				unit: "ms",
+				noise: 20,
+				check: target("<=", EVENT_LOOP_TARGET_MS),
+			},
+			{
+				id: "event_loop_block_seen_ms",
+				label: `仪器自检：让控制面同步忙等 ${BLOCK_MS} ms 后直方图看到的最长占用（看不到就是量法坏了）`,
+				value: blockLatency.max_ms,
+				unit: "ms",
+				noise: 20,
+				check: hard(">=", 250),
 			},
 			usage.peak,
 			usage.growth,
@@ -391,6 +439,7 @@ export default definePerfItem({
 			measurements,
 			notes: [
 				`读 ${READS} 次，响应体最大 ${(bodyBytes / 1048576).toFixed(2)} MiB；改之前同样的运行是 172 MB、读一次 1.15 秒、事件循环一次被占住 338 毫秒（#633）。`,
+				`读的同时控制面事件循环（每 ${readLatency.resolution_ms} ms 采样一次，${readLatency.count} 个样本）：最长 ${readLatency.max_ms} ms、p99 ${readLatency.p99_ms} ms、p50 ${readLatency.p50_ms} ms、平均 ${readLatency.mean_ms} ms。自检忙等 ${BLOCK_MS} ms 时看到 ${blockLatency.max_ms} ms。`,
 				`子流程实例的参数：${CHAINS} 个实例各有 ${PARAM_CHARS} 个字符时响应体最大 ${(subflowBodyBytes / 1048576).toFixed(2)} MiB；改之前同样形状的运行一次响应 30 MB（#735）。`,
 			],
 		};
