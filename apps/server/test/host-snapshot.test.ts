@@ -135,28 +135,48 @@ describe("和上一份合并", () => {
 		{ task_id: TASK, processes: 3 },
 		{ task_id: "22222222-2222-4222-8222-222222222222", processes: 1 },
 	]);
+	const OTHER = "22222222-2222-4222-8222-222222222222";
 
 	it("新快照带了 tasks：整份替换，已经结束的任务随之消失", () => {
 		const next = {
 			...view([{ task_id: "33333333-3333-4333-8333-333333333333", processes: 2 }]),
 			problems: ["x"],
 		};
-		expect(mergeHostSnapshot(previous, next)).toEqual(next);
+		expect(mergeHostSnapshot(previous, next, new Set())).toEqual(next);
 	});
 
-	it("新快照没带 tasks（采集失败）：沿用上一份的每个任务占用", () => {
+	it("新快照没带 tasks（采集失败）：沿用上一份里控制面记着还在跑的任务", () => {
 		const next = { ...view([]), problems: ["读不到 /proc"] };
-		expect(mergeHostSnapshot(previous, next)).toEqual({ ...next, tasks: previous.tasks });
+		expect(mergeHostSnapshot(previous, next, new Set([TASK, OTHER]))).toEqual({
+			...next,
+			tasks: previous.tasks,
+		});
+	});
+
+	it("任务全部结束（控制面记着一个在跑的都没有）：沿用来的条目清掉", () => {
+		const next = view([]);
+		expect(mergeHostSnapshot(previous, next, new Set())).toEqual(next);
+	});
+
+	it("采集失败时只留下还在跑的那个：控制面认为已经结束的不再沿用", () => {
+		const next = view([]);
+		const merged = mergeHostSnapshot(previous, next, new Set([OTHER]));
+		expect(merged.tasks).toEqual(previous.tasks.filter((task) => task.task_id === OTHER));
+	});
+
+	it("非空 tasks 整份替换，不受控制面记着的任务影响", () => {
+		const next = view([{ task_id: TASK, processes: 1 }]);
+		expect(mergeHostSnapshot(previous, next, new Set())).toBe(next);
 	});
 
 	it("没有上一份：新快照原样保存", () => {
 		const next = view([]);
-		expect(mergeHostSnapshot(null, next)).toBe(next);
+		expect(mergeHostSnapshot(null, next, new Set())).toBe(next);
 	});
 
 	it("上一份本来就没有任务占用：新快照原样保存", () => {
 		const next = view([]);
-		expect(mergeHostSnapshot(view([]), next)).toBe(next);
+		expect(mergeHostSnapshot(view([]), next, new Set())).toBe(next);
 	});
 });
 

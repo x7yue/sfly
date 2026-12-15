@@ -12,6 +12,8 @@ import {
 	updateStatus,
 	usedSlots,
 } from "#/agents/agent-status";
+import { HostReadings } from "#/agents/HostReadings";
+import { taskUsageIndex, taskUsageOf } from "#/agents/host-view";
 import { PreparingBadge } from "#/agents/PreparingBadge";
 import { queueTiming } from "#/agents/queue-timing";
 import { TaskSlot } from "#/agents/TaskSlot";
@@ -55,6 +57,8 @@ export function AgentRack({
 	// 接不了新任务的 Agent 槽位不算空闲：不画空闲矮条、不写占用数；没有任务还占着槽位时槽位一栏整个不画。
 	const showSlots = accepts || used > 0;
 	const hasBody = showSlots || queued > 0;
+	// 主机快照里每个任务的占用，按 `task_id` + `attempt` 建索引：只认这一次尝试（#287）。
+	const usages = taskUsageIndex(agent.host);
 	// 已安装、开发版本的节点包：包名和版本各自是一段（`packageVersionParts`）。装好的版本链到节点包页的那个版本（#814）；
 	// 开发版本没有发布过，不链。
 	const packages: ListItem[] = [
@@ -90,6 +94,8 @@ export function AgentRack({
 					<AgentAdminActions agent={agent} />
 				</span>
 			</header>
+			{/* 主机读数不受 `hasBody` 限制：没有任务和排队时也显示这次快照或「还没有收到过快照」（#287）。 */}
+			<HostReadings agent={agent} />
 			{hasBody && (
 				<div className="flex flex-col gap-3 px-4 pt-3 pb-3.5">
 					{showSlots && (
@@ -108,7 +114,7 @@ export function AgentRack({
 								className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(300px,1fr))] items-start gap-2 p-0"
 							>
 								{agent.running_tasks.map((task) => (
-									<TaskSlot key={task.task_id} task={task} />
+									<TaskSlot key={task.task_id} task={task} usage={taskUsageOf(usages, task)} />
 								))}
 								{accepts && idle > 0 && <IdleSlots count={idle} />}
 							</ul>

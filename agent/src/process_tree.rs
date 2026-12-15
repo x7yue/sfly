@@ -25,8 +25,27 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 struct Live {
     /// [`terminate_all`] 已经开始：不再启动新的进程树。
     closing: bool,
-    /// 进程组 ID → 取消标记文件（[`ProcessTree::spawn_cancellable`] 启动的才有）。
-    groups: std::collections::BTreeMap<nix::unistd::Pid, Option<PathBuf>>,
+    /// 进程组 ID → 这一组的登记信息。
+    groups: std::collections::BTreeMap<nix::unistd::Pid, LiveGroup>,
+}
+
+/// 一个进程组的登记信息。
+#[cfg(unix)]
+struct LiveGroup {
+    /// 取消标记文件（[`ProcessTree::spawn_cancellable`] 启动的才有）。
+    cancel_marker: Option<PathBuf>,
+    /// 起这一组的任务（[`ProcessTree::spawn_for_task`] 启动的才有）：主机快照按它把进程归到任务下（#287）。
+    task: Option<TaskRef>,
+}
+
+/// 起一个进程组的任务：协议里用 `task_id + attempt` 标识一次尝试。
+///
+/// 不随 `cfg(unix)`：它是 [`spawn_registered`](ProcessTree::spawn_registered) 的参数，非 Unix 平台上也
+/// 要能写出来（那边没有进程组，只是丢掉，见 #20）。
+#[cfg_attr(not(unix), allow(dead_code))]
+struct TaskRef {
+    task_id: String,
+    attempt: u32,
 }
 
 #[cfg(unix)]
@@ -53,7 +72,7 @@ pub async fn terminate_all(grace: Duration, force: impl Future<Output = ()>) {
             live.closing = true;
             live.groups
                 .iter()
-                .map(|(pgid, marker)| (*pgid, marker.clone()))
+                .map(|(pgid, group)| (*pgid, group.cancel_marker.clone()))
                 .collect()
         };
         for (_, marker) in &groups {
@@ -83,6 +102,26 @@ pub async fn terminate_all(grace: Duration, force: impl Future<Output = ()>) {
     let _ = (grace, force);
 }
 
+/// 正在执行的任务的进程组：`(pgid, task_id, attempt)`。
+///
+/// 只含 [`ProcessTree::spawn_for_task`] 启动的组——Agent 能力（`exec`）用 [`ProcessTree::spawn`] 起的
+/// 不是任务，不在里面。顺序按 pgid，稳定。非 Unix 平台没有进程组，返回空。
+pub fn task_groups() -> Vec<(i32, String, u32)> {
+    #[cfg(unix)]
+    {
+        let live = LIVE.lock().unwrap();
+        live.groups
+            .iter()
+            .filter_map(|(pgid, group)| {
+                let task = group.task.as_ref()?;
+                Some((pgid.as_raw(), task.task_id.clone(), task.attempt))
+            })
+            .collect()
+    }
+    #[cfg(not(unix))]
+    Vec::new()
+}
+
 /// 以进程树方式启动的子进程。
 pub struct ProcessTree {
     child: Child,
@@ -95,17 +134,36 @@ impl ProcessTree {
     /// 启动 command，让它和之后的后代成为一棵可以整体终止的进程树。
     /// [`terminate_all`] 开始之后返回错误。
     pub fn spawn(command: &mut Command) -> io::Result<Self> {
-        Self::spawn_registered(command, None)
+        Self::spawn_registered(command, None, None)
     }
 
     /// 同 [`ProcessTree::spawn`]，并登记取消标记文件：[`terminate_all`] 终止它之前先写这个文件，
     /// 和取消任务时一样（执行器的 `SFLY_CANCEL`）。
     pub fn spawn_cancellable(command: &mut Command, cancel_marker: PathBuf) -> io::Result<Self> {
-        Self::spawn_registered(command, Some(cancel_marker))
+        Self::spawn_registered(command, Some(cancel_marker), None)
+    }
+
+    /// 同 [`ProcessTree::spawn_cancellable`]，另外记下这是哪个任务的进程组（`task_id + attempt`）：
+    /// [`task_groups`] 按它把进程归到任务下，主机快照据此报每个任务的进程占用（#287）。
+    pub fn spawn_for_task(
+        command: &mut Command,
+        cancel_marker: PathBuf,
+        task_id: String,
+        attempt: u32,
+    ) -> io::Result<Self> {
+        Self::spawn_registered(
+            command,
+            Some(cancel_marker),
+            Some(TaskRef { task_id, attempt }),
+        )
     }
 
     #[cfg_attr(not(unix), allow(unused_variables))]
-    fn spawn_registered(command: &mut Command, cancel_marker: Option<PathBuf>) -> io::Result<Self> {
+    fn spawn_registered(
+        command: &mut Command,
+        cancel_marker: Option<PathBuf>,
+        task: Option<TaskRef>,
+    ) -> io::Result<Self> {
         #[cfg(unix)]
         {
             command.process_group(0);
@@ -121,7 +179,13 @@ impl ProcessTree {
             let pgid = nix::unistd::Pid::from_raw(
                 i32::try_from(pid).map_err(|_| io::Error::other("pid out of range"))?,
             );
-            live.groups.insert(pgid, cancel_marker);
+            live.groups.insert(
+                pgid,
+                LiveGroup {
+                    cancel_marker,
+                    task,
+                },
+            );
             Ok(Self { child, pgid })
         }
         #[cfg(not(unix))]

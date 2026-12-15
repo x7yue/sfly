@@ -5,6 +5,7 @@ import { HOST_SNAPSHOT_STALE_AFTER_MS } from "../src/agents/host-snapshot.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { ManualClock } from "./support/manual-clock.js";
+import { seedTask } from "./support/seed-task.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const START = "2025-03-07T00:00:00.000Z";
@@ -36,6 +37,14 @@ describe("主机快照（#287）", () => {
 	/** 等到接口里的快照变成 `check` 认可的样子。 */
 	const snapshotEventually = (check: (agent: AgentView) => void) =>
 		eventually(async () => check(await detail()));
+
+	const usage = (taskId: string, processes: number) => ({
+		taskId,
+		attempt: 1,
+		processes,
+		cpuPercent: 12.5,
+		rssBytes: 1_000_000n,
+	});
 
 	it("收到快照后接口返回它和控制的收到时间；超过 3 个间隔算过期", async () => {
 		const clock = new ManualClock(START);
@@ -120,16 +129,12 @@ describe("主机快照（#287）", () => {
 		expect((await detail()).host_stale).toBe(true);
 	});
 
-	it("新快照没带 tasks 时沿用上一份的占用；带了就整份替换", async () => {
+	it("新快照没带 tasks 时只沿用控制面记着还在跑的任务；带了就整份替换", async () => {
 		const clock = new ManualClock(START);
 		const agent = await connect(clock);
-		const usage = (taskId: string, processes: number) => ({
-			taskId,
-			attempt: 1,
-			processes,
-			cpuPercent: 12.5,
-			rssBytes: 1_000_000n,
-		});
+		// 控制面记着 T1、T2 都在这台 Agent 上跑着。
+		await seedTask(cp as TestControlPlane, { agent: "agent-a", status: "running", id: T1 });
+		await seedTask(cp as TestControlPlane, { agent: "agent-a", status: "running", id: T2 });
 		agent.send({ case: "hostSnapshot", value: { tasks: [usage(T1, 3), usage(T2, 1)] } });
 		await snapshotEventually((a) =>
 			expect(a.host?.tasks.map((t) => [t.task_id, t.processes])).toEqual([
@@ -138,7 +143,7 @@ describe("主机快照（#287）", () => {
 			]),
 		);
 
-		// 采集失败：这次没带 tasks，不能把上一份清掉。
+		// 采集失败：这次没带 tasks，不能把还在跑的占用清掉。
 		agent.send({ case: "hostSnapshot", value: { problems: [{ text: "读不到 /proc" }] } });
 		await snapshotEventually((a) => expect(a.host?.problems).toEqual(["读不到 /proc"]));
 		expect((await detail()).host?.tasks.map((t) => [t.task_id, t.processes])).toEqual([
@@ -151,6 +156,26 @@ describe("主机快照（#287）", () => {
 		await snapshotEventually((a) =>
 			expect(a.host?.tasks.map((t) => [t.task_id, t.processes])).toEqual([[T2, 2]]),
 		);
+	});
+
+	it("任务结束之后来的空 tasks 清掉它的条目，还在跑的那个留下", async () => {
+		const clock = new ManualClock(START);
+		const agent = await connect(clock);
+		// T1 已经结束（控制面记的是 success），T2 还在跑。
+		await seedTask(cp as TestControlPlane, { agent: "agent-a", status: "success", id: T1 });
+		await seedTask(cp as TestControlPlane, { agent: "agent-a", status: "running", id: T2 });
+		agent.send({ case: "hostSnapshot", value: { tasks: [usage(T1, 3), usage(T2, 1)] } });
+		await snapshotEventually((a) =>
+			expect(a.host?.tasks.map((t) => [t.task_id, t.processes])).toEqual([
+				[T1, 3],
+				[T2, 1],
+			]),
+		);
+
+		// 下一次采集失败（没带 tasks）：控制面认为 T1 已经结束，它的条目不再沿用；T2 还在跑，保留。
+		agent.send({ case: "hostSnapshot", value: { problems: [{ text: "读不到 /proc" }] } });
+		await snapshotEventually((a) => expect(a.host?.problems).toEqual(["读不到 /proc"]));
+		expect((await detail()).host?.tasks.map((t) => [t.task_id, t.processes])).toEqual([[T2, 1]]);
 	});
 
 	it("没有这台 Agent 时详情是 404 not_found", async () => {

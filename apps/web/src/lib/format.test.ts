@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	errorText,
+	formatBytes,
 	formatClockOffset,
 	formatDateTimeWithYear,
 	formatDuration,
@@ -152,5 +153,15 @@ describe("spansOtherDay", () => {
 	it("没有记录的时间（null）不算", () => {
 		expect(spansOtherDay([null, local(2026, 0, 1, 9, 0, 0)], day)).toBe(false);
 		expect(spansOtherDay([null], day)).toBe(false);
+	});
+});
+
+describe("formatBytes", () => {
+	it("按 1024 进制选单位，GB、TB 不再凑成 MB", () => {
+		expect(formatBytes(812)).toBe("812 B");
+		expect(formatBytes(12 * 1024)).toBe("12.0 KB");
+		expect(formatBytes(3.1 * 1024 ** 2)).toBe("3.1 MB");
+		expect(formatBytes(33 * 1024 ** 3)).toBe("33.0 GB");
+		expect(formatBytes(2 * 1024 ** 4)).toBe("2.0 TB");
 	});
 });

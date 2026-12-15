@@ -69,17 +69,21 @@ export function hostSnapshotView(snapshot: HostSnapshot): StoredHostSnapshot {
 
 /**
  * 保存新快照时和上一份合并。proto3 的 repeated 分不出「这次没采到 tasks」和「确实一个任务都没在跑」：
- * 按约定，采集失败时 Agent 不带这个字段（线上编码出来就是空列表），所以这里把「列表为空」当作没采到，
- * 沿用上一份的每个任务占用，不让一次失败把它们清掉；带了的时候整份替换（已经结束的任务随之消失）。
+ * 按约定，采集失败时 Agent 不带这个字段（线上编码出来就是空列表），所以这里把「列表为空」当作没采到；
+ * 带了的时候整份替换（Agent 说谁在跑就是谁在跑，已经结束的任务随之消失）。
  *
- * 任务都结束时列表也是空的：后续切片的采集会按控制面记着的运行中任务把沿用来的条目筛一遍，不在这里判断。
+ * 列表为空时沿用上一份的每个任务占用，但只留 `live` 里的那些：`live` 是控制面记着这台 Agent 还在跑的任务。
+ * 任务全部结束之后 Agent 发的也是空列表，不筛的话最后一份里的条目会一直留着。判据是控制面的看法：
+ * 它认为已经结束的不再沿用，认为还在跑的（包括失联之后、租约还没判过期的那一段）照旧沿用——
+ * 宁可少显示一次，也不留一个已经结束的任务的 CPU。
  */
 export function mergeHostSnapshot(
 	previous: StoredHostSnapshot | null,
 	next: StoredHostSnapshot,
+	live: ReadonlySet<string>,
 ): StoredHostSnapshot {
 	if (next.tasks.length > 0 || previous === null || previous.tasks.length === 0) return next;
-	return { ...next, tasks: previous.tasks };
+	return { ...next, tasks: previous.tasks.filter((task) => live.has(task.task_id)) };
 }
 
 /** 这份快照过期了：离收到它已经超过 {@link HOST_SNAPSHOT_STALE_AFTER_MS}；没有快照时不算过期。 */
