@@ -12,6 +12,5 @@ apps/server/test/feishu-run-notification.test.ts | 1131 | 测试文件，#844 �
 apps/server/test/access-http.test.ts | 1125 | 测试文件，#844 范围外，见 #1026
 sdk/python/tests/test_cli_login.py | 1124 | 测试文件，#844 范围外，见 #1026
 agent/tests/support/mod.rs | 1046 | 测试文件，#844 范围外，见 #1026
-apps/server/test/tokens-http.test.ts | 1029 | 测试文件，#844 范围外，见 #1026
 scripts/tests/test_check_doc_references.py | 1128 | 测试文件，#844 范围外，见 #1026
 apps/server/test/json-secret-params.test.ts | 1007 | 测试文件，#844 范围外，见 #1026
