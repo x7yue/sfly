@@ -11,7 +11,14 @@ import { ChevronDownIcon, ChevronUpIcon, GripVerticalIcon, XIcon } from "lucide-
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { NodeName } from "#/components/node-name";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
-import { ACTION, CHART_TYPE_LABEL, FOCUS, INSPECTOR_PAGE, TERM } from "#/lib/copy";
+import {
+	ACTION,
+	CHART_TYPE_LABEL,
+	FOCUS,
+	INSPECTOR_PAGE,
+	LAST_EDITED_LABEL,
+	TERM,
+} from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { member, memberPlain } from "#/lib/member-fields";
 import { nodeNameParts } from "#/lib/run-names";
@@ -186,7 +193,7 @@ export function FocusListPage({
 				</p>
 				{edit && (
 					<p className="m-0 text-fg-2">
-						{TERM.lastEdited}{" "}
+						{LAST_EDITED_LABEL}{" "}
 						<b className="font-medium text-fg-1">
 							<MemberText field="account.name" text={edit.updated_by} />
 						</b>{" "}

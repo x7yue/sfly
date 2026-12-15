@@ -34,7 +34,6 @@ const MESSAGE_NO_MATCH = (what: string) => `没有符合条件的${what}`;
 /** 术语（与 GLOSSARY.md 一致；「编排」只作动词）。 */
 export const TERM = {
 	scenario: "场景",
-	version: "版本",
 	run: "运行",
 	node: "节点",
 	mainChain: MAIN_CHAIN_LABEL,
@@ -52,7 +51,6 @@ export const TERM = {
 	displayName: "显示名称",
 	note: "备注",
 	annotation: "注释框",
-	lastEdited: "最后修改",
 	action: "动作",
 	mark: "标记",
 	/** 照契约的字段名原样写的英文（GLOSSARY.md「secret 参数」）：参数面板的开关、各处标出一个参数是 secret 的字。 */
@@ -624,6 +622,8 @@ export const chainCountLabel = (chains: number, nodes: number) =>
 /** 运行开始到现在的时长（运行中）和开始到结束的时长（已结束）：控制台、运行监控页顶栏、运行记录的卡片共用。 */
 export const ELAPSED_LABEL = "已运行";
 export const DURATION_LABEL = "耗时";
+/** 「最后修改」：谁、什么时候改的（场景设置的「关注项」页、运行预设列表），不是术语。 */
+export const LAST_EDITED_LABEL = "最后修改";
 
 /**
  * 「2 / 8 占用」「排队 1」：一台 Agent 的槽位占用和排队的任务数（Agent 管理页的机架、控制台的 Agent 列）。
