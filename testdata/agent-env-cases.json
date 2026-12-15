@@ -45,16 +45,7 @@
 			"name": "basic",
 			"text": "SFLY_AGENT_NAME=worker-1\nSFLY_SLOTS=4",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_AGENT_NAME",
-						"worker-1"
-					],
-					[
-						"SFLY_SLOTS",
-						"4"
-					]
-				],
+				"entries": [["SFLY_AGENT_NAME", "worker-1"], ["SFLY_SLOTS", "4"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -68,16 +59,7 @@
 			"name": "trim_sides",
 			"text": "  SFLY_AGENT_NAME  =  worker-1  \n\tSFLY_SLOTS=\t8\t",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_AGENT_NAME",
-						"worker-1"
-					],
-					[
-						"SFLY_SLOTS",
-						"8"
-					]
-				],
+				"entries": [["SFLY_AGENT_NAME", "worker-1"], ["SFLY_SLOTS", "8"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -91,12 +73,7 @@
 			"name": "empty_value",
 			"text": "SFLY_SLOTS=\nSFLY_AGENT_NAME=worker-1\nSFLY_TOKEN=   \nSFLY_OTHER= \"\" ",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_AGENT_NAME",
-						"worker-1"
-					]
-				],
+				"entries": [["SFLY_AGENT_NAME", "worker-1"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -109,12 +86,7 @@
 			"name": "empty_quoted_value",
 			"text": "SFLY_SLOTS=\"\"\nSFLY_AGENT_NAME=''\nSFLY_TOKEN=1",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_TOKEN",
-						"1"
-					]
-				],
+				"entries": [["SFLY_TOKEN", "1"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -127,19 +99,8 @@
 			"name": "missing_equals",
 			"text": "SFLY_SLOTS=4\n这一行没有等号\n  \nSFLY_AGENT_NAME=worker-1",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_SLOTS",
-						"4"
-					],
-					[
-						"SFLY_AGENT_NAME",
-						"worker-1"
-					]
-				],
-				"invalid_lines": [
-					2
-				]
+				"entries": [["SFLY_SLOTS", "4"], ["SFLY_AGENT_NAME", "worker-1"]],
+				"invalid_lines": [2]
 			},
 			"python": {
 				"effective": {
@@ -152,16 +113,8 @@
 			"name": "empty_key",
 			"text": "=value\nSFLY_SLOTS=4\n  =  v  ",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_SLOTS",
-						"4"
-					]
-				],
-				"invalid_lines": [
-					1,
-					3
-				]
+				"entries": [["SFLY_SLOTS", "4"]],
+				"invalid_lines": [1, 3]
 			},
 			"python": {
 				"effective": {
@@ -174,9 +127,7 @@
 			"text": "=",
 			"rust": {
 				"entries": [],
-				"invalid_lines": [
-					1
-				]
+				"invalid_lines": [1]
 			},
 			"python": {
 				"effective": {}
@@ -186,12 +137,7 @@
 			"name": "double_quotes",
 			"text": "SFLY_TOKEN=\"secret value\"",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_TOKEN",
-						"secret value"
-					]
-				],
+				"entries": [["SFLY_TOKEN", "secret value"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -204,12 +150,7 @@
 			"name": "single_quotes",
 			"text": "SFLY_AGENT_NAME='开发 Agent'",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_AGENT_NAME",
-						"开发 Agent"
-					]
-				],
+				"entries": [["SFLY_AGENT_NAME", "开发 Agent"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -223,26 +164,11 @@
 			"text": "SFLY_A=\"abc\nSFLY_B=abc'\nSFLY_C=\"\nSFLY_D='\nSFLY_E=\" x",
 			"rust": {
 				"entries": [
-					[
-						"SFLY_A",
-						"\"abc"
-					],
-					[
-						"SFLY_B",
-						"abc'"
-					],
-					[
-						"SFLY_C",
-						"\""
-					],
-					[
-						"SFLY_D",
-						"'"
-					],
-					[
-						"SFLY_E",
-						"\" x"
-					]
+					["SFLY_A", "\"abc"],
+					["SFLY_B", "abc'"],
+					["SFLY_C", "\""],
+					["SFLY_D", "'"],
+					["SFLY_E", "\" x"]
 				],
 				"invalid_lines": []
 			},
@@ -260,24 +186,7 @@
 			"name": "value_is_quotes_only",
 			"text": "SFLY_A=\"\"\nSFLY_B=\"'\nSFLY_C='\"\nSFLY_D=\"\"\"\nSFLY_E='''",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_B",
-						"\"'"
-					],
-					[
-						"SFLY_C",
-						"'\""
-					],
-					[
-						"SFLY_D",
-						"\""
-					],
-					[
-						"SFLY_E",
-						"'"
-					]
-				],
+				"entries": [["SFLY_B", "\"'"], ["SFLY_C", "'\""], ["SFLY_D", "\""], ["SFLY_E", "'"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -293,24 +202,7 @@
 			"name": "value_with_equals",
 			"text": "SFLY_A=a=b=c\nSFLY_B=x = y\nSFLY_C===\nSFLY_D=\"=v\"",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"a=b=c"
-					],
-					[
-						"SFLY_B",
-						"x = y"
-					],
-					[
-						"SFLY_C",
-						"=="
-					],
-					[
-						"SFLY_D",
-						"=v"
-					]
-				],
+				"entries": [["SFLY_A", "a=b=c"], ["SFLY_B", "x = y"], ["SFLY_C", "=="], ["SFLY_D", "=v"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -326,12 +218,7 @@
 			"name": "key_equals_equals",
 			"text": "SFLY_A==value",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"=value"
-					]
-				],
+				"entries": [["SFLY_A", "=value"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -344,16 +231,7 @@
 			"name": "quoted_with_inner_whitespace",
 			"text": "SFLY_A=\" a b \"\nSFLY_B='  '",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						" a b "
-					],
-					[
-						"SFLY_B",
-						"  "
-					]
-				],
+				"entries": [["SFLY_A", " a b "], ["SFLY_B", "  "]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -367,20 +245,7 @@
 			"name": "quote_inside_value",
 			"text": "SFLY_A=\"a\"b\"\nSFLY_B=a\"b\"\nSFLY_C=\"a\"b",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"a\"b"
-					],
-					[
-						"SFLY_B",
-						"a\"b\""
-					],
-					[
-						"SFLY_C",
-						"\"a\"b"
-					]
-				],
+				"entries": [["SFLY_A", "a\"b"], ["SFLY_B", "a\"b\""], ["SFLY_C", "\"a\"b"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -395,16 +260,7 @@
 			"name": "crlf",
 			"text": "SFLY_A=1\r\nSFLY_B=2\r\n",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"1"
-					],
-					[
-						"SFLY_B",
-						"2"
-					]
-				],
+				"entries": [["SFLY_A", "1"], ["SFLY_B", "2"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -418,16 +274,7 @@
 			"name": "last_line_no_newline",
 			"text": "SFLY_A=1\nSFLY_B=2",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"1"
-					],
-					[
-						"SFLY_B",
-						"2"
-					]
-				],
+				"entries": [["SFLY_A", "1"], ["SFLY_B", "2"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -441,16 +288,7 @@
 			"name": "lone_cr_mid_value",
 			"text": "SFLY_A=1\rSFLY_B=2\nSFLY_C=3",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"1\rSFLY_B=2"
-					],
-					[
-						"SFLY_C",
-						"3"
-					]
-				],
+				"entries": [["SFLY_A", "1\rSFLY_B=2"], ["SFLY_C", "3"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -464,12 +302,7 @@
 			"name": "lone_cr_at_end",
 			"text": "SFLY_A=1\r",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"1"
-					]
-				],
+				"entries": [["SFLY_A", "1"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -482,12 +315,7 @@
 			"name": "hash_at_start",
 			"text": "#SFLY_A=1\nSFLY_B=2",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_B",
-						"2"
-					]
-				],
+				"entries": [["SFLY_B", "2"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -500,12 +328,7 @@
 			"name": "hash_indented",
 			"text": "   # SFLY_A=1\n\t#SFLY_B=2\nSFLY_C=3",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_C",
-						"3"
-					]
-				],
+				"entries": [["SFLY_C", "3"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -518,20 +341,7 @@
 			"name": "hash_in_value",
 			"text": "SFLY_A=1#2\nSFLY_B=x # 注释不是注释\nSFLY_C=#",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"1#2"
-					],
-					[
-						"SFLY_B",
-						"x # 注释不是注释"
-					],
-					[
-						"SFLY_C",
-						"#"
-					]
-				],
+				"entries": [["SFLY_A", "1#2"], ["SFLY_B", "x # 注释不是注释"], ["SFLY_C", "#"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -547,18 +357,9 @@
 			"text": "SFLY_AGENT_NAME=节点一\n名称=值\nSFLY_INDEX_URL=https://镜像.example/索引",
 			"rust": {
 				"entries": [
-					[
-						"SFLY_AGENT_NAME",
-						"节点一"
-					],
-					[
-						"名称",
-						"值"
-					],
-					[
-						"SFLY_INDEX_URL",
-						"https://镜像.example/索引"
-					]
+					["SFLY_AGENT_NAME", "节点一"],
+					["名称", "值"],
+					["SFLY_INDEX_URL", "https://镜像.example/索引"]
 				],
 				"invalid_lines": []
 			},
@@ -574,12 +375,7 @@
 			"name": "u2028_in_value",
 			"text": "SFLY_A=1 SFLY_B=2",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"1 SFLY_B=2"
-					]
-				],
+				"entries": [["SFLY_A", "1 SFLY_B=2"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -592,16 +388,7 @@
 			"name": "more_line_separators_in_value",
 			"text": "SFLY_A=1 SFLY_B=2\nSFLY_C=3SFLY_D=4",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"1 SFLY_B=2"
-					],
-					[
-						"SFLY_C",
-						"3SFLY_D=4"
-					]
-				],
+				"entries": [["SFLY_A", "1 SFLY_B=2"], ["SFLY_C", "3SFLY_D=4"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -615,16 +402,7 @@
 			"name": "vt_ff_in_value",
 			"text": "SFLY_A=1\u000bSFLY_B=2\nSFLY_C=3\fSFLY_D=4",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"1\u000bSFLY_B=2"
-					],
-					[
-						"SFLY_C",
-						"3\fSFLY_D=4"
-					]
-				],
+				"entries": [["SFLY_A", "1\u000bSFLY_B=2"], ["SFLY_C", "3\fSFLY_D=4"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -638,24 +416,7 @@
 			"name": "separators_at_line_end",
 			"text": "SFLY_A=1 \nSFLY_B=2\nSFLY_C=3\u000b\nSFLY_D=4\f\nSFLY_E= \nSFLY_F=　",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_A",
-						"1"
-					],
-					[
-						"SFLY_B",
-						"2"
-					],
-					[
-						"SFLY_C",
-						"3"
-					],
-					[
-						"SFLY_D",
-						"4"
-					]
-				],
+				"entries": [["SFLY_A", "1"], ["SFLY_B", "2"], ["SFLY_C", "3"], ["SFLY_D", "4"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -671,20 +432,7 @@
 			"name": "info_separators_not_whitespace",
 			"text": "\u001cSFLY_A=1\nSFLY_B=2\u001e\n\u001fSFLY_C=3\u001d",
 			"rust": {
-				"entries": [
-					[
-						"\u001cSFLY_A",
-						"1"
-					],
-					[
-						"SFLY_B",
-						"2\u001e"
-					],
-					[
-						"\u001fSFLY_C",
-						"3\u001d"
-					]
-				],
+				"entries": [["\u001cSFLY_A", "1"], ["SFLY_B", "2\u001e"], ["\u001fSFLY_C", "3\u001d"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -699,16 +447,7 @@
 			"name": "key_with_space",
 			"text": "SFLY AGENT NAME=worker\nSFLY_A = 1",
 			"rust": {
-				"entries": [
-					[
-						"SFLY AGENT NAME",
-						"worker"
-					],
-					[
-						"SFLY_A",
-						"1"
-					]
-				],
+				"entries": [["SFLY AGENT NAME", "worker"], ["SFLY_A", "1"]],
 				"invalid_lines": []
 			},
 			"python": {
@@ -724,20 +463,7 @@
 			"name": "duplicate_keys_agent_keeps_both",
 			"text": "SFLY_SLOTS=2\nSFLY_AGENT_NAME=worker-1\nSFLY_SLOTS=8",
 			"rust": {
-				"entries": [
-					[
-						"SFLY_SLOTS",
-						"2"
-					],
-					[
-						"SFLY_AGENT_NAME",
-						"worker-1"
-					],
-					[
-						"SFLY_SLOTS",
-						"8"
-					]
-				],
+				"entries": [["SFLY_SLOTS", "2"], ["SFLY_AGENT_NAME", "worker-1"], ["SFLY_SLOTS", "8"]],
 				"invalid_lines": []
 			},
 			"python": {
