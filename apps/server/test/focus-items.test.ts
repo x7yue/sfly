@@ -236,10 +236,16 @@ describe("关注项的设置", () => {
 				["agent-b", "节点另选的 Agent 的图表"],
 			] as const) {
 				agents.push(
-					await FakeAgent.connect(cp.grpcUrl, {
-						name,
-						devPackages: [{ name: "bench-dev", source: "/src", metadataJson: metadataJson(chart) }],
-					}),
+					await FakeAgent.connect(
+						cp.grpcUrl,
+						{ name },
+						{
+							// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+							devPackages: [
+								{ name: "bench-dev", source: "/src", metadataJson: metadataJson(chart) },
+							],
+						},
+					),
 				);
 			}
 			const id = await api.orchestrationWith({

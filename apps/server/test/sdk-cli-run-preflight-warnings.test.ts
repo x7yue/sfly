@@ -79,7 +79,8 @@ describe("sfly run start 的预检警告 → 控制面", { timeout: 60_000 }, ()
 	}, 120_000);
 	// orchestration() 的默认 Agent 写死了 agent-a。
 	beforeEach(async () => {
-		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 });
+		// 开发包清单走新路径（#1215）：这台 Agent 报过「确实没有开发包」，预检才把它当「已知为空」去拦。
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 }, { devPackages: [] });
 	});
 	afterEach(async () => {
 		for (const process of processes.splice(0)) process.kill();

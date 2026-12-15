@@ -270,7 +270,9 @@ impl Runtime {
             task_id: task_id.to_string(),
             output,
             installed_packages,
-            dev_packages: self.dev.list().iter().map(|e| e.to_proto()).collect(),
+            // 开发包清单改由 DevPackages 单独上报（#1215）：这条消息只报告这次安装本身，不再顺带整份清单。
+            // 旧 Agent 仍在 InstallStatus 里带它，控制面照常收（只对旧版本的连接写库）。
+            dev_packages: Vec::new(),
         }
     }
 

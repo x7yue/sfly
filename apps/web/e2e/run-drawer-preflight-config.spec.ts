@@ -44,8 +44,9 @@ test("开发版本没有加载：检查清单的节点包版本一行写明节�
 	controlPlane,
 	connectAgent,
 }) => {
-	await connectAgent({ name: "agent-a" });
-	await connectAgent({ name: "agent-dev", devPackages: [devPackage] });
+	// agent-a 报过「确实没有开发包」（已知为空）才会被拦：没报过是「未知」，预检放行。
+	await connectAgent({ name: "agent-a" }, { devPackages: [] });
+	await connectAgent({ name: "agent-dev" }, { devPackages: [devPackage] });
 	const id = await createScenario(controlPlane, "联调", {
 		default_agent: "agent-a",
 		nodes: [

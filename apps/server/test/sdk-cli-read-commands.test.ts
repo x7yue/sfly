@@ -80,8 +80,9 @@ describe("sfly 只读命令 → 控制面", () => {
 		expect(res.status, await res.clone().text()).toBe(201);
 		return ((await res.json()) as { id: string }).id;
 	};
-	const connect = async (hello: Parameters<typeof FakeAgent.connect>[1]) => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, hello);
+	const connect = async ({ devPackages, ...hello }: Parameters<typeof FakeAgent.connect>[1]) => {
+		// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+		const agent = await FakeAgent.connect(cp.grpcUrl, hello, { devPackages });
 		agents.push(agent);
 		return agent;
 	};
@@ -167,8 +168,9 @@ describe("sfly 只读命令 → 控制面", () => {
 				},
 			],
 		});
-		await connect({ name: "agent-b", agentVersion: MIN_AGENT_VERSION });
-		const c = await connect({ name: "agent-c" });
+		// b、c 报过「确实没有开发包」（已知为空）：没报过是「未知」，命令行会把开发包一栏写成「未知」。
+		await connect({ name: "agent-b", agentVersion: MIN_AGENT_VERSION, devPackages: [] });
+		const c = await connect({ name: "agent-c", devPackages: [] });
 		await c.disconnect();
 
 		// 场景版本：v1 浏览器、v2 经 Claude Code、v3 经 Codex、v4 经别的助手。
@@ -782,10 +784,14 @@ describe("sfly agent list：准备环境中的 Agent", () => {
 
 	beforeAll(async () => {
 		cp = await startTestControlPlane({ clock });
-		const gone = await FakeAgent.connect(cp.grpcUrl, { name: "agent-gone" });
+		const gone = await FakeAgent.connect(cp.grpcUrl, { name: "agent-gone" }, { devPackages: [] });
 		await gone.disconnect();
-		ready = await FakeAgent.connect(cp.grpcUrl, { name: "agent-ready" });
-		preparing = await FakeAgent.connect(cp.grpcUrl, { name: "agent-prep" }, { preparing: true });
+		ready = await FakeAgent.connect(cp.grpcUrl, { name: "agent-ready" }, { devPackages: [] });
+		preparing = await FakeAgent.connect(
+			cp.grpcUrl,
+			{ name: "agent-prep" },
+			{ preparing: true, devPackages: [] },
+		);
 	});
 	afterAll(async () => {
 		await Promise.all([ready.disconnect(), preparing.disconnect()]);

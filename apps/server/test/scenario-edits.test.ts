@@ -72,36 +72,43 @@ describe("场景的局部编辑", () => {
 		await publishPackage(cp, "svc", "1.0.0", { scan: [] });
 		await publishPackage(cp, "svc", "1.2.0", { scan: [] });
 		// 只在 Agent 上以开发模式加载的包（联调时 sfly dev 的那种）
-		agent = await FakeAgent.connect(cp.grpcUrl, {
-			name: "agent-a",
-			devPackages: [
-				{
-					name: "local-probe",
-					source: "/src/local-probe",
-					metadataJson: JSON.stringify(
-						packageMetadata({
-							name: "local-probe",
-							version: "dev",
-							nodes: [
-								{
-									name: "stats",
-									title: "统计",
-									entry: "local_probe.stats:stats",
-									inputs: {
-										type: "object",
-										properties: { source: { type: "string" }, path: { type: "string" } },
-										required: ["source", "path"],
-										// 函数参数的顺序（sfly build 写出）：库里存的 JSON 不保留键的顺序
-										order: ["source", "path"],
+		agent = await FakeAgent.connect(
+			cp.grpcUrl,
+			{ name: "agent-a" },
+			{
+				// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+				devPackages: [
+					{
+						name: "local-probe",
+						source: "/src/local-probe",
+						metadataJson: JSON.stringify(
+							packageMetadata({
+								name: "local-probe",
+								version: "dev",
+								nodes: [
+									{
+										name: "stats",
+										title: "统计",
+										entry: "local_probe.stats:stats",
+										inputs: {
+											type: "object",
+											properties: {
+												source: { type: "string" },
+												path: { type: "string" },
+											},
+											required: ["source", "path"],
+											// 函数参数的顺序（sfly build 写出）：库里存的 JSON 不保留键的顺序
+											order: ["source", "path"],
+										},
+										outputs: { type: "object", properties: {} },
 									},
-									outputs: { type: "object", properties: {} },
-								},
-							],
-						}),
-					),
-				},
-			],
-		});
+								],
+							}),
+						),
+					},
+				],
+			},
+		);
 		await eventually(async () => {
 			const { agents } = await api.getJson<{ agents: Array<{ status: string }> }>(
 				"/projects/default/agents",
@@ -362,33 +369,37 @@ describe("场景的局部编辑", () => {
 	describe("开发版本的节点类型按这组操作之后的派发目标取", () => {
 		/** 加载着开发包 `name` 的 Agent：节点类型 t 声明了输入 `inputs`。 */
 		const devAgent = (agentName: string, name: string, inputs: string[]) =>
-			FakeAgent.connect(cp.grpcUrl, {
-				name: agentName,
-				devPackages: [
-					{
-						name,
-						source: `/src/${name}`,
-						metadataJson: JSON.stringify(
-							packageMetadata({
-								name,
-								version: "dev",
-								nodes: [
-									{
-										name: "t",
-										title: "t",
-										entry: `${name}.nodes:t`,
-										inputs: {
-											type: "object",
-											properties: Object.fromEntries(inputs.map((i) => [i, { type: "string" }])),
+			FakeAgent.connect(
+				cp.grpcUrl,
+				{ name: agentName },
+				{
+					// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+					devPackages: [
+						{
+							name,
+							source: `/src/${name}`,
+							metadataJson: JSON.stringify(
+								packageMetadata({
+									name,
+									version: "dev",
+									nodes: [
+										{
+											name: "t",
+											title: "t",
+											entry: `${name}.nodes:t`,
+											inputs: {
+												type: "object",
+												properties: Object.fromEntries(inputs.map((i) => [i, { type: "string" }])),
+											},
+											outputs: { type: "object", properties: {} },
 										},
-										outputs: { type: "object", properties: {} },
-									},
-								],
-							}),
-						),
-					},
-				],
-			});
+									],
+								}),
+							),
+						},
+					],
+				},
+			);
 		const statusOf = async (name: string) =>
 			(
 				await api.getJson<{ agents: Array<{ name: string; status: string }> }>(
@@ -492,39 +503,42 @@ describe("场景的局部编辑", () => {
 			await publishPackage(cp, "secret-kit", "1.0.0", { scan: [] }, { project: "other" });
 			const token = (await cp.current.agentCredentials.issue("other" as ProjectId, "agent-other"))
 				.token;
-			const other = await FakeAgent.connect(cp.grpcUrl, {
-				name: "agent-other",
-				token,
-				devPackages: [
-					{
-						name: "hidden-dev",
-						source: "/src/hidden-dev",
-						metadataJson: JSON.stringify(
-							packageMetadata({ name: "hidden-dev", version: "dev", nodes: [] }),
-						),
-					},
-					// 和本项目同名的开发包，别的项目里上报的节点类型不一样。
-					{
-						name: "local-probe",
-						source: "/src/local-probe",
-						metadataJson: JSON.stringify(
-							packageMetadata({
-								name: "local-probe",
-								version: "dev",
-								nodes: [
-									{
-										name: "alpha_secret_node",
-										title: "x",
-										entry: "local_probe.x:x",
-										inputs: { type: "object", properties: {} },
-										outputs: { type: "object", properties: {} },
-									},
-								],
-							}),
-						),
-					},
-				],
-			});
+			const other = await FakeAgent.connect(
+				cp.grpcUrl,
+				{ name: "agent-other", token },
+				{
+					// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+					devPackages: [
+						{
+							name: "hidden-dev",
+							source: "/src/hidden-dev",
+							metadataJson: JSON.stringify(
+								packageMetadata({ name: "hidden-dev", version: "dev", nodes: [] }),
+							),
+						},
+						// 和本项目同名的开发包，别的项目里上报的节点类型不一样。
+						{
+							name: "local-probe",
+							source: "/src/local-probe",
+							metadataJson: JSON.stringify(
+								packageMetadata({
+									name: "local-probe",
+									version: "dev",
+									nodes: [
+										{
+											name: "alpha_secret_node",
+											title: "x",
+											entry: "local_probe.x:x",
+											inputs: { type: "object", properties: {} },
+											outputs: { type: "object", properties: {} },
+										},
+									],
+								}),
+							),
+						},
+					],
+				},
+			);
 			try {
 				await eventually(async () => {
 					const { agents } = await api.getJson<{

@@ -39,16 +39,20 @@ describe("sfly package show 包@dev：开发包加载在两台 Agent 上", () =>
 			["agent-e", "探测（e 上的）"],
 		] as const) {
 			agents.push(
-				await FakeAgent.connect(cp.grpcUrl, {
-					name,
-					devPackages: [
-						{
-							name: "twin-dev",
-							source: `/src/${name}/twin-dev`,
-							metadataJson: JSON.stringify(metadata(title)),
-						},
-					],
-				}),
+				await FakeAgent.connect(
+					cp.grpcUrl,
+					{ name },
+					{
+						// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+						devPackages: [
+							{
+								name: "twin-dev",
+								source: `/src/${name}/twin-dev`,
+								metadataJson: JSON.stringify(metadata(title)),
+							},
+						],
+					},
+				),
 			);
 		}
 	});
@@ -124,10 +128,14 @@ describe("sfly package show 包@dev：只算在线的 Agent", () => {
 	const agents: FakeAgent[] = [];
 	const cli = (...args: string[]) => sfly([...args, "--server", cp.httpUrl]);
 	const connect = async (name: string, packages: Array<{ name: string; metadataJson: string }>) => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, {
-			name,
-			devPackages: packages.map((p) => ({ ...p, source: `/src/${name}/${p.name}` })),
-		});
+		// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+		const agent = await FakeAgent.connect(
+			cp.grpcUrl,
+			{ name },
+			{
+				devPackages: packages.map((p) => ({ ...p, source: `/src/${name}/${p.name}` })),
+			},
+		);
 		agents.push(agent);
 		return agent;
 	};

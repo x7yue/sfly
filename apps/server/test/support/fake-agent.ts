@@ -135,7 +135,30 @@ const actionFields = (fields: Record<string, string> = {}) =>
 const SYNCED_MONOTONIC_MS = 1_000_000_000_000;
 
 export type ServerMessageCase = NonNullable<ServerMessage["body"]["case"]>;
-export type HelloInit = MessageInitShape<typeof HelloSchema> & { name: string };
+/**
+ * Hello 的内容：除了 `name` 都可以不写。
+ * 特别地，开发包清单（`devPackages`）#1215 之后不在 Hello 里了，要按新路径上报时用
+ * {@link ConnectOptions.devPackages}；写在这里是给旧 Agent 的路径用的。
+ */
+export type HelloInit = Partial<
+	Omit<MessageInitShape<typeof HelloSchema>, "name" | "$typeName" | "$unknown">
+> & { name: string };
+
+/** {@link FakeAgent.connect} 的选项。 */
+export interface ConnectOptions {
+	timeoutMs?: number;
+	clock?: { now(): Date };
+	preparing?: boolean;
+	/**
+	 * 开发包清单（#1215）：新方案的 Agent 不再把它放在 Hello 里，而是在收到 Welcome 的 `report_dev_packages`
+	 * 之后单独发一条 `DevPackages`。写在这里的清单一连上就按这条路报给控制面；不写就是「没报过」（未知，
+	 * 库里的键保持缺失），和真实的 Agent 没扫到开发包、或旧控制面没要求上报时一样。
+	 *
+	 * 要测旧 Agent 在 Hello 里填清单的路径，把清单写进 {@link HelloInit.devPackages}，并让 `agentVersion`
+	 * 与控制面不一致（ADR 0014 的同一个前提）。
+	 */
+	devPackages?: HelloInit["devPackages"];
+}
 
 /**
  * 等控制面的消息（Welcome、派发、Ack……）默认等多久：**一条该到的消息**的上限，不是预期的耗时，所以放得宽。
@@ -270,7 +293,7 @@ export class FakeAgent {
 	static async connect(
 		grpcUrl: string,
 		hello: HelloInit,
-		options: { timeoutMs?: number; clock?: { now(): Date }; preparing?: boolean } = {},
+		options: ConnectOptions = {},
 	): Promise<FakeAgent> {
 		const now = (options.clock ?? controlPlaneClocks.get(grpcUrl) ?? SYSTEM_CLOCK).now().getTime();
 		// 没写 token 时用 Agent 凭据连接（和真实的部署一样，#492）：向这个控制面按名字签发一个并缓存。
@@ -295,6 +318,11 @@ export class FakeAgent {
 			{ ...options, name: hello.name },
 		);
 		agent.#token = issued ?? hello.token ?? "";
+		// 开发包清单走新路径（#1215）：真实的 Agent 收到 Welcome 的 report_dev_packages 之后、第一次心跳之前
+		// 单独发这一条，控制面没要求就不发。
+		if (options.devPackages !== undefined && agent.welcome.reportDevPackages) {
+			agent.send({ case: "devPackages", value: { packages: options.devPackages } });
+		}
 		// hello 里自己写了单调时钟读数时按它对应（Agent 时间可以另写，与控制面不一致）。
 		agent.#monotonicShiftMs = Number(hello.monotonicMs ?? SYNCED_MONOTONIC_MS) - now;
 		// 控制面让它继续的任务仍在它手上，之后的心跳照常上报。

@@ -10,7 +10,8 @@ use crate::logs::Outgoing;
 use crate::main_loop::Sweep;
 use crate::oversize::Recent;
 use crate::proto::{
-    AgentMessage, Heartbeat, InstallStatus, TaskResult, agent_message, server_message,
+    AgentMessage, DevPackage, DevPackages, Heartbeat, InstallStatus, TaskResult, agent_message,
+    server_message,
 };
 use crate::runtime::Runtime;
 use crate::{DEFAULT_HEARTBEAT_INTERVAL, clock, host, logs, proto, update};
@@ -50,6 +51,60 @@ async fn send(
 ) -> anyhow::Result<()> {
     recent.record(message.sent());
     outbound.send(message).await?;
+    Ok(())
+}
+
+/// 本次连接上的开发包清单上报（#1215）：只有 Welcome 里给过 `report_dev_packages` 的连接才发。
+///
+/// 收到 Welcome 之后发一次（空列表也发：它表示「确实没有加载任何开发包」，与「没上报过」不同），之后名单变了
+/// （`sfly dev` 重跑、加载或卸载）才重报；不是每条心跳都发。旧控制面不带这个位，一条都不发——它不认识这个
+/// oneof 分支，发了会当成未知消息。
+struct DevReport {
+    enabled: bool,
+    /// 这条连接上最近一次发出去的清单；还没发过是 None。
+    last: Option<Vec<DevPackage>>,
+}
+
+impl DevReport {
+    fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            last: None,
+        }
+    }
+
+    /// 名单和上次发出去的不一样就返回要发的一条；控制面没要求、或者没变时返回 None。
+    fn changed(&mut self, current: Vec<DevPackage>) -> Option<DevPackages> {
+        if !self.enabled || self.last.as_ref() == Some(&current) {
+            return None;
+        }
+        self.last = Some(current.clone());
+        Some(DevPackages { packages: current })
+    }
+}
+
+/// 现在登记着的开发包（整份，按包名排序）。
+fn dev_packages(runtime: &Runtime) -> Vec<DevPackage> {
+    runtime.dev.list().iter().map(|e| e.to_proto()).collect()
+}
+
+/// 名单变了就发一条 DevPackages（整份替换控制面存着的清单）。
+async fn report_dev_packages(
+    report: &mut DevReport,
+    runtime: &Runtime,
+    outbound: &mpsc::Sender<Outgoing>,
+    recent: &Recent,
+) -> anyhow::Result<()> {
+    if let Some(packages) = report.changed(dev_packages(runtime)) {
+        send(
+            outbound,
+            recent,
+            Outgoing::plain(AgentMessage {
+                body: Some(agent_message::Body::DevPackages(packages)),
+            }),
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -105,6 +160,10 @@ pub(super) async fn serve(
         )
         .await?;
     }
+    // 收到 Welcome 之后单独上报一次开发包清单（#1215）：Hello 里已经不再带它。紧挨着第一条心跳之前发，
+    // 控制面按顺序处理这条连接上的消息，看到「已准备好」时清单通常也已经在库里了。
+    let mut dev_report = DevReport::new(connection.welcome.report_dev_packages);
+    report_dev_packages(&mut dev_report, runtime, &connection.outbound, recent).await?;
     // 准备好环境、开始接收任务：立即发一次心跳，不等第一个心跳周期。控制面把 Welcome 之后的第一次心跳当作
     // 已准备好，从这时起才派发（#219）；它同时为重连前手上的任务续约，需要更新时界面上也马上能看到更新状态。
     send(
@@ -197,6 +256,9 @@ pub(super) async fn serve(
                     Outgoing::plain(heartbeat_message(runtime.ledger.held(), &mut status)),
                 )
                 .await?;
+                // 名单变了就顺手重报（#1215）：正常情况下下面的安装状态已经报过一次，这里是兜底，
+                // 不是每条心跳都发（一样才不发）。
+                report_dev_packages(&mut dev_report, runtime, &connection.outbound, recent).await?;
             }
             // 更新状态变化时立即上报。
             Ok(()) = status.changed() => {
@@ -225,6 +287,8 @@ pub(super) async fn serve(
                         body: Some(agent_message::Body::Install(status)),
                     }))
                     .await?;
+                // 加载、卸载开发包会产生安装状态：清单这时候变了就跟着重报（#1215），不等下一次心跳。
+                report_dev_packages(&mut dev_report, runtime, &connection.outbound, recent).await?;
             }
             // 主机快照（#287）：采集线程按 Welcome 下发的间隔在自己的线程里采，这里只发。
             Some(snapshot) = host.next() => {

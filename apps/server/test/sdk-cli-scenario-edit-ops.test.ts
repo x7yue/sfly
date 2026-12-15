@@ -227,41 +227,45 @@ describe("sfly scenario edit → 控制面", () => {
 					["build1", { type: "integer" }],
 					["build-2", { type: "string" }],
 				].map(([name, tag]) =>
-					FakeAgent.connect(cp.grpcUrl, {
-						name: name as string,
-						devPackages: [
-							{
-								name: "devkit",
-								source: "/src/devkit",
-								metadataJson: JSON.stringify(
-									packageMetadata({
-										name: "devkit",
-										version: "dev",
-										nodes: [
-											{
-												name: "t",
-												title: "t",
-												entry: "devkit.nodes:t",
-												inputs: { type: "object", properties: { tag: tag as object } },
-												outputs: { type: "object", properties: {} },
-											},
-											...(name === "build1"
-												? [
-														{
-															name: "only_b1",
-															title: "only_b1",
-															entry: "devkit.nodes:only_b1",
-															inputs: { type: "object", properties: {} },
-															outputs: { type: "object", properties: {} },
-														},
-													]
-												: []),
-										],
-									}),
-								),
-							},
-						],
-					}),
+					FakeAgent.connect(
+						cp.grpcUrl,
+						{ name: name as string },
+						{
+							// 开发包清单走新路径：连接后单独发 DevPackages（#1215），不在 Hello 里了。
+							devPackages: [
+								{
+									name: "devkit",
+									source: "/src/devkit",
+									metadataJson: JSON.stringify(
+										packageMetadata({
+											name: "devkit",
+											version: "dev",
+											nodes: [
+												{
+													name: "t",
+													title: "t",
+													entry: "devkit.nodes:t",
+													inputs: { type: "object", properties: { tag: tag as object } },
+													outputs: { type: "object", properties: {} },
+												},
+												...(name === "build1"
+													? [
+															{
+																name: "only_b1",
+																title: "only_b1",
+																entry: "devkit.nodes:only_b1",
+																inputs: { type: "object", properties: {} },
+																outputs: { type: "object", properties: {} },
+															},
+														]
+													: []),
+											],
+										}),
+									),
+								},
+							],
+						},
+					),
 				),
 			);
 			try {

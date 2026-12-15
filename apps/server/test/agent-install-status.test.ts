@@ -231,7 +231,8 @@ describe("Agent 上报的各项信息", () => {
 			const capabilities = [{ name: "peer", version: 1 }];
 			const peer = { port: 7000 + i, public_address: "", listen_error: "" };
 			const hello: AgentInfo = {
-				agent_version: "1.0.0",
+				// 旧版本的 Agent：开发包清单仍由 Hello / InstallStatus 带上来（#1215 的新方案改由 DevPackages 单独上报）。
+				agent_version: "0.9.0",
 				os: "linux",
 				arch: "x86_64",
 				slots: 4,
