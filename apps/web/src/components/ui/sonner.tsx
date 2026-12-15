@@ -17,30 +17,45 @@ const TOASTER = "[data-sonner-toaster]";
  * 问题出在焦点所在的通知被移走的时候（点了「撤销」、通知消失）：sonner 收不到这次失焦（浏览器补发的 focusout 在节点被移走的过程中，到不了它的 onBlur），一直以为焦点还在里面，
  * 几秒后最后一条通知消失、通知区域卸载，它才把焦点抢回记下的元素——这时用户可能已经在弹窗或别的输入里，
  * 紧跟着的 Enter 就落在被抢到焦点的链接上。这里在焦点随通知消失的那一刻就让 sonner 收到一次 blur：焦点当场还回去，记录也清掉。
+ *
+ * 记的是「最后拿到焦点的元素」而不是「焦点在不在通知区域里」：点页面空白离开通知区域时焦点回到 body，
+ * 没有任何 focusin 能把这个布尔量改回去，之后的任意一次渲染都会被误当成「元素被移走」，在通知列表上闪一下焦点。
+ * 元素是否被移走要看 focusout 的下一个微任务：派发那一刻它还在文档里，之后才真的移走。
  */
 function useReleaseFocusWithToast() {
 	useEffect(() => {
-		let inside = false;
+		/** 焦点在通知区域里时最后拿到焦点的元素；焦点正常离开通知区域时清掉。 */
+		let last: Element | null = null;
 		const within = (element: Element | null) => element?.closest(TOASTER) != null;
-		const onFocusIn = (event: FocusEvent) => {
-			inside = within(event.target as Element | null);
-		};
-		const observer = new MutationObserver(() => {
-			if (!inside) return;
-			if (document.activeElement !== document.body) {
-				// 焦点已经在别处（通知区域卸载时 sonner 自己还回去了）。
-				inside = within(document.activeElement);
-				return;
-			}
-			inside = false;
+		const release = () => {
 			const list = document.querySelector<HTMLElement>(TOASTER);
 			list?.focus({ preventScroll: true });
 			list?.blur();
+		};
+		const onFocusIn = (event: FocusEvent) => {
+			const target = event.target as Element | null;
+			last = within(target) ? target : null;
+		};
+		// 正常离开（Tab 出去、点了页面空白）时目标还在文档里，记录清掉就完了。
+		const onFocusOut = (event: FocusEvent) => {
+			const target = event.target as Element | null;
+			if (!within(target)) return;
+			queueMicrotask(() => {
+				if (last === target && target?.isConnected) last = null;
+			});
+		};
+		const observer = new MutationObserver(() => {
+			if (!last || last.isConnected || document.activeElement !== document.body) return;
+			// 元素被随通知一起移走，浏览器把焦点收回 body；sonner 收不到这次失焦，补一次聚焦再失焦让它当场还回去、记录清掉。
+			last = null;
+			release();
 		});
 		document.addEventListener("focusin", onFocusIn);
+		document.addEventListener("focusout", onFocusOut);
 		observer.observe(document.body, { childList: true, subtree: true });
 		return () => {
 			document.removeEventListener("focusin", onFocusIn);
+			document.removeEventListener("focusout", onFocusOut);
 			observer.disconnect();
 		};
 	}, []);
