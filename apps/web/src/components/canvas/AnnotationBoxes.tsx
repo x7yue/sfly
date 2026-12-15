@@ -180,6 +180,7 @@ export function AnnotationBoxes({
 							annotation={annotation}
 							width={box.w}
 							bottom={titleBandOffset(box.h, lift)}
+							lift={lift}
 							bandRef={registerBand(id)}
 							selected={selected === id}
 							onSelect={onSelect && (() => onSelect(id))}
@@ -203,6 +204,7 @@ function Heading({
 	annotation,
 	width,
 	bottom,
+	lift,
 	bandRef,
 	selected,
 	onSelect,
@@ -213,6 +215,8 @@ function Heading({
 	annotation: Annotation;
 	width: number;
 	bottom: number;
+	/** 标题带往上抬了多高（世界像素，0 表示贴着框顶）：只写到 DOM 上供测试断言，摆法见 annotation-bands。 */
+	lift: number;
 	/** 标题带这个元素交给画布量尺寸（量到才知道它有多宽）。 */
 	bandRef: (element: HTMLElement | null) => void;
 	selected: boolean;
@@ -272,6 +276,7 @@ function Heading({
 						tabIndex={-1}
 						ref={bandRef}
 						data-annotation-band=""
+						data-annotation-band-lift={lift > 0 ? lift : undefined}
 						data-selected={selected || undefined}
 						aria-label={`选中注释框 ${untrustedPlain(annotation.title)}`}
 						aria-pressed={selected}
@@ -287,6 +292,7 @@ function Heading({
 					<div
 						ref={bandRef}
 						data-annotation-band=""
+						data-annotation-band-lift={lift > 0 ? lift : undefined}
 						aria-describedby={note ? noteId : undefined}
 						className={titleClass}
 						style={titleStyle}
