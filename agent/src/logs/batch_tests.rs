@@ -1,15 +1,14 @@
 #![cfg(test)]
 
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
 
 use prost::Message as _;
 use tokio::task::JoinHandle;
 
 use crate::metrics::Merger;
 use crate::proto::{
-    ActionBatch, AgentMessage, LogBatch, LogLevel, LogLine, LogSource, Notification, action_event,
-    agent_message,
+    ActionBatch, AgentMessage, LogBatch, LogLevel, LogLine, LogSource, Notification, TelemetryAck,
+    TelemetryStreams, action_event, agent_message,
 };
 use crate::time_jump;
 
@@ -28,8 +27,9 @@ fn forwarder_with_queue(queue_bytes: usize) -> (Forwarder, JoinHandle<Vec<AgentM
     let (telemetry, mut rx) = telemetry(queue_bytes, 1000);
     let drain = tokio::spawn(async move {
         let mut got = Vec::new();
-        while let Some(message) = rx.recv().await {
+        while let Some(message) = rx.next().await {
             got.push(message.into_message());
+            rx.sent();
         }
         got
     });
@@ -38,6 +38,7 @@ fn forwarder_with_queue(queue_bytes: usize) -> (Forwarder, JoinHandle<Vec<AgentM
         attempt: 1,
         telemetry,
         seq: 0,
+        actions_seq: 0,
         pending: Vec::new(),
         pending_bytes: 0,
         progress: Latest::default(),
@@ -349,12 +350,24 @@ fn log_batch_message(task_id: &str, lines: usize) -> AgentMessage {
             attempt: 1,
             lines: (0..lines)
                 .map(|i| LogLine {
-                    seq: i as u64,
+                    seq: i as u64 + 1,
                     text: "x".repeat(100),
                     ..Default::default()
                 })
                 .collect(),
         })),
+    }
+}
+
+/// 控制面回的一条累计确认：`task_id` 这一尝试的日志水位到了第 `logs` 行。
+fn ack(task_id: &str, logs: u64) -> TelemetryAck {
+    TelemetryAck {
+        streams: vec![TelemetryStreams {
+            task_id: task_id.into(),
+            attempt: 1,
+            logs,
+            ..Default::default()
+        }],
     }
 }
 
@@ -364,26 +377,23 @@ fn log_batch_message(task_id: &str, lines: usize) -> AgentMessage {
 async fn an_oversize_message_is_dropped_alone_without_marking_the_queue_as_full() {
     let (telemetry, mut rx) = telemetry(10_000, 1000);
     telemetry.send(log_batch_message("t", 3)); // 排得下的，已经在队列里
-    let queued = telemetry.queued.load(Ordering::SeqCst);
+    let queued = telemetry.queued();
     assert!(queued > 0);
 
     telemetry.send(log_batch_message("t", 500)); // 比整个队列（10 000 字节）还大
     assert!(
-        !telemetry.dropping.load(Ordering::SeqCst),
+        !telemetry.dropping(),
         "队列没有满：不能当成「队列满了」，否则下一次真的满了时那条说明被当成已经写过而不写"
     );
-    assert_eq!(
-        telemetry.queued.load(Ordering::SeqCst),
-        queued,
-        "队列的用量不变"
-    );
+    assert_eq!(telemetry.queued(), queued, "队列的用量不变");
 
     telemetry.send(log_batch_message("t", 2)); // 之后的照常进来
-    assert!(telemetry.queued.load(Ordering::SeqCst) > queued);
+    assert!(telemetry.queued() > queued);
     drop(telemetry);
     let mut got = 0;
-    while rx.recv().await.is_some() {
+    while rx.next().await.is_some() {
         got += 1;
+        rx.sent();
     }
     assert_eq!(got, 2, "前后两条都送到，只丢了超大的那一条");
 }
@@ -394,63 +404,62 @@ async fn a_full_queue_still_marks_it_and_an_oversize_one_does_not_clear_it() {
     let (telemetry, _rx) = telemetry(2_000, 1000);
     telemetry.send(log_batch_message("t", 10)); // 约 1.3 KB
     telemetry.send(log_batch_message("t", 10)); // 装不下：队列满了
-    assert!(telemetry.dropping.load(Ordering::SeqCst));
+    assert!(telemetry.dropping());
     telemetry.send(log_batch_message("t", 100)); // 比整个队列还大：只丢它，不改状态
-    assert!(telemetry.dropping.load(Ordering::SeqCst));
+    assert!(telemetry.dropping());
 }
 
-/// 从队列里拿出来、还没交给传输层的消息仍然算在排队上限里（#739）：待发通道里排着的消息也占着内存，
-/// 只把「还没从队列里取出」算进上限的话，队列和待发通道各有一份上界，合计是两份。
-/// 去掉 `recv` 留在消息上的记账（或改回在 `recv` 里就减），这条用例红。
+/// 交给传输层之后、控制面确认之前，消息仍然算在排队上限里（#1166）：连接断了它会从缓冲里重发，
+/// 这段时间它确实占着内存。控制面确认之后才释放。
 #[tokio::test]
-async fn a_message_taken_from_the_queue_still_counts_until_the_transport_takes_it() {
+async fn a_message_counts_until_the_control_plane_confirms_it() {
     let (telemetry, mut rx) = telemetry(10_000, 1000);
+    rx.connected(true); // 这条连接上控制面会回确认
     telemetry.send(log_batch_message("t", 10));
-    let queued = telemetry.queued.load(Ordering::SeqCst);
+    let queued = telemetry.queued();
     assert!(queued > 0);
 
-    let outgoing = rx.recv().await.expect("一条");
-    assert_eq!(
-        telemetry.queued.load(Ordering::SeqCst),
-        queued,
-        "拿出来之后、交给传输层之前仍然占着排队上限"
-    );
-
+    let outgoing = rx.next().await.expect("一条");
     let message = outgoing.into_message();
+    rx.sent();
     assert_eq!(message.encoded_len(), queued, "记的是这一条消息的大小");
     assert_eq!(
-        telemetry.queued.load(Ordering::SeqCst),
-        0,
-        "传输层取走之后不再占"
+        telemetry.queued(),
+        queued,
+        "交给传输层之后、确认之前仍然占着排队上限"
     );
+
+    rx.acked(&ack("t", 10));
+    assert_eq!(telemetry.queued(), 0, "控制面确认之后释放");
 }
 
-/// 待发通道里压着一条还没被传输层取走的消息时，后面的日志批次按「队列满了」丢掉（控制面按序号看到缺口，
-/// 和断线时是同一套说法），传输层取走它以后又照常收（#739）。
+/// 一条还没被确认的消息占着上限时，后面的日志批次按「队列满了」丢掉（控制面按序号看到缺口，和断线时是同一套
+/// 说法），确认之后又照常收。发出去不等于确认：断开连接时还留在缓冲里，重连后重发。
 #[tokio::test]
-async fn a_message_waiting_for_the_transport_fills_the_queue() {
+async fn an_unconfirmed_message_fills_the_queue_until_the_control_plane_confirms_it() {
     let (telemetry, mut rx) = telemetry(2_000, 1000); // 装得下一条，装不下两条
+    rx.connected(true);
     telemetry.send(log_batch_message("t", 10)); // 约 1.3 KB
-    let waiting = rx.recv().await.expect("一条");
-    let waiting_bytes = telemetry.queued.load(Ordering::SeqCst);
+    let outgoing = rx.next().await.expect("一条");
+    let waiting_bytes = telemetry.queued();
     assert!(waiting_bytes > 0);
+    rx.sent();
 
-    telemetry.send(log_batch_message("t", 10)); // 加上等传输层的那一条就超过上限：丢掉
+    telemetry.send(log_batch_message("t", 10)); // 加上还没确认的那一条就超过上限：丢掉
     assert!(
-        telemetry.dropping.load(Ordering::SeqCst),
-        "等传输层的那一条占着上限，后面的按「队列满了」丢掉"
+        telemetry.dropping(),
+        "还没确认的那一条占着上限，后面的按「队列满了」丢掉"
     );
-    assert_eq!(
-        telemetry.queued.load(Ordering::SeqCst),
-        waiting_bytes,
-        "丢掉的那一条不计"
-    );
+    assert_eq!(telemetry.queued(), waiting_bytes, "丢掉的那一条不计");
 
-    drop(waiting); // 传输层取走
-    assert_eq!(telemetry.queued.load(Ordering::SeqCst), 0);
+    drop(outgoing.into_message()); // 传输层发完了，但控制面还没确认
+    assert_eq!(telemetry.queued(), waiting_bytes, "发出去不等于确认");
+
+    rx.acked(&ack("t", 10));
+    assert_eq!(telemetry.queued(), 0, "确认之后释放");
     telemetry.send(log_batch_message("t", 10));
-    assert!(!telemetry.dropping.load(Ordering::SeqCst), "又有地方了");
-    assert!(telemetry.queued.load(Ordering::SeqCst) > 0);
+    assert!(!telemetry.dropping(), "又有地方了");
+    assert!(telemetry.queued() > 0);
 }
 
 #[test]

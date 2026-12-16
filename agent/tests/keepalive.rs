@@ -9,7 +9,7 @@ mod support;
 use std::net::SocketAddr;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::json;
@@ -17,11 +17,11 @@ use sfly_agent::proto::agent_gateway_server::{AgentGateway, AgentGatewayServer};
 use sfly_agent::proto::{AgentMessage, ServerMessage, agent_message, server_message};
 use sfly_agent::{Config, HelloContent, Link, Recent, connect};
 use support::{
-    AgentOptions, FakeControlPlane, alive, spawn_agent, stub_task, wait_for_file, wait_until,
-    wait_until_within,
+    AgentOptions, FakeControlPlane, Proxy, alive, spawn_agent, stub_task, wait_for_file,
+    wait_until, wait_until_within,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpListener;
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
@@ -36,118 +36,6 @@ fn short_link() -> Link {
         keepalive_interval: Duration::from_millis(300),
         keepalive_timeout: Duration::from_millis(600),
         ..Link::default()
-    }
-}
-
-// ───────────────────────── 静默中断的代理 ─────────────────────────
-
-/// 数服务端方向已经转发给客户端的响应头：要等流已经打开才让连接静默，否则落成另一种失败。
-#[derive(Default)]
-struct HeadWatcher {
-    buffer: Vec<u8>,
-}
-
-impl HeadWatcher {
-    /// 喂进一段服务端发来的字节；返回其中完整出现的响应头个数。
-    fn push(&mut self, data: &[u8]) -> usize {
-        self.buffer.extend_from_slice(data);
-        let mut heads = 0;
-        while self.buffer.len() >= 9 {
-            let length = u32::from_be_bytes([0, self.buffer[0], self.buffer[1], self.buffer[2]]);
-            let total = 9 + length as usize;
-            if self.buffer.len() < total {
-                break;
-            }
-            let kind = self.buffer[3];
-            let stream = u32::from_be_bytes(self.buffer[5..9].try_into().unwrap()) & 0x7fff_ffff;
-            if kind == 1 && stream != 0 {
-                heads += 1;
-            }
-            self.buffer.drain(..total);
-        }
-        heads
-    }
-}
-
-struct Proxy {
-    addr: SocketAddr,
-    /// 翻开后第一条连接静默。
-    silent: Arc<AtomicBool>,
-    /// 第一条连接上，已经转发给客户端的响应头个数。
-    heads_forwarded: Arc<AtomicUsize>,
-}
-
-impl Proxy {
-    async fn start(target: SocketAddr) -> Self {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let silent = Arc::new(AtomicBool::new(false));
-        let heads_forwarded = Arc::new(AtomicUsize::new(0));
-        let (switch, heads) = (silent.clone(), heads_forwarded.clone());
-        tokio::spawn(async move {
-            let mut accepted = 0usize;
-            while let Ok((client, _)) = listener.accept().await {
-                let first = accepted == 0;
-                accepted += 1;
-                let (switch, heads) = (switch.clone(), heads.clone());
-                tokio::spawn(async move {
-                    let Ok(server) = TcpStream::connect(target).await else {
-                        return;
-                    };
-                    let (client_read, client_write) = client.into_split();
-                    let (server_read, server_write) = server.into_split();
-                    let up = pipe(
-                        client_read,
-                        server_write,
-                        first.then(|| switch.clone()),
-                        None,
-                    );
-                    let down = pipe(server_read, client_write, first.then_some(switch), {
-                        first.then_some(heads)
-                    });
-                    let _ = tokio::join!(up, down);
-                });
-            }
-        });
-        Self {
-            addr,
-            silent,
-            heads_forwarded,
-        }
-    }
-
-    fn url(&self) -> String {
-        format!("http://{}", self.addr)
-    }
-
-    /// 让第一条连接静默：此后两个方向的字节都被收下、丢掉。
-    fn go_silent(&self) {
-        self.silent.store(true, Ordering::SeqCst);
-    }
-}
-
-/// 把 `from` 读到的字节写给 `to`；`silent` 翻开后只读不写。`heads` 非空时数转发出去的响应头。
-async fn pipe(
-    mut from: tokio::net::tcp::OwnedReadHalf,
-    mut to: tokio::net::tcp::OwnedWriteHalf,
-    silent: Option<Arc<AtomicBool>>,
-    heads: Option<Arc<AtomicUsize>>,
-) {
-    let mut buffer = vec![0u8; 16 * 1024];
-    let mut watcher = HeadWatcher::default();
-    while let Ok(read) = from.read(&mut buffer).await {
-        if read == 0 {
-            break;
-        }
-        if silent.as_ref().is_some_and(|s| s.load(Ordering::SeqCst)) {
-            continue;
-        }
-        if to.write_all(&buffer[..read]).await.is_err() {
-            break;
-        }
-        if let Some(heads) = &heads {
-            heads.fetch_add(watcher.push(&buffer[..read]), Ordering::SeqCst);
-        }
     }
 }
 
@@ -313,15 +201,11 @@ async fn go_silent_after_hello(mode: Mode, proxy: &Proxy, hellos: &AtomicUsize) 
     .await;
     if matches!(mode, Mode::HeadersNoWelcome) {
         wait_until("响应头转发给客户端", || {
-            proxy.heads_forwarded.load(Ordering::SeqCst) >= 1
+            proxy.heads_forwarded() >= 1
         })
         .await;
     } else {
-        assert_eq!(
-            proxy.heads_forwarded.load(Ordering::SeqCst),
-            0,
-            "这个模式下服务端没有回过响应头"
-        );
+        assert_eq!(proxy.heads_forwarded(), 0, "这个模式下服务端没有回过响应头");
     }
     proxy.go_silent();
 }

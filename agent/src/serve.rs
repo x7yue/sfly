@@ -226,6 +226,8 @@ pub(super) async fn serve(
                         );
                     }
                     Some(server_message::Body::Ack(ack)) => runtime.acked(&ack.task_id, ack.attempt),
+                    // 控制面最终处置了哪些遥测（#1166）：推进水位，确认过的从缓冲里释放。
+                    Some(server_message::Body::TelemetryAck(ack)) => telemetry.acked(&ack),
                     // 控制面拒收了这条结果、而且再发也不会被接受（#1231）：从台账里拿掉，不再重发。任务照常按心跳里
                     // 少了它判 agent_lost、由控制面按重试配置重跑。前缀固定，便于搜索。
                     Some(server_message::Body::Nack(nack)) => match runtime
@@ -245,8 +247,10 @@ pub(super) async fn serve(
                     other => eprintln!("ignored message from control plane: {other:?}"),
                 }
             }
-            Some(message) = telemetry.recv() => {
+            Some(message) = telemetry.next() => {
+                // 交给传输层之后才推进 `sent`：发送失败（连接断了）时留在这里，下一条连接从确认点之后重发（#1166）。
                 send(&connection.outbound, recent, message).await?;
+                telemetry.sent();
             }
             _ = heartbeat.tick() => {
                 // 只为手上的任务续约；控制面据此发现 Agent 已经丢失的任务。

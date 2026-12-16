@@ -116,8 +116,9 @@ const LOG_LINE_OVERHEAD: usize = 64;
 /// 执行器退出后，等待仍持有标准输出（或事件管道）的后台子进程关闭管道的最长时间。
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// 日志、通知和动作明细排队的字节数的默认上限：连接断开时它们排着等重连，连接正常时是发出之前的缓冲，同一个上限。
-/// 算的是「还排着、或者已经交给待发通道、但还没被传输层取走」的字节数（[`Outgoing`]）：待发通道也占着内存（#739）。
+/// 日志、通知和动作明细排队的字节数的默认上限：连接断开时它们排着等重连，连接正常时是发出之后等确认的缓冲，
+/// 同一个上限。算的是「还没被控制面确认」的字节数（[`TelemetryReceiver::acked`]）：控制面不回确认（旧控制面）时
+/// 是「还排着、或者已经交给待发通道、但还没被传输层取走」的（#739、#1166）。
 pub const DEFAULT_TELEMETRY_QUEUE_BYTES: usize = 64 * 1024 * 1024;
 
 mod channel;
@@ -262,6 +263,7 @@ impl Pump {
             attempt: task.attempt,
             telemetry,
             seq: 0,
+            actions_seq: 0,
             pending: Vec::new(),
             pending_bytes: 0,
             progress: Latest::default(),
