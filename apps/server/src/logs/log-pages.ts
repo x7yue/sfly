@@ -1,6 +1,6 @@
 import { type FileHandle, open } from "node:fs/promises";
 import type { LogMask } from "./log-mask.js";
-import { type LogLineView, logLineView } from "./task-logs.js";
+import type { LogLineView } from "./task-logs.js";
 
 /**
  * 按字节偏移分页读取日志文件（#18）。文件格式见 task-logs.ts：JSONL，每行一条日志，任意行首都是合法的分页位置。
@@ -13,8 +13,7 @@ import { type LogLineView, logLineView } from "./task-logs.js";
  * 用 `start` / `end` 接着翻页即可。
  *
  * 按时刻定位（#347，{@link readLogPageAt}）：在文件里二分找到那一刻的位置，再从这个位置各往前、往后读半页。
- * 二分要求控制面时间随偏移不减：同一任务内记录时就保证了这一点（task-logs.ts；个别超过 2 秒的倒挂只会让找到的位置偏在倒挂附近）；
- * 升级之前写入的旧行没有控制面时间，是文件开头连续的一段，算在那一刻之前。
+ * 二分要求控制面时间随偏移不减：同一任务内记录时就保证了这一点（task-logs.ts；个别超过 2 秒的倒挂只会让找到的位置偏在倒挂附近）。
  */
 
 export interface LogFilter {
@@ -225,9 +224,8 @@ export function readLogPageAt(file: string, request: LocateRequest): Promise<Loc
 	});
 }
 
-/** 一行日志是不是不早于那一刻：旧行没有控制面时间，一律算早于。 */
-const notBefore = (line: LogLineView, at: number) =>
-	line.time !== null && Date.parse(line.time) >= at;
+/** 一行日志是不是不早于那一刻。 */
+const notBefore = (line: LogLineView, at: number) => Date.parse(line.time) >= at;
 
 /**
  * 那一刻在文件里的位置：第一个不早于 `at` 的行的行首，都早于它时是文件末尾。
@@ -240,7 +238,7 @@ async function momentOffset(reader: Reader, at: number): Promise<number> {
 	while (lo < hi) {
 		const start = await lineStart(handle, Math.floor((lo + hi) / 2), chunk);
 		const { row, next } = await lineFrom(reader, start);
-		if (notBefore(parse(row), at)) hi = start;
+		if (notBefore(parseLogLine(row), at)) hi = start;
 		else lo = next;
 	}
 	return lo;
@@ -268,9 +266,7 @@ async function lineFrom(
  * （分不出是哪一笔的）时为 null，页面在那一刻插「这一刻」。
  */
 function exactLine(lines: readonly PagedLine[], at: number): number | null {
-	const near = lines.filter(
-		(line) => line.time !== null && Math.abs(Date.parse(line.time) - at) <= EXACT_WITHIN_MS,
-	);
+	const near = lines.filter((line) => Math.abs(Date.parse(line.time) - at) <= EXACT_WITHIN_MS);
 	return near.length === 1 ? (near[0] as PagedLine).seq : null;
 }
 
@@ -293,8 +289,26 @@ async function completeSize(handle: FileHandle, size: number, chunk: number): Pr
 	return 0;
 }
 
-/** 解析文件里的一行；升级之前写入的行按「只有 Agent 时间」读出（task-logs.ts 的 logLineView）。 */
-const parse = (bytes: Buffer): LogLineView => logLineView(JSON.parse(bytes.toString("utf8")));
+/**
+ * 解析日志文件里的一行（前向、后向、二分和 `TaskLogs.tail` 都用它）。
+ * 升级之前写入的行没有 `agent_time` 这个键，而 {@link LogLineView} 里它是必填键（可以为 null）：读出时补成 `null`，
+ * `time` 保持文件里记的值；其余的行（已有这个键的新行）原样返回解析出的对象。
+ */
+export function parseLogLine(bytes: Buffer): LogLineView {
+	const line = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
+	if ("agent_time" in line) return line as unknown as LogLineView;
+	const old = line as Partial<LogLineView>;
+	// 按新行的字段顺序重建（页面按字段顺序算字节偏移）。
+	return {
+		seq: old.seq as number,
+		time: old.time as string,
+		agent_time: null,
+		source: old.source as LogLineView["source"],
+		level: old.level as LogLineView["level"],
+		text: old.text as string,
+		...(old.continues === undefined ? {} : { continues: old.continues }),
+	};
+}
 
 async function forward(
 	{ handle, size, scanLimit, chunk }: Reader,
@@ -329,7 +343,7 @@ async function forward(
 		for (;;) {
 			const nl = pending.indexOf(0x0a);
 			if (nl < 0) break;
-			const line = parse(pending.subarray(0, nl));
+			const line = parseLogLine(pending.subarray(0, nl));
 			// 关键字在打码之后的正文上判断：secret 的原文搜不到。
 			if (matches(line, request.filter))
 				select.add({ offset: pendingAt, ...request.mask.line(line) });
@@ -370,7 +384,7 @@ async function backward(
 			const nl = lineEnd >= 2 ? pending.lastIndexOf(0x0a, lineEnd - 2) : -1;
 			if (nl < 0 && pos > 0) break;
 			const lineFrom = nl + 1;
-			const line = parse(pending.subarray(lineFrom, lineEnd - 1));
+			const line = parseLogLine(pending.subarray(lineFrom, lineEnd - 1));
 			start = pos + lineFrom;
 			// 同 forward：关键字在打码之后的正文上判断。
 			if (matches(line, request.filter)) select.add({ offset: start, ...request.mask.line(line) });

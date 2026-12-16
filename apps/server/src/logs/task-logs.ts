@@ -28,7 +28,7 @@ import type { RunSecrets } from "../secrets/run-secrets.js";
 import { Topics } from "../sse/topics.js";
 import { clipChars } from "../util/text.js";
 import { type LogMask, logMask, NO_LOG_MASK } from "./log-mask.js";
-import { readLogPage } from "./log-pages.js";
+import { parseLogLine, readLogPage } from "./log-pages.js";
 import {
 	declaresSecrets,
 	NO_SECRETS,
@@ -51,8 +51,6 @@ import {
  *   （没带读数时取收到这一批的时刻）；`agent_time` 是 Agent 时间，原样保存，不做范围检查。
  *   折算出的时间比上一行早不到 2 秒（重连后重新建立对应关系等，误差是一次网络往返的量级）时记成上一行的时间；
  *   早得更多说明折算出了错（例如上一行偏到了未来），保留折算出的时间，免得之后的行都停在那个时刻。
- *   升级之前写入的行只有一个 `time`（当时记的是 Agent 时间）、没有 `agent_time`：读出时一律经
- *   {@link logLineView} / {@link normalizeLogRow}，按「只有 Agent 时间、控制面时间未记录」返回。
  * - 只追加。`tasks.log_bytes` 是已写入的字节数（= 文件大小），`tasks.log_seq` 是最后一行的序号。
  *   secret 参数的值在写入前就替换成掩码，文件里没有明文。
  *
@@ -85,8 +83,8 @@ import {
 /** 一行日志（日志文件里的一行、SSE 推送的一项）。 */
 export interface LogLineView {
 	seq: number;
-	/** 控制面时间（ISO）；升级之前写入的行没有记录，为 null。 */
-	time: string | null;
+	/** 控制面时间（ISO）。 */
+	time: string;
 	/** Agent 时间（ISO）；没有上报时为 null。 */
 	agent_time: string | null;
 	/** agent：Agent 自己写入的提示行（Agent 时间跳变，ADR 0018）；system：控制面自己写入的行（截断标记，#18）。 */
@@ -95,29 +93,6 @@ export interface LogLineView {
 	text: string;
 	/** 同一行的后一段（超长行被拆开时，#739）：接在前一段后面。没有拆开的行、旧行没有这个键。 */
 	continues?: boolean;
-}
-
-/** 日志文件里新写入的行都带这个键；没有它的是升级之前写入的行。 */
-const AGENT_TIME_KEY = Buffer.from('"agent_time":');
-
-/**
- * 日志文件里解析出来的一行 → {@link LogLineView}。升级之前写入的行只有一个 `time`（Agent 时间）：
- * 按「只有 Agent 时间、控制面时间未记录」返回，字段顺序与新写入的行一致。
- */
-export function logLineView(row: LogLineView | Omit<LogLineView, "agent_time">): LogLineView {
-	if ("agent_time" in row) return row;
-	const { seq, time, ...rest } = row;
-	return { seq, time: null, agent_time: time, ...rest };
-}
-
-/**
- * 日志文件里的一行（不含换行符）→ 下载内容里的一行：新写入的行原样返回（不解析），
- * 升级之前写入的行补成两种时间都有的格式（{@link logLineView}）。文本里的引号在 JSON 里是转义的，
- * 所以原样出现的 `"agent_time":` 只可能是键。
- */
-export function normalizeLogRow(row: Buffer): Buffer {
-	if (row.length === 0 || row.includes(AGENT_TIME_KEY)) return row;
-	return Buffer.from(JSON.stringify(logLineView(JSON.parse(row.toString("utf8")))));
 }
 
 /**
@@ -630,7 +605,7 @@ export class TaskLogs {
 		while (start === 0 || pos > 0) {
 			const end = bytes.indexOf(0x0a, pos);
 			if (end < 0) break;
-			const line = logLineView(JSON.parse(bytes.subarray(pos, end).toString("utf8")));
+			const line = parseLogLine(bytes.subarray(pos, end));
 			if (line.seq > afterSeq) found.push({ offset: start + pos, line });
 			pos = end + 1;
 		}
@@ -859,7 +834,7 @@ function contextOf(line: { before: string; after: string }): NewLine["context"] 
 	return { before, after };
 }
 
-/** 日志文件最后一行的控制面时间（毫秒）；没有行或最后一行是旧行时为 null。 */
+/** 日志文件最后一行的控制面时间（毫秒）；没有行时为 null。 */
 async function lastLineTimeMs(file: string): Promise<number | null> {
 	// 只取最后一行的时间，不用正文，不需要打码。
 	const { lines } = await readLogPage(file, {

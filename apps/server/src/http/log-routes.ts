@@ -26,7 +26,7 @@ import {
 	encodeRunLogLiveCursor,
 } from "../logs/run-log-cursor.js";
 import type { FileProblem, RunLogs } from "../logs/run-log-pages.js";
-import { type LogChunk, normalizeLogRow, type TaskLogs } from "../logs/task-logs.js";
+import type { LogChunk, TaskLogs } from "../logs/task-logs.js";
 import type { Sse } from "../sse/sse.js";
 import { isUuid } from "../util/uuid.js";
 import { attachment } from "./content-disposition.js";
@@ -57,7 +57,7 @@ const PURGED = "logs of this run were removed after retention";
  * - `GET /tasks/:id/logs`：按字节偏移分页读取（`before` / `after`、`limit`、`level`、`source`），见 log-pages.ts；
  *   契约见 @sfly/schema 的 logsApi.page，查询参数不合法时 400 `invalid_request`。
  *   `at`（#347）：按控制面时间定位，返回包含那一刻的一页和 `locate`（那一刻的位置、正好对应的行）。
- * - `GET /tasks/:id/logs/download`：下载日志文件（JSONL），每行都带两种时间（升级之前写入的行在下载时补齐）。
+ * - `GET /tasks/:id/logs/download`：下载日志文件（JSONL），每行都带两种时间：升级之前写入的行（没有 `agent_time` 键）读出时补 `agent_time: null`，`time` 原样。
  * - 运行的日志超过保留期被清理后（`expired`）：分页是空页、下载返回 410 `expired`。
  * - **下载不能悄悄少了内容**（#669）：有行写入过的任务，日志文件不见了或者比数据库记的短（被删除、截短，保留期清理删到一半，主机掉电——
  *   追加文件不 fsync、数据库提交了，数据库和数据目录分开恢复）：响应开始之前认出来的是 410 `expired`（`details` 写明是哪几个任务、
@@ -304,8 +304,8 @@ export function registerLogRoutes(
 			headers();
 			return reply.send("");
 		}
-		// 只发送此刻的内容（文件可能还在追加）。每行都带两种时间：升级之前写入的行在这里补齐，
-		// 所以长度事先不知道，不带 content-length。
+		// 只发送此刻的内容（文件可能还在追加）。下载时按这次运行此刻的 secret 值再打一遍码（行里没有 secret 时原样通过），
+		// 正文换成掩码可能变长，所以长度事先不知道，不带 content-length。
 		const mask = await deps.logs.logMask(info.runId);
 		// 读的过程中文件被截短（读到的字节数不到 `size`）：错误落到响应流上，响应已经开始时连接被断开，客户端看得出没下完（#669）。
 		const source = createReadStream(info.file, { start: 0, end: size - 1 });
@@ -321,7 +321,7 @@ export function registerLogRoutes(
 			// 已过期的任务日志无法下载。
 			if (await deps.isPurged(info.runId)) return sendError(reply, 410, "expired", PURGED);
 			headers();
-			const body = normalizeLogStream(source, mask, size, taskId);
+			const body = maskLogStream(source, mask, size, taskId);
 			const sent = reply.send(body);
 			handedOver = true;
 			return sent;
@@ -454,12 +454,12 @@ async function* jsonRows(batches: AsyncIterable<RunLogLine[]>): AsyncGenerator<s
 }
 
 /**
- * 日志文件的字节流经 {@link LogRowNormalizer} 补齐时间，返回的流交给 `reply.send`。**源文件流出错（文件读不了：权限、被清理到
+ * 日志文件的字节流按这次运行此刻的 secret 值再打一遍码（#517），返回的流交给 `reply.send`。**源文件流出错（文件读不了：权限、被清理到
  * 一半）时，错误要落到返回的流上**：`source.pipe(transform)` 不转发源的错误，也没有人听源的 `error` 事件，没人接的 `error` 事件会让
  * 整个控制面进程退出（#647）；`pipeline` 出错时把两头一起销毁、错误落到返回的流上，由 Fastify 按响应开始发送了没有处理：
  * 还没开始是 500，已经开始是断开连接并记一条日志。别的请求不受影响。
  */
-export function normalizeLogStream(
+export function maskLogStream(
 	source: Readable,
 	mask: LogMask,
 	/** 源应该给出的字节数：源读完时不到这么多（文件在读的过程中被截短），错误落到返回的流上（#669）；不给不检查。 */
@@ -467,17 +467,17 @@ export function normalizeLogStream(
 	/** 任务 ID：错误（和服务端的日志）里写出是哪个任务。 */
 	taskId?: string,
 ): Readable {
-	const normalized = new LogRowNormalizer(mask, expectedBytes, taskId);
-	// 回调不用：错误已经落在 `normalized` 上，`pipeline` 给两头各接了一个 error 监听，不会有没人接的 `error` 事件。
-	pipeline(source, normalized, () => {});
-	return normalized;
+	const masked = new LogMaskStream(mask, expectedBytes, taskId);
+	// 回调不用：错误已经落在 `masked` 上，`pipeline` 给两头各接了一个 error 监听，不会有没人接的 `error` 事件。
+	pipeline(source, masked, () => {});
+	return masked;
 }
 
 /**
- * 把日志文件的字节流逐行交给 {@link normalizeLogRow}：新写入的行原样通过，升级之前写入的行补成两种时间都有的格式。
- * 一块里没有需要改写的行时整块原样转发，不复制。
+ * 把日志文件的字节流逐行按运行的 secret 值打码，并给升级之前写入的行（没有 `agent_time` 键）补上 `agent_time: null`（`time` 原样）；
+ * 新的行、行里没有 secret 值时原样转发同一个 Buffer，不复制。
  */
-class LogRowNormalizer extends Transform {
+class LogMaskStream extends Transform {
 	/** 上一块末尾还没读到换行的半行。 */
 	#partial: Buffer = Buffer.alloc(0);
 
@@ -504,10 +504,10 @@ class LogRowNormalizer extends Transform {
 			const nl = bytes.indexOf(0x0a, from);
 			if (nl < 0) break;
 			const row = bytes.subarray(from, nl);
-			// 升级之前的行补成两种时间都有的格式，再按此刻的 secret 值打码（行里没有 secret 值时原样通过）。
-			const normalized = mask.row(normalizeLogRow(row));
-			changed ||= normalized !== row;
-			out.push(normalized, NEWLINE);
+			// 按此刻的 secret 值打码（行里没有 secret 值时原样通过），再给旧格式的行补上缺的 `agent_time` 键。
+			const line = fillAgentTime(mask.row(row));
+			changed ||= line !== row;
+			out.push(line, NEWLINE);
 			from = nl + 1;
 		}
 		this.#partial = bytes.subarray(from);
@@ -531,3 +531,42 @@ class LogRowNormalizer extends Transform {
 }
 
 const NEWLINE = Buffer.from("\n");
+
+/** 新写入的行固定这样开头：`{"seq":<序号>,"time":"<ISO 时间>","agent_time":`。 */
+const NEW_LINE_PREFIX = /^\{"seq":\d+,"time":"[^"]*","agent_time":/;
+
+/**
+ * 新格式的行原样返回（只看开头，不解析）；升级之前写入的行（没有 `agent_time` 键）补成 `agent_time: null`，`time` 保持原值，
+ * 字段按新行的顺序 `seq,time,agent_time,source,level,text[,continues]` 重写。不是合法 JSON 或者不是日志行的字节原样放过。
+ */
+function fillAgentTime(row: Buffer): Buffer {
+	// 只在开头 96 字节里看：text 里可能含 `,"agent_time":`，不能全文找。
+	if (NEW_LINE_PREFIX.test(row.toString("latin1", 0, Math.min(row.length, 96)))) return row;
+	let view: Record<string, unknown>;
+	try {
+		view = JSON.parse(row.toString("utf8")) as Record<string, unknown>;
+	} catch {
+		return row;
+	}
+	if (view === null || typeof view !== "object" || Array.isArray(view) || "agent_time" in view)
+		return row;
+	if (
+		typeof view.seq !== "number" ||
+		typeof view.time !== "string" ||
+		typeof view.source !== "string" ||
+		typeof view.level !== "string" ||
+		typeof view.text !== "string"
+	) {
+		return row;
+	}
+	const filled: Record<string, unknown> = {
+		seq: view.seq,
+		time: view.time,
+		agent_time: null,
+		source: view.source,
+		level: view.level,
+		text: view.text,
+	};
+	if (view.continues !== undefined) filled.continues = view.continues;
+	return Buffer.from(JSON.stringify(filled));
+}

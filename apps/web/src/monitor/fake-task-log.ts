@@ -128,7 +128,7 @@ export class FakeTaskLog implements TaskLogPorts {
 		if (position.at !== undefined) {
 			// 那一刻之前的行都早于它：前后各取一半，靠近开头或末尾时由另一侧补满。
 			const at = position.at;
-			const k = this.lines.findIndex((l) => l.time !== null && l.time >= at);
+			const k = this.lines.findIndex((l) => l.time >= at);
 			const moment = k < 0 ? n : k;
 			from = Math.max(0, Math.min(moment - Math.floor(size / 2), n - size));
 			to = Math.min(n, from + size);
