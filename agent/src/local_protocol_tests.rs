@@ -169,8 +169,9 @@ async fn run(case: &Value) -> Observed {
     // 转发器已经结束，丢掉自己手上的发送端之后，通道读完就关闭。
     drop(telemetry);
     let mut messages = Vec::new();
-    while let Some(message) = receiver.recv().await {
+    while let Some(message) = receiver.next().await {
         messages.push(message.into_message());
+        receiver.sent();
     }
     Observed {
         messages,

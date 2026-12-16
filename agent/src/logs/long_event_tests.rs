@@ -21,8 +21,9 @@ fn forwarder() -> (Forwarder, JoinHandle<Vec<AgentMessage>>) {
     let (telemetry, mut rx) = telemetry(DEFAULT_TELEMETRY_QUEUE_BYTES, 1000);
     let drain = tokio::spawn(async move {
         let mut got = Vec::new();
-        while let Some(message) = rx.recv().await {
+        while let Some(message) = rx.next().await {
             got.push(message.into_message());
+            rx.sent();
         }
         got
     });
@@ -31,6 +32,7 @@ fn forwarder() -> (Forwarder, JoinHandle<Vec<AgentMessage>>) {
         attempt: 1,
         telemetry,
         seq: 0,
+        actions_seq: 0,
         pending: Vec::new(),
         pending_bytes: 0,
         progress: Latest::default(),

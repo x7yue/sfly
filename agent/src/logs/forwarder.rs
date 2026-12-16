@@ -32,6 +32,8 @@ pub(super) struct Forwarder {
     pub(super) attempt: u32,
     pub(super) telemetry: Telemetry,
     pub(super) seq: u64,
+    /// 动作明细批次的序号（任务内从 1 开始，每批加一；断线重连后接着之前的值，不从头来）。
+    pub(super) actions_seq: u64,
     pub(super) pending: Vec<Pending>,
     /// `pending` 编码之后大约的字节数（[`Pending::size`] 之和），到 [`MAX_BATCH_BYTES`] 就发出。
     pub(super) pending_bytes: usize,
@@ -457,7 +459,7 @@ impl Forwarder {
                 task_id: self.task_id.clone(),
                 attempt: self.attempt,
                 event_json,
-                // A1 期间不分配序号：控制面据此不推进水位，不会因此发出任何 ack（#1166 A2 再补）。
+                // 序号由 `Telemetry` 成形时分配（被新版顶替时沿用最早那份未确认的序号，#1166）。
                 seq: 0,
             });
         }
@@ -517,12 +519,12 @@ impl Forwarder {
         }
         let events = std::mem::take(&mut self.actions);
         self.actions_bytes = 0;
+        self.actions_seq += 1;
         self.send(agent_message::Body::Actions(ActionBatch {
             task_id: self.task_id.clone(),
             attempt: self.attempt,
             events,
-            // A1 期间不分配序号（#1166 A2 再补）。
-            seq: 0,
+            seq: self.actions_seq,
         }));
     }
 

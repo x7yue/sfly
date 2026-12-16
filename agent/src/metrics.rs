@@ -25,8 +25,9 @@ pub const DEFAULT_METRIC_QUEUE_POINTS: usize = 500_000;
 /// 这个上限最多能配到多少：一个点连标签在内存在一百多字节量级，一千万个点约一到两 GB；再大就不是「断开期间排一下队」，
 /// 而是把 Agent 的内存撑爆的写法了（#1227）。
 pub const MAX_METRIC_QUEUE_POINTS: usize = 10_000_000;
-/// 合并排队的批次时，一批最多的点数。
-const MAX_BATCH_POINTS: usize = 10_000;
+/// 网关每批最多收多少个点（`MetricBatch.points` 的配额，`apps/server` 那边按这个常量钉住配额）。
+/// 批次不再在排队时合并（#1166），正常情况下一批就是任务的一秒，远少于它；超出配额的部分网关按 `keepFirst` 丢掉。
+pub const MAX_BATCH_POINTS: usize = 10_000;
 /// 一秒结束后再等这么多秒才发出它的点：在一秒最后时刻读到、下一秒才处理的事件仍并入那一秒，
 /// 不会变成控制面按重复丢弃的同一秒第二个点。
 pub const GRACE_SECONDS: i64 = 1;
@@ -206,10 +207,16 @@ impl Merger {
 }
 
 /// 等待发送的指标批次（所有任务共用），点数有上限。
+///
+/// 批次在**入队时成形**（[`push`](MetricQueue::push)）：每个任务每秒一批，和连接正常时一样，序号也在入队时分配
+/// （#1166，控制面按它回累计确认）。断线很久之后补发会多发几条小消息（以前按任务合并成一批）；换来的是序号稳定、
+/// 水位没有歧义：重放的批次序号不变，不会因为出队时的合并让序号和内容对不上。
 pub struct MetricQueue {
     batches: VecDeque<MetricBatch>,
     points: usize,
     limit: usize,
+    /// (task_id, attempt) → 已经分配的批次序号。
+    seqs: HashMap<(String, u32), u64>,
     /// (task_id, attempt) → 还没上报的丢弃点数。
     dropped: HashMap<(String, u32), u64>,
     /// 正在丢弃：上一次排队（有点的批次）丢弃了点。一次写满只警告一次，放得下之后再写满才再警告。
@@ -222,6 +229,7 @@ impl MetricQueue {
             batches: VecDeque::new(),
             points: 0,
             limit,
+            seqs: HashMap::new(),
             dropped: HashMap::new(),
             dropping: false,
         }
@@ -232,10 +240,21 @@ impl MetricQueue {
         self.limit
     }
 
+    /// 同一任务下一批的序号（任务内从 1 开始）。
+    fn next_seq(&mut self, task_id: &str, attempt: u32) -> u64 {
+        let next = self.seqs.entry((task_id.to_string(), attempt)).or_insert(0);
+        *next += 1;
+        *next
+    }
+
     /// 排队一批；超出上限时丢弃最早的点。返回 true 表示这次开始丢弃、调用方应打一条警告：
     /// 与日志队列一致，持续写满期间只在第一次丢弃时返回 true，直到又有一批不丢弃地放下。
+    ///
+    /// 序号在这里分配（入队即成形）：批次留在队列里等着发、断线后重放，序号都不变。
     pub fn push(&mut self, batch: MetricBatch) -> bool {
         let empty = batch.points.is_empty();
+        let mut batch = batch;
+        batch.seq = self.next_seq(&batch.task_id, batch.attempt);
         self.points += batch.points.len();
         self.batches.push_back(batch);
         let mut dropped = false;
@@ -265,33 +284,22 @@ impl MetricQueue {
         warn
     }
 
-    /// 取出最早的一批（同一任务排在后面的批次合并进来），带上这个任务的丢弃计数；
+    /// 取出最早的一批（入队时就成形了，不再合并后面的批次），带上这个任务的丢弃计数；
     /// 没有排队的点、只有丢弃计数时发一批空的；都没有时为 None。
     pub fn pop(&mut self) -> Option<MetricBatch> {
         let Some(mut batch) = self.batches.pop_front() else {
             let key = self.dropped.keys().next()?.clone();
             let dropped = self.dropped.remove(&key).unwrap_or_default();
+            let seq = self.next_seq(&key.0, key.1);
             return Some(MetricBatch {
                 task_id: key.0,
                 attempt: key.1,
                 points: Vec::new(),
                 dropped_points: dropped,
-                // A1 期间不分配序号（#1166 A2 再补）。
-                seq: 0,
+                seq,
             });
         };
         self.points -= batch.points.len();
-        let mut i = 0;
-        while i < self.batches.len() && batch.points.len() < MAX_BATCH_POINTS {
-            let same = self.batches[i].task_id == batch.task_id
-                && self.batches[i].attempt == batch.attempt;
-            if same && let Some(next) = self.batches.remove(i) {
-                self.points -= next.points.len();
-                batch.points.extend(next.points);
-            } else {
-                i += 1;
-            }
-        }
         batch.dropped_points += self
             .dropped
             .remove(&(batch.task_id.clone(), batch.attempt))
@@ -540,5 +548,29 @@ mod tests {
         assert!(queue.push(batch("t", 8)));
         assert!(!queue.push(batch("t", 1)));
         assert_eq!(drain(&mut queue), (10, 3));
+    }
+
+    /// 入队即成形（#1166）：同一任务的批次不会在出队时合并，序号在入队时按顺序从 1 连续分配，
+    /// 排队多久、重放几次序号都不变——水位没有空洞，也都对得上内容。
+    #[test]
+    fn batches_form_when_queued_and_their_sequence_has_no_gaps() {
+        let mut queue = MetricQueue::new(1_000);
+        for _ in 0..3 {
+            assert!(!queue.push(batch("t", 2)));
+        }
+        assert!(!queue.push(batch("other", 1)));
+        let popped: Vec<(String, u64, usize)> = std::iter::from_fn(|| queue.pop())
+            .map(|b| (b.task_id, b.seq, b.points.len()))
+            .collect();
+        assert_eq!(
+            popped,
+            [
+                ("t".to_owned(), 1, 2),
+                ("t".to_owned(), 2, 2),
+                ("t".to_owned(), 3, 2),
+                ("other".to_owned(), 1, 1),
+            ],
+            "一批就是入队时的那一批（不合并），序号连续"
+        );
     }
 }

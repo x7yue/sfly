@@ -22,7 +22,8 @@ pub const MAX_SERVER_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 /// 已完成握手的连接。
 pub struct Connection {
     pub welcome: Welcome,
-    /// 发往控制面的消息（[`Outgoing`] 带着它占用的日志排队字节，传输层取走时才从排队上限里减）。
+    /// 发往控制面的消息（[`Outgoing`] 带着它占用的遥测排队字节：控制面声明 `telemetry_acks` 时，
+    /// 确认之后才从排队上限里减；否则交给传输层就减）。
     pub outbound: mpsc::Sender<Outgoing>,
     /// 控制面推送的消息。
     pub inbound: Streaming<ServerMessage>,
@@ -102,8 +103,9 @@ pub async fn connect(
             monotonic_ms: now.monotonic_ms,
             capabilities: capabilities::reported(),
             peer,
-            // 这个版本只认这个字段，不发序号也不等 ack（#1166 A2 再打开）。
-            telemetry_acks: false,
+            // 认识 `ServerMessage.telemetry_ack`：控制面据此在 Welcome 里回这一位，Agent 收到后按确认释放遥测（#1166）。
+            // 对端是旧控制面时 Welcome 不带这一位，退回「交给传输层就释放」。
+            telemetry_acks: true,
         })),
     });
     recent.record(hello.sent());

@@ -9,6 +9,7 @@ pub mod fake_plane;
 pub mod mirror;
 pub mod packages;
 pub mod ports;
+pub mod proxy;
 pub mod tickets;
 pub mod update;
 pub mod venv;
@@ -20,9 +21,11 @@ pub use agent_process::{
     agent_command, capture_stderr, spawn_agent, write_agent_time_offset,
 };
 #[allow(unused_imports)] // 各测试文件只用其中一部分，和上面的 dead_code 同理。
-pub use fake_plane::{FakeControlPlane, Received, stub_task};
+pub use fake_plane::{AckStream, FakeControlPlane, Received, stub_task};
 #[allow(unused_imports)] // 各测试文件只用其中一部分，和上面的 dead_code 同理。
 pub use ports::{pick_unused_port, port_was_used_by_a_fake_control_plane, reserve_port};
+#[allow(unused_imports)] // 各测试文件只用其中一部分，和上面的 dead_code 同理。
+pub use proxy::Proxy;
 #[allow(unused_imports)] // 各测试文件只用其中一部分，和上面的 dead_code 同理。
 pub use venv::{credential_logging_uv, python_interpreter, python_version, repo_root, stub_venv};
 #[allow(unused_imports)] // 各测试文件只用其中一部分，和上面的 dead_code 同理。

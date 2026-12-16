@@ -385,6 +385,8 @@ describe("遥测累计确认的连接状态（#1166）", () => {
 		options: {
 			sendResult?: unknown;
 			onAckTooLarge?: (tasks: number) => void;
+			/** 已结束任务水位表的条数上限（容量回收那条路要用小一点的上限）。 */
+			recentFinishedLimit?: number;
 		} = {},
 	) => {
 		const sent: ServerMessage[] = [];
@@ -399,11 +401,23 @@ describe("遥测累计确认的连接状态（#1166）", () => {
 		const acks = new TelemetryAcks({
 			clock,
 			...(options.onAckTooLarge === undefined ? {} : { onAckTooLarge: options.onAckTooLarge }),
+			...(options.recentFinishedLimit === undefined
+				? {}
+				: { recentFinishedLimit: options.recentFinishedLimit }),
 		});
 		const streams = () =>
 			sent.flatMap((m) => (m.body.case === "telemetryAck" ? m.body.value.streams : []));
 		return { target, sent, acks, streams };
 	};
+
+	const advanceOf = (
+		acks: TelemetryAcks,
+		target: TelemetryTarget,
+		taskId: string,
+		attempt: number,
+		stream: TelemetryStream,
+		seq: number,
+	) => acks.advance(target, taskId, attempt, stream, BigInt(seq));
 
 	const advance = (
 		acks: TelemetryAcks,
@@ -411,9 +425,9 @@ describe("遥测累计确认的连接状态（#1166）", () => {
 		attempt: number,
 		stream: TelemetryStream,
 		seq: number,
-	) => acks.advance(target, "task-1", attempt, stream, BigInt(seq));
+	) => advanceOf(acks, target, "task-1", attempt, stream, seq);
 
-	it("attempt 倒退直接丢弃：不抹掉当前水位，也不重发更早的 attempt", async () => {
+	it("没认过的旧尝试也回 ack：只推它自己的水位，不动当前尝试", async () => {
 		const clock = new ManualClock(T0, { timers: "virtual" });
 		const { target, acks, streams } = fake(clock);
 		advance(acks, target, 2, "logs", 5);
@@ -421,12 +435,147 @@ describe("遥测累计确认的连接状态（#1166）", () => {
 		expect(streams()).toHaveLength(1);
 		expect(streams()[0]?.attempt).toBe(2);
 		expect(streams()[0]?.logs).toBe(5n);
-		// 迟到的 attempt=1 序号 3：丢弃，当前 attempt=2 / logs=5 原样留着，也不发新 ack。
+		// 迟到的 attempt=1 序号 3：它的水位从没在这里记过（没退役进 finished），也要回一条它自己的 ack，
+		// 否则 Agent 队头那条 attempt=1 的条目永远等不到确认。当前 attempt=2 / logs=5 原样留着。
 		advance(acks, target, 1, "logs", 3);
 		await clock.advance(200);
+		expect(streams()).toHaveLength(2);
+		expect(streams()[1]?.attempt).toBe(1);
+		expect(streams()[1]?.logs).toBe(3n);
+		expect(streams()[1]?.metrics).toBe(0n);
+		expect(streams()[1]?.actions).toBe(0n);
+		expect(streams()[1]?.summary).toBe(0n);
+		expect(streams().filter((s) => s.attempt === 2)).toHaveLength(1);
+		expect(
+			streams()
+				.filter((s) => s.attempt === 2)
+				.at(-1)?.logs,
+		).toBe(5n);
+		// 再来一条更小的序号：水位只升不降，不再发 ack。
+		advance(acks, target, 1, "logs", 2);
+		await clock.advance(200);
+		expect(streams()).toHaveLength(2);
+	});
+
+	it("换代时旧尝试还没发出去的水位先发出去：退役不能把它丢掉", async () => {
+		const clock = new ManualClock(T0, { timers: "virtual" });
+		const { target, acks, streams } = fake(clock);
+		advance(acks, target, 1, "logs", 3);
+		// 窗口还没到，这笔水位还在等。
+		expect(streams()).toHaveLength(0);
+		advance(acks, target, 2, "logs", 1);
+		// 换代这一刻就把 attempt 1 的 3 发出去，而不是等窗口、更不能随退役丢掉。
 		expect(streams()).toHaveLength(1);
-		expect(streams()[0]?.attempt).toBe(2);
-		expect(streams()[0]?.logs).toBe(5n);
+		expect(streams()[0]?.attempt).toBe(1);
+		expect(streams()[0]?.logs).toBe(3n);
+		await clock.advance(200);
+		expect(streams()).toHaveLength(2);
+		expect(streams().at(-1)?.attempt).toBe(2);
+		expect(streams().at(-1)?.logs).toBe(1n);
+	});
+
+	it("结果之后、下一次窗口之前来了新尝试：结果前那笔水位也不丢", async () => {
+		const clock = new ManualClock(T0, { timers: "virtual" });
+		const { target, acks, streams } = fake(clock);
+		advance(acks, target, 1, "logs", 2);
+		// 结果先到：水位还 dirty，留着等窗口再收起来。
+		acks.finish(target, "task-1", 1);
+		expect(streams()).toHaveLength(0);
+		advance(acks, target, 2, "logs", 1);
+		expect(streams()).toHaveLength(1);
+		expect(streams()[0]?.attempt).toBe(1);
+		expect(streams()[0]?.logs).toBe(2n);
+		await clock.advance(200);
+		expect(streams().at(-1)?.attempt).toBe(2);
+		expect(streams().at(-1)?.logs).toBe(1n);
+	});
+
+	it("旧尝试退役之后迟到的批次仍然回 ack：只推它自己的水位，不动当前尝试", async () => {
+		const clock = new ManualClock(T0, { timers: "virtual" });
+		const { target, acks, streams } = fake(clock);
+		advance(acks, target, 1, "logs", 2);
+		advance(acks, target, 2, "logs", 5);
+		await clock.advance(200);
+		expect(streams().at(-1)?.attempt).toBe(2);
+		expect(streams().at(-1)?.logs).toBe(5n);
+		const sentBefore = streams().length;
+		// attempt 1 的迟到批次：回一条 attempt=1 的 ack，序号在它自己的水位上续。
+		advance(acks, target, 1, "logs", 4);
+		await clock.advance(200);
+		expect(streams()).toHaveLength(sentBefore + 1);
+		expect(streams().at(-1)?.attempt).toBe(1);
+		expect(streams().at(-1)?.logs).toBe(4n);
+		// attempt 2 接着正常前进：从 5 到 6，没被那条迟到的批次重置。
+		advance(acks, target, 2, "logs", 6);
+		await clock.advance(200);
+		expect(streams().at(-1)?.attempt).toBe(2);
+		expect(streams().at(-1)?.logs).toBe(6n);
+	});
+
+	it("当前尝试还没发出去的水位不会被旧尝试的迟到批次盖掉：两条水位同一窗口发出", async () => {
+		const clock = new ManualClock(T0, { timers: "virtual" });
+		const { target, sent, acks, streams } = fake(clock);
+		advance(acks, target, 1, "logs", 1);
+		// attempt 2 刚推进到 5，窗口还没到；它才是这个任务当前的水位。
+		advance(acks, target, 2, "logs", 5);
+		// 同一条连接上 attempt 1 又来一批：只推它自己那条，tasks 里的 attempt 2 不动。
+		advance(acks, target, 1, "logs", 2);
+		await clock.advance(200);
+		expect(
+			streams()
+				.filter((s) => s.attempt === 2)
+				.at(-1)?.logs,
+		).toBe(5n);
+		expect(
+			streams()
+				.filter((s) => s.attempt === 1)
+				.at(-1)?.logs,
+		).toBe(2n);
+		// 同一窗口里的两笔合在一条 ack 里，不重复发。
+		const last = sent.at(-1);
+		expect(last?.body.case).toBe("telemetryAck");
+		if (last?.body.case === "telemetryAck") expect(last.body.value.streams).toHaveLength(2);
+	});
+
+	it("退役顶掉同任务的上一条时先把它的水位发出去", async () => {
+		const clock = new ManualClock(T0, { timers: "virtual" });
+		const { target, acks, streams } = fake(clock);
+		advance(acks, target, 1, "logs", 1);
+		advance(acks, target, 2, "logs", 1);
+		await clock.advance(200);
+		expect(streams()).toHaveLength(2);
+		// attempt 1 的迟到批次：退役表里那条变 dirty，还没到窗口。
+		advance(acks, target, 1, "logs", 2);
+		expect(streams()).toHaveLength(2);
+		// attempt 2 结束（它没在等发）：退役时不能把 attempt 1 那笔还没发出去的水位顶掉。
+		acks.finish(target, "task-1", 2);
+		expect(streams()).toHaveLength(3);
+		expect(streams().at(-1)?.attempt).toBe(1);
+		expect(streams().at(-1)?.logs).toBe(2n);
+		// 退役表里现在是 attempt 2：再迟到的 attempt 1 不再认。
+		advance(acks, target, 1, "logs", 3);
+		await clock.advance(200);
+		expect(streams()).toHaveLength(3);
+	});
+
+	it("容量回收跳过着还在等确认的条目：宁可先丢掉刚退役的那条", async () => {
+		const clock = new ManualClock(T0, { timers: "virtual" });
+		const { target, acks, streams } = fake(clock, { recentFinishedLimit: 1 });
+		advanceOf(acks, target, "task-a", 1, "logs", 1);
+		advanceOf(acks, target, "task-a", 2, "logs", 1);
+		advanceOf(acks, target, "task-b", 1, "logs", 1);
+		await clock.advance(200);
+		// task-a 的 attempt 1 迟到：退役表里那条被推进、等着发。
+		advanceOf(acks, target, "task-a", 1, "logs", 2);
+		// task-b 结果先到（它没在等发）：退役时表里已经满了，回收不能把 task-a 还在等确认的那条逐掉。
+		acks.finish(target, "task-b", 1);
+		await clock.advance(200);
+		// task-a 的旧尝试还能续上：再迟到一批仍然回 ack。
+		advanceOf(acks, target, "task-a", 1, "logs", 3);
+		await clock.advance(200);
+		expect(streams().at(-1)?.taskId).toBe("task-a");
+		expect(streams().at(-1)?.attempt).toBe(1);
+		expect(streams().at(-1)?.logs).toBe(3n);
 	});
 
 	it("窗口到期前连接关闭：#flush 的 closed 分支不发 ack", async () => {

@@ -222,6 +222,9 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                 updater.on_welcome(&connection.welcome);
                 // 主机快照（#287）：按 Welcome 下发的间隔开始采集，连上先发一份（旧版本控制面不带这个字段，0 用默认值）。
                 host_snapshots.connected(connection.welcome.host_snapshot_interval_ms);
+                // 这条连接上控制面会不会按确认释放遥测（#1166）：每次握手重新判定；`sent` 回到确认点，
+                // 上一次连接上没被确认的内容从确认点之后重放。旧控制面不带这一位，退回「交给传输层就释放」。
+                telemetry_rx.connected(connection.welcome.telemetry_acks);
                 let channels = Channels {
                     installs: &mut installs_rx,
                     telemetry: &mut telemetry_rx,
