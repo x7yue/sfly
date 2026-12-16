@@ -21,7 +21,7 @@ pub use agent_process::{
     agent_command, capture_stderr, spawn_agent, write_agent_time_offset,
 };
 #[allow(unused_imports)] // 各测试文件只用其中一部分，和上面的 dead_code 同理。
-pub use fake_plane::{FakeControlPlane, Received, stub_task};
+pub use fake_plane::{AckStream, FakeControlPlane, Received, stub_task};
 #[allow(unused_imports)] // 各测试文件只用其中一部分，和上面的 dead_code 同理。
 pub use ports::{pick_unused_port, port_was_used_by_a_fake_control_plane, reserve_port};
 #[allow(unused_imports)] // 各测试文件只用其中一部分，和上面的 dead_code 同理。

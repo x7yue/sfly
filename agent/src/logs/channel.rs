@@ -469,6 +469,10 @@ impl TelemetryReceiver {
     pub async fn next(&mut self) -> Option<Outgoing> {
         loop {
             if let Some(outgoing) = self.take() {
+                // 取走一条之后把已经积下的唤醒令牌排空：发送端每发一条就放一枚，接收端只在缓冲取空时才收一枚，
+                // 一次积下很多条时令牌会越积越多（#1372）。排空是安全的：有内容时下一轮 take 先取到，
+                // 真取空了再停在 recv 上等新的令牌。
+                while self.wake.try_recv().is_ok() {}
                 return Some(outgoing);
             }
             // 发送端全部丢掉之后通道关闭：再看一眼缓冲，没有内容就把 None 交回去，不会在空缓冲上永远等着。
@@ -476,6 +480,12 @@ impl TelemetryReceiver {
                 return self.take();
             }
         }
+    }
+
+    /// 还积在唤醒通道里没被取走的令牌数（测试用）。
+    #[cfg(test)]
+    pub(super) fn wake_tokens(&self) -> usize {
+        self.wake.len()
     }
 
     /// 这一条已经交给传输层：`sent` 前进一格。

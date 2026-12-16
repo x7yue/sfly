@@ -82,6 +82,21 @@ struct State {
     omit_telemetry_acks: AtomicBool,
     /// 当前会话的序号（`ack_telemetry_now` 要知道按哪个会话的收件算水位）。
     current_session: Mutex<Option<usize>>,
+    /// 按会话（序号从 0 开始）强制 Welcome 带 / 不带 `telemetry_acks`（没列出的照常按 Hello 的能力位）。
+    telemetry_acks_override: Mutex<BTreeMap<usize, bool>>,
+    /// 手动确认（[`FakeControlPlane::ack_telemetry_through`]）已经报出去的水位：(任务, 尝试) → 四路水位。
+    manual_acks: Mutex<BTreeMap<(String, u32), TelemetryStreams>>,
+    /// 每个会话回了 Welcome 之后，那条 Welcome 里的 `telemetry_acks`。
+    welcome_telemetry_acks: Mutex<BTreeMap<usize, bool>>,
+}
+
+/// [`FakeControlPlane::ack_telemetry_through`] 指名抬哪一路水位。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AckStream {
+    Logs,
+    Metrics,
+    Actions,
+    Summary,
 }
 
 /// 假控制面：记录收到的全部 AgentMessage，对 Hello 回复 Welcome，对 TaskResult 回复 Ack；
@@ -468,6 +483,63 @@ impl FakeControlPlane {
         self.state.omit_telemetry_acks.store(true, Ordering::SeqCst);
     }
 
+    /// 从第 `session` 个会话（从 0 开始）起，强制 Welcome 带（`true`）或不带（`false`）`telemetry_acks`：
+    /// 模拟 Agent 重连之后遇上的控制面换了能力位（#1372）。没设过的会话照常按 Hello 里的能力位。
+    pub fn set_telemetry_acks(&self, session: usize, on: bool) {
+        self.state
+            .telemetry_acks_override
+            .lock()
+            .unwrap()
+            .insert(session, on);
+    }
+
+    /// 只把 `task_id` / `attempt` 的 `stream` 这一路水位抬到 `seq` 并补发一条 `TelemetryAck`（#1372）：
+    /// 其余流、别的任务保持上一次手动确认的值（没确认过的是 0）。用来模拟控制面只处置到半路——ack 只盖住
+    /// Agent 未确认缓冲的队头一段，后面的还得留在缓冲里等下一次确认或重连重发。水位只升不降。
+    pub async fn ack_telemetry_through(
+        &self,
+        task_id: &str,
+        attempt: u32,
+        stream: AckStream,
+        seq: u64,
+    ) {
+        let streams = {
+            let mut all = self.state.manual_acks.lock().unwrap();
+            let entry = all
+                .entry((task_id.to_string(), attempt))
+                .or_insert_with(|| TelemetryStreams {
+                    task_id: task_id.to_string(),
+                    attempt,
+                    ..Default::default()
+                });
+            let slot = match stream {
+                AckStream::Logs => &mut entry.logs,
+                AckStream::Metrics => &mut entry.metrics,
+                AckStream::Actions => &mut entry.actions,
+                AckStream::Summary => &mut entry.summary,
+            };
+            *slot = (*slot).max(seq);
+            all.values().cloned().collect::<Vec<_>>()
+        };
+        let tx = self.state.current.lock().unwrap().clone();
+        if let Some(tx) = tx {
+            let ack = ServerMessage {
+                body: Some(server_message::Body::TelemetryAck(TelemetryAck { streams })),
+            };
+            let _ = tx.send(Ok(ack)).await;
+        }
+    }
+
+    /// 第 `session` 个会话（从 0 开始）的 Welcome 里带没带 `telemetry_acks`；还没握手完是 None。
+    pub fn welcome_telemetry_acks(&self, session: usize) -> Option<bool> {
+        self.state
+            .welcome_telemetry_acks
+            .lock()
+            .unwrap()
+            .get(&session)
+            .copied()
+    }
+
     /// 按当前会话已经收到的遥测回一条累计确认（ack 关着时用来手动放行）。
     pub async fn ack_telemetry_now(&self) {
         let session = *self.state.current_session.lock().unwrap();
@@ -619,7 +691,18 @@ impl AgentGateway for Gateway {
                 }
                 let reply = match &message.body {
                     Some(agent_message::Body::Hello(hello)) => {
-                        acks_telemetry = hello.telemetry_acks;
+                        // 这条连接的能力位：Hello 声明认识 + 全局开关（模拟旧控制面）+ 按会话的强制开关。
+                        acks_telemetry = hello.telemetry_acks
+                            && !state.omit_telemetry_acks.load(Ordering::SeqCst)
+                            && state
+                                .telemetry_acks_override
+                                .lock()
+                                .unwrap()
+                                .get(&session)
+                                .copied()
+                                .unwrap_or(true);
+                        // 新会话：上一次手动确认的水位不带走（重连后新连接从 0 起算）。
+                        state.manual_acks.lock().unwrap().clear();
                         let abandon = state.abandon.lock().unwrap().clone();
                         let (sdk_wheel_url, sdk_wheel_sha256) =
                             state.sdk_wheel.lock().unwrap().clone();
@@ -670,9 +753,9 @@ impl AgentGateway for Gateway {
                                 .host_snapshot_interval_ms
                                 .load(Ordering::SeqCst),
                             // 和真控制面一样按 Hello 里的能力位回填（#1166）；测试旧控制面时用
-                            // [`FakeControlPlane::omit_telemetry_acks`] 去掉它。
-                            telemetry_acks: hello.telemetry_acks
-                                && !state.omit_telemetry_acks.load(Ordering::SeqCst),
+                            // [`FakeControlPlane::omit_telemetry_acks`]，按连接切换用
+                            // [`FakeControlPlane::set_telemetry_acks`]。
+                            telemetry_acks: acks_telemetry,
                             // 真控制面每条 Welcome 都带这个位（#1215）；假控制面跟着带。测试旧控制面时用
                             // [`FakeControlPlane::omit_report_dev_packages`] 去掉它。
                             report_dev_packages: !state
@@ -691,6 +774,13 @@ impl AgentGateway for Gateway {
                     _ => None,
                 };
                 let is_hello = matches!(&message.body, Some(agent_message::Body::Hello(_)));
+                if is_hello {
+                    state
+                        .welcome_telemetry_acks
+                        .lock()
+                        .unwrap()
+                        .insert(session, acks_telemetry);
+                }
                 // 遥测的累计确认（#1166）：收下就算最终处置，按这个会话收到的最大序号回一条。
                 // 水位只升不降，所以每条新到的遥测把它往前推一格，直接把整张表发过去。
                 let telemetry = acks_telemetry

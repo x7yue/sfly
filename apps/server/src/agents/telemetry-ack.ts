@@ -48,9 +48,12 @@ interface TaskWatermark {
 }
 
 interface ConnectionState {
-	/** 还在执行的（以及刚结束、这一轮还没 flush 完的）任务。 */
+	/** 还在执行的（以及刚结束、这一轮还没 flush 完的）任务。每个任务一条：永远是它最新的 attempt。 */
 	tasks: Map<string, TaskWatermark>;
-	/** 最近结束的任务的水位（有上限），只用来给结果之后迟到的遥测续上旧水位，不参与 #flush 遍历。 */
+	/**
+	 * 最近退役的任务的水位（有上限）：给结果之后、换代之后迟到的遥测续上旧水位。每个任务只留最近退役的一条，
+	 * 它自己也带 dirty——退役之后水位还会前进，同样要在窗口里发出去；发完不删，还要接着给更晚到的批次续。
+	 */
 	finished: Map<string, TaskWatermark>;
 	/** 这个窗口的发条；已经在等就复用，不每来一条遥测排一个新的。 */
 	timer: ClockTimer | undefined;
@@ -78,16 +81,20 @@ export class TelemetryAcks {
 	readonly #targets = new Map<string, { ref: WeakRef<TelemetryTarget>; attempt: number }>();
 	readonly #clock: Clock;
 	readonly #intervalMs: number;
+	readonly #finishedLimit: number;
 	readonly #onAckTooLarge: ((taskCount: number) => void) | undefined;
 
 	constructor(deps: {
 		clock: Clock;
 		intervalMs?: number;
+		/** 已结束任务水位表的条数上限；测试里调小，跑容量回收那条路。 */
+		recentFinishedLimit?: number;
 		/** ack 超过出站消息上限、没有发出去时调用（记一条日志用）。 */
 		onAckTooLarge?: (taskCount: number) => void;
 	}) {
 		this.#clock = deps.clock;
 		this.#intervalMs = deps.intervalMs ?? TELEMETRY_ACK_INTERVAL_MS;
+		this.#finishedLimit = deps.recentFinishedLimit ?? RECENT_FINISHED_LIMIT;
 		this.#onAckTooLarge = deps.onAckTooLarge;
 	}
 
@@ -128,7 +135,24 @@ export class TelemetryAcks {
 				state.tasks.set(taskId, task);
 			}
 		} else if (task.attempt !== attempt) {
-			if (attempt < task.attempt) return;
+			if (attempt < task.attempt) {
+				// 更早尝试的迟到批次：当前水位永远归最新的尝试（tasks 里一个任务只有一条）。旧尝试已经退役、
+				// 水位表里还认着它，就把这笔推进去、在窗口里补一条 ack——不确认的话 Agent 队头那条旧 attempt
+				// 的条目永远释放不了，把后面所有任务的遥测一起堵住。没认过它（或序号没前进）才丢弃：只升不降。
+				const retired = state.finished.get(taskId);
+				if (retired === undefined || retired.attempt !== attempt) return;
+				if (seq <= retired.streams[stream]) return;
+				retired.streams[stream] = seq;
+				retired.dirty = true;
+				this.#remember(taskId, attempt, conn);
+				this.#schedule(conn, state);
+				return;
+			}
+			// 换代：旧尝试还没发出去的水位必须先发出去（#retire 会把它清成 false），否则它在 Agent 缓冲里的
+			// 最后一条永远等不到覆盖它的 ack。旧条目可能已经 finished（结果先到、还没 flush）——#flush 会把它
+			// 连同水位一起带走并退役，下面再 #retire 一次是幂等的。
+			this.#flush(conn, state);
+			this.#retire(state, conn, taskId, task);
 			task = { attempt, streams: zero(), dirty: false, finished: false };
 			state.tasks.set(taskId, task);
 		}
@@ -136,6 +160,11 @@ export class TelemetryAcks {
 		task.streams[stream] = seq;
 		task.dirty = true;
 		this.#remember(taskId, attempt, conn);
+		this.#schedule(conn, state);
+	}
+
+	/** 这个窗口的发条：已经在等就复用，不每来一条遥测排一个新的。 */
+	#schedule(conn: TelemetryTarget, state: ConnectionState): void {
 		if (state.timer !== undefined) return;
 		const timer = this.#clock.setTimeout(() => {
 			state.timer = undefined;
@@ -178,7 +207,7 @@ export class TelemetryAcks {
 		task.finished = true;
 		if (task.dirty) return;
 		state.tasks.delete(taskId);
-		this.#retire(state, taskId, task);
+		this.#retire(state, conn, taskId, task);
 	}
 
 	#state(conn: TelemetryTarget): ConnectionState {
@@ -202,14 +231,25 @@ export class TelemetryAcks {
 		if (oldest !== undefined) this.#targets.delete(oldest);
 	}
 
-	#retire(state: ConnectionState, taskId: string, task: TaskWatermark): void {
+	/**
+	 * 把一条任务的水位收进 finished 表，给之后迟到的遥测续上。**先冲再顶**：同 taskId 的上一条还留着没发出去的
+	 * 水位（换代、结束都会走到这里）就先把它发出去——`delete` + `set` 会顶掉它，等不到 ack 的条目会永远堵在
+	 * Agent 的队头，而这看起来就像正常的容量回收。逐出同样跳过 dirty 的条目（全都在等确认时允许临时超出上限，
+	 * 下一个窗口的 flush 会把它们清空）。
+	 */
+	#retire(state: ConnectionState, conn: TelemetryTarget, taskId: string, task: TaskWatermark): void {
+		const previous = state.finished.get(taskId);
+		if (previous !== undefined && previous !== task && previous.dirty && !conn.closed) {
+			this.#send(conn, [{ taskId, task: previous }]);
+		}
 		task.finished = true;
 		task.dirty = false;
 		state.finished.delete(taskId);
 		state.finished.set(taskId, task);
-		if (state.finished.size > RECENT_FINISHED_LIMIT) {
-			const oldest = state.finished.keys().next().value;
-			if (oldest !== undefined) state.finished.delete(oldest);
+		while (state.finished.size > this.#finishedLimit) {
+			const oldest = [...state.finished].find(([, entry]) => !entry.dirty)?.[0];
+			if (oldest === undefined) break;
+			state.finished.delete(oldest);
 		}
 	}
 
@@ -217,28 +257,35 @@ export class TelemetryAcks {
 	#flush(conn: TelemetryTarget, state: ConnectionState): void {
 		// 连接已经没了：水位跟着连接一起丢掉，不需要收尾。
 		if (conn.closed) return;
-		const streams = [];
+		const pending = new Map<string, { taskId: string; task: TaskWatermark }>();
 		for (const [taskId, task] of state.tasks) {
-			if (task.dirty) {
-				task.dirty = false;
-				// 四路都带上当前水位：没前进过的流是 0，说的就是「这条连接里还没有一条被最终处置」。
-				streams.push(
-					create(TelemetryStreamsSchema, {
-						taskId,
-						attempt: task.attempt,
-						logs: task.streams.logs,
-						metrics: task.streams.metrics,
-						actions: task.streams.actions,
-						summary: task.streams.summary,
-					}),
-				);
-			}
+			if (task.dirty) pending.set(`${taskId}\u0000${task.attempt}`, { taskId, task });
 			if (task.finished) {
 				state.tasks.delete(taskId);
-				this.#retire(state, taskId, task);
+				this.#retire(state, conn, taskId, task);
 			}
 		}
-		if (streams.length === 0) return;
+		// 已经退役的旧尝试：水位在退役之后还前进过（迟到批次），同样在这一轮带走，条目留着继续给更晚的批次续。
+		for (const [taskId, task] of state.finished) {
+			if (task.dirty) pending.set(`${taskId}\u0000${task.attempt}`, { taskId, task });
+		}
+		this.#send(conn, [...pending.values()]);
+	}
+
+	#send(conn: TelemetryTarget, tasks: Array<{ taskId: string; task: TaskWatermark }>): void {
+		if (tasks.length === 0) return;
+		const streams = tasks.map(({ taskId, task }) => {
+			task.dirty = false;
+			// 四路都带上当前水位：没前进过的流是 0，说的就是「这条连接里还没有一条被最终处置」。
+			return create(TelemetryStreamsSchema, {
+				taskId,
+				attempt: task.attempt,
+				logs: task.streams.logs,
+				metrics: task.streams.metrics,
+				actions: task.streams.actions,
+				summary: task.streams.summary,
+			});
+		});
 		// ack 丢了由下一次前进补上；连接关了水位也跟着丢掉。超过出站上限时至少记一条日志，免得静默消失。
 		const outcome = conn.send(
 			create(ServerMessageSchema, {
