@@ -309,12 +309,12 @@ export function OtherWarnings({
 										chainInstanceId: line.chain_instance_id,
 										nodeId: line.node_id,
 										tab: "logs",
-										...(line.time === null ? {} : { at: line.time }),
+										at: line.time,
 									})
 								}
 								className="col-span-full grid w-full cursor-pointer grid-cols-subgrid py-1 text-left font-mono text-xs text-fg-2 hover:bg-fg-1/3"
 							>
-								<span>{line.time === null ? "—" : formatClockMs(line.time)}</span>
+								<span>{formatClockMs(line.time)}</span>
 								<span className={LOG_LEVEL_STYLE[line.level]}>{LOG_LEVEL_LABEL[line.level]}</span>
 								<span className="max-w-80 truncate">
 									<UntrustedParts parts={logOrigin(run, line)} />

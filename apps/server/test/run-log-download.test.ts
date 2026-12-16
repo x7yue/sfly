@@ -266,54 +266,18 @@ describe("下载整次运行合并后的日志", () => {
 		expect(texts(rows)).toEqual(expected);
 	});
 
-	it("没有控制面时间的旧行：下载时补齐成两种时间都有的格式（控制面时间为 null），与新写入的行一起按合并顺序输出", async () => {
+	it("任务日志下载不改写字节：文件里的内容（包括只有 time、没有 agent_time 的旧格式行）原样流出", async () => {
 		const { a, runId } = await setup();
 		const z1 = await a.nextAssign();
-		// 升级之前写入的日志文件：每行只有一个时间（当时记的是 Agent 时间）。
-		const old = [
-			{ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "old 1" },
-			{ seq: 2, time: "2024-05-01T00:00:02.000Z", source: "sdk", level: "warn", text: "old 2" },
-		];
+		// 升级之前写入的格式：只有一个时间，没有 agent_time。规范化分支已经删掉，下载读到的就是文件本身。
+		const contents = `${JSON.stringify({ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "old 1" })}\n`;
 		const dir = join(cp.dataDir, "logs", runId);
 		await mkdir(dir, { recursive: true });
-		await writeFile(
-			join(dir, `${z1.taskId}.jsonl`),
-			old.map((l) => `${JSON.stringify(l)}\n`).join(""),
-		);
-		a.logs(z1, [line(a, 3, 4_000, "new 3")]);
-		await landed(z1, 3);
+		await writeFile(join(dir, `${z1.taskId}.jsonl`), contents);
 
-		const { rows } = await download(runId);
-		const origin = { task_id: z1.taskId, subflow: null, node_id: "z", attempt: 1 };
-		expect(rows).toEqual([
-			{
-				seq: 1,
-				time: null,
-				agent_time: "2024-05-01T00:00:01.000Z",
-				source: "stdout",
-				level: "info",
-				text: "old 1",
-				...origin,
-			},
-			{
-				seq: 2,
-				time: null,
-				agent_time: "2024-05-01T00:00:02.000Z",
-				source: "sdk",
-				level: "warn",
-				text: "old 2",
-				...origin,
-			},
-			{
-				seq: 3,
-				time: iso(T0 + 4_000),
-				agent_time: iso(AGENTS["agent-a"].agentT0 + 4_000),
-				source: "stdout",
-				level: "info",
-				text: "new 3",
-				...origin,
-			},
-		]);
+		const res = await cp.fetch(`/tasks/${z1.taskId}/logs/download`);
+		expect(res.status).toBe(200);
+		expect(Buffer.from(await res.arrayBuffer())).toEqual(Buffer.from(contents));
 	});
 
 	it("范围：只下载指定节点每次尝试的日志（主链、子流程里的节点）；不给范围是全部节点，空范围是空文件", async () => {

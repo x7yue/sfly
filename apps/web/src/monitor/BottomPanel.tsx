@@ -161,8 +161,7 @@ export function BottomPanel({
 	/** 已加载的匹配行的键，按时间先后（列表里的顺序）：时间范围的过滤与 LogsView 相同。 */
 	const matchKeys = useMemo(() => {
 		const inside = (l: LogLineView) =>
-			!zoom ||
-			(l.time !== null && Date.parse(l.time) >= zoom.start && Date.parse(l.time) <= zoom.end);
+			!zoom || (Date.parse(l.time) >= zoom.start && Date.parse(l.time) <= zoom.end);
 		return attempt
 			? searchTaskLogs.lines.filter(inside).map(seqKey)
 			: searchRunLogs.lines.filter(inside).map(runLineKey);
@@ -877,26 +876,22 @@ function LogsView<L extends LogLineView>({
 	const marker = useMonitor((s) => s.marker);
 	const actions = useMonitorActions();
 	const [markedKey, setMarkedKey] = useState<string | null>(null);
-	// 按时间范围过滤只看控制面时间（时间线是按它画的）；没有控制面时间的行不在任何范围里。
+	// 按时间范围过滤只看控制面时间（时间线是按它画的）。
 	const lines = useMemo(
 		() =>
 			zoom
 				? logs.lines.filter((l) => {
-						if (l.time === null) return false;
 						const t = Date.parse(l.time);
 						return t >= zoom.start && t <= zoom.end;
 					})
 				: logs.lines,
 		[logs.lines, zoom],
 	);
-	const unlocatable = useMemo(() => logs.lines.filter((l) => l.time === null).length, [logs.lines]);
 	// 标记被别处清除（或换了标记）时取消行的高亮。
 	const marked =
 		markedKey !== null &&
 		marker !== null &&
-		logs.lines.some(
-			(l) => lineKey(l) === markedKey && l.time !== null && Date.parse(l.time) === marker,
-		)
+		logs.lines.some((l) => lineKey(l) === markedKey && Date.parse(l.time) === marker)
 			? markedKey
 			: null;
 
@@ -916,16 +911,6 @@ function LogsView<L extends LogLineView>({
 				>
 					{fileProblem}
 				</output>
-			)}
-			{unlocatable > 0 && (
-				<p
-					data-testid="logs-unlocatable"
-					className="m-0 flex-none border-b border-border-soft px-3 py-1 text-xs text-fg-3"
-				>
-					{logs.hasOlder ? "已加载的日志里有" : "有"} {unlocatable}{" "}
-					行日志没有记录控制面时间（升级之前写入的日志只有 Agent
-					时间）：这些行不能在时间轴上定位，按时间范围过滤时也不显示。
-				</p>
 			)}
 			{logs.error && (
 				<p role="alert" className="m-0 flex-none px-3 py-1 text-xs text-danger-fg">
@@ -959,7 +944,6 @@ function LogsView<L extends LogLineView>({
 						timeKind={timeKind}
 						day={day}
 						onPick={(line) => {
-							if (line.time === null) return;
 							const key = lineKey(line);
 							const same = marked === key;
 							setMarkedKey(same ? null : key);

@@ -14,9 +14,9 @@ export const LOG_TIME_KINDS: [LogTimeKind, string][] = [
 	["control_plane", "控制面时间"],
 ];
 
-/** 一行日志在时间列上显示的时间；没有记录时为 null。 */
+/** 一行日志在时间列上显示的时间；Agent 时间没有上报时为 null。 */
 export const logLineTime = (
-	line: { time: string | null; agent_time: string | null },
+	line: { time: string; agent_time: string | null },
 	kind: LogTimeKind,
 ) => (kind === "agent" ? line.agent_time : line.time);
 

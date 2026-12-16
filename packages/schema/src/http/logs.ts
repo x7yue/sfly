@@ -26,14 +26,13 @@ export const MAX_LOG_GREP_CHARS = 200;
 export const MAX_LOG_GREP_CONTEXT = 20;
 
 /**
- * 一行日志，带两种时间（ADR 0018）。日志文件是 JSONL，每行就是这个对象（字段顺序也相同：页面按它算字节偏移）；
- * 升级之前写入的行只有一个 `time`，读出时它是 `agent_time`，`time` 为 null。
+ * 一行日志，带两种时间（ADR 0018）。日志文件是 JSONL，每行就是这个对象（字段顺序也相同：页面按它算字节偏移）。
  */
 export const LogLineView = z.object({
 	/** 任务内从 1 开始递增的序号，用来排序和去重。 */
 	seq: z.number().int(),
-	/** 控制面时间：这一行在 Agent 上被读到时的控制面时间，时间线定位和按时间范围筛选用它；未记录时为 null。 */
-	time: Timestamp.nullable(),
+	/** 控制面时间：这一行在 Agent 上被读到时的控制面时间，时间线定位和按时间范围筛选用它。 */
+	time: Timestamp,
 	/** Agent 时间：原样保存，不做范围检查，只用于展示和对照；没有上报时为 null。 */
 	agent_time: Timestamp.nullable(),
 	/** agent：Agent 自己写入的提示行（Agent 时间跳变）；system：控制面写入的截断标记。 */
@@ -41,7 +40,7 @@ export const LogLineView = z.object({
 	level: z.enum(LOG_LEVELS),
 	/** secret 参数的值已替换成掩码。 */
 	text: z.string(),
-	/** 同一行的后一段（超长行被拆开时，#739）：这一行接在前一段后面。没有拆开的行、旧行没有这个键。 */
+	/** 同一行的后一段（超长行被拆开时，#739）：这一行接在前一段后面。没有拆开的行没有这个键。 */
 	continues: z.boolean().optional(),
 });
 
@@ -111,11 +110,11 @@ export const LogPageQuery = z
 
 /**
  * 按时刻定位（`at`）的结果。「正好对应」：行的控制面时间与 `at` 相差不超过 50 毫秒（含），并且这个范围里只有这一行；
- * 有几行时分不出是哪一笔的，算没有。没有控制面时间的旧行从不算。判断只在筛选（`level`、`source`）之后的行里做，没有符合的行就是没有。
+ * 有几行时分不出是哪一笔的，算没有。判断只在筛选（`level`、`source`）之后的行里做，没有符合的行就是没有。
  */
 export const LogLocate = z.object({
 	/**
-	 * 那一刻在日志文件里的位置：这个字节偏移之前的行，控制面时间都早于 `at`（旧行没有控制面时间，算在前面）；
+	 * 那一刻在日志文件里的位置：这个字节偏移之前的行，控制面时间都早于 `at`；
 	 * 这个偏移起的行都不早于 `at`。晚于最后一行时是日志文件的大小，没有日志时是 0。
 	 */
 	at_offset: z.number().int(),
@@ -180,8 +179,6 @@ export const RunLogTaskOrder = z.object({
 	chain_started_at: Timestamp,
 	/** 节点在场景版本里这条链上的位置，从 0 开始：同一条链上按它排。 */
 	node_index: z.number().int(),
-	/** 任务开始时间（还没开始时是排队时间）：没有控制面时间的旧行按它排。 */
-	task_started_at: Timestamp,
 });
 
 /** 按运行合并的一行：任务日志里的一行，加上它的来源和排序要用的信息。 */
@@ -232,8 +229,8 @@ export const RunLogPageQuery = z
 
 /**
  * 一次运行全部任务的日志合并成的一页（没选中节点时的日志视图，#220）。排序规则见 docs/ARCHITECTURE.md §6.3
- * 与 run-log-order.ts：同一个任务内按 seq，不同任务之间按控制面时间归并；时间相同时按链、节点、尝试的固定顺序；
- * 没有控制面时间的旧行用任务开始时间。比较先后要用的信息每行都带着（{@link RunLogTaskOrder}）。
+ * 与 run-log-order.ts：同一个任务内按 seq，不同任务之间按控制面时间归并；时间相同时按链、节点、尝试的固定顺序。
+ * 比较先后要用的信息每行都带着（{@link RunLogTaskOrder}）。
  *
  * 游标记录每个任务读到的字节偏移：拿到这一页之后才开始的任务不在游标里，往前翻页时视为之前没有内容，往后接续时从头读。
  * 单次请求的扫描量有上限（所有任务分摊），所以一页可能不满 limit 行，筛选级别时甚至可能一行都没有；
@@ -284,8 +281,8 @@ export const RunLogPage = z.object({
 });
 
 /**
- * 按运行下载的合并日志（JSONL）里的一行（#226）：任务日志里的一行，加上它的来源。两种时间都有（升级之前写入的行补齐：
- * `time` 为 null、`agent_time` 是当时记的 Agent 时间），不带排序用的字段（顺序已经体现在行的先后上）。
+ * 按运行下载的合并日志（JSONL）里的一行（#226）：任务日志里的一行，加上它的来源。两种时间都有，
+ * 不带排序用的字段（顺序已经体现在行的先后上）。
  * 行的顺序与合并视图相同，见 {@link RunLogPage}。
  */
 export const RunLogDownloadRow = LogLineView.extend(

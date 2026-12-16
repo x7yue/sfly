@@ -1,6 +1,6 @@
 import { type FileHandle, open } from "node:fs/promises";
 import type { LogMask } from "./log-mask.js";
-import { type LogLineView, logLineView } from "./task-logs.js";
+import type { LogLineView } from "./task-logs.js";
 
 /**
  * 按字节偏移分页读取日志文件（#18）。文件格式见 task-logs.ts：JSONL，每行一条日志，任意行首都是合法的分页位置。
@@ -13,8 +13,7 @@ import { type LogLineView, logLineView } from "./task-logs.js";
  * 用 `start` / `end` 接着翻页即可。
  *
  * 按时刻定位（#347，{@link readLogPageAt}）：在文件里二分找到那一刻的位置，再从这个位置各往前、往后读半页。
- * 二分要求控制面时间随偏移不减：同一任务内记录时就保证了这一点（task-logs.ts；个别超过 2 秒的倒挂只会让找到的位置偏在倒挂附近）；
- * 升级之前写入的旧行没有控制面时间，是文件开头连续的一段，算在那一刻之前。
+ * 二分要求控制面时间随偏移不减：同一任务内记录时就保证了这一点（task-logs.ts；个别超过 2 秒的倒挂只会让找到的位置偏在倒挂附近）。
  */
 
 export interface LogFilter {
@@ -225,9 +224,8 @@ export function readLogPageAt(file: string, request: LocateRequest): Promise<Loc
 	});
 }
 
-/** 一行日志是不是不早于那一刻：旧行没有控制面时间，一律算早于。 */
-const notBefore = (line: LogLineView, at: number) =>
-	line.time !== null && Date.parse(line.time) >= at;
+/** 一行日志是不是不早于那一刻。 */
+const notBefore = (line: LogLineView, at: number) => Date.parse(line.time) >= at;
 
 /**
  * 那一刻在文件里的位置：第一个不早于 `at` 的行的行首，都早于它时是文件末尾。
@@ -268,9 +266,7 @@ async function lineFrom(
  * （分不出是哪一笔的）时为 null，页面在那一刻插「这一刻」。
  */
 function exactLine(lines: readonly PagedLine[], at: number): number | null {
-	const near = lines.filter(
-		(line) => line.time !== null && Math.abs(Date.parse(line.time) - at) <= EXACT_WITHIN_MS,
-	);
+	const near = lines.filter((line) => Math.abs(Date.parse(line.time) - at) <= EXACT_WITHIN_MS);
 	return near.length === 1 ? (near[0] as PagedLine).seq : null;
 }
 
@@ -293,8 +289,8 @@ async function completeSize(handle: FileHandle, size: number, chunk: number): Pr
 	return 0;
 }
 
-/** 解析文件里的一行；升级之前写入的行按「只有 Agent 时间」读出（task-logs.ts 的 logLineView）。 */
-const parse = (bytes: Buffer): LogLineView => logLineView(JSON.parse(bytes.toString("utf8")));
+/** 解析文件里的一行。 */
+const parse = (bytes: Buffer): LogLineView => JSON.parse(bytes.toString("utf8"));
 
 async function forward(
 	{ handle, size, scanLimit, chunk }: Reader,

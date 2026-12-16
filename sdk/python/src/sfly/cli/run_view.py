@@ -244,8 +244,8 @@ def queue_wait_text(wait: Mapping[str, Any], queued_at: str) -> str:
 
 
 def line_time(line: Mapping[str, Any]) -> str:
-    """控制面时间；升级之前写入的行没有，退回当时记的 Agent 时间。"""
-    return str(line["time"] or line.get("agent_time") or "-")
+    """控制面时间（每行日志都有记录）。"""
+    return str(line["time"])
 
 
 def format_log_line(line: Mapping[str, Any], label: str | None = None, *, indent: str = "") -> str:

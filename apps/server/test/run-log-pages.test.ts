@@ -2,7 +2,7 @@
 // 每行带排序所需的信息、截断与保留期，以及用 before/after 游标往前翻页、往后接续。
 // setup 与读行的小工具在 test/support/run-log-pages-harness.ts。
 
-import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	compareRunLogKeys,
@@ -84,7 +84,6 @@ describe("按运行合并读取日志", () => {
 			chain_depth: 0,
 			chain_started_at: iso(T0),
 			node_index: 2,
-			task_started_at: iso(T0),
 		});
 		expect(all.lines[1]).toMatchObject({
 			time: iso(T0 + 2_000),
@@ -149,16 +148,7 @@ describe("按运行合并读取日志", () => {
 	it("每行带上排序所需的信息：只用行本身和共用的比较函数就能排出控制面给出的顺序，不必查运行视图", async () => {
 		const { a, b, runId } = await setup();
 		const s = await b.nextAssign();
-		const z1 = await a.nextAssign({ start: false });
-		// z 第 1 次尝试是升级之前写入的旧行（没有控制面时间，按任务开始时间排），开始时间与 s 的一行相同。
-		const dir = join(cp.dataDir, "logs", runId);
-		await mkdir(dir, { recursive: true });
-		await writeFile(
-			join(dir, `${z1.taskId}.jsonl`),
-			`${JSON.stringify({ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "z1 old" })}\n`,
-		);
-		clock.advance(9_000);
-		await a.started(z1);
+		const z1 = await a.nextAssign();
 		await a.fail(z1, "boom");
 		const z2 = await a.nextAssign();
 		await a.succeed(z2);
@@ -167,10 +157,11 @@ describe("按运行合并读取日志", () => {
 		a.logs(at, [line(a, 1, 9_000, "a"), line(a, 2, 12_000, "a later")]);
 		b.logs(s, [line(b, 1, 9_000, "s"), line(b, 2, 10_000, "s later")]);
 		a.logs(z2, [line(a, 1, 9_000, "z2"), line(a, 2, 11_000, "z2 later")]);
+		a.logs(z1, [line(a, 1, 9_000, "z1")]);
 
 		const { lines } = await settled(runId, 7);
 		expect(lines.map((l) => l.text)).toEqual([
-			"z1 old",
+			"z1",
 			"z2",
 			"a",
 			"s",
@@ -184,12 +175,11 @@ describe("按运行合并读取日志", () => {
 		expect(sorted).toEqual(lines);
 		const main = (await taskOf(runId, "z", 1)).chain;
 		const sub = (await taskOf(runId, "s", 1)).chain;
-		expect(lines.find((l) => l.text === "z1 old")).toMatchObject({
-			time: null,
+		expect(lines.find((l) => l.text === "z1")).toMatchObject({
+			time: iso(T0 + 9_000),
 			chain_depth: 0,
 			chain_started_at: main.started_at,
 			node_index: 2,
-			task_started_at: iso(T0 + 9_000),
 		});
 		expect(lines.find((l) => l.text === "a")).toMatchObject({ chain_depth: 0, node_index: 3 });
 		expect(lines.find((l) => l.text === "s")).toMatchObject({
@@ -197,36 +187,6 @@ describe("按运行合并读取日志", () => {
 			chain_started_at: sub.started_at,
 			node_index: 1,
 		});
-	});
-
-	it("没有控制面时间的旧行（只会在文件开头）都按任务开始时间排：在这之前开始的任务的行之后、之后的行之前", async () => {
-		const { a, b, runId } = await setup();
-		const s = await b.nextAssign();
-		const z1 = await a.nextAssign({ start: false });
-		b.logs(s, [line(b, 1, 1_000, "s before z starts"), line(b, 2, 3_000, "s after z starts")]);
-		// 升级之前写入的日志文件：每行只有一个时间（当时记的是 Agent 时间）。
-		const old = [
-			{ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "old 1" },
-			{ seq: 2, time: "2024-05-01T00:00:02.000Z", source: "stdout", level: "warn", text: "old 2" },
-		];
-		const dir = join(cp.dataDir, "logs", runId);
-		await mkdir(dir, { recursive: true });
-		await writeFile(
-			join(dir, `${z1.taskId}.jsonl`),
-			old.map((l) => `${JSON.stringify(l)}\n`).join(""),
-		);
-		clock.advance(2_000);
-		await a.started(z1);
-		a.logs(z1, [line(a, 3, 4_000, "z new")]);
-
-		const { lines } = await settled(runId, 5);
-		expect(lines.map((l) => [l.node_id, l.text, l.time, l.agent_time])).toEqual([
-			["s", "s before z starts", iso(T0 + 1_000), iso(AGENTS["agent-b"].agentT0 + 1_000)],
-			["z", "old 1", null, "2024-05-01T00:00:01.000Z"],
-			["z", "old 2", null, "2024-05-01T00:00:02.000Z"],
-			["s", "s after z starts", iso(T0 + 3_000), iso(AGENTS["agent-b"].agentT0 + 3_000)],
-			["z", "z new", iso(T0 + 4_000), iso(AGENTS["agent-a"].agentT0 + 4_000)],
-		]);
 	});
 
 	it("任务的日志超过上限被截断时，截断标记出现在合并结果里，并列出被截断的任务", async () => {
