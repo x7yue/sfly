@@ -237,7 +237,12 @@ export class TelemetryAcks {
 	 * Agent 的队头，而这看起来就像正常的容量回收。逐出同样跳过 dirty 的条目（全都在等确认时允许临时超出上限，
 	 * 下一个窗口的 flush 会把它们清空）。
 	 */
-	#retire(state: ConnectionState, conn: TelemetryTarget, taskId: string, task: TaskWatermark): void {
+	#retire(
+		state: ConnectionState,
+		conn: TelemetryTarget,
+		taskId: string,
+		task: TaskWatermark,
+	): void {
 		const previous = state.finished.get(taskId);
 		if (previous !== undefined && previous !== task && previous.dirty && !conn.closed) {
 			this.#send(conn, [{ taskId, task: previous }]);

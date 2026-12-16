@@ -508,8 +508,16 @@ describe("遥测累计确认的连接状态（#1166）", () => {
 		// 同一条连接上 attempt 1 又来一批：只推它自己那条，tasks 里的 attempt 2 不动。
 		advance(acks, target, 1, "logs", 2);
 		await clock.advance(200);
-		expect(streams().filter((s) => s.attempt === 2).at(-1)?.logs).toBe(5n);
-		expect(streams().filter((s) => s.attempt === 1).at(-1)?.logs).toBe(2n);
+		expect(
+			streams()
+				.filter((s) => s.attempt === 2)
+				.at(-1)?.logs,
+		).toBe(5n);
+		expect(
+			streams()
+				.filter((s) => s.attempt === 1)
+				.at(-1)?.logs,
+		).toBe(2n);
 		// 同一窗口里的两笔合在一条 ack 里，不重复发。
 		const last = sent.at(-1);
 		expect(last?.body.case).toBe("telemetryAck");
