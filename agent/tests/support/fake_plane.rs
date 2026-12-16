@@ -561,6 +561,8 @@ impl AgentGateway for Gateway {
                             host_snapshot_interval_ms: state
                                 .host_snapshot_interval_ms
                                 .load(Ordering::SeqCst),
+                            // 和真控制面一样按 Hello 里的能力位回填（#1166）；这一版 Agent 声明 false，假控制面也就不发 ack。
+                            telemetry_acks: hello.telemetry_acks,
                             // 真控制面每条 Welcome 都带这个位（#1215）；假控制面跟着带。测试旧控制面时用
                             // [`FakeControlPlane::omit_report_dev_packages`] 去掉它。
                             report_dev_packages: !state

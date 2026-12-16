@@ -276,6 +276,8 @@ impl MetricQueue {
                 attempt: key.1,
                 points: Vec::new(),
                 dropped_points: dropped,
+                // A1 期间不分配序号（#1166 A2 再补）。
+                seq: 0,
             });
         };
         self.points -= batch.points.len();
@@ -306,6 +308,7 @@ mod tests {
         MetricBatch {
             task_id: task_id.into(),
             attempt: 1,
+            seq: 0,
             points: (0..n)
                 .map(|i| MetricPoint {
                     name: "m".into(),

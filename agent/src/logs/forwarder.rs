@@ -457,6 +457,8 @@ impl Forwarder {
                 task_id: self.task_id.clone(),
                 attempt: self.attempt,
                 event_json,
+                // A1 期间不分配序号：控制面据此不推进水位，不会因此发出任何 ack（#1166 A2 再补）。
+                seq: 0,
             });
         }
         // 平时一秒（按单调时钟）的宽限期一结束（下一个检查点，最多晚 TICK）就发出这一秒，每秒最多一批；任务结束时发出全部。
@@ -471,6 +473,8 @@ impl Forwarder {
                 attempt: self.attempt,
                 points,
                 dropped_points: 0,
+                // A1 期间不分配序号（#1166 A2 再补）。
+                seq: 0,
             });
         }
     }
@@ -517,6 +521,8 @@ impl Forwarder {
             task_id: self.task_id.clone(),
             attempt: self.attempt,
             events,
+            // A1 期间不分配序号（#1166 A2 再补）。
+            seq: 0,
         }));
     }
 

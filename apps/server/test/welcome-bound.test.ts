@@ -20,6 +20,7 @@ const AGENT_LIMIT = 4_194_304;
 const FIELD_BOUNDS = {
 	heartbeat: 6,
 	hostSnapshotInterval: 6,
+	telemetryAcks: 2,
 	serverTime: 11,
 	sdkWheelUrl: 3 + 4 * 2048 + "/sdk/python/".length + 9 * 255 + 1 + 9 * 255,
 	pypiMirror: 3 + 4 * 2048,
@@ -117,6 +118,7 @@ describe("一条 Welcome 的字节上界", () => {
 				dispositions: dispositionsFor(held, () => true),
 				heartbeatIntervalMs: 0xffff_ffff,
 				hostSnapshotIntervalMs: 0xffff_ffff,
+				telemetryAcks: true,
 				environment: largestEnvironment(),
 				peer: peer(),
 			});
@@ -137,6 +139,7 @@ describe("一条 Welcome 的字节上界", () => {
 			dispositions: dispositionsFor(held, () => true),
 			heartbeatIntervalMs: 0xffff_ffff,
 			hostSnapshotIntervalMs: 0xffff_ffff,
+			telemetryAcks: true,
 			environment: largestEnvironment(),
 			peer: peer(),
 		});
@@ -145,7 +148,7 @@ describe("一条 Welcome 的字节上界", () => {
 	});
 
 	it("算式里的常数合计和各项常数一致", () => {
-		expect(OTHER_FIELDS).toBe(50_953);
+		expect(OTHER_FIELDS).toBe(50_955);
 	});
 });
 

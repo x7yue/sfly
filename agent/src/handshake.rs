@@ -102,6 +102,8 @@ pub async fn connect(
             monotonic_ms: now.monotonic_ms,
             capabilities: capabilities::reported(),
             peer,
+            // 这个版本只认这个字段，不发序号也不等 ack（#1166 A2 再打开）。
+            telemetry_acks: false,
         })),
     });
     recent.record(hello.sent());

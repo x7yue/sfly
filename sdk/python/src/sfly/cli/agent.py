@@ -1,5 +1,5 @@
-"""`sfly agent`：各台 Agent 的在线状态（`list`）、Agent 凭据（`credentials`）、注销（`deregister`）
-和我的开发 Agent（`register-dev`、`revoke-dev`）。
+"""`sfly agent`：各台 Agent 的在线状态（`list`）、一台 Agent 的主机读数和任务占用（`show`）、
+Agent 凭据（`credentials`）、注销（`deregister`）和我的开发 Agent（`register-dev`、`revoke-dev`）。
 
 **Agent 凭据**（`sfly_agt_` 开头，按「项目 + Agent 名字」签发，ADR 0029「凭据」，#492）：
 管理员为每台 Agent 签发一个，Agent 用它连控制面、下载节点包归档、上传产物；
@@ -19,13 +19,13 @@ from __future__ import annotations
 import argparse
 import re
 import socket
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from sfly.cli.client import check_address, segment
 from sfly.cli.errors import CliError
 from sfly.cli.output import add_limit_option, apply_limit, format_table, more_note, write
-from sfly.cli.run_view import parse_time
+from sfly.cli.run_view import NODE_STATUS_LABEL, chain_name, parse_time
 from sfly.cli.session import Session, command, common_options
 from sfly.name_rule import (
     dot_segment_message,
@@ -77,6 +77,23 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     )
     add_limit_option(p_list)
     p_list.set_defaults(func=command(_list))
+    p_show = group.add_parser(
+        "show",
+        parents=[common_options()],
+        help="查看一台 Agent：主机读数（CPU、内存、磁盘）和正在执行、排队的任务及占用",
+        description="查看名为 <名称> 的 Agent：最近一次主机快照（主机名、发行版、内核、核数、"
+        "运行时长、整机 CPU 与负载、内存与交换分区、每块磁盘的容量和可用空间，"
+        "SFLY_HOME 所在的那块单独标出），以及正在执行和排队的任务（场景、运行、子流程、节点、"
+        "第几次尝试、状态、已多久、该任务的进程树占用）。"
+        "主机快照的三种状态：从来没有收到过（旧版本 Agent 或从没上报过）、"
+        "收到了但这一项没采到（写「— 这轮没采到」）、完整；"
+        "快照过期（每 10 秒采一次，超过 3 个间隔没有新的）时单独写明，过期不等于没有值。"
+        "--json 输出这台 Agent 的字段（host、host_measured_at、host_stale、"
+        "running_tasks、queued_tasks），与控制面的 GET /projects/:project/agents/:name 一致。"
+        "没有这台 Agent 时是 404（退出码 2）。",
+    )
+    p_show.add_argument("name", metavar="名称", help="Agent 的名称")
+    p_show.set_defaults(func=command(_show))
     _register_credentials(group)
     _register_deregister(group)
     _register_dev(group)
@@ -121,35 +138,277 @@ def _status(agent: dict[str, Any], now: datetime | None) -> str:
     return f"在线（准备环境中，已 {_elapsed(seconds)}）"
 
 
+def _bytes(size: int) -> str:
+    """字节数写成 `812 B`、`12.0 KB`、`3.1 MB`、`33.0 GB`、`2.0 TB`（1024 进制，和控制台一致）。"""
+    if size < 1024:
+        return f"{size} B"
+    if size < 1024**2:
+        return f"{size / 1024:.1f} KB"
+    if size < 1024**3:
+        return f"{size / 1024**2:.1f} MB"
+    if size < 1024**4:
+        return f"{size / 1024**3:.1f} GB"
+    return f"{size / 1024**4:.1f} TB"
+
+
+def _percent(value: float) -> str:
+    """百分数保留一位小数，和控制台一致。"""
+    return f"{value:.1f}%"
+
+
+def _uptime(seconds: int) -> str:
+    """`45 秒`、`2 分 10 秒`、`1 小时 2 分`、`9 天 3 小时`。"""
+    if seconds >= 86_400:
+        days, rest = divmod(int(seconds), 86_400)
+        return f"{days} 天 {rest // 3600} 小时"
+    return _elapsed(seconds)
+
+
+# 这一项这一轮没采到时的值（和控制台同一句话，`apps/web/src/agents/host-view.ts`）。
+_NOT_COLLECTED = "— 这轮没采到"
+# 快照为什么算过期：间隔和倍数以控制面 `apps/server/src/agents/host-snapshot.ts` 的
+# `HOST_SNAPSHOT_INTERVAL_MS`、`HOST_SNAPSHOT_STALE_AFTER_MS` 为准。
+_STALE_REASON = "每 10 秒采一次，超过 3 个间隔没有新快照就算过期"
+
+
+def _host_lines(agent: dict[str, Any], now: datetime) -> list[str]:
+    """主机快照那几行：主机、整机 CPU、内存、每块磁盘、采集问题、快照时间。
+
+    三种状态和控制台一致：`host` 为 null 是从来没有收到过；快照在、但主机信息 / CPU / 内存
+    为 null 或磁盘列表为空是这一项没采到；过期（`host_stale`）是独立的一维，读数完整也可能过期。
+    旧版本控制面没有 `host`、`host_measured_at`、`host_stale` 字段时按从来没有收到过处理。
+    """
+    host = agent.get("host")
+    if host is None:
+        return ["主机     还没有收到过快照"]
+    lines: list[str] = []
+
+    info = host.get("host")
+    if info is None:
+        lines.append(f"主机     {_NOT_COLLECTED}")
+    else:
+        parts = [
+            text
+            for text in (info["hostname"], info["os_pretty_name"], info["kernel_release"])
+            if text
+        ]
+        parts.append(f"{info['cpu_count']} 核")
+        parts.append(f"运行 {_uptime(info['uptime_seconds'])}")
+        lines.append("主机     " + " · ".join(parts))
+
+    cpu = host.get("cpu")
+    if cpu is None:
+        lines.append(f"整机 CPU  {_NOT_COLLECTED}")
+    else:
+        lines.append(
+            f"整机 CPU  {_percent(cpu['percent'])} · 负载 "
+            f"{cpu['load1']:.2f} / {cpu['load5']:.2f} / {cpu['load15']:.2f}"
+        )
+
+    memory = host.get("memory")
+    if memory is None:
+        lines.append(f"内存     {_NOT_COLLECTED}")
+    else:
+        line = (
+            f"内存     {_percent(memory['used_percent'])} · 已用 {_bytes(memory['used_bytes'])}"
+            f" / 共 {_bytes(memory['total_bytes'])}"
+            f" · 可用 {_bytes(memory['available_bytes'])}"
+        )
+        if memory["swap_total_bytes"] > 0:
+            line += (
+                f" · 交换 {_bytes(memory['swap_used_bytes'])}"
+                f" / {_bytes(memory['swap_total_bytes'])}"
+            )
+        lines.append(line)
+
+    disks = host.get("disks") or []
+    if not disks:
+        lines.append(f"磁盘     {_NOT_COLLECTED}")
+    for disk in disks:
+        line = (
+            f"磁盘     {disk['mount_point']}  {_percent(disk['used_percent'])}"
+            f" · 已用 {_bytes(disk['used_bytes'])} / 共 {_bytes(disk['total_bytes'])}"
+            f" · 可用 {_bytes(disk['available_bytes'])}"
+        )
+        if disk["agent_home"]:
+            line += "（SFLY_HOME）"
+        lines.append(line)
+
+    problems = host.get("problems") or []
+    if problems:
+        lines.append("采集问题  " + "；".join(problems))
+
+    measured_at = agent.get("host_measured_at")
+    if measured_at is not None:
+        seconds = max((now - parse_time(measured_at)).total_seconds(), 0)
+        line = f"快照     {_elapsed(seconds)}前"
+        if agent.get("host_stale"):
+            line += f" · 已过期（{_STALE_REASON}）"
+        lines.append(line)
+    return lines
+
+
+def _usage_text(usage: dict[str, Any] | None) -> str:
+    """一个任务这一次尝试的进程树占用：`整机 CPU 12.5% · 96.0 MB · 3 个进程`；
+    还没有两个采样点时 `cpu_percent` 是 null，写「CPU 待下次采样」（和控制台同口径）。"""
+    if usage is None:
+        return "—"
+    cpu = (
+        "CPU 待下次采样"
+        if usage["cpu_percent"] is None
+        else f"整机 CPU {_percent(usage['cpu_percent'])}"
+    )
+    return f"{cpu} · {_bytes(usage['rss_bytes'])} · {usage['processes']} 个进程"
+
+
+def _usage_index(host: dict[str, Any] | None) -> dict[tuple[str, int], dict[str, Any]]:
+    """快照里每个任务的占用，按 `task_id` + 尝试号建索引：只看 `task_id` 会把上一次尝试的
+    数给新一次尝试（和控制台同一条规则）。"""
+    usages = (host or {}).get("tasks") or []
+    return {(usage["task_id"], usage["attempt"]): usage for usage in usages}
+
+
+def _task_rows(
+    tasks: list[dict[str, Any]],
+    usages: dict[tuple[str, int], dict[str, Any]],
+    now: datetime,
+    *,
+    running: bool,
+) -> list[list[str]]:
+    rows = []
+    for index, task in enumerate(tasks, start=1):
+        started = task["started_at"] if running else task["queued_at"]
+        seconds = max((now - parse_time(started)).total_seconds(), 0) if started else None
+        if running:
+            status = NODE_STATUS_LABEL.get(task["status"], task["status"])
+        else:
+            # 排队中的任务在契约里没有 status 字段（`QueuedTaskView`）：它就是在排队。
+            status = "排队中"
+        row = [
+            str(index),
+            task["orchestration_name"],
+            task["run_id"][:8],
+            chain_name(task.get("chain_name")),
+            task.get("display_name") or task["node_id"],
+            str(task["attempt"]),
+            status,
+            _elapsed(seconds) if seconds is not None else "-",
+        ]
+        if running:
+            row.append(_usage_text(usages.get((task["task_id"], task["attempt"]))))
+        rows.append(row)
+    return rows
+
+
+def _show(session: Session, args: argparse.Namespace) -> None:
+    agent = session.client.get(session.client.in_project(f"/agents/{segment(args.name)}"))
+    # 「多久之前」按控制面时间算（`x-sfly-time`）；响应没带它时退回本机时间，照常输出。
+    now = session.client.control_plane_time or datetime.now(timezone.utc)
+    lines = [
+        f"Agent    {agent['name']}（{_status(agent, now)}）",
+        f"版本     {agent['info']['agent_version']}"
+        f" · 对外地址 {_address(agent) or '-'}"
+        f" · 最后在线 {agent['last_seen_at']}",
+        "",
+        *_host_lines(agent, now),
+        "",
+    ]
+
+    usages = _usage_index(agent.get("host"))
+    running = agent.get("running_tasks") or []
+    lines.append(f"正在执行（{len(running)} 个）")
+    if running:
+        lines.append(
+            format_table(
+                ["#", "场景", "运行", "子流程", "节点", "尝试", "状态", "已执行", "占用"],
+                _task_rows(running, usages, now, running=True),
+            )
+        )
+    else:
+        lines.append("  无")
+
+    queued = agent.get("queued_tasks") or []
+    lines.extend(["", f"排队中（{len(queued)} 个）"])
+    if queued:
+        lines.append(
+            format_table(
+                ["#", "场景", "运行", "子流程", "节点", "尝试", "状态", "已排队"],
+                _task_rows(queued, usages, now, running=False),
+            )
+        )
+    else:
+        lines.append("  无")
+
+    session.out.emit(agent, "\n".join(lines))
+
+
+def _host_columns(host: dict[str, Any] | None) -> tuple[str, str, str]:
+    """`list` 的 CPU、内存、磁盘三列：每台一行汇总，没有这一项时「—」（和控制台的三种状态一致）。
+
+    磁盘写各块盘里最少的可用空间：装不下东西的是最紧的那块，和控制台按绝对可用字节判断的口径一样。
+    """
+    if host is None:
+        return "—", "—", "—"
+    cpu = host.get("cpu")
+    memory = host.get("memory")
+    disks = host.get("disks") or []
+    cpu_text = "—" if cpu is None else _percent(cpu["percent"])
+    memory_text = "—" if memory is None else _percent(memory["used_percent"])
+    if not disks:
+        disk_text = "—"
+    elif len(disks) == 1:
+        disk_text = f"可用 {_bytes(disks[0]['available_bytes'])}"
+    else:
+        lowest = min(disks, key=lambda disk: disk["available_bytes"])
+        disk_text = f"{len(disks)} 块 · 最少可用 {_bytes(lowest['available_bytes'])}"
+    return cpu_text, memory_text, disk_text
+
+
 def _list(session: Session, args: argparse.Namespace) -> None:
     listing = session.client.get(session.client.in_project("/agents"))
     control_plane = listing["control_plane_version"]
     agents = listing["agents"]
     now = session.client.control_plane_time
     shown, hidden = apply_limit(agents, args.limit)
-    rows = [
-        {
-            "name": a["name"],
-            "status": a["status"],
-            "agent_version": a["info"]["agent_version"],
-            "version_matches": not a["version_mismatch"],
-            "running_tasks": len(a["running_tasks"]),
-            "slots": a["info"]["slots"],
-            "preparing_since": a["preparing_since"],
-            "address": _address(a),
-            # 开发包清单是三态（#1215）：null 是从没上报过（未知），[] 是上报过、确实没有。
-            "dev_packages": None
-            if a.get("dev_packages") is None
-            else [d["name"] for d in a["dev_packages"]],
-            "last_seen_at": a["last_seen_at"],
-            "disabled_at": a.get("disabled_at"),
-            "auth_kind": a.get("auth_kind"),
-        }
-        for a in shown
-    ]
+    rows = []
+    for a in shown:
+        cpu, memory, disk = _host_columns(a.get("host"))
+        rows.append(
+            {
+                "name": a["name"],
+                "status": a["status"],
+                "agent_version": a["info"]["agent_version"],
+                "version_matches": not a["version_mismatch"],
+                "running_tasks": len(a["running_tasks"]),
+                "slots": a["info"]["slots"],
+                "preparing_since": a["preparing_since"],
+                "address": _address(a),
+                "cpu": cpu,
+                "memory": memory,
+                "disk": disk,
+                # 开发包清单是三态（#1215）：null 是从没上报过（未知），[] 是上报过、确实没有。
+                "dev_packages": None
+                if a.get("dev_packages") is None
+                else [d["name"] for d in a["dev_packages"]],
+                "last_seen_at": a["last_seen_at"],
+                "disabled_at": a.get("disabled_at"),
+                "auth_kind": a.get("auth_kind"),
+            }
+        )
     if rows:
         text = format_table(
-            ["Agent", "状态", "版本", "与控制面一致", "运行中任务", "对外地址", "开发包"],
+            [
+                "Agent",
+                "状态",
+                "版本",
+                "与控制面一致",
+                "运行中任务",
+                "对外地址",
+                "CPU",
+                "内存",
+                "磁盘",
+                "开发包",
+            ],
             [
                 [
                     r["name"],
@@ -158,6 +417,9 @@ def _list(session: Session, args: argparse.Namespace) -> None:
                     "是" if r["version_matches"] else f"否（控制面 {control_plane}）",
                     f"{r['running_tasks']}/{r['slots']}",
                     r["address"] or "-",
+                    r["cpu"],
+                    r["memory"],
+                    r["disk"],
                     "未知" if r["dev_packages"] is None else (", ".join(r["dev_packages"]) or "-"),
                 ]
                 for r in rows

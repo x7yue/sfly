@@ -47,6 +47,11 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	scenarioSizeHooks?: SizeHooks;
 	/** 引擎和 Agent 登记里数据库调用的几项参数（测试用，默认不设）。 */
 	engineWaits?: Partial<EngineWaits>;
+	/**
+	 * 性能测试专用（#736，环境变量 `SFLY_PERF_EVENT_LOOP_PORT`）：设置后在 127.0.0.1 的这个端口上开一个事件循环延迟的监控。
+	 * 不设时什么都不做（零新增监听、零新增定时器、零新增打印）；0 是让系统选一个空闲端口。
+	 */
+	perfEventLoopPort?: number;
 	/** Agent 网关同时开着的连接数上限（默认 4096，#724）。 */
 	agentMaxConnections?: number;
 	/** 同一个来源上同时没完成握手的连接数上限（默认 128，#724；环境变量 SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE）。 */

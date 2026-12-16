@@ -19,6 +19,7 @@ import type { Actor } from "../actor.js";
 import type { ClockOffset } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import { agentStates } from "../agents/project-agents.js";
+import type { TelemetryAcks } from "../agents/telemetry-ack.js";
 import { isConnectionError } from "../db/connection-error.js";
 import type { Tx } from "../db/database.js";
 import { engineTransaction } from "../db/engine-waits.js";
@@ -125,6 +126,8 @@ export class Engine implements AgentSessionHandler {
 			admitTrigger: TriggerAdmission;
 			/** 运行通知：在 step 的事务里入队，提交后唤醒投递（src/feishu/engine-notifications.ts）。 */
 			notifications: EngineNotifications;
+			/** 遥测累计确认（#1166）：结果处理并回了 Ack 之后，把这个任务的水位从活动表里收起来。 */
+			telemetry?: Pick<TelemetryAcks, "finish">;
 		},
 	) {
 		this.#protocol = new DispatchProtocol(deps, this.#driver);
@@ -176,8 +179,13 @@ export class Engine implements AgentSessionHandler {
 	}
 
 	/** Agent 的结果、TaskStarted、心跳：交给派发协议（{@link DispatchProtocol.onMessage}）。 */
-	onMessage(conn: AgentConnection, message: AgentMessage): Promise<void> {
-		return this.#protocol.onMessage(conn, message);
+	async onMessage(conn: AgentConnection, message: AgentMessage): Promise<void> {
+		await this.#protocol.onMessage(conn, message);
+		// 结果处理并回了 Ack（包括幂等的重复结果和 Nack）：这个任务不再产出新遥测，把水位从活动表里收起来。
+		if (message.body.case === "result") {
+			const { taskId, attempt } = message.body.value;
+			this.deps.telemetry?.finish(conn, taskId, attempt);
+		}
 	}
 
 	/** 立即更新（ADR 0014）：交给派发协议（{@link DispatchProtocol.updateNow}）。 */

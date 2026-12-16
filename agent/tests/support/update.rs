@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use sfly_agent::proto::{AgentUpdate, Hello, agent_message};
+use sfly_agent::proto::{AgentMessage, AgentUpdate, Hello, agent_message};
 
 use super::packages::HttpFixture;
 use super::{FakeControlPlane, Received, stub_venv};
@@ -40,6 +40,9 @@ pub fn agent_at(
         .arg("--work-dir")
         .arg(home.join("work"))
         .stdout(std::process::Stdio::null())
+        // 标准错误写进文件：偶发失败时现场（[`scene`]）要能读到全文。之后的 `.stderr(Stdio::piped())`
+        // 会覆盖它（`update_rollback.rs` 的 execve 用例自己接管道），不受影响。
+        .stderr(stderr_file(home))
         .kill_on_drop(true);
     if let Some(version) = version {
         command.args(["--version-override", version]);
@@ -156,4 +159,238 @@ pub fn bin_entries(home: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// Agent 标准错误的去向：[`agent_at`] 把它重定向到 `home/agent-stderr.log`，偶发失败时 [`scene`] 读全文。
+/// 追加写：一个测试里多次启动 Agent 时几次的输出都在。
+pub fn stderr_file(home: &Path) -> std::process::Stdio {
+    std::fs::create_dir_all(home).unwrap();
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.join("agent-stderr.log"))
+        .unwrap();
+    std::process::Stdio::from(file)
+}
+
+/// 偶发失败的现场：假控制面收到的全部消息（相对首条的时间与会话号）、`home/work` 与
+/// `home/work/task-long` 的目录内容、`ready` 与 `report` 是否存在、Agent 的标准错误（最后 64 KiB），
+/// 给了 `http` 时再加 HTTP 请求列表，`extra` 是额外的「标题 + 内容」段落。
+///
+/// 只在断言即将失败时调用：它会读目录、读文件，每次运行都拼会改变时序，可能把偶发掩掉。
+pub fn scene(
+    dir: &Path,
+    home: &Path,
+    cp: &FakeControlPlane,
+    http: Option<&HttpFixture>,
+    extra: &[(&str, &str)],
+) -> String {
+    scene_of(&cp.received_with_session(), dir, home, http, extra)
+}
+
+/// 同 [`scene`]，只是消息由调用方给出（诊断本身的用例不用真的连一个 Agent）。
+pub fn scene_of(
+    received: &[Received],
+    dir: &Path,
+    home: &Path,
+    http: Option<&HttpFixture>,
+    extra: &[(&str, &str)],
+) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    let _ = writeln!(out, "scratch: {}", dir.display());
+    for name in ["ready", "report"] {
+        let path = dir.join(name);
+        let _ = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => writeln!(
+                out,
+                "{name}（{}）：存在，{} 字节",
+                path.display(),
+                meta.len()
+            ),
+            Err(error) => writeln!(out, "{name}（{}）：不存在（{error}）", path.display()),
+        };
+    }
+    for path in [home.join("work"), home.join("work/task-long")] {
+        let _ = writeln!(out, "目录 {}：", path.display());
+        match std::fs::read_dir(&path) {
+            Ok(entries) => {
+                let mut names: Vec<String> = entries
+                    .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+                    .collect::<Result<_, _>>()
+                    .unwrap_or_else(|error| vec![format!("（读取失败：{error}）")]);
+                names.sort();
+                if names.is_empty() {
+                    let _ = writeln!(out, "  （空）");
+                }
+                for name in names {
+                    let _ = writeln!(out, "  {name}");
+                }
+            }
+            Err(error) => {
+                let _ = writeln!(out, "  读取失败：{error}");
+            }
+        }
+    }
+
+    let _ = writeln!(out, "假控制面收到的消息（{} 条）：", received.len());
+    let first = received.first().map(|r| r.at);
+    for (i, r) in received.iter().enumerate() {
+        let relative = first.map_or(Duration::ZERO, |first| r.at.duration_since(first));
+        let _ = writeln!(
+            out,
+            "  #{i} +{} ms 会话 {}：{}",
+            relative.as_millis(),
+            r.session,
+            describe(&r.message)
+        );
+    }
+
+    let log = home.join("agent-stderr.log");
+    match std::fs::read(&log) {
+        Ok(bytes) => {
+            // 大 panic 信息会爆：最多带最后 64 KiB，从截断处之后的第一个换行开始，免得半行。
+            const LIMIT: usize = 64 * 1024;
+            let total = bytes.len();
+            let start = if total > LIMIT {
+                let cut = total - LIMIT;
+                bytes[cut..]
+                    .iter()
+                    .position(|&b| b == b'\n')
+                    .map_or(cut, |i| cut + i + 1)
+            } else {
+                0
+            };
+            let text = String::from_utf8_lossy(&bytes[start..]);
+            if start == 0 {
+                let _ = writeln!(
+                    out,
+                    "Agent 标准错误全文（{}，{total} 字节）：",
+                    log.display()
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "Agent 标准错误（{}）只显示最后 {} 字节，文件共 {total} 字节：",
+                    log.display(),
+                    total - start
+                );
+            }
+            let _ = writeln!(out, "{text}");
+        }
+        Err(error) => {
+            let _ = writeln!(
+                out,
+                "Agent 标准错误（{}）：读取失败：{error}",
+                log.display()
+            );
+        }
+    }
+
+    for (title, body) in extra {
+        let _ = writeln!(out, "{title}：");
+        let _ = writeln!(out, "{body}");
+    }
+
+    if let Some(http) = http {
+        let requests = http.requests();
+        let _ = writeln!(out, "HTTP 请求（{} 次）：", requests.len());
+        for (i, path) in requests.iter().enumerate() {
+            let _ = writeln!(out, "  #{i} {path}");
+        }
+        let _ = writeln!(out, "其中 {}：{} 次", BINARY_PATH, http.count(BINARY_PATH));
+    }
+    out
+}
+
+/// 把 [`scene`] 的内容另存一份到 `CARGO_TARGET_TMPDIR/update-diagnostics/` 并返回路径。
+/// scratch 是 `TempDir`，panic 展开时连同里面的目录一起删掉，所以现场要同时留在 panic 信息里和构建目录下。
+pub fn save_scene(test: &str, scene: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("update-diagnostics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let path = dir.join(format!("{test}-{stamp}-{}.txt", std::process::id()));
+    std::fs::write(&path, scene).unwrap();
+    path
+}
+
+/// 断言失配时带着现场 panic：`if actual != expected { panic_with_scene(…) }`。
+/// 不改断言语义，只是把失败信息换成能看出发生了什么的内容。
+pub fn panic_with_scene(what: &str, test: &str, scene: String) -> ! {
+    let path = save_scene(test, &scene);
+    panic!("{what}\n现场另存于 {}：\n{scene}", path.display())
+}
+
+/// 一条 Agent 消息的一行摘要（[`scene`] 的列表用）。
+fn describe(message: &AgentMessage) -> String {
+    fn tasks(tasks: &[sfly_agent::proto::RunningTask]) -> Vec<&str> {
+        tasks.iter().map(|t| t.task_id.as_str()).collect()
+    }
+    match &message.body {
+        None => "（没有内容）".to_string(),
+        Some(agent_message::Body::Hello(hello)) => {
+            format!(
+                "Hello {} 版本 {} 任务 {:?}",
+                hello.name,
+                hello.agent_version,
+                tasks(&hello.running_tasks)
+            )
+        }
+        Some(agent_message::Body::Heartbeat(heartbeat)) => {
+            let update = match &heartbeat.update {
+                None => "无更新状态".to_string(),
+                Some(update) => format!(
+                    "更新 {:?} remaining {} reason {:?}",
+                    update.state(),
+                    update.remaining_tasks,
+                    update.reason
+                ),
+            };
+            format!(
+                "Heartbeat 任务 {:?} {update}",
+                tasks(&heartbeat.running_tasks)
+            )
+        }
+        Some(agent_message::Body::Started(started)) => format!("TaskStarted {}", started.task_id),
+        Some(agent_message::Body::Logs(batch)) => {
+            format!("Logs {}（{} 行）", batch.task_id, batch.lines.len())
+        }
+        Some(agent_message::Body::Progress(progress)) => {
+            format!("Progress {} 当前 {}", progress.task_id, progress.current)
+        }
+        Some(agent_message::Body::Result(result)) => {
+            format!(
+                "Result {} {:?} attempt {}",
+                result.task_id,
+                result.status(),
+                result.attempt
+            )
+        }
+        Some(agent_message::Body::Install(status)) => format!(
+            "Install {}@{} {:?}",
+            status.package,
+            status.version,
+            status.state()
+        ),
+        Some(agent_message::Body::Metrics(batch)) => {
+            format!("Metrics {}（{} 个点）", batch.task_id, batch.points.len())
+        }
+        Some(agent_message::Body::Notification(notification)) => {
+            format!("Notification {}", notification.task_id)
+        }
+        Some(agent_message::Body::ActionSummary(summary)) => {
+            format!("ActionSummary {}", summary.task_id)
+        }
+        Some(agent_message::Body::Actions(batch)) => {
+            format!("Actions {}（{} 个事件）", batch.task_id, batch.events.len())
+        }
+        Some(agent_message::Body::DevPackages(packages)) => {
+            format!("DevPackages {} 个", packages.packages.len())
+        }
+        Some(agent_message::Body::HostSnapshot(_)) => "HostSnapshot".to_string(),
+    }
 }

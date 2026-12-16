@@ -184,15 +184,22 @@ describeWithAgent("全栈：AI 编程助手只用 sfly 命令行走完联调闭�
 				.split("\n")
 				.map((line) => line.split(/\s{2,}/));
 			expect(rows[0]).toContain("与控制面一致");
-			expect(rows.find((row) => row[0] === LOCAL_AGENT)).toEqual([
+			// 真实 Agent 会上报主机快照（#287）：CPU、内存是百分比（第一次采样前是「—」），
+			// 磁盘写最紧那块盘的可用空间；这里只看形状，具体数字随机器变。
+			const row = rows.find((row) => row[0] === LOCAL_AGENT);
+			expect(row?.slice(0, 6)).toEqual([
 				LOCAL_AGENT,
 				"在线",
 				cp.version,
 				"是",
 				expect.stringMatching(/^0\/\d+$/),
 				expect.any(String),
-				PACKAGE,
 			]);
+			expect(row).toHaveLength(10);
+			expect(row?.[6]).toMatch(/^(\d+\.\d+%|—)$/);
+			expect(row?.[7]).toMatch(/^(\d+\.\d+%|—)$/);
+			expect(row?.[8]).toMatch(/^(可用 .+|—|\d+ 块 · 最少可用 .+)$/);
+			expect(row?.[9]).toBe(PACKAGE);
 		}, 30_000);
 	}, 120_000);
 

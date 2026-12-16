@@ -408,6 +408,8 @@ const SHAPES: Record<EnvName, readonly string[]> = {
 	SFLY_GRPC_PORT: numberShapes(),
 	SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE: numberShapes(),
 	SFLY_AGENT_MAX_PREHANDSHAKE: numberShapes(),
+	// 性能测试专用（#736）：只在设置时开事件循环监控，写法和其他数值类一样在启动时检查。
+	SFLY_PERF_EVENT_LOOP_PORT: numberShapes(),
 };
 
 /** 监听地址填的形状：都不是 IP 或主机名。 */

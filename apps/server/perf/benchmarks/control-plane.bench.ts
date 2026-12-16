@@ -29,6 +29,7 @@ import { MetricBatchSchema } from "@sfly/proto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, test } from "vitest";
 import { ConnectionClock } from "../../src/agents/agent-clock.js";
+import { TelemetryAcks } from "../../src/agents/telemetry-ack.js";
 import { type Database, openDatabase } from "../../src/db/database.js";
 import { tasks } from "../../src/db/schema.js";
 import { SAMPLE_POINTS } from "../../src/focus/focus-anomaly.js";
@@ -172,6 +173,7 @@ beforeAll(async () => {
 		clock: cp.clock,
 		dataDir: cp.dataDir,
 		runSecrets: await runSecretsOf(cp.dataDir),
+		telemetry: new TelemetryAcks({ clock: cp.clock }),
 	});
 	metrics = new TaskMetrics({
 		db: database.db,
@@ -179,6 +181,7 @@ beforeAll(async () => {
 		retention,
 		secrets: (runId, work) => logs.withRunSecrets(runId, work),
 		limitBytes: Number.MAX_SAFE_INTEGER,
+		telemetry: new TelemetryAcks({ clock: cp.clock }),
 	});
 	queries = new MetricQueries({ db: database.db, clock: cp.clock, metrics });
 	const startedAt = cp.clock.now();

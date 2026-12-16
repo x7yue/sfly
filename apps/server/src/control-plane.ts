@@ -13,6 +13,7 @@ import { AgentHub } from "./agents/agent-hub.js";
 import { PeerTickets } from "./agents/peer-tickets.js";
 import { createPeerWelcome, peerKeyPublisher } from "./agents/peer-welcome.js";
 import { registerSharedAgentToken } from "./agents/shared-agent-token.js";
+import { TelemetryAcks } from "./agents/telemetry-ack.js";
 import {
 	ArtifactStore,
 	artifactBaseUrl,
@@ -34,6 +35,7 @@ import { openDatabase, type PoolUsage, poolUsage } from "./db/database.js";
 import { configureEngineWaits } from "./db/engine-waits.js";
 import { OrphanReaper, reaperConnection } from "./db/orphan-reaper.js";
 import { configureWriteLockTimeout } from "./db/write-waits.js";
+import { type EventLoopMonitor, startEventLoopMonitor } from "./diagnostics/event-loop-monitor.js";
 import { loadUserDocs } from "./docs/user-docs.js";
 import { loadClientTarballs } from "./downloads/client-tarballs.js";
 import { createAssignContent } from "./engine/assign-content.js";
@@ -300,12 +302,22 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const runLink = (project: string, runId: string) =>
 		`${options.publicHttpUrl?.replace(/\/+$/, "") ?? ""}${runPagePath(project, runId)}`;
 	const preflight = createPreflight({ version, now: () => clock.now(), runLink });
+	// 遥测的累计确认（#1166）：日志、指标、动作三处的最终处置都在这里推进水位，合并在一个窗口里发出去。
+	const telemetry = new TelemetryAcks({
+		clock,
+		onAckTooLarge: (tasks) => {
+			logError(
+				`sfly: 遥测累计确认消息超过 Agent 出站消息上限，没有发出（包含 ${tasks} 个任务）；下一次水位前进再带`,
+			);
+		},
+	});
 	const logs = new TaskLogs({
 		db: database.db,
 		clock,
 		dataDir: options.dataDir,
 		runSecrets,
 		limitBytes: options.logLimitBytes,
+		telemetry,
 	});
 	// 控制面直接向飞书机器人的 Webhook 地址发请求（ADR 0020），不经代理。
 	const feishu = new FeishuClient(options);
@@ -346,6 +358,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		clock,
 		retention: metricRetention,
 		limitBytes: options.metricLimitBytes,
+		telemetry,
 	});
 	const metricQueries = new MetricQueries({ db: database.db, clock, metrics });
 	const releases = new Releases({
@@ -357,6 +370,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const engine = new Engine({
 		masking: new WriteMasking(runSecrets, projectSecrets),
 		releases,
+		telemetry,
 		runLink,
 		db: database.db,
 		clock,
@@ -443,6 +457,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		clock,
 		logs,
 		runChanges: engine.runChanges,
+		telemetry,
 	});
 	const artifacts = new ArtifactStore({
 		db: database.db,
@@ -772,6 +787,25 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await database.close();
 		throw error;
 	}
+	// 性能测试专用（#736）：只有 `SFLY_PERF_EVENT_LOOP_PORT` 设置了（`options.perfEventLoopPort` 不是 undefined）才开。
+	// 它不是产品 API，不设时一个监听、一个定时器、一行输出都没有，控制面和原来完全一样。起不来按启动失败处理：
+	// 和网关起不来一样，把已经开的都关掉再抛。
+	let eventLoopMonitor: EventLoopMonitor | undefined;
+	if (options.perfEventLoopPort !== undefined) {
+		try {
+			eventLoopMonitor = await startEventLoopMonitor(options.perfEventLoopPort);
+		} catch (error) {
+			await orphanReaper.close();
+			await gateway.close();
+			feishuDelivery.close();
+			await feishu.close();
+			await api.close();
+			await database.close();
+			throw error;
+		}
+		// 端口是 0 时实际端口由系统选，性能项从这一行读地址。
+		if (logger) printInfo(`sfly perf: event loop monitor on ${eventLoopMonitor.url}`);
+	}
 	publicGrpcUrl = (
 		options.publicGrpcUrl ?? gatewayUrlFrom(publicHttpUrl, new URL(gateway.url).port)
 	).replace(/\/+$/, "");
@@ -843,6 +877,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await metricRetention.idle();
 		hub.closeAll();
 		await gateway.close();
+		// 性能测试的监控（#736）：没开时是 undefined，无操作。
+		await eventLoopMonitor?.close();
 		refusalSummary.close();
 		await orphanReaper.close();
 		// 正常关闭时写入内存里尚未写库的指标。
