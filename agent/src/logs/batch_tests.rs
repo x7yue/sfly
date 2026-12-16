@@ -431,7 +431,10 @@ async fn taking_a_message_does_not_leave_wake_tokens_behind() {
     }
     assert_eq!(got, count, "全部取出");
     drop(telemetry);
-    assert!(rx.next().await.is_none(), "取空之后发送端也没了，返回 None 而不是挂住");
+    assert!(
+        rx.next().await.is_none(),
+        "取空之后发送端也没了，返回 None 而不是挂住"
+    );
 }
 
 #[tokio::test]

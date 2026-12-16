@@ -271,7 +271,8 @@ async fn partially_confirmed_telemetry_replays_from_just_after_the_watermark() {
     assert!(batches.len() > confirmed, "得有没确认的批次：{batches:?}");
     // 前 5 批（按收到的先后）逐路把水位抬上去：ack 只盖住队头这一段。
     for (task, attempt, stream, seq) in batches.iter().take(confirmed) {
-        cp.ack_telemetry_through(task, *attempt, *stream, *seq).await;
+        cp.ack_telemetry_through(task, *attempt, *stream, *seq)
+            .await;
     }
     wait_heartbeats(&cp, 0, 2).await;
 
@@ -287,8 +288,8 @@ async fn partially_confirmed_telemetry_replays_from_just_after_the_watermark() {
             .map(|b| b.3)
             .max()
     };
-    let check = |name: &str, sent: &[u64], replayed: &[u64], stream: AckStream| {
-        match watermark(stream) {
+    let check =
+        |name: &str, sent: &[u64], replayed: &[u64], stream: AckStream| match watermark(stream) {
             Some(watermark) => {
                 let confirmed_count = sent.iter().take_while(|&&seq| seq <= watermark).count();
                 assert!(
@@ -313,11 +314,15 @@ async fn partially_confirmed_telemetry_replays_from_just_after_the_watermark() {
                 );
             }
             None => assert_eq!(replayed, sent, "{name}：这一路没确认过，全部重放"),
-        }
-    };
+        };
     check("日志", &sent.logs, &replayed.logs, AckStream::Logs);
     check("指标", &sent.metrics, &replayed.metrics, AckStream::Metrics);
-    check("动作明细", &sent.actions, &replayed.actions, AckStream::Actions);
+    check(
+        "动作明细",
+        &sent.actions,
+        &replayed.actions,
+        AckStream::Actions,
+    );
     assert!(watermark(AckStream::Logs).is_some(), "前 5 批里得有日志");
     assert!(!replayed.logs.is_empty(), "得有没确认的日志留下来重放");
 }
@@ -359,10 +364,7 @@ async fn turning_the_capability_off_falls_back_to_release_on_send() {
     cut_and_reconnect(&cp, &proxy).await;
     wait_heartbeats(&cp, 2, 2).await;
     let again = streams(&cp.received_with_session(), 2);
-    assert!(
-        again.is_empty(),
-        "退回旧行为之后不再攒着重放：{again:?}"
-    );
+    assert!(again.is_empty(), "退回旧行为之后不再攒着重放：{again:?}");
 }
 
 /// 能力位关→开（#1372）：旧控制面握手（Welcome 不带能力位），发完就按「交给传输层就释放」放掉；重连遇上的
@@ -405,7 +407,11 @@ async fn turning_the_capability_on_starts_confirming_from_zero() {
     cp.result(task).await;
     let fresh = settle_of(&cp, 1, task).await;
     assert!(!fresh.logs.is_empty(), "新连接上照常收到遥测：{fresh:?}");
-    assert_eq!(fresh.logs.first().copied(), Some(1), "序号从头开始：{fresh:?}");
+    assert_eq!(
+        fresh.logs.first().copied(),
+        Some(1),
+        "序号从头开始：{fresh:?}"
+    );
     assert_eq!(
         fresh.logs,
         (1..=fresh.logs.len() as u64).collect::<Vec<_>>(),
