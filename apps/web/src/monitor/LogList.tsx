@@ -415,7 +415,7 @@ export function LogList<L extends LogLineView>({
 							>
 								{line.continues ? "" : shown ? formatTime(shown) : TIME_NOT_RECORDED}
 							</span>
-							<span className={line.level === "info" ? "text-fg-3" : LOG_LEVEL_STYLE[line.level]}>
+							<span className={LOG_LEVEL_STYLE[line.level]}>
 								{line.continues ? "" : LOG_LEVEL_LABEL[line.level]}
 							</span>
 							{origin &&

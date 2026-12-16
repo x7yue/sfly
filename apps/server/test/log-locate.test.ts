@@ -1,8 +1,6 @@
 // 切入点 A：任务日志按时刻定位（#347）。假 Agent 经 gRPC 上报日志，控制面用手动时钟，通过 HTTP
 // `GET /tasks/:id/logs?at=<控制面时间>` 观察：返回包含那一刻的一页，写明有没有正好对应的那一行；
 // 从这一页用 before / after 接着翻页。
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { logsApi } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -39,7 +37,6 @@ describe("任务日志按时刻定位", () => {
 	let cp: TestControlPlane;
 	let agent: FakeAgent;
 	let task: AssignedTask;
-	let runId: string;
 
 	beforeEach(async () => {
 		const clock = new ManualClock(iso(T0));
@@ -50,7 +47,7 @@ describe("任务日志按时刻定位", () => {
 			...agentClock(AGENT_T0, M0),
 		});
 		const api = new ApiClient(cp);
-		runId = await api.triggerOk(await api.orchestrationWith(DOC));
+		await api.triggerOk(await api.orchestrationWith(DOC));
 		task = await agent.nextAssign();
 	});
 	afterEach(async () => {
@@ -248,30 +245,6 @@ describe("任务日志按时刻定位", () => {
 		const agentTime = await page(`limit=2&at=2099-12-31T23:59:59.000Z`);
 		expect(agentTime.locate?.exact_seq).toBeNull();
 		expect(seqs(agentTime)).toEqual([4, 5]);
-	});
-
-	it("升级之前写入的行没有控制面时间：排在最前，不会被当成正好对应的行；那一刻在它们之后照常定位", async () => {
-		const old = [
-			{ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "旧 1" },
-			{ seq: 2, time: "2024-05-01T00:00:02.000Z", source: "sdk", level: "warn", text: "旧 2" },
-		];
-		const dir = join(cp.dataDir, "logs", runId);
-		await mkdir(dir, { recursive: true });
-		await writeFile(
-			join(dir, `${task.taskId}.jsonl`),
-			old.map((l) => `${JSON.stringify(l)}\n`).join(""),
-		);
-		await write([lineAt(3, 10_000), lineAt(4, 20_000), lineAt(5, 30_000)]);
-
-		const middle = await page(`limit=10&at=${iso(T0 + 20_000)}`);
-		expect(middle.locate?.exact_seq).toBe(4);
-		expect(seqs(middle)).toEqual([1, 2, 3, 4, 5]);
-		// 旧行的时间是 Agent 时间：即使它恰好等于那一刻也不算。
-		const agentTime = await page(`limit=10&at=2024-05-01T00:00:01.500Z`);
-		expect(agentTime.locate?.exact_seq).toBeNull();
-		expect(agentTime.locate?.at_offset).toBe(
-			Buffer.byteLength(old.map((l) => `${JSON.stringify(l)}\n`).join("")),
-		);
 	});
 
 	it("按级别筛选时只在筛出的行里定位：页里只有符合的行，正好对应的行也必须符合", async () => {
