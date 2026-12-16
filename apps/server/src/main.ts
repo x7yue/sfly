@@ -56,6 +56,9 @@
 //   SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE、SFLY_AGENT_MAX_PREHANDSHAKE Agent 连接数的两个限制（1 到 4096 的整数，默认 128 和 1024）：
 //                    同一个来源地址上、所有来源合计同时还没完成握手的连接数上限；后者不小于前者的 8 倍，不合理时启动失败。
 //                    网关前面有反向代理、很多 Agent 在同一个出口后面时按机群的大小调（docs/guide/deploy.md）
+//   SFLY_PERF_EVENT_LOOP_PORT 性能测试专用（#736）：设置后在这个端口上开一个只监听 127.0.0.1 的事件循环延迟监控
+//                    （0 到 65535 的整数，0 让系统选一个空闲端口，实际端口打在启动日志里），性能项用它量控制面进程里事件循环
+//                    被占住多久。不设置时什么都不做（没有多出来的监听、定时器和输出）；这不是产品 API，不要在生产里设置
 //   SFLY_DEV_ORIGINS 开发时也算同源的来源，逗号分隔，例如 http://localhost:3000（vite 开发服务器）：登录 Cookie 的跨站检查用，
 //                    生产里不要设置（可选）。同源的判断见 src/auth/cross-site.ts：配置了 SFLY_PUBLIC_URL 时以它为准
 //   SFLY_TRUST_PROXY 信任反向代理带来的 X-Forwarded-For，登录限速用它里面的来源地址（可选）。取的是可信代理之前的那个地址
