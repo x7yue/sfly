@@ -1166,7 +1166,7 @@ export interface FocusMetric {
 
 /** 序列里的一个桶：起始时间（控制面时间）、桶内的最小、最大值、平均值和最新值。 */
 export interface FocusPoint {
-	/** 桶的起始时间；升级之前存下的数据没有控制面时间，用它的 Agent 时间。 */
+	/** 桶的起始时间（控制面时间）。 */
 	time: Timestamp;
 	min: number;
 	max: number;
@@ -1439,13 +1439,10 @@ export interface LogPageQuery {
 	context?: number;
 }
 
-/**
- * 一个桶：起始时间 + 落在桶里的点的最小（每秒最小值中的最小）、最大、平均、最新值。桶按控制面时间划分（ADR 0018）。
- * 升级之前存下的数据只有 Agent 时间：它的桶按 Agent 时间划分，`time` 为 null，`agent_time` 是桶的起始时间。
- */
+/** 一个桶：起始时间 + 落在桶里的点的最小（每秒最小值中的最小）、最大、平均、最新值。桶按控制面时间划分（ADR 0018）。 */
 export interface MetricBucket {
-	/** 桶的起始时间（控制面时间）；没有记录时为 null。 */
-	time: Timestamp | null;
+	/** 桶的起始时间（控制面时间）。 */
+	time: Timestamp;
 	/** 桶里最后一个点（`last` 对应的点）的 Agent 时间。 */
 	agent_time: Timestamp;
 	/** 桶里的点数（每秒最多一个）。 */
@@ -1577,9 +1574,9 @@ export interface MetricSummary {
 	avg: number;
 	/** 最新值。 */
 	last: number;
-	/** 第一个和最后一个点的控制面时间（ADR 0018）；升级之前存下的数据没有记录，为 null。 */
-	first_time: Timestamp | null;
-	last_time: Timestamp | null;
+	/** 第一个和最后一个点的控制面时间（ADR 0018）。 */
+	first_time: Timestamp;
+	last_time: Timestamp;
 	/** 第一个和最后一个点的 Agent 时间。 */
 	first_agent_time: Timestamp;
 	last_agent_time: Timestamp;

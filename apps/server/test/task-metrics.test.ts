@@ -1,6 +1,6 @@
 // 指标上报与存储（#29）：假 Agent 经 gRPC 上报 MetricBatch，通过 `GET /runs/:id/metrics/summary` 观察；
 // 末尾是单任务的上限。控制面时间与 Agent 时间（#174，ADR 0018）在 task-metrics-agent-time.test.ts，
-// 升级之前的数据在 task-metrics-upgrades.test.ts（#1026）。
+// 升级之前的指标数据不再支持读取（#437）在 task-metrics-upgrades.test.ts。
 import { type MetricSummary, metricsApi, type RunMetricSummary } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -140,6 +140,120 @@ describe("指标上报与存储", () => {
 							last_agent_time: iso(3),
 						},
 					],
+				},
+			],
+		});
+	});
+
+	it("同一份只有新数据的输入，摘要与序列的读取结果固定（#437 删掉旧数据读取后输出不变）", async () => {
+		const agent = await connect();
+		const { runId, task } = await start(agent);
+		agent.metrics(task, [
+			{ name: "tps", timeUnixS: BigInt(at(1)), value: 10, min: 4, max: 12 },
+			{ name: "tps", timeUnixS: BigInt(at(2)), value: 20, min: 20, max: 25 },
+			["requests", at(1), 100],
+			["requests", at(3), 250],
+		]);
+		await agent.succeed(task);
+
+		const result = await summary(runId);
+		expect(result).toEqual({
+			run_id: runId,
+			expired: false,
+			tasks: [
+				{
+					task_id: task.taskId,
+					chain_instance_id: expect.any(String),
+					node_id: "load",
+					attempt: 1,
+					truncated: false,
+					series_capped: false,
+					dropped_points: 0,
+					metrics: [
+						{
+							name: "requests",
+							labels: {},
+							points: 2,
+							min: 100,
+							max: 250,
+							avg: 175,
+							last: 250,
+							first_time: iso(1),
+							last_time: iso(3),
+							first_agent_time: iso(1),
+							last_agent_time: iso(3),
+						},
+						{
+							name: "tps",
+							labels: {},
+							points: 2,
+							min: 4,
+							max: 25,
+							avg: 15,
+							last: 20,
+							first_time: iso(1),
+							last_time: iso(2),
+							first_agent_time: iso(1),
+							last_agent_time: iso(2),
+						},
+					],
+				},
+			],
+		});
+
+		const params = new URLSearchParams({
+			chain_instance_id: result.tasks[0]?.chain_instance_id ?? "",
+			node_id: "load",
+		});
+		const series = metricsApi.series.response.parse(
+			await api.getJson(`/runs/${runId}/metrics/series?${params}`),
+		);
+		expect(series).toEqual({
+			run_id: runId,
+			chain_instance_id: result.tasks[0]?.chain_instance_id,
+			node_id: "load",
+			task_id: task.taskId,
+			attempt: 1,
+			truncated: false,
+			series_capped: false,
+			expired: false,
+			from: iso(1),
+			to: iso(3),
+			bucket_seconds: 1,
+			series: [
+				{
+					name: "tps",
+					labels: {},
+					buckets: [
+						{ time: iso(1), agent_time: iso(1), points: 1, min: 4, max: 12, avg: 10, last: 10 },
+						{ time: iso(2), agent_time: iso(2), points: 1, min: 20, max: 25, avg: 20, last: 20 },
+					],
+					last_at: iso(2),
+				},
+				{
+					name: "requests",
+					labels: {},
+					buckets: [
+						{
+							time: iso(1),
+							agent_time: iso(1),
+							points: 1,
+							min: 100,
+							max: 100,
+							avg: 100,
+							last: 100,
+						},
+						{
+							time: iso(3),
+							agent_time: iso(3),
+							points: 1,
+							min: 250,
+							max: 250,
+							avg: 250,
+							last: 250,
+						},
+					],
+					last_at: iso(3),
 				},
 			],
 		});
