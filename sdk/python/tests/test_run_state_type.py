@@ -110,7 +110,7 @@ def read_chain_failures(run: RunState) -> list[str]:
     ]
 
 
-def _type_checks_done_by_mypy(run: RunState) -> None:
+def _type_checks_done_by_mypy(run: RunState) -> None:  # noqa: V103  # 只给 mypy 看，没有调用方
     """不会被调用：类型检查（mypy）读到这里，没有的键、可能为 None 的 `self` 都要报错。
 
     `# type: ignore` 在没有报错的行上本身就是错误（strict 的 warn_unused_ignores），
