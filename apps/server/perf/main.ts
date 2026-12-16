@@ -21,6 +21,7 @@ import {
 	type ReleaseCandidate,
 	releaseBlockers,
 } from "./baseline.js";
+import { sampleHostMemory } from "./host.js";
 import type { Artifacts, PerfContext, PerfItem } from "./item.js";
 import { displayPath, parseOptions, USAGE } from "./options.js";
 import { loadItems, selectItems } from "./registry.js";
@@ -205,6 +206,9 @@ async function main(): Promise<number> {
 	await mkdir(options.tmpDir, { recursive: true });
 	const runTmp = await mkdtemp(join(options.tmpDir, "r"));
 	const outcomes: ItemOutcome[] = [];
+	// 整轮运行期间采样内存余量（#1371）：只记录容器所在虚拟机的读数并写进报告，不下结论。内存不够时这项会卡到
+	// 超时、报告里只剩一个 ok=false；有读数才能事后看出当时剩下多少。
+	const host = sampleHostMemory();
 	try {
 		// 构建过程（cargo、vite、uv）的临时文件也放在临时目录里。
 		process.env.TMPDIR = runTmp;
@@ -229,6 +233,7 @@ async function main(): Promise<number> {
 	} finally {
 		await rm(runTmp, { recursive: true, force: true });
 	}
+	const hostMemory = host.stop();
 	if (outcomes.length === 0) return abort.signal.aborted ? 130 : 1;
 
 	const machine = machineInfo();
@@ -243,6 +248,7 @@ async function main(): Promise<number> {
 		version,
 		only: options.only,
 		interrupted: abort.signal.aborted,
+		host: hostMemory,
 		items: outcomes,
 		dir: show(dir),
 		baselines: {

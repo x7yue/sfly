@@ -1,0 +1,276 @@
+ WARN  Unsupported engine: wanted: {"node":">=26"} (current: {"node":"v24.16.0","pnpm":"10.34.9"})
+
+> sfly@ linux /Users/x7yue/.local/share/sfly/worktrees/1371-perf-signals
+> bash scripts/linux/run.sh bash -c 'mkdir -p /vol/1371-fixtures && cd apps/server && pnpm exec vitest bench --run --reporter=default --reporter=json --outputFile.json=/vol/1371-fixtures/vitest-bench.json perf/benchmarks/control-plane.bench.ts'
+
+pnpm linux：已同步工作区、装好依赖，在 Linux 容器里运行：bash -c mkdir -p /vol/1371-fixtures && cd apps/server && pnpm exec vitest bench --run --reporter=default --reporter=json --outputFile.json=/vol/1371-fixtures/vitest-bench.json perf/benchmarks/control-plane.bench.ts
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/vol/01e48537848f/work/apps/server[39m
+
+[90mstderr[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m带标签的指标分段写入
+[22m[39m[33m[1mBenchmark Warning[22m[39m
+Benchmark [1m"带标签的指标分段写入"[22m accessed module export getters too many times.
+
+This can make results unreliable because export getters add overhead.
+See https://vitest.dev/guide/benchmarking#module-runner-overhead
+
+Tracked exports:
+  - src/gateway/field-quota.ts > withinBytes
+  - ../../packages/schema/src/utf8-bytes.ts > utf8BytesWithin
+  - ../../packages/schema/src/series.ts > MAX_LABEL_VALUE_CHARS
+
+[90mstderr[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的序列查询（带最近点的时间）
+[22m[39m[33m[1mBenchmark Warning[22m[39m
+Benchmark [1m"关注项读数的序列查询（带最近点的时间）"[22m accessed module export getters too many times.
+
+This can make results unreliable because export getters add overhead.
+See https://vitest.dev/guide/benchmarking#module-runner-overhead
+
+Tracked exports:
+  - ../../packages/schema/src/series.ts > seriesKey
+
+[90mstderr[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[33m[1mBenchmark Warning[22m[39m
+Benchmark [1m"关注项读数的并发读（8、32 个并发，带与不带最近点的时间）"[22m accessed module export getters too many times.
+
+This can make results unreliable because export getters add overhead.
+See https://vitest.dev/guide/benchmarking#module-runner-overhead
+
+Tracked exports:
+  - ../../packages/schema/src/series.ts > seriesKey
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_1 的库访问量统计：已跑 10 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[focus-db] focus_c8_1 每次读：访问 843.3 个块（读盘 0.7），返回 680.7 行，取 461.4 行，16.1 个事务
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_1 的库访问量统计 结束：1 轮，用时 22 秒
+
+[90mstderr[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[33m[1mBenchmark Warning[22m[39m
+Benchmark [1m"关注项读数的并发读（8、32 个并发，带与不带最近点的时间）"[22m accessed module export getters too many times.
+
+This can make results unreliable because export getters add overhead.
+See https://vitest.dev/guide/benchmarking#module-runner-overhead
+
+Tracked exports:
+  - ../../packages/schema/src/series.ts > seriesKey
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_1_recent 的库访问量统计：已跑 10 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[focus-db] focus_c8_1_recent 每次读：访问 674.8 个块（读盘 0.0），返回 581.8 行，取 483.7 行，17.2 个事务
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_1_recent 的库访问量统计 结束：1 轮，用时 22 秒
+
+[90mstderr[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[33m[1mBenchmark Warning[22m[39m
+Benchmark [1m"关注项读数的并发读（8、32 个并发，带与不带最近点的时间）"[22m accessed module export getters too many times.
+
+This can make results unreliable because export getters add overhead.
+See https://vitest.dev/guide/benchmarking#module-runner-overhead
+
+Tracked exports:
+  - ../../packages/schema/src/series.ts > seriesKey
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_1 的库访问量统计：已跑 10 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[focus-db] focus_c32_1 每次读：访问 342.8 个块（读盘 0.0），返回 349.4 行，取 326.6 行，5.6 个事务
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_1 的库访问量统计 结束：1 轮，用时 22 秒
+
+[90mstderr[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[33m[1mBenchmark Warning[22m[39m
+Benchmark [1m"关注项读数的并发读（8、32 个并发，带与不带最近点的时间）"[22m accessed module export getters too many times.
+
+This can make results unreliable because export getters add overhead.
+See https://vitest.dev/guide/benchmarking#module-runner-overhead
+
+Tracked exports:
+  - ../../packages/schema/src/series.ts > seriesKey
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_1_recent 的库访问量统计：已跑 10 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[focus-db] focus_c32_1_recent 每次读：访问 575.1 个块（读盘 0.0），返回 465.6 行，取 432.1 行，6.8 个事务
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_1_recent 的库访问量统计 结束：1 轮，用时 22 秒
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_chart_100 的库访问量统计：已跑 10 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_chart_100 的库访问量统计：已跑 25 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[focus-db] focus_c8_chart_100 每次读：访问 12367.2 个块（读盘 0.0），返回 9894.6 行，取 3062.6 行，19.3 个事务
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_chart_100 的库访问量统计 结束：1 轮，用时 33 秒
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_chart_100_recent 的库访问量统计：已跑 10 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_chart_100_recent 的库访问量统计：已跑 25 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[focus-db] focus_c8_chart_100_recent 每次读：访问 14609.6 个块（读盘 0.0），返回 11017.9 行，取 4092.3 行，20.6 个事务
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c8_chart_100_recent 的库访问量统计 结束：1 轮，用时 33 秒
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100：已跑 10 秒，完成 3 轮，第 4 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100：已跑 25 秒，完成 11 轮，第 12 轮未结束
+
+[90mstderr[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[33m[1mBenchmark Warning[22m[39m
+Benchmark [1m"关注项读数的并发读（8、32 个并发，带与不带最近点的时间）"[22m accessed module export getters too many times.
+
+This can make results unreliable because export getters add overhead.
+See https://vitest.dev/guide/benchmarking#module-runner-overhead
+
+Tracked exports:
+  - src/metrics/pg-array.ts > decodeFloat8Array
+  - ../../packages/schema/src/series.ts > seriesKey
+  - src/metrics/pg-array.ts > decodeInt4Array
+  - src/metrics/pg-array.ts > decodeInt8Array
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100 结束：12 轮，用时 26 秒
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100 的库访问量统计：已跑 10 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100 的库访问量统计：已跑 25 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100 的库访问量统计：已跑 40 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100 的库访问量统计：已跑 55 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[focus-db] focus_c32_chart_100 每次读：访问 12273.1 个块（读盘 0.0），返回 9775.4 行，取 3018.6 行，8.0 个事务
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100 的库访问量统计 结束：1 轮，用时 61 秒
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100_recent：已跑 10 秒，完成 3 轮，第 4 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100_recent：已跑 25 秒，完成 11 轮，第 12 轮未结束
+
+[90mstderr[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[33m[1mBenchmark Warning[22m[39m
+Benchmark [1m"关注项读数的并发读（8、32 个并发，带与不带最近点的时间）"[22m accessed module export getters too many times.
+
+This can make results unreliable because export getters add overhead.
+See https://vitest.dev/guide/benchmarking#module-runner-overhead
+
+Tracked exports:
+  - src/metrics/pg-array.ts > decodeFloat8Array
+  - ../../packages/schema/src/series.ts > seriesKey
+  - src/metrics/pg-array.ts > decodeInt4Array
+  - src/metrics/pg-array.ts > decodeInt8Array
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100_recent 结束：12 轮，用时 26 秒
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100_recent 的库访问量统计：已跑 10 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100_recent 的库访问量统计：已跑 25 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100_recent 的库访问量统计：已跑 40 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100_recent 的库访问量统计：已跑 55 秒，完成 0 轮，第 1 轮未结束
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[focus-db] focus_c32_chart_100_recent 每次读：访问 14494.1 个块（读盘 0.0），返回 10885.9 行，取 4028.6 行，9.0 个事务
+
+[90mstdout[2m | perf/benchmarks/control-plane.bench.ts[2m > [22m[2m关注项读数的并发读（8、32 个并发，带与不带最近点的时间）
+[22m[39m[study] focus_c32_chart_100_recent 的库访问量统计 结束：1 轮，用时 62 秒
+
+ [32m✓[39m [30m[42m bench [49m[39m perf/benchmarks/control-plane.bench.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 400293[2mms[22m[39m
+   [33m[2m✓[22m[39m 指标分段写入[33m 3511[2mms[22m[39m
+     [1mname         [22m  [1m    hz[22m  [1m   min[22m  [1m    max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m   p999[22m  [1m   rme[22m  [1msamples[22m
+     segment_write  [34m212.70[39m  [36m3.9135[39m  [36m14.8746[39m  [36m4.7686[39m  [36m4.9441[39m  [36m7.3547[39m  [36m7.8502[39m  [36m10.5294[39m  [2m±1.15%[22m  [2m    630[22m
+   [33m[2m✓[22m[39m 带标签的指标分段写入[33m 3606[2mms[22m[39m
+     [1mname                 [22m  [1m     hz[22m  [1m    min[22m  [1m   max[22m  [1m  mean[22m  [1m    p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m    rme[22m  [1msamples[22m
+     segment_write_labeled  [34m10.5619[39m  [36m84.2554[39m  [36m237.91[39m  [36m100.81[39m  [36m94.6435[39m  [36m222.84[39m  [36m230.37[39m  [36m236.40[39m  [2m±12.77%[22m  [2m     30[22m
+   [33m[2m✓[22m[39m 降采样查询[33m 7048[2mms[22m[39m
+     [1mname     [22m  [1m     hz[22m  [1m    min[22m  [1m    max[22m  [1m   mean[22m  [1m    p75[22m  [1m    p99[22m  [1m   p995[22m  [1m   p999[22m  [1m   rme[22m  [1msamples[22m
+     query_300  [34m89.2499[39m  [36m10.6661[39m  [36m13.8623[39m  [36m11.2232[39m  [36m11.3798[39m  [36m13.2250[39m  [36m13.5884[39m  [36m13.8131[39m  [2m±0.51%[22m  [2m    268[22m
+
+     [1mname    [22m  [1m    hz[22m  [1m   min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     query_12  [34m328.75[39m  [36m2.7116[39m  [36m4.2300[39m  [36m3.0494[39m  [36m3.0973[39m  [36m3.6336[39m  [36m3.7177[39m  [36m4.1707[39m  [2m±0.33%[22m  [2m    984[22m
+   [33m[2m✓[22m[39m 带标签的降采样查询[33m 3951[2mms[22m[39m
+     [1mname             [22m  [1m    hz[22m  [1m   min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     query_300_labeled  [34m4.2428[39m  [36m227.80[39m  [36m245.18[39m  [36m235.88[39m  [36m242.48[39m  [36m245.10[39m  [36m245.14[39m  [36m245.17[39m  [2m±1.78%[22m  [2m     13[22m
+   [33m[2m✓[22m[39m 一张图表的带标签降采样查询[33m 7239[2mms[22m[39m
+     [1mname              [22m  [1m     hz[22m  [1m    min[22m  [1m    max[22m  [1m   mean[22m  [1m    p75[22m  [1m    p99[22m  [1m   p995[22m  [1m   p999[22m  [1m   rme[22m  [1msamples[22m
+     query_300_chart_50  [34m16.6317[39m  [36m54.6601[39m  [36m85.4194[39m  [36m60.5565[39m  [36m62.6994[39m  [36m78.9579[39m  [36m82.1887[39m  [36m84.7733[39m  [2m±2.61%[22m  [2m     50[22m
+
+     [1mname               [22m  [1m    hz[22m  [1m   min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     query_300_chart_100  [34m8.6863[39m  [36m107.06[39m  [36m140.03[39m  [36m115.87[39m  [36m118.00[39m  [36m139.64[39m  [36m139.84[39m  [36m139.99[39m  [2m±3.49%[22m  [2m     26[22m
+   [33m[2m✓[22m[39m 关注项读数的序列查询（带最近点的时间）[33m 14115[2mms[22m[39m
+     [1mname   [22m  [1m    hz[22m  [1m   min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_1  [34m964.44[39m  [36m0.9037[39m  [36m2.7931[39m  [36m1.0400[39m  [36m1.0458[39m  [36m1.2458[39m  [36m1.3606[39m  [36m1.8856[39m  [2m±0.25%[22m  [2m   2885[22m
+
+     [1mname          [22m  [1m    hz[22m  [1m   min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_1_recent  [34m717.90[39m  [36m1.1686[39m  [36m3.5195[39m  [36m1.4016[39m  [36m1.4366[39m  [36m1.8881[39m  [36m1.9949[39m  [36m2.2286[39m  [2m±0.38%[22m  [2m   2141[22m
+
+     [1mname              [22m  [1m     hz[22m  [1m    min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_60_chart_100  [34m10.0001[39m  [36m89.6037[39m  [36m127.49[39m  [36m100.89[39m  [36m108.83[39m  [36m126.52[39m  [36m127.01[39m  [36m127.40[39m  [2m±3.76%[22m  [2m     30[22m
+
+     [1mname                     [22m  [1m     hz[22m  [1m    min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_60_chart_100_recent  [34m10.0221[39m  [36m91.5886[39m  [36m118.01[39m  [36m100.22[39m  [36m104.53[39m  [36m117.13[39m  [36m117.57[39m  [36m117.92[39m  [2m±2.60%[22m  [2m     30[22m
+   [33m[2m✓[22m[39m 关注项读数的并发读（8、32 个并发，带与不带最近点的时间）[33m 357485[2mms[22m[39m
+     [1mname      [22m  [1m    hz[22m  [1m   min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_c8_1  [34m253.26[39m  [36m3.7025[39m  [36m8.5193[39m  [36m3.9626[39m  [36m4.0833[39m  [36m4.7554[39m  [36m4.8524[39m  [36m6.0285[39m  [2m±0.49%[22m  [2m    758[22m
+
+     [1mname             [22m  [1m    hz[22m  [1m   min[22m  [1m    max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m   p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_c8_1_recent  [34m203.23[39m  [36m4.2256[39m  [36m15.5463[39m  [36m5.0245[39m  [36m5.4923[39m  [36m7.6008[39m  [36m8.4405[39m  [36m13.9766[39m  [2m±1.43%[22m  [2m    598[22m
+
+     [1mname       [22m  [1m     hz[22m  [1m    min[22m  [1m    max[22m  [1m   mean[22m  [1m    p75[22m  [1m    p99[22m  [1m   p995[22m  [1m   p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_c32_1  [34m62.9867[39m  [36m14.4543[39m  [36m24.9835[39m  [36m15.9557[39m  [36m16.2272[39m  [36m21.3332[39m  [36m22.4704[39m  [36m24.4809[39m  [2m±1.14%[22m  [2m    189[22m
+
+     [1mname              [22m  [1m     hz[22m  [1m    min[22m  [1m    max[22m  [1m   mean[22m  [1m    p75[22m  [1m    p99[22m  [1m   p995[22m  [1m   p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_c32_1_recent  [34m49.7869[39m  [36m18.5684[39m  [36m34.3862[39m  [36m20.1612[39m  [36m20.4602[39m  [36m24.7446[39m  [36m29.0972[39m  [36m33.3284[39m  [2m±1.18%[22m  [2m    150[22m
+
+     [1mname              [22m  [1m    hz[22m  [1m   min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_c8_chart_100  [34m1.9184[39m  [36m497.60[39m  [36m558.85[39m  [36m521.71[39m  [36m527.76[39m  [36m556.28[39m  [36m557.57[39m  [36m558.60[39m  [2m±2.24%[22m  [2m     10[22m
+
+     [1mname                     [22m  [1m    hz[22m  [1m   min[22m  [1m   max[22m  [1m  mean[22m  [1m   p75[22m  [1m   p99[22m  [1m  p995[22m  [1m  p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_c8_chart_100_recent  [34m1.8641[39m  [36m508.66[39m  [36m570.97[39m  [36m537.00[39m  [36m546.23[39m  [36m569.52[39m  [36m570.25[39m  [36m570.83[39m  [2m±2.44%[22m  [2m     10[22m
+
+     [1mname               [22m  [1m    hz[22m  [1m     min[22m  [1m     max[22m  [1m    mean[22m  [1m     p75[22m  [1m     p99[22m  [1m    p995[22m  [1m    p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_c32_chart_100  [34m0.5009[39m  [36m1,904.51[39m  [36m2,221.87[39m  [36m2,001.34[39m  [36m2,070.80[39m  [36m2,212.07[39m  [36m2,216.97[39m  [36m2,220.89[39m  [2m±3.86%[22m  [2m     10[22m
+
+     [1mname                      [22m  [1m    hz[22m  [1m     min[22m  [1m     max[22m  [1m    mean[22m  [1m     p75[22m  [1m     p99[22m  [1m    p995[22m  [1m    p999[22m  [1m   rme[22m  [1msamples[22m
+     focus_c32_chart_100_recent  [34m0.5029[39m  [36m1,960.58[39m  [36m2,036.32[39m  [36m1,988.78[39m  [36m2,010.31[39m  [36m2,034.64[39m  [36m2,035.48[39m  [36m2,036.15[39m  [2m±0.97%[22m  [2m     10[22m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m7 passed[39m[22m[90m (7)[39m
+[2m   Start at [22m 10:33:18
+[2m   Duration [22m 401.73s[2m (tests 100%)[22m
+
+JSON report written to /vol/1371-fixtures/vitest-bench.json

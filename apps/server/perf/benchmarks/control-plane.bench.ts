@@ -27,7 +27,7 @@
 import { create } from "@bufbuild/protobuf";
 import { MetricBatchSchema } from "@sfly/proto";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, test } from "vitest";
+import { afterAll, type Bench, type BenchRunOptions, beforeAll, test } from "vitest";
 import { ConnectionClock } from "../../src/agents/agent-clock.js";
 import { TelemetryAcks } from "../../src/agents/telemetry-ack.js";
 import { type Database, openDatabase } from "../../src/db/database.js";
@@ -219,11 +219,11 @@ const segmentWrite = (task: BenchTask) => {
 };
 
 test("指标分段写入", async ({ bench }) => {
-	await bench("segment_write", segmentWrite(writeTask)).run(RUN);
+	await study(bench, "segment_write", segmentWrite(writeTask), RUN);
 });
 
 test("带标签的指标分段写入", async ({ bench }) => {
-	await bench("segment_write_labeled", segmentWrite(labeledWriteTask)).run(LABELED_RUN);
+	await study(bench, "segment_write_labeled", segmentWrite(labeledWriteTask), LABELED_RUN);
 });
 
 /**
@@ -263,13 +263,13 @@ const seriesQuery = async (
 
 test("降采样查询", async ({ bench }) => {
 	const query = await seriesQuery(queryTask, [300, 12]);
-	await bench("query_300", () => query(300)).run(RUN);
-	await bench("query_12", () => query(12)).run(RUN);
+	await study(bench, "query_300", () => query(300), RUN);
+	await study(bench, "query_12", () => query(12), RUN);
 });
 
 test("带标签的降采样查询", async ({ bench }) => {
 	const query = await seriesQuery(labeledQueryTask, [300]);
-	await bench("query_300_labeled", () => query(300)).run(LABELED_RUN);
+	await study(bench, "query_300_labeled", () => query(300), LABELED_RUN);
 });
 
 test("一张图表的带标签降采样查询", async ({ bench }) => {
@@ -280,8 +280,8 @@ test("一张图表的带标签降采样查询", async ({ bench }) => {
 		[300],
 		LABELED_METRICS.slice(0, CHART_SERIES / PROCESSES.length),
 	);
-	await bench("query_300_chart_50", () => one(300)).run(LABELED_RUN);
-	await bench("query_300_chart_100", () => two(300)).run(LABELED_RUN);
+	await study(bench, "query_300_chart_50", () => one(300), LABELED_RUN);
+	await study(bench, "query_300_chart_100", () => two(300), LABELED_RUN);
 });
 
 test("关注项读数的序列查询（带最近点的时间）", async ({ bench }) => {
@@ -316,10 +316,13 @@ test("关注项读数的序列查询（带最近点的时间）", async ({ bench
 			}
 		}
 	}
-	await bench("focus_1", read(queryTask, METRICS, 1, false)).run(RUN);
-	await bench("focus_1_recent", read(queryTask, METRICS, 1, true)).run(RUN);
-	await bench("focus_60_chart_100", read(labeledQueryTask, chart, 60, false)).run(LABELED_RUN);
-	await bench("focus_60_chart_100_recent", read(labeledQueryTask, chart, 60, true)).run(
+	await study(bench, "focus_1", read(queryTask, METRICS, 1, false), RUN);
+	await study(bench, "focus_1_recent", read(queryTask, METRICS, 1, true), RUN);
+	await study(bench, "focus_60_chart_100", read(labeledQueryTask, chart, 60, false), LABELED_RUN);
+	await study(
+		bench,
+		"focus_60_chart_100_recent",
+		read(labeledQueryTask, chart, 60, true),
 		LABELED_RUN,
 	);
 });
@@ -327,6 +330,72 @@ test("关注项读数的序列查询（带最近点的时间）", async ({ bench
 /** 同一时刻有 n 个读在途，共 batches 批。 */
 const concurrently = (read: () => Promise<unknown>, n: number) => async () => {
 	await Promise.all(Array.from({ length: n }, read));
+};
+
+/**
+ * 进度行（#1371）：这一项出问题时的样子是「卡在某组 study 上直到 900 秒超时」而不是「测出来慢」，
+ * 日志里必须能看出停在哪一组、已经跑了多少轮；单轮卡住时也要出声。规则：10 秒内跑完的什么都不打；
+ * 跑过 10 秒的在第 10 秒打第一行，之后每 15 秒一行；结束时只有曾打过行的才打结束行（轮数、总用时）。
+ * 每个 study 都经过 {@link study}，不维护名字名单，以后加新 study 自动覆盖。
+ * 计时器到点就打印（不只在每轮结束后判断），unref() 后不拖住进程退出。只计数与打印，被测函数不变
+ * （vitest bench 从 JSON 报告里读结果）。
+ */
+const PROGRESS_FIRST_MS = 10_000;
+const PROGRESS_INTERVAL_MS = 15_000;
+
+interface Progress {
+	iteration: <T>(work: () => Promise<T>) => Promise<T>;
+	/** 结束：清掉计时器；打过行才打结束行。 */
+	end: () => void;
+}
+
+const startProgress = (name: string): Progress => {
+	const startedAt = Date.now();
+	let rounds = 0;
+	let running = false;
+	let printed = false;
+	const seconds = () => Math.round((Date.now() - startedAt) / 1000);
+	const tick = () => {
+		printed = true;
+		const current = running ? `，第 ${rounds + 1} 轮未结束` : "";
+		console.log(`[study] ${name}：已跑 ${seconds()} 秒，完成 ${rounds} 轮${current}`);
+		timer = setTimeout(tick, PROGRESS_INTERVAL_MS);
+		timer.unref();
+	};
+	let timer = setTimeout(tick, PROGRESS_FIRST_MS);
+	timer.unref();
+	return {
+		async iteration<T>(work: () => Promise<T>): Promise<T> {
+			const round = rounds + 1;
+			running = true;
+			try {
+				return await work();
+			} finally {
+				running = false;
+				rounds = round;
+			}
+		},
+		end() {
+			clearTimeout(timer);
+			if (!printed) return;
+			console.log(`[study] ${name} 结束：${rounds} 轮，用时 ${seconds()} 秒`);
+		},
+	};
+};
+
+/** 运行一个 study 并带上进度行；名字就是报告里的 id，不改。 */
+const study = async (
+	bench: Bench,
+	name: string,
+	iteration: () => Promise<unknown>,
+	options: BenchRunOptions,
+) => {
+	const progress = startProgress(name);
+	try {
+		await bench(name, () => progress.iteration(iteration)).run(options);
+	} finally {
+		progress.end();
+	}
 };
 
 /**
@@ -372,15 +441,23 @@ test("关注项读数的并发读（8、32 个并发，带与不带最近点的�
 			for (const recent of [false, true]) {
 				const name = `focus_c${n}_${shape.id}${recent ? "_recent" : ""}`;
 				const batch = concurrently(read(shape.task, shape.names, shape.points, recent), n);
-				await bench(name, batch).run(shape.run);
-				const before = await dbCounters();
-				for (let i = 0; i < DB_BATCHES; i++) await batch();
-				const after = await dbCounters();
-				const per = (k: string) =>
-					(((after[k] ?? 0) - (before[k] ?? 0)) / (n * DB_BATCHES)).toFixed(1);
-				console.log(
-					`[focus-db] ${name} 每次读：访问 ${per("blocks")} 个块（读盘 ${per("disk_blocks")}），返回 ${per("returned")} 行，取 ${per("fetched")} 行，${per("xacts")} 个事务`,
-				);
+				await study(bench, name, batch, shape.run);
+				// 统计库访问量的这一段要等两轮 11 秒（PGSTAT_IDLE_INTERVAL），也用同一套进度：10 秒内不出现，之后每 15 秒一行。
+				const dbProgress = startProgress(`${name} 的库访问量统计`);
+				try {
+					await dbProgress.iteration(async () => {
+						const before = await dbCounters();
+						for (let i = 0; i < DB_BATCHES; i++) await batch();
+						const after = await dbCounters();
+						const per = (k: string) =>
+							(((after[k] ?? 0) - (before[k] ?? 0)) / (n * DB_BATCHES)).toFixed(1);
+						console.log(
+							`[focus-db] ${name} 每次读：访问 ${per("blocks")} 个块（读盘 ${per("disk_blocks")}），返回 ${per("returned")} 行，取 ${per("fetched")} 行，${per("xacts")} 个事务`,
+						);
+					});
+				} finally {
+					dbProgress.end();
+				}
 			}
 		}
 	}
