@@ -35,7 +35,6 @@ export function runLine(
 		chain_depth: 0,
 		chain_started_at: new Date(t0).toISOString(),
 		node_index: task.charCodeAt(0) - 97,
-		task_started_at: new Date(t0).toISOString(),
 	};
 }
 

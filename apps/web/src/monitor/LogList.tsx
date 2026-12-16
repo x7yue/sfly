@@ -67,9 +67,6 @@ interface Row<L> {
 	line: L | null;
 }
 
-/** 没有控制面时间的行（升级之前写入的）不能定位的原因。 */
-const NOT_LOCATABLE = "这行日志没有记录控制面时间，不能在时间轴上定位";
-
 const fullTime = (iso: string | null) => (iso ? formatFullDateTime(iso) : TIME_NOT_RECORDED);
 
 /** 行的网格列：时间（只有时刻 / 带日期）、级别、来源节点（合并视图才有）、来源、正文。 */
@@ -92,8 +89,7 @@ const COLUMNS = {
  * 行间用方向键、PageUp / PageDown、Home / End 移动。
  * 定位到某一刻时（`reveal`）列表停在那一刻、不跟随末尾；那一刻的位置在日志中间时（`hasNewer`）滚动到底部加载更新的一页，
  * 读到末尾之前不跟随。「这一刻」是列表里的一项，不能聚焦，方向键跳过它。
- * 点一行把它的控制面时间标到时间轴上（onPick），标记的行高亮；没有控制面时间的行不能点：
- * 正文退到辅助色，指针是「不可用」。合并多个任务的日志时（origin），每行多一列来源节点：
+ * 点一行把它的控制面时间标到时间轴上（onPick），标记的行高亮。合并多个任务的日志时（origin），每行多一列来源节点：
  * 点来源节点名，或在行上右键 / 按 Shift+F10 / 菜单键打开菜单，选「只看……的日志」（onOrigin），都是切到这个节点；
  * 点行的其他位置只标出时刻。
  */
@@ -349,7 +345,6 @@ export function LogList<L extends LogLineView>({
 							/>
 						);
 					}
-					const locatable = line.time !== null;
 					const shown = logLineTime(line, timeKind);
 					return (
 						// biome-ignore lint/a11y/useSemanticElements: 虚拟滚动的行需要绝对定位，不能用 button 包一整行的网格
@@ -368,10 +363,8 @@ export function LogList<L extends LogLineView>({
 							aria-current={placed?.highlight === row.key ? "location" : undefined}
 							role="button"
 							tabIndex={row.key === tabStop ? 0 : -1}
-							aria-disabled={!locatable || undefined}
-							aria-description={locatable ? undefined : NOT_LOCATABLE}
-							title={locatable ? "在时间轴上标出这一时刻" : NOT_LOCATABLE}
-							onClick={() => locatable && onPick(line)}
+							title="在时间轴上标出这一时刻"
+							onClick={() => onPick(line)}
 							onFocus={() => setStopKey(row.key)}
 							onContextMenu={(e) => {
 								if (!onOrigin) return;
@@ -398,7 +391,7 @@ export function LogList<L extends LogLineView>({
 									moveTo(...move);
 								} else if (e.key === "Enter" || e.key === " ") {
 									e.preventDefault();
-									if (locatable) onPick(line);
+									onPick(line);
 								} else if (
 									onOrigin &&
 									(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))
@@ -410,7 +403,7 @@ export function LogList<L extends LogLineView>({
 							className={cn(
 								"absolute top-0 left-0 grid w-full gap-2 px-3 leading-5 wrap-anywhere whitespace-pre-wrap",
 								COLUMNS[dated ? "dated" : "clock"][origin ? "origin" : "plain"],
-								locatable ? "cursor-pointer hover:bg-fg-1/3" : "cursor-not-allowed",
+								"cursor-pointer hover:bg-fg-1/3",
 								"data-marked:selected-row data-located:selected-row",
 							)}
 							style={{ transform: `translateY(${item.start}px)` }}
@@ -422,11 +415,7 @@ export function LogList<L extends LogLineView>({
 							>
 								{line.continues ? "" : shown ? formatTime(shown) : TIME_NOT_RECORDED}
 							</span>
-							<span
-								className={
-									!locatable && line.level === "info" ? "text-fg-3" : LOG_LEVEL_STYLE[line.level]
-								}
-							>
+							<span className={LOG_LEVEL_STYLE[line.level]}>
 								{line.continues ? "" : LOG_LEVEL_LABEL[line.level]}
 							</span>
 							{origin &&
@@ -458,7 +447,7 @@ export function LogList<L extends LogLineView>({
 							<span data-log-source className={line.source === "agent" ? "text-fg-1" : "text-fg-3"}>
 								{line.continues ? "" : line.source}
 							</span>
-							<span className={locatable ? LOG_LEVEL_STYLE[line.level] : "text-fg-3"}>
+							<span className={LOG_LEVEL_STYLE[line.level]}>
 								{line.continues && (
 									// 超长行拆出的后一段（#739）：时间、级别、来源和上一行相同，不再重复，只标出「接上一条」。
 									<span

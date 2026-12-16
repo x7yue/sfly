@@ -713,7 +713,7 @@ describe("失败的运行：失败摘要、默认选中的节点、标签页标�
 			current,
 			total,
 			message: "",
-			time: null,
+			time: "2026-01-01T00:00:05.000Z",
 			agent_time: null,
 		});
 		const withProgress = (...attempts: AttemptView[]) => node("noise", "running", attempts);

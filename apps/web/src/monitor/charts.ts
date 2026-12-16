@@ -10,7 +10,7 @@ import {
 	seriesName,
 	sortedLabels,
 } from "@sfly/schema";
-import { formatClock, formatFullDateTime, formatMetric, TIME_NOT_RECORDED } from "#/lib/format";
+import { formatClock, formatFullDateTime, formatMetric } from "#/lib/format";
 import type { ChartLine } from "./MetricChart";
 import type { TimeRange } from "./timeline-model";
 
@@ -66,7 +66,6 @@ export function chartWindow(
 /**
  * 有点、却没有一个落在这次尝试的时段里（开始到结束，还没结束就到 `now`）时，数据桶的范围（第一个桶的开始到最后一个桶的
  * 结束）；否则 null。Agent 的时间换算有偏差时，点换算成控制面时间以后会落到尝试时段之外（#389）。
- * 有桶没有换算后的时间（升级之前存下的，只有 Agent 时间）时不做这项推断。
  */
 export function pointsOutsideAttempt(
 	lines: readonly ChartLine[],
@@ -81,7 +80,6 @@ export function pointsOutsideAttempt(
 	let end = Number.NEGATIVE_INFINITY;
 	for (const line of lines) {
 		for (const bucket of line.buckets) {
-			if (bucket.time === null) return null;
 			const t = Date.parse(bucket.time);
 			if (t + width > span.start && t <= span.end) return null;
 			start = Math.min(start, t);
@@ -148,8 +146,8 @@ export function appendIncrement(series: MetricSeries, increment: MetricIncrement
 		}
 		const buckets = entry.buckets;
 		const last = buckets.at(-1);
-		const lastStart = last ? bucketStartMs(last) : null;
-		if (last && lastStart !== null && t < lastStart + span) {
+		const lastStart = last === undefined ? Number.NEGATIVE_INFINITY : bucketStartMs(last);
+		if (last !== undefined && t < lastStart + span) {
 			// 落在最后一个桶里：每秒一个桶时就是同一秒（已经有了），否则合并。
 			if (span === 1000 || t <= lastStart) continue;
 			entry.last_at = point.time;
@@ -163,7 +161,7 @@ export function appendIncrement(series: MetricSeries, increment: MetricIncrement
 				last: point.value,
 			};
 		} else {
-			if (lastStart !== null && t < lastStart) continue;
+			if (t < lastStart) continue;
 			const k = Math.floor((t - origin) / span);
 			entry.last_at = point.time;
 			buckets.push({
@@ -327,13 +325,13 @@ export function bucketAt<B extends ChartBucket>(
 
 /**
  * 悬停提示里一个桶的两种时间（ADR 0018）：控制面时间（横轴，桶的起始时间）和 Agent 时间（桶里最后一个点在被测机器上
- * 的时间），都带日期——两者可能差很多天。升级之前存下的数据没有控制面时间，显示「未记录」而不是猜一个值。
+ * 的时间），都带日期——两者可能差很多天。
  * 不是在 Agent 上产生的桶（平台自带图表）没有 Agent 时间，返回 null。
  */
 export function bucketTimes(b: ChartBucket): { controlPlane: string; agent: string } | null {
 	if (b.agent_time === null) return null;
 	return {
-		controlPlane: b.time === null ? TIME_NOT_RECORDED : formatFullDateTime(b.time),
+		controlPlane: formatFullDateTime(b.time),
 		agent: formatFullDateTime(b.agent_time),
 	};
 }

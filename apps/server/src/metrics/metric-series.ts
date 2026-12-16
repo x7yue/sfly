@@ -1,7 +1,6 @@
 // 一条指标序列在内存里的形状，以及点的合并、排序与去重（#29、#174）：序列是指标名加标签，一秒一个点。
 // 两种时间（控制面时间 t 与 Agent 时间 agentT）怎么用见 task-metrics.ts 的文件头。
-import type { Labels, MetricSummary } from "@sfly/schema";
-import type { metricSeries } from "../db/schema.js";
+import type { Labels } from "@sfly/schema";
 
 /** 合并后的一个点（一个序列一秒一个）。 */
 export interface Point {
@@ -39,21 +38,14 @@ export interface Series {
 	sum: number;
 	last: number;
 	/**
-	 * 摘要里首尾的控制面时间（Unix 秒）。升级之前写入的序列（只有 Agent 时间）这两项是 Agent 时间；之后收到新点时
-	 * 取能包住新旧数据的范围（序列查询的默认范围据此取），不用来和新点比较。
+	 * 摘要里首尾的控制面时间（Unix 秒）。序列查询的默认范围据此取，不用来和新点比较。
 	 */
 	firstAt: number;
 	lastAt: number;
 	/**
-	 * 已收到的最后一个带控制面时间的点的控制面时间（Unix 秒），排序和去重用；还没有这样的点时是负无穷
-	 * （新序列，或序列里只有升级之前写入的数据：新点不与旧数据的 Agent 时间比较）。
+	 * 已收到的最后一个点的控制面时间（Unix 秒），排序和去重用；还没有点时是负无穷。
 	 */
 	lastT: number;
-	/**
-	 * 升级之前写入的段的起始时间（Unix 秒，Agent 时间）；只有这样的序列才有。新点的控制面时间避开它们：
-	 * 段按起始时间区分，撞上了会覆盖旧段。
-	 */
-	legacyStarts?: Set<number>;
 	/** 首尾的 Agent 时间（Unix 秒）。 */
 	firstAgentAt: number;
 	lastAgentAt: number;
@@ -109,14 +101,10 @@ export function addPoint(series: Series, p: Point): void {
 export function foldPoint(a: Summary, p: Point): void {
 	if (a.points === 0) {
 		a.firstAt = p.t;
-		a.lastAt = p.t;
 		a.firstAgentAt = p.agentT;
-	} else {
-		// 通常 lastAt 就是这个点的时间（序列内严格递增）；取最小最大是为了序列里还有升级之前写入的数据
-		// （Agent 时间）时首尾时间能包住新旧数据。
-		a.firstAt = Math.min(a.firstAt, p.t);
-		a.lastAt = Math.max(a.lastAt, p.t);
 	}
+	// 序列内的控制面时间严格递增（见 #accept），最后一个点就是最晚的点。
+	a.lastAt = p.t;
 	a.points++;
 	a.min = Math.min(a.min, p.min);
 	a.max = Math.max(a.max, p.max);
@@ -142,30 +130,4 @@ export function isDuplicate(series: Series, t: number, mono: number | undefined)
 export function agentOffsets(segment: Point[]): number[] {
 	const offsets = segment.map((p) => p.agentT - p.t);
 	return offsets.every((d) => d === offsets[0]) ? offsets.slice(0, 1) : offsets;
-}
-
-/**
- * 摘要行的首尾时间。升级之前写入的行（没有 Agent 时间列）只有 Agent 时间：它的时间列就是 Agent 时间，
- * 控制面时间没有记录（null）。
- */
-export function summaryTimes(
-	row: Pick<
-		typeof metricSeries.$inferSelect,
-		"firstAt" | "lastAt" | "firstAgentAt" | "lastAgentAt"
-	>,
-): Pick<MetricSummary, "first_time" | "last_time" | "first_agent_time" | "last_agent_time"> {
-	if (row.firstAgentAt === null || row.lastAgentAt === null) {
-		return {
-			first_time: null,
-			last_time: null,
-			first_agent_time: row.firstAt.toISOString(),
-			last_agent_time: row.lastAt.toISOString(),
-		};
-	}
-	return {
-		first_time: row.firstAt.toISOString(),
-		last_time: row.lastAt.toISOString(),
-		first_agent_time: row.firstAgentAt.toISOString(),
-		last_agent_time: row.lastAgentAt.toISOString(),
-	};
 }

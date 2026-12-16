@@ -22,7 +22,7 @@ export const RunFocusQuery = z.strictObject({
 
 /** 序列里的一个桶：起始时间（控制面时间）、桶内的最小、最大值、平均值和最新值。 */
 export const FocusPoint = z.object({
-	/** 桶的起始时间；升级之前存下的数据没有控制面时间，用它的 Agent 时间。 */
+	/** 桶的起始时间（控制面时间）。 */
 	time: Timestamp,
 	min: z.number(),
 	max: z.number(),

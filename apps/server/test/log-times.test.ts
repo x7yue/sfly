@@ -1,7 +1,5 @@
 // 切入点 A：日志和进度同时记 Agent 时间和控制面时间（#173，ADR 0018）。假 Agent 经 gRPC 上报任意的 Agent 时间和
 // 单调时钟读数，控制面用手动时钟；通过 HTTP（分页、下载、运行视图）和 SSE（日志增量、进度）观察。
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { logsApi, runsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -223,96 +221,6 @@ describe("日志和进度的两种时间", () => {
 			expect(await times(task.taskId, 1)).toEqual([[1, iso(T0 + 9_000), iso(AGENT_T0)]]);
 		});
 
-		describe("旧日志文件（每行只有一个时间）", () => {
-			const OLD = [
-				{ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "旧 1" },
-				{ seq: 2, time: "2024-05-01T00:00:02.000Z", source: "sdk", level: "warn", text: "旧 2" },
-			];
-			/** 在任务的日志文件里放两行升级之前写入的日志。 */
-			const writeOld = async (runId: string, taskId: string) => {
-				const dir = join(cp.dataDir, "logs", runId);
-				await mkdir(dir, { recursive: true });
-				await writeFile(
-					join(dir, `${taskId}.jsonl`),
-					OLD.map((l) => `${JSON.stringify(l)}\n`).join(""),
-				);
-			};
-
-			it("读出时只有 Agent 时间，控制面时间未记录；之后写入的行两种时间都有", async () => {
-				const agent = await connect();
-				const { runId, task } = await start(agent);
-				await writeOld(runId, task.taskId);
-				agent.logs(task, [line(3, AGENT_T0 + 3_000, M0 + 3_000)]);
-
-				expect(await times(task.taskId, 3)).toEqual([
-					[1, null, "2024-05-01T00:00:01.000Z"],
-					[2, null, "2024-05-01T00:00:02.000Z"],
-					[3, iso(T0 + 3_000), iso(AGENT_T0 + 3_000)],
-				]);
-				// 翻页的字节偏移仍是文件里的位置。
-				const { lines, size } = await page(task.taskId);
-				expect(lines[0]?.offset).toBe(0);
-				expect(lines[1]?.offset).toBe(Buffer.byteLength(`${JSON.stringify(OLD[0])}\n`));
-				expect(lines[2]?.offset).toBe(
-					Buffer.byteLength(OLD.map((l) => `${JSON.stringify(l)}\n`).join("")),
-				);
-				expect(size).toBeGreaterThan(lines[2]?.offset ?? 0);
-
-				const sse = await SseClient.open(cp, `/tasks/${task.taskId}/logs/events`);
-				streams.push(sse);
-				const tail = logsApi.events.events.logs.parse((await sse.next("logs")).data);
-				expect(tail.lines.map((l) => [l.seq, l.time, l.agent_time])).toEqual([
-					[1, null, "2024-05-01T00:00:01.000Z"],
-					[2, null, "2024-05-01T00:00:02.000Z"],
-					[3, iso(T0 + 3_000), iso(AGENT_T0 + 3_000)],
-				]);
-			});
-
-			it("下载的每一行都同时带两种时间：旧行的控制面时间为 null", async () => {
-				const agent = await connect();
-				const { runId, task } = await start(agent);
-				await writeOld(runId, task.taskId);
-				agent.logs(task, [line(3, AGENT_T0 + 3_000, M0 + 3_000, "新 3")]);
-				await times(task.taskId, 3);
-
-				const res = await cp.fetch(`/tasks/${task.taskId}/logs/download`);
-				expect(res.status).toBe(200);
-				const text = await res.text();
-				expect(text.endsWith("\n")).toBe(true);
-				expect(
-					text
-						.trimEnd()
-						.split("\n")
-						.map((l) => JSON.parse(l)),
-				).toEqual([
-					{
-						seq: 1,
-						time: null,
-						agent_time: "2024-05-01T00:00:01.000Z",
-						source: "stdout",
-						level: "info",
-						text: "旧 1",
-					},
-					{
-						seq: 2,
-						time: null,
-						agent_time: "2024-05-01T00:00:02.000Z",
-						source: "sdk",
-						level: "warn",
-						text: "旧 2",
-					},
-					{
-						seq: 3,
-						time: iso(T0 + 3_000),
-						agent_time: iso(AGENT_T0 + 3_000),
-						source: "stdout",
-						level: "info",
-						text: "新 3",
-					},
-				]);
-			});
-		});
-
 		it("下载：Agent 时间偏差很大、中途倒退时每行的两种时间都在", async () => {
 			const agent = await connect();
 			const { task } = await start(agent);
@@ -387,7 +295,7 @@ describe("日志和进度的两种时间", () => {
 			);
 		});
 
-		it("升级之前保存的进度只有一个时间：读出时是 Agent 时间，控制面时间未记录", async () => {
+		it("升级之前保存的进度只有一个时间：读出时按原样交给接口，Agent 时间未记录", async () => {
 			const agent = await connect();
 			const { runId, task } = await start(agent);
 			// 升级之前的格式。
@@ -407,8 +315,8 @@ describe("日志和进度的两种时间", () => {
 				current: 3,
 				total: 9,
 				message: "旧",
-				time: null,
-				agent_time: "2024-05-01T00:00:01.000Z",
+				time: "2024-05-01T00:00:01.000Z",
+				agent_time: null,
 			});
 		});
 	});
