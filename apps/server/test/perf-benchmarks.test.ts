@@ -1,6 +1,6 @@
 // 性能测试（docs/ARCHITECTURE.md §7.6）里的三个基准测试：读取各自工具的输出，换算成报告里的数值。
 // 基准测试本身不进 CI，这里只检查读取与换算。
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readCriterion, readTimeit, readVitestBench } from "../perf/bench.js";
@@ -178,5 +178,61 @@ describe("vitest bench 的结果（控制面基准测试）", () => {
 	it("报告里没有任何基准时报错（文件没被选中或格式变了）", () => {
 		expect(() => readVitestBench(report([]))).toThrow("没有基准测试结果");
 		expect(() => readVitestBench({})).toThrow("没有基准测试结果");
+	});
+});
+
+// 夹具来自一次真实运行（#1371）：Linux 容器（镜像 sfly-linux:d26e617630b6，4 CPU）里
+// `pnpm --filter @sfly/server exec vitest bench --run --reporter=default --reporter=json
+//  --outputFile.json=<路径> perf/benchmarks/control-plane.bench.ts`，vitest 5.1.0，bench 用时 401.73 秒，
+// 19 个 study。vitest-bench.json.fixture 就是 --outputFile.json 写出的原文；stdout.log.fixture 是同一趟的
+// 终端输出原文（带 ANSI 颜色码与容器路径）。后缀不是 .json / .log：biome 的 files.includes 没排除
+// apps/server/test/fixtures，.json 会被当成 JSON 格式检查。
+describe("vitest bench 的真实输出（#1371）", () => {
+	const dir = join(import.meta.dirname, "fixtures/perf/control-plane-bench");
+	const read = (name: string) => readFile(join(dir, name), "utf8");
+
+	it("真报告解析得出全部 19 个 study（顺序就是清单：改名或漏一组会在这里红）", async () => {
+		const report = JSON.parse(await read("vitest-bench.json.fixture"));
+		const results = readVitestBench(report);
+		expect(results.map((r) => r.id)).toEqual([
+			"segment_write",
+			"segment_write_labeled",
+			"query_300",
+			"query_12",
+			"query_300_labeled",
+			"query_300_chart_50",
+			"query_300_chart_100",
+			"focus_1",
+			"focus_1_recent",
+			"focus_60_chart_100",
+			"focus_60_chart_100_recent",
+			"focus_c8_1",
+			"focus_c8_1_recent",
+			"focus_c32_1",
+			"focus_c32_1_recent",
+			"focus_c8_chart_100",
+			"focus_c8_chart_100_recent",
+			"focus_c32_chart_100",
+			"focus_c32_chart_100_recent",
+		]);
+		for (const r of results) {
+			expect(r.meanMs, r.id).toBeGreaterThan(0);
+			expect(r.p99Ms, r.id).toBeGreaterThan(0);
+			expect(r.samples, r.id).toBeGreaterThan(0);
+		}
+	});
+
+	it("stdout 里确实有进度行：[study] 的进行行与结束行、[focus-db] 行各至少一条", async () => {
+		// 行首有 ANSI 转义，不能按行首匹配。这份夹具是真实的混杂输出，不是干净的 JSON。
+		const stdout = await read("stdout.log.fixture");
+		expect(stdout).toContain("[study]");
+		expect(stdout).toMatch(/\[study\][^\n]*已跑 \d+ 秒/);
+		expect(stdout).toMatch(/\[study\][^\n]*结束：\d+ 轮/);
+		expect(stdout).toContain("[focus-db]");
+	});
+
+	it("解析走的是文件而不是 stdout：stdout 不是 JSON", async () => {
+		const stdout = await read("stdout.log.fixture");
+		expect(() => JSON.parse(stdout)).toThrow();
 	});
 });

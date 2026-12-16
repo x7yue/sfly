@@ -7,6 +7,8 @@
 // - 目标（吞吐、延迟、CPU）：只记录并比较，比目标差一半以上（≥ 型低于目标的一半、≤ 型超过目标的两倍）才提示；
 // - 没有判定条件的数值只记录。
 
+import { type HostMemory, memoryLine } from "./host.js";
+
 /** 数值的判定条件。 */
 export interface Check {
 	kind: "hard" | "target";
@@ -91,6 +93,8 @@ export interface ReportInput {
 	baselines: Record<BaselineKind, BaselineChoice>;
 	/** 运行被中断（Ctrl-C）：已采集的数据照常写进报告，但结论不算通过。 */
 	interrupted?: boolean;
+	/** 运行期间的内存余量（#1371）；读不到 /proc/meminfo 时不设置。 */
+	host?: HostMemory | null;
 }
 
 /** 与一份基准相比：基准里同一项同一数值的值，和相对它的变化比例。 */
@@ -165,6 +169,8 @@ export interface PerfReport {
 	/** 这次结果写到的目录（显示用，可能以 ~ 开头）。 */
 	dir: string;
 	comparisons: Record<BaselineKind, Comparison>;
+	/** 运行期间的内存余量（#1371）：容器所在虚拟机的采样次数、最低可用内存、最高 swap 用量。只记录，不下结论。 */
+	host?: HostMemory;
 }
 
 const satisfies = (value: number, op: Check["op"], limit: number) =>
@@ -266,6 +272,7 @@ export function buildReport(input: ReportInput): PerfReport {
 	const items = input.items.map(judgeItem);
 	const failures = items.flatMap(failuresOf);
 	const interrupted = input.interrupted ?? false;
+	const host = input.host ?? undefined;
 	return {
 		schema: 2,
 		startedAt: input.startedAt,
@@ -282,6 +289,7 @@ export function buildReport(input: ReportInput): PerfReport {
 			local: comparison(items, input.baselines.local, "local"),
 			release: comparison(items, input.baselines.release, "release"),
 		},
+		...(host && { host }),
 	};
 }
 
@@ -352,6 +360,7 @@ export function renderMarkdown(report: PerfReport): string {
 		`- 机器：${machine.hostname}，${machine.cpuModel} × ${machine.cpus}，内存 ${formatNumber(machine.memoryBytes / 1024 ** 3)} GiB，${machine.os}（标识 ${machine.id}）`,
 	);
 	if (report.only) out.push(`- 只运行：${report.only.join(", ")}`);
+	if (report.host && report.host.samples > 0) out.push(`- ${memoryLine(report.host)}`);
 	out.push(`- 结果目录：${report.dir}`);
 	for (const kind of BASELINE_KINDS) {
 		const c = report.comparisons[kind];

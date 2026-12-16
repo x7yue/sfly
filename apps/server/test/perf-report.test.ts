@@ -1,5 +1,7 @@
 // 性能测试（docs/ARCHITECTURE.md §7.6）的纯逻辑：判定、选对比基准（本机上一次、发版基线）、对比、发版报告的把关、报告生成。
 // 负载测试本身（pnpm perf）不进 CI，这里只测不需要启动任何进程的部分。
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	parseVersion,
@@ -12,6 +14,7 @@ import {
 	type BaselineChoice,
 	buildReport,
 	type ItemOutcome,
+	isReport,
 	type ReportInput,
 	renderMarkdown,
 } from "../perf/report.js";
@@ -497,6 +500,58 @@ describe("Markdown 报告", () => {
 			buildReport(input([item([{ id: "t", label: "耗时", value: 0.003456, unit: "ms" }])])),
 		);
 		expect(md).toContain("| 耗时 | 0.00346 ms | — | 记录 | — |");
+	});
+
+	it("内存余量写进报告：采样次数、最低可用内存与 swap 用量，越过门槛只注明事实、不下结论", () => {
+		const host = {
+			samples: 12,
+			totalBytes: 8 * 1024 ** 3,
+			minAvailableBytes: 132 * 1024 ** 2,
+			maxSwapUsedBytes: 4608 * 1024 ** 2,
+			swapTotalBytes: 5120 * 1024 ** 2,
+		};
+		const report = buildReport(input([item([lost(0)])], { host }));
+		expect(report.host).toEqual(host);
+		const lines = renderMarkdown(report).split("\n");
+		expect(lines).toContain(
+			"- 内存余量（容器所在虚拟机，运行期间 12 次采样）：可用内存最低 132 MiB（占 2%，低于 10% 的记录门槛），swap 最多用掉 4608 MiB（共 5120 MiB，超过一半的记录门槛）",
+		);
+		expect(lines.some((l) => l.includes("不可信"))).toBe(false);
+		// 只是记录：结论照常通过，也不进 failures。
+		expect(report.ok).toBe(true);
+		expect(report.failures).toEqual([]);
+	});
+
+	it("内存宽裕时同一行不注明记录门槛", () => {
+		const report = buildReport(
+			input([item([lost(0)])], {
+				host: {
+					samples: 3,
+					totalBytes: 8 * 1024 ** 3,
+					minAvailableBytes: 4 * 1024 ** 3,
+					maxSwapUsedBytes: 0,
+					swapTotalBytes: 0,
+				},
+			}),
+		);
+		const lines = renderMarkdown(report).split("\n");
+		expect(lines).toContain(
+			"- 内存余量（容器所在虚拟机，运行期间 3 次采样）：可用内存最低 4096 MiB（占 50%），swap 最多用掉 0 MiB（共 0 MiB）",
+		);
+	});
+
+	it("仓库里的历史报告（没有 host 字段）仍认得，Markdown 里没有内存那一行", async () => {
+		// docs/perf/0.5.0/report.json 是真实的历史发版报告：schema 2、12 项、没有 host。
+		const path = join(import.meta.dirname, "../../../docs/perf/0.5.0/report.json");
+		const report: unknown = JSON.parse(await readFile(path, "utf8"));
+		expect(typeof report === "object" && report !== null && "host" in report).toBe(false);
+		// isReport() 不许把 host 变成必填。
+		expect(isReport(report)).toBe(true);
+		if (!isReport(report)) throw new Error("应当是报告");
+		const md = renderMarkdown(report);
+		expect(md.split("\n")[0]).toBe("# sfly 性能测试报告");
+		expect(md).not.toContain("内存余量");
+		expect(md).toContain("- 结论：**通过**");
 	});
 
 	it("被中断时结论是被中断（不算通过），已采集的数值照常列出", () => {
