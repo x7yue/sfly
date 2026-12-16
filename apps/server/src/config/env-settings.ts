@@ -183,6 +183,14 @@ function portFromEnv(name: string, raw: string | undefined, fallback: number): n
 	return port;
 }
 
+/** 只在设置了才打开的端口（{@link portFromEnv} 的「没设置就是 undefined」版）：`SFLY_PERF_EVENT_LOOP_PORT` 用它，不设就不启用。 */
+function optionalPortFromEnv(name: string, raw: string | undefined): number | undefined {
+	if (isUnset(raw)) return undefined;
+	const port = /^\d+$/.test(raw.trim()) ? Number(raw) : Number.NaN;
+	if (!isPort(port)) throw new Error(portMessage(name, echoNumber(raw)));
+	return port;
+}
+
 /** 把环境变量 `name` 的原文变成没握手的连接数上限（1 到 {@link MAX_PREHANDSHAKE_SETTING} 的整数）；没设置时是 undefined（用默认值）。 */
 function prehandshakeLimitFromEnv(name: string, raw: string | undefined): number | undefined {
 	if (isUnset(raw)) return undefined;
@@ -266,6 +274,8 @@ export const NUMERIC_ENV_NAMES = [
 	"SFLY_GRPC_PORT",
 	"SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE",
 	"SFLY_AGENT_MAX_PREHANDSHAKE",
+	// 性能测试专用（#736）：设置才开事件循环延迟监控，不设什么都没有。
+	"SFLY_PERF_EVENT_LOOP_PORT",
 ] as const;
 type StringEnvName = (typeof STRING_ENV_NAMES)[number];
 
@@ -292,7 +302,8 @@ type PassedSettingKey =
 	| "githubReleaseMirror"
 	| "agentToken"
 	| "agentMaxPrehandshakePerSource"
-	| "agentMaxPrehandshake";
+	| "agentMaxPrehandshake"
+	| "perfEventLoopPort";
 
 /**
  * 环境变量换成的设置；没设置的项是 undefined（用各自的默认值）。端口（`httpPort`、`grpcPort`）另外传（`main.ts` 把它们放进
@@ -478,6 +489,11 @@ export function readEnvSettings(env: Readonly<Record<string, string | undefined>
 			env.SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE,
 		),
 		agentMaxPrehandshake: readLimit("SFLY_AGENT_MAX_PREHANDSHAKE", env.SFLY_AGENT_MAX_PREHANDSHAKE),
+		// 性能测试专用（#736）：不设就是 undefined（不启用），不设时不走端口检查、不报错。
+		perfEventLoopPort: read(
+			() => optionalPortFromEnv("SFLY_PERF_EVENT_LOOP_PORT", env.SFLY_PERF_EVENT_LOOP_PORT),
+			undefined,
+		),
 	};
 	// 两个上限的关系：用最终生效的值（没配的用默认值）比；两个里有不合法的已经报过了，不再叠一条。
 	if (limitsReadable) {

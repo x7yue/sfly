@@ -124,7 +124,8 @@ export async function startFleet(options: {
 			const agent = await FakeAgent.connect(
 				options.grpcUrl,
 				{ name: `load-${i}`, slots },
-				{ clock: { now: () => new Date() } },
+				// 这里同时连 10 个假 Agent（#1358）：认证名额只有 4 个，被拒了就按假 Agent 的退避重连。
+				{ clock: { now: () => new Date() }, retryOnBusy: true },
 			);
 			options.defer(() => agent.disconnect());
 			return agent;

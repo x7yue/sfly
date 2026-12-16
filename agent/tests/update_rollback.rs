@@ -14,7 +14,7 @@ use sfly_agent::proto::{AgentUpdateState, agent_message};
 use support::packages::{HttpFixture, sha256_hex};
 use support::update::{
     BINARY_PATH, Start, agent_at, control_plane, install_into, new_binary, offer_binary,
-    original_binary, scratch, update_after,
+    original_binary, panic_with_scene, scene, scratch, update_after,
 };
 use support::{FakeControlPlane, WAIT, stub_task, stub_venv, wait_for_path, wait_until};
 
@@ -375,7 +375,22 @@ async fn when_execve_fails_the_old_version_is_restored_and_the_agent_exits_with_
     })
     .await;
     assert!(failed.reason.contains("执行新版本"), "{failed:?}");
-    assert_eq!(http.count(BINARY_PATH), 1, "没有再下载");
+    let downloads = http.count(BINARY_PATH);
+    // 断言语义不变（仍要求恰好 1 次），只是失配时把现场拼进 panic 信息。
+    if downloads != 1 {
+        let scene = scene(
+            dir.path(),
+            &home,
+            &cp,
+            Some(&http),
+            &[("已捕获的 Agent 标准错误全文", &stderr)],
+        );
+        panic_with_scene(
+            &format!("下载 {BINARY_PATH} 的次数期望 1，实际 {downloads}"),
+            "when_execve_fails_the_old_version_is_restored_and_the_agent_exits_with_manual_steps",
+            scene,
+        );
+    }
 }
 
 /// 等 Agent 的标准错误里出现包含 `text` 的一行。

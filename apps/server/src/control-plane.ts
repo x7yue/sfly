@@ -35,6 +35,7 @@ import { openDatabase, type PoolUsage, poolUsage } from "./db/database.js";
 import { configureEngineWaits } from "./db/engine-waits.js";
 import { OrphanReaper, reaperConnection } from "./db/orphan-reaper.js";
 import { configureWriteLockTimeout } from "./db/write-waits.js";
+import { type EventLoopMonitor, startEventLoopMonitor } from "./diagnostics/event-loop-monitor.js";
 import { loadUserDocs } from "./docs/user-docs.js";
 import { loadClientTarballs } from "./downloads/client-tarballs.js";
 import { createAssignContent } from "./engine/assign-content.js";
@@ -686,7 +687,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				const what = {
 					handshake_timeout: "没有在时限内完成握手，关闭这条连接",
 					too_many_unauthenticated_from_source: "被拒绝：这个来源地址上还没完成握手的连接太多",
-					connection_budget_full: "被拒绝：控制面暂时繁忙",
+					// 认证名额与解码预算都回「控制面暂时繁忙」，分开写才看得出是挤在名额上还是内存预算不够（#1358）。
+					auth_slots_full: "被拒绝：控制面暂时繁忙（认证名额已满，不排队）",
+					connection_budget_full: "被拒绝：控制面暂时繁忙（解码的内存预算不够）",
 					request_expired: "没有完成握手，关闭这条请求",
 					auth_expired: "没有完成握手，关闭这条请求",
 				}[reason];
@@ -784,6 +787,25 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await database.close();
 		throw error;
 	}
+	// 性能测试专用（#736）：只有 `SFLY_PERF_EVENT_LOOP_PORT` 设置了（`options.perfEventLoopPort` 不是 undefined）才开。
+	// 它不是产品 API，不设时一个监听、一个定时器、一行输出都没有，控制面和原来完全一样。起不来按启动失败处理：
+	// 和网关起不来一样，把已经开的都关掉再抛。
+	let eventLoopMonitor: EventLoopMonitor | undefined;
+	if (options.perfEventLoopPort !== undefined) {
+		try {
+			eventLoopMonitor = await startEventLoopMonitor(options.perfEventLoopPort);
+		} catch (error) {
+			await orphanReaper.close();
+			await gateway.close();
+			feishuDelivery.close();
+			await feishu.close();
+			await api.close();
+			await database.close();
+			throw error;
+		}
+		// 端口是 0 时实际端口由系统选，性能项从这一行读地址。
+		if (logger) printInfo(`sfly perf: event loop monitor on ${eventLoopMonitor.url}`);
+	}
 	publicGrpcUrl = (
 		options.publicGrpcUrl ?? gatewayUrlFrom(publicHttpUrl, new URL(gateway.url).port)
 	).replace(/\/+$/, "");
@@ -855,6 +877,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await metricRetention.idle();
 		hub.closeAll();
 		await gateway.close();
+		// 性能测试的监控（#736）：没开时是 undefined，无操作。
+		await eventLoopMonitor?.close();
 		refusalSummary.close();
 		await orphanReaper.close();
 		// 正常关闭时写入内存里尚未写库的指标。
