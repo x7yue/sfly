@@ -40,14 +40,26 @@ describe("槽位格里的内容", () => {
 		});
 		expect(plain(action.summary)).toBe("正在做 保持 4 小时");
 
-		const progress = { current: 3, total: 10, message: "第 3 批", time: null, agent_time: null };
+		const progress = {
+			current: 3,
+			total: 10,
+			message: "第 3 批",
+			time: "2026-01-01T00:00:05.000Z",
+			agent_time: null,
+		};
 		const message = slotContent(task({ progress }));
 		expect(message.activity).toEqual({ kind: "progress", message: "第 3 批" });
 		expect(plain(message.summary)).toBe("正在做 第 3 批");
 	});
 
 	it("准备中（还没开始执行）的任务没有「正在做」", () => {
-		const progress = { current: 3, total: 10, message: "第 3 批", time: null, agent_time: null };
+		const progress = {
+			current: 3,
+			total: 10,
+			message: "第 3 批",
+			time: "2026-01-01T00:00:05.000Z",
+			agent_time: null,
+		};
 		expect(slotContent(task({ status: "dispatched", started_at: null, progress }))).toEqual({
 			activity: null,
 			summary: undefined,
