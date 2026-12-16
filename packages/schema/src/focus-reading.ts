@@ -63,7 +63,7 @@ export const chartMetrics = <M extends string>(
 
 /**
  * 指标的一个序列换成关注项读数里的写法（{@link FocusSeries}），图表和读数共用一套画法：点的时间是桶在时间轴上的起始位置
- * （{@link bucketStartMs}：控制面时间，升级之前存下的数据用 Agent 时间）。控制面给关注项读数、画布检查器给图表都用它。
+ * （{@link bucketStartMs}：控制面时间）。控制面给关注项读数、画布检查器给图表都用它。
  */
 export const focusSeriesOf = (series: {
 	name: string;

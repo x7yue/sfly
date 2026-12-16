@@ -15,6 +15,8 @@ dev = [
     "types-jsonschema>=4.23",
     # sfly-std 的进程类节点和测试用 psutil。
     "types-psutil>=5.9",
+    # scripts/check_python_unused.py（`pnpm lint:py-unused`）用它找没人引用的 Python 定义。
+    "vulture>=2.16",
 ]
 
 [tool.uv]
@@ -67,3 +69,30 @@ testpaths = ["sdk/python/tests", "std/tests", "scripts/tests"]
 addopts = "--import-mode=importlib"
 # 测试共用的桩（sdk/python/tests/indexes.py、serving.py、std/tests/named_sleep.py）。
 pythonpath = ["sdk/python/tests", "std/tests"]
+
+# `pnpm lint:py-unused`（scripts/check_python_unused.py）的规则。
+# 这里只放「按名字调用、但名字由框架或仓库外的调用方决定」的几类；扫哪些文件、跳过哪些目录、
+# 哪些结果不是按名字引用的（函数参数、NamedTuple／TypedDict 字段）由脚本决定，
+# 脚本的说明里写了每类误报为什么选这种排法。
+[tool.vulture]
+# 原来的基线是 `uvx vulture --min-confidence 60`（#1124），沿用同一个门槛。
+min_confidence = 60
+# 装饰器把这些函数注册给别处，按名字调用的是装饰器背后的人，不是 Python 代码里的赋值。
+ignore_decorators = [
+    "@node", # testdata/ 和测试里的节点包：TS 测试、性能项、场景文档按节点名调用。
+    "@pytest.fixture", # pytest 按参数名注入。
+    "@writes", # sdk/python/tests/test_local_protocol.py 用它登记每个场景写哪些事件。
+]
+# 框架按名字调用或读取的名字。
+ignore_names = [
+    "__call__", # sdk/python/src/sfly/actions.py：ActionScope 由 ctx.action(...) 实例调用，vulture 看不到隐式 dunder 调用。
+    "block_on_close",
+    "compress_type",
+    "daemon_threads", # http.server／socketserver 读取的这些属性。
+    "do_*", # http.server 按 HTTP 方法名调 do_GET／do_POST 等。
+    "external_attr", # zipfile.ZipInfo 的字段。
+    "log_message", # http.server 在请求结束时调它。
+    "protocol_version",
+    "pytestmark", # pytest 读取的模块级变量。
+    "side_effect", # unittest.mock 的属性。
+]

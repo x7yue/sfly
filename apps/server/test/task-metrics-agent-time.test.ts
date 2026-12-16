@@ -1,6 +1,6 @@
 // 指标的控制面时间与 Agent 时间（#174，ADR 0018）：点按控制面时间落位、逐点带着 Agent 时间，
 // Agent 时间可以比控制面快、倒退、远在将来；断线排队的点重连后按发生的时刻落位。
-// 上报与存储、单任务上限在 task-metrics.test.ts；升级之前的数据在 task-metrics-upgrades.test.ts（#1026）。
+// 上报与存储、单任务上限在 task-metrics.test.ts；升级之前的指标数据不再支持读取（#437）在 task-metrics-upgrades.test.ts。
 import { metricsApi } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";

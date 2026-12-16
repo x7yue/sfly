@@ -45,11 +45,8 @@ TOKEN = re.compile(r"[^\s`'\"]+")
 NAME = re.compile(r"^[A-Za-z][\w:.-]*")
 # `from sfly import node` 是 Python 的导入，不是命令。
 SFLY = re.compile(r"(?<![\w@/.-])(?<!from )(?<!import )sfly(?=[ \t])")
-SFLY_NAME = re.compile(r"^[a-z][a-z0-9-]*")
 # 命令名后面可以紧跟的标点（再往后是别的话）。
 AFTER_NAME = ("", ")", "、", "，", "。", "；", "）", "|")
-# 命令行的命令表：命令 → 它的子命令、选项、位置参数。
-CommandTree = dict[str, "CommandTree"]
 
 # —— sfly 命令的切词 ——
 # 引号里的算一个词（`--params '{"name": "世界"}'` 是一个值）。
