@@ -138,12 +138,20 @@ export class TelemetryAcks {
 			if (attempt < task.attempt) {
 				// 更早尝试的迟到批次：当前水位永远归最新的尝试（tasks 里一个任务只有一条）。旧尝试已经退役、
 				// 水位表里还认着它，就把这笔推进去、在窗口里补一条 ack——不确认的话 Agent 队头那条旧 attempt
-				// 的条目永远释放不了，把后面所有任务的遥测一起堵住。没认过它（或序号没前进）才丢弃：只升不降。
-				const retired = state.finished.get(taskId);
-				if (retired === undefined || retired.attempt !== attempt) return;
+				// 的条目永远释放不了，把后面所有任务的遥测一起堵住。没认过它（比如它的 ingest 还在写库时，
+				// 新尝试已经经 advanceForTask 先进了 tasks）也要为它立一条 finished 条目、照常回 ack；
+				// 只有 finished 里认着的是另一次尝试（或序号没前进）才丢弃：只升不降。
+				let retired = state.finished.get(taskId);
+				if (retired === undefined) {
+					retired = { attempt, streams: zero(), dirty: false, finished: true };
+					state.finished.set(taskId, retired);
+				} else if (retired.attempt !== attempt) {
+					return;
+				}
 				if (seq <= retired.streams[stream]) return;
 				retired.streams[stream] = seq;
 				retired.dirty = true;
+				this.#trimFinished(state);
 				this.#remember(taskId, attempt, conn);
 				this.#schedule(conn, state);
 				return;
@@ -251,6 +259,11 @@ export class TelemetryAcks {
 		task.dirty = false;
 		state.finished.delete(taskId);
 		state.finished.set(taskId, task);
+		this.#trimFinished(state);
+	}
+
+	/** 把 finished 表收回上限之内：跳过还在等确认（dirty）的条目；全是 dirty 时允许临时超出，下一个窗口 flush 清掉。 */
+	#trimFinished(state: ConnectionState): void {
 		while (state.finished.size > this.#finishedLimit) {
 			const oldest = [...state.finished].find(([, entry]) => !entry.dirty)?.[0];
 			if (oldest === undefined) break;

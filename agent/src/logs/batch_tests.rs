@@ -409,8 +409,6 @@ async fn a_full_queue_still_marks_it_and_an_oversize_one_does_not_clear_it() {
     assert!(telemetry.dropping());
 }
 
-/// 交给传输层之后、控制面确认之前，消息仍然算在排队上限里（#1166）：连接断了它会从缓冲里重发，
-/// 这段时间它确实占着内存。控制面确认之后才释放。
 /// 一次积下很多条再取（#1372）：每取走一条就把已经积下的唤醒令牌排空，令牌不会越积越多。
 /// 去掉 `next()` 里的排空，第一次取走时还留着 `count - 1` 枚，断言就红。
 #[tokio::test]
@@ -437,6 +435,8 @@ async fn taking_a_message_does_not_leave_wake_tokens_behind() {
     );
 }
 
+/// 交给传输层之后、控制面确认之前，消息仍然算在排队上限里（#1166）：连接断了它会从缓冲里重发，
+/// 这段时间它确实占着内存。控制面确认之后才释放。
 #[tokio::test]
 async fn a_message_counts_until_the_control_plane_confirms_it() {
     let (telemetry, mut rx) = telemetry(10_000, 1000);

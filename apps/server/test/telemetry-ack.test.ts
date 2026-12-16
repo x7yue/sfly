@@ -427,7 +427,7 @@ describe("遥测累计确认的连接状态（#1166）", () => {
 		seq: number,
 	) => advanceOf(acks, target, "task-1", attempt, stream, seq);
 
-	it("没认过的旧尝试直接丢弃：不抹掉当前水位，也不重发更早的 attempt", async () => {
+	it("没认过的旧尝试也回 ack：只推它自己的水位，不动当前尝试", async () => {
 		const clock = new ManualClock(T0, { timers: "virtual" });
 		const { target, acks, streams } = fake(clock);
 		advance(acks, target, 2, "logs", 5);
@@ -435,13 +435,26 @@ describe("遥测累计确认的连接状态（#1166）", () => {
 		expect(streams()).toHaveLength(1);
 		expect(streams()[0]?.attempt).toBe(2);
 		expect(streams()[0]?.logs).toBe(5n);
-		// 迟到的 attempt=1 序号 3：它的水位从没在这里记过（没退役进 finished），丢弃；当前 attempt=2 / logs=5
-		// 原样留着，也不发新 ack。
+		// 迟到的 attempt=1 序号 3：它的水位从没在这里记过（没退役进 finished），也要回一条它自己的 ack，
+		// 否则 Agent 队头那条 attempt=1 的条目永远等不到确认。当前 attempt=2 / logs=5 原样留着。
 		advance(acks, target, 1, "logs", 3);
 		await clock.advance(200);
-		expect(streams()).toHaveLength(1);
-		expect(streams()[0]?.attempt).toBe(2);
-		expect(streams()[0]?.logs).toBe(5n);
+		expect(streams()).toHaveLength(2);
+		expect(streams()[1]?.attempt).toBe(1);
+		expect(streams()[1]?.logs).toBe(3n);
+		expect(streams()[1]?.metrics).toBe(0n);
+		expect(streams()[1]?.actions).toBe(0n);
+		expect(streams()[1]?.summary).toBe(0n);
+		expect(streams().filter((s) => s.attempt === 2)).toHaveLength(1);
+		expect(
+			streams()
+				.filter((s) => s.attempt === 2)
+				.at(-1)?.logs,
+		).toBe(5n);
+		// 再来一条更小的序号：水位只升不降，不再发 ack。
+		advance(acks, target, 1, "logs", 2);
+		await clock.advance(200);
+		expect(streams()).toHaveLength(2);
 	});
 
 	it("换代时旧尝试还没发出去的水位先发出去：退役不能把它丢掉", async () => {

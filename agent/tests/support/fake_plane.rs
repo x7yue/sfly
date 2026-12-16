@@ -483,7 +483,7 @@ impl FakeControlPlane {
         self.state.omit_telemetry_acks.store(true, Ordering::SeqCst);
     }
 
-    /// 从第 `session` 个会话（从 0 开始）起，强制 Welcome 带（`true`）或不带（`false`）`telemetry_acks`：
+    /// 只对第 `session` 个会话（从 0 开始，精确匹配）强制 Welcome 带（`true`）或不带（`false`）`telemetry_acks`：
     /// 模拟 Agent 重连之后遇上的控制面换了能力位（#1372）。没设过的会话照常按 Hello 里的能力位。
     pub fn set_telemetry_acks(&self, session: usize, on: bool) {
         self.state
