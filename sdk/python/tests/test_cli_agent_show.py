@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -224,12 +223,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SFLY_HOME", str(tmp_path / "sfly-home"))
     monkeypatch.delenv("SFLY_CONTROL_PLANE_URL", raising=False)
     monkeypatch.setenv("SFLY_API_TOKEN", PERSONAL)
-
-
-def _plane(agents: list[dict[str, Any]]) -> Iterator[FakeControlPlane]:
-    fake = FakeControlPlane(agents)
-    yield fake
-    fake.close()
 
 
 def run(
