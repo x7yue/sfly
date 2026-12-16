@@ -1,6 +1,7 @@
 // 切入点 B：运行摘要的查询次数与节点数无关（#423）。摘要接口用只有一个连接的数据库读（`singleConnection`），数这次读发出的
 // 查询：节点多得多、失败的尝试也多得多的运行，查询次数和小运行一样；查询一条接一条地执行，不在同一个连接上并发。
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TelemetryAcks } from "../src/agents/telemetry-ack.js";
 import { TaskLogs } from "../src/logs/task-logs.js";
 import { MetricQueries } from "../src/metrics/metric-queries.js";
 import { MetricRetention } from "../src/metrics/metric-retention.js";
@@ -64,6 +65,7 @@ describe("运行摘要的查询次数", () => {
 				clock,
 				dataDir: cp.dataDir,
 				runSecrets: await runSecretsOf(cp.dataDir),
+				telemetry: new TelemetryAcks({ clock }),
 			});
 			const deps = {
 				db,
@@ -76,6 +78,7 @@ describe("运行摘要的查询次数", () => {
 						clock,
 						retention: new MetricRetention({ db, clock }),
 						secrets: (runId, work) => logs.withRunSecrets(runId, work),
+						telemetry: new TelemetryAcks({ clock }),
 					}),
 				}),
 				logs,

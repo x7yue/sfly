@@ -488,6 +488,7 @@ fn the_oversize_note_names_the_kind_and_the_task_but_not_the_content() {
             task_id: "task-9".into(),
             attempt: 1,
             events: Vec::new(),
+            seq: 0,
         })),
     };
     let note = oversize_note(&actions, 10, 5);

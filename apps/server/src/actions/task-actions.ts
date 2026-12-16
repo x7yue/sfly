@@ -11,6 +11,7 @@ import {
 } from "@sfly/schema";
 import { and, asc, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import type { AgentConnection } from "../agents/agent-hub.js";
+import type { TelemetryAcks } from "../agents/telemetry-ack.js";
 import type { Clock } from "../clock.js";
 import { type Db, inSnapshot, type Tx } from "../db/database.js";
 import {
@@ -108,6 +109,8 @@ export class TaskActions {
 			logs: Pick<TaskLogs, "withRunSecrets" | "readSecrets" | "readSecretsIn" | "appendSystem">;
 			/** 运行的变化（主题 = 运行 ID）：运行的事件流订阅它，这里发布此刻在做的动作的变化、订阅任务的结束。 */
 			runChanges: Topics<string>;
+			/** 遥测的累计确认（#1166）：摘要写进去、明细收下（或者明确不要）之后，按各自的序号推进水位。 */
+			telemetry: Pick<TelemetryAcks, "advance">;
 		},
 	) {}
 
@@ -136,11 +139,15 @@ export class TaskActions {
 	 */
 	async #storeSummary(
 		conn: AgentConnection,
-		{ taskId, eventJson }: ActionSummary,
+		{ taskId, attempt, eventJson, seq }: ActionSummary,
 		receivedAt: Date,
 	): Promise<void> {
 		const event = parseActionSummary(eventJson);
-		if (!event) return;
+		if (!event) {
+			// 解析不了的摘要永远不会被存下来：算明确不要，同样推进水位（#1166），免得它一直占着 Agent 的缓冲。
+			this.deps.telemetry.advance(conn, taskId, attempt, "summary", seq);
+			return;
+		}
 		const load = async () => {
 			const [row] = await this.deps.db
 				.select({
@@ -194,6 +201,8 @@ export class TaskActions {
 				return ok ? { summary, current, task } : undefined;
 			},
 		);
+		// 最终处置之后才推进水位（#1166）：摘要写进去了，或者明确不要（任务已经结束、副本已删）。写库抛错时不走到这里。
+		this.deps.telemetry.advance(conn, taskId, attempt, "summary", seq);
 		if (!stored) return;
 		const { summary, current, task } = stored;
 		this.#published.publish(taskId, { kind: "summary", summary });
@@ -209,10 +218,14 @@ export class TaskActions {
 	 */
 	async #storeBatch(
 		conn: AgentConnection,
-		{ taskId, events }: ActionBatch,
+		{ taskId, attempt, events, seq }: ActionBatch,
 		receivedAt: Date,
 	): Promise<void> {
-		if (events.length === 0) return;
+		if (events.length === 0) {
+			// 空批次没什么可存：算明确不要，同样推进水位（#1166）。
+			this.deps.telemetry.advance(conn, taskId, attempt, "actions", seq);
+			return;
+		}
 		const { db } = this.deps;
 		const load = async () => {
 			const [row] = await db
@@ -302,6 +315,9 @@ export class TaskActions {
 				return written === undefined ? undefined : { written, rev, capping };
 			},
 		);
+		// 最终处置之后才推进水位（#1166）：明细存下来了（含「全是重复、没有新行」的批次），或者明确不要
+		// （任务已经结束不再收动作、副本已删）。写库抛错时不走到这里。
+		this.deps.telemetry.advance(conn, taskId, attempt, "actions", seq);
 		if (!batch) return;
 		const { written, rev, capping } = batch;
 		if (written.length > 0)

@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ADD COLUMN "metric_agent_seq" bigint;

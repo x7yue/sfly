@@ -286,6 +286,11 @@ export const tasks = pgTable(
 		logSeq: bigint("log_seq", { mode: "number" }).notNull().default(0),
 		/** 已写入的 Agent 日志行里最大的 Agent 序号（Agent 序号不大于它的行视为重复）。 */
 		logAgentSeq: bigint("log_agent_seq", { mode: "number" }).notNull().default(0),
+		/**
+		 * 已经写进库、被最终处置到的指标批次序号（#1166）：重连之后重新成形的重复批次按它挡掉（`lastMono` 只在进程里，
+		 * 重启之后挡不住）。可空：升级之前的行没有这个值，代码里按 0 算。
+		 */
+		metricAgentSeq: bigint("metric_agent_seq", { mode: "number" }),
 		/** 日志超过上限已被截断（#18）：写入了截断标记，之后的行都被丢弃。 */
 		logTruncated: boolean("log_truncated").notNull().default(false),
 		/** 日志里的 WARN / ERROR（{@link TaskLogIssues}）；还没有写过时为空。 */
