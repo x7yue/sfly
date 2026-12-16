@@ -131,4 +131,3 @@ export function agentOffsets(segment: Point[]): number[] {
 	const offsets = segment.map((p) => p.agentT - p.t);
 	return offsets.every((d) => d === offsets[0]) ? offsets.slice(0, 1) : offsets;
 }
-
