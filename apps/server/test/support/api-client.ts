@@ -199,8 +199,8 @@ export interface AttemptView {
 		current: number;
 		total: number | null;
 		message: string;
-		/** 控制面时间；升级之前保存的进度为 null。 */
-		time: string | null;
+		/** 控制面时间。 */
+		time: string;
 		agent_time: string | null;
 	} | null;
 	/** 执行中的尝试此刻在做的动作（#356）；没有时为 null。 */
