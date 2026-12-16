@@ -1,7 +1,9 @@
 // 切入点 A：任务日志按时刻定位（#347）。假 Agent 经 gRPC 上报日志，控制面用手动时钟，通过 HTTP
 // `GET /tasks/:id/logs?at=<控制面时间>` 观察：返回包含那一刻的一页，写明有没有正好对应的那一行；
 // 从这一页用 before / after 接着翻页。
-import { logsApi } from "@sfly/schema";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { LogLineView, logsApi } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
@@ -14,6 +16,7 @@ import {
 } from "./support/fake-agent.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
+import { SseClient } from "./support/sse-client.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const DOC = {
@@ -37,6 +40,8 @@ describe("任务日志按时刻定位", () => {
 	let cp: TestControlPlane;
 	let agent: FakeAgent;
 	let task: AssignedTask;
+	let runId: string;
+	const streams: SseClient[] = [];
 
 	beforeEach(async () => {
 		const clock = new ManualClock(iso(T0));
@@ -47,10 +52,11 @@ describe("任务日志按时刻定位", () => {
 			...agentClock(AGENT_T0, M0),
 		});
 		const api = new ApiClient(cp);
-		await api.triggerOk(await api.orchestrationWith(DOC));
+		runId = await api.triggerOk(await api.orchestrationWith(DOC));
 		task = await agent.nextAssign();
 	});
 	afterEach(async () => {
+		await Promise.all(streams.splice(0).map((s) => s.close()));
 		await agent.disconnect();
 		await cp.close();
 	});
@@ -245,6 +251,70 @@ describe("任务日志按时刻定位", () => {
 		const agentTime = await page(`limit=2&at=2099-12-31T23:59:59.000Z`);
 		expect(agentTime.locate?.exact_seq).toBeNull();
 		expect(seqs(agentTime)).toEqual([4, 5]);
+	});
+
+	it("升级之前写入的行（没有 agent_time 键）：读出时补 agent_time: null，time 保持文件里的值；按这个 time 排序和定位", async () => {
+		const old = [
+			{ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "旧 1" },
+			{ seq: 2, time: "2024-05-01T00:00:02.000Z", source: "sdk", level: "warn", text: "旧 2" },
+		];
+		const dir = join(cp.dataDir, "logs", runId);
+		await mkdir(dir, { recursive: true });
+		await writeFile(
+			join(dir, `${task.taskId}.jsonl`),
+			old.map((l) => `${JSON.stringify(l)}\n`).join(""),
+		);
+		await write([lineAt(3, 10_000), lineAt(4, 20_000), lineAt(5, 30_000)]);
+
+		const middle = await page(`limit=10&at=${iso(T0 + 20_000)}`);
+		expect(middle.locate?.exact_seq).toBe(4);
+		expect(seqs(middle)).toEqual([1, 2, 3, 4, 5]);
+		const first = middle.lines[0];
+		const second = middle.lines[1];
+		expect(first).toMatchObject({ seq: 1, time: "2024-05-01T00:00:01.000Z", agent_time: null });
+		expect(second).toMatchObject({ seq: 2, time: "2024-05-01T00:00:02.000Z", agent_time: null });
+		expect(first && "agent_time" in first).toBe(true);
+		expect(second && "agent_time" in second).toBe(true);
+		// 响应本身里的旧行是合法的 LogLineView（契约要求 agent_time 键必填）。
+		for (const line of middle.lines) {
+			const { offset: _offset, ...view } = line;
+			LogLineView.parse(view);
+		}
+
+		// 旧行的 time 就是控制面时间：按它定位到那一行。
+		const atOld = await page("limit=10&at=2024-05-01T00:00:01.000Z");
+		expect(atOld.locate?.exact_seq).toBe(1);
+		expect(atOld.locate?.at_offset).toBe(0);
+		expect(seqs(atOld)).toEqual([1, 2, 3, 4, 5]);
+		// 旧行的 Agent 时间不存在（补的是 null），不会被当成正好对应的行。
+		const between = await page("limit=10&at=2024-05-01T00:00:01.500Z");
+		expect(between.locate?.exact_seq).toBeNull();
+		expect(between.locate?.at_offset).toBe(Buffer.byteLength(`${JSON.stringify(old[0])}\n`));
+	});
+
+	it("订阅实时流的补发（tail）读到旧格式的行：补 agent_time: null，过 LogLineView", async () => {
+		const old = [
+			{ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "旧 1" },
+			{ seq: 2, time: "2024-05-01T00:00:02.000Z", source: "sdk", level: "warn", text: "旧 2" },
+		];
+		const dir = join(cp.dataDir, "logs", runId);
+		await mkdir(dir, { recursive: true });
+		await writeFile(
+			join(dir, `${task.taskId}.jsonl`),
+			old.map((l) => `${JSON.stringify(l)}\n`).join(""),
+		);
+		await write([lineAt(3, 10_000)]);
+
+		const sse = await SseClient.open(cp, `/tasks/${task.taskId}/logs/events`);
+		streams.push(sse);
+		const chunk = logsApi.events.events.logs.parse((await sse.next("logs")).data);
+		expect(chunk.lines.map((l) => [l.seq, l.time, l.agent_time])).toEqual([
+			[1, "2024-05-01T00:00:01.000Z", null],
+			[2, "2024-05-01T00:00:02.000Z", null],
+			[3, iso(T0 + 10_000), iso(AGENT_T0 + 10_000)],
+		]);
+		expect("agent_time" in (chunk.lines[0] ?? {})).toBe(true);
+		for (const line of chunk.lines) LogLineView.parse(line);
 	});
 
 	it("按级别筛选时只在筛出的行里定位：页里只有符合的行，正好对应的行也必须符合", async () => {

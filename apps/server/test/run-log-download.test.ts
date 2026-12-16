@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	encodeRunLogScope,
+	LogLineView,
 	logsApi,
 	RunLogDownloadRow,
 	type RunLogLine,
@@ -266,18 +267,117 @@ describe("下载整次运行合并后的日志", () => {
 		expect(texts(rows)).toEqual(expected);
 	});
 
-	it("任务日志下载不改写字节：文件里的内容（包括只有 time、没有 agent_time 的旧格式行）原样流出", async () => {
+	it('任务日志下载：新格式行（已有 agent_time 键）字节原样流出，正文里含 "agent_time": 子串也不受影响', async () => {
 		const { a, runId } = await setup();
 		const z1 = await a.nextAssign();
-		// 升级之前写入的格式：只有一个时间，没有 agent_time。规范化分支已经删掉，下载读到的就是文件本身。
-		const contents = `${JSON.stringify({ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "old 1" })}\n`;
+		const fresh = `${JSON.stringify({
+			seq: 1,
+			time: "2026-03-01T00:00:01.000Z",
+			agent_time: "2027-09-06T00:00:01.000Z",
+			source: "stdout",
+			level: "info",
+			text: 'says \'{"seq":9,"time":"x","agent_time":null}\' literally',
+		})}\n`;
+		const dir = join(cp.dataDir, "logs", runId);
+		await mkdir(dir, { recursive: true });
+		await writeFile(join(dir, `${z1.taskId}.jsonl`), fresh);
+
+		const res = await cp.fetch(`/tasks/${z1.taskId}/logs/download`);
+		expect(res.status).toBe(200);
+		expect(Buffer.from(await res.arrayBuffer())).toEqual(Buffer.from(fresh));
+	});
+
+	it("任务日志下载：旧格式行（没有 agent_time 键）补上 agent_time: null，time 保持原值；合法 LogLineView；新行原样", async () => {
+		const { a, runId } = await setup();
+		const z1 = await a.nextAssign();
+		const oldText = "old 1";
+		const oldLine = JSON.stringify({
+			seq: 1,
+			time: "2024-05-01T00:00:01.000Z",
+			source: "stdout",
+			level: "info",
+			text: oldText,
+		});
+		const newLine = JSON.stringify({
+			seq: 2,
+			time: "2026-03-01T00:00:01.000Z",
+			agent_time: "2027-09-06T00:00:01.000Z",
+			source: "stdout",
+			level: "info",
+			text: "new 2",
+		});
+		const dir = join(cp.dataDir, "logs", runId);
+		await mkdir(dir, { recursive: true });
+		await writeFile(join(dir, `${z1.taskId}.jsonl`), `${oldLine}\n${newLine}\n`);
+
+		const res = await cp.fetch(`/tasks/${z1.taskId}/logs/download`);
+		expect(res.status).toBe(200);
+		const body = Buffer.from(await res.arrayBuffer());
+		const lines = body
+			.toString("utf8")
+			.split("\n")
+			.filter((l) => l !== "");
+		expect(lines).toHaveLength(2);
+		// 旧格式行按新行的字段顺序重写：time 是文件里的值，agent_time 补 null。
+		expect(lines[0]).toBe(
+			JSON.stringify({
+				seq: 1,
+				time: "2024-05-01T00:00:01.000Z",
+				agent_time: null,
+				source: "stdout",
+				level: "info",
+				text: oldText,
+			}),
+		);
+		// 新格式行原样流出。
+		expect(lines[1]).toBe(newLine);
+		const first = LogLineView.parse(JSON.parse(lines[0] ?? "{}"));
+		expect(first.time).toBe("2024-05-01T00:00:01.000Z");
+		expect(first.agent_time).toBeNull();
+		expect("agent_time" in first).toBe(true);
+		LogLineView.parse(JSON.parse(lines[1] ?? "{}"));
+	});
+
+	it("任务日志下载：不是合法 JSON 的不完整半行原样放过，不崩", async () => {
+		const { a, runId } = await setup();
+		const z1 = await a.nextAssign();
+		const oldLine = JSON.stringify({
+			seq: 1,
+			time: "2024-05-01T00:00:01.000Z",
+			source: "stdout",
+			level: "info",
+			text: "old 1",
+		});
+		const half = '{"seq":2,"time":"2026-03-01T00:00:02.000Z","ag';
+		const contents = `${oldLine}\n${half}`;
 		const dir = join(cp.dataDir, "logs", runId);
 		await mkdir(dir, { recursive: true });
 		await writeFile(join(dir, `${z1.taskId}.jsonl`), contents);
 
 		const res = await cp.fetch(`/tasks/${z1.taskId}/logs/download`);
 		expect(res.status).toBe(200);
-		expect(Buffer.from(await res.arrayBuffer())).toEqual(Buffer.from(contents));
+		const text = Buffer.from(await res.arrayBuffer()).toString("utf8");
+		expect(text.endsWith(half)).toBe(true);
+		expect(text.split("\n").filter((l) => l !== "")[0]).toContain('"agent_time":null');
+	});
+
+	it("按运行下载：旧格式的行也是 time 原值、agent_time: null，是合法的 RunLogDownloadRow", async () => {
+		const { a, runId } = await setup();
+		const z1 = await a.nextAssign();
+		const dir = join(cp.dataDir, "logs", runId);
+		await mkdir(dir, { recursive: true });
+		await writeFile(
+			join(dir, `${z1.taskId}.jsonl`),
+			`${JSON.stringify({ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "old 1" })}\n`,
+		);
+		a.logs(z1, [line(a, 2, 5_000, "new 2")]);
+		await landed(z1, 2);
+
+		const { rows } = await download(runId);
+		expect(rows.map((r) => [r.text, r.time, r.agent_time])).toEqual([
+			["old 1", "2024-05-01T00:00:01.000Z", null],
+			["new 2", iso(T0 + 5_000), iso(AGENTS["agent-a"].agentT0 + 5_000)],
+		]);
 	});
 
 	it("范围：只下载指定节点每次尝试的日志（主链、子流程里的节点）；不给范围是全部节点，空范围是空文件", async () => {

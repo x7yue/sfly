@@ -57,7 +57,7 @@ const PURGED = "logs of this run were removed after retention";
  * - `GET /tasks/:id/logs`：按字节偏移分页读取（`before` / `after`、`limit`、`level`、`source`），见 log-pages.ts；
  *   契约见 @sfly/schema 的 logsApi.page，查询参数不合法时 400 `invalid_request`。
  *   `at`（#347）：按控制面时间定位，返回包含那一刻的一页和 `locate`（那一刻的位置、正好对应的行）。
- * - `GET /tasks/:id/logs/download`：下载日志文件（JSONL），每行都带两种时间。
+ * - `GET /tasks/:id/logs/download`：下载日志文件（JSONL），每行都带两种时间：升级之前写入的行（没有 `agent_time` 键）读出时补 `agent_time: null`，`time` 原样。
  * - 运行的日志超过保留期被清理后（`expired`）：分页是空页、下载返回 410 `expired`。
  * - **下载不能悄悄少了内容**（#669）：有行写入过的任务，日志文件不见了或者比数据库记的短（被删除、截短，保留期清理删到一半，主机掉电——
  *   追加文件不 fsync、数据库提交了，数据库和数据目录分开恢复）：响应开始之前认出来的是 410 `expired`（`details` 写明是哪几个任务、
@@ -474,7 +474,8 @@ export function maskLogStream(
 }
 
 /**
- * 把日志文件的字节流逐行按运行的 secret 值打码：行里没有 secret 值时整块原样转发，不复制。
+ * 把日志文件的字节流逐行按运行的 secret 值打码，并给升级之前写入的行（没有 `agent_time` 键）补上 `agent_time: null`（`time` 原样）；
+ * 新的行、行里没有 secret 值时原样转发同一个 Buffer，不复制。
  */
 class LogMaskStream extends Transform {
 	/** 上一块末尾还没读到换行的半行。 */
@@ -503,10 +504,10 @@ class LogMaskStream extends Transform {
 			const nl = bytes.indexOf(0x0a, from);
 			if (nl < 0) break;
 			const row = bytes.subarray(from, nl);
-			// 按此刻的 secret 值打码（行里没有 secret 值时原样通过）。
-			const masked = mask.row(row);
-			changed ||= masked !== row;
-			out.push(masked, NEWLINE);
+			// 按此刻的 secret 值打码（行里没有 secret 值时原样通过），再给旧格式的行补上缺的 `agent_time` 键。
+			const line = fillAgentTime(mask.row(row));
+			changed ||= line !== row;
+			out.push(line, NEWLINE);
 			from = nl + 1;
 		}
 		this.#partial = bytes.subarray(from);
@@ -530,3 +531,42 @@ class LogMaskStream extends Transform {
 }
 
 const NEWLINE = Buffer.from("\n");
+
+/** 新写入的行固定这样开头：`{"seq":<序号>,"time":"<ISO 时间>","agent_time":`。 */
+const NEW_LINE_PREFIX = /^\{"seq":\d+,"time":"[^"]*","agent_time":/;
+
+/**
+ * 新格式的行原样返回（只看开头，不解析）；升级之前写入的行（没有 `agent_time` 键）补成 `agent_time: null`，`time` 保持原值，
+ * 字段按新行的顺序 `seq,time,agent_time,source,level,text[,continues]` 重写。不是合法 JSON 或者不是日志行的字节原样放过。
+ */
+function fillAgentTime(row: Buffer): Buffer {
+	// 只在开头 96 字节里看：text 里可能含 `,"agent_time":`，不能全文找。
+	if (NEW_LINE_PREFIX.test(row.toString("latin1", 0, Math.min(row.length, 96)))) return row;
+	let view: Record<string, unknown>;
+	try {
+		view = JSON.parse(row.toString("utf8")) as Record<string, unknown>;
+	} catch {
+		return row;
+	}
+	if (view === null || typeof view !== "object" || Array.isArray(view) || "agent_time" in view)
+		return row;
+	if (
+		typeof view.seq !== "number" ||
+		typeof view.time !== "string" ||
+		typeof view.source !== "string" ||
+		typeof view.level !== "string" ||
+		typeof view.text !== "string"
+	) {
+		return row;
+	}
+	const filled: Record<string, unknown> = {
+		seq: view.seq,
+		time: view.time,
+		agent_time: null,
+		source: view.source,
+		level: view.level,
+		text: view.text,
+	};
+	if (view.continues !== undefined) filled.continues = view.continues;
+	return Buffer.from(JSON.stringify(filled));
+}

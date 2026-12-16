@@ -2,10 +2,11 @@
 // 每行带排序所需的信息、截断与保留期，以及用 before/after 游标往前翻页、往后接续。
 // setup 与读行的小工具在 test/support/run-log-pages-harness.ts。
 
-import { appendFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	compareRunLogKeys,
+	LogLineView,
 	logsApi,
 	type RunLogLine,
 	type RunLogPage,
@@ -187,6 +188,32 @@ describe("按运行合并读取日志", () => {
 			chain_started_at: sub.started_at,
 			node_index: 1,
 		});
+	});
+
+	it("升级之前写入的行（没有 agent_time 键）：读出时补 agent_time: null，time 保持文件里的值，按它排序", async () => {
+		const { a, runId } = await setup();
+		const z1 = await a.nextAssign();
+		const old = [
+			{ seq: 1, time: "2024-05-01T00:00:01.000Z", source: "stdout", level: "info", text: "old 1" },
+			{ seq: 2, time: "2024-05-01T00:00:02.000Z", source: "sdk", level: "warn", text: "old 2" },
+		];
+		const dir = join(cp.dataDir, "logs", runId);
+		await mkdir(dir, { recursive: true });
+		await writeFile(
+			join(dir, `${z1.taskId}.jsonl`),
+			old.map((l) => `${JSON.stringify(l)}\n`).join(""),
+		);
+		a.logs(z1, [line(a, 3, 4_000, "z new")]);
+
+		const { lines } = await settled(runId, 3);
+		expect(lines.map((l) => [l.seq, l.text, l.time, l.agent_time])).toEqual([
+			[1, "old 1", "2024-05-01T00:00:01.000Z", null],
+			[2, "old 2", "2024-05-01T00:00:02.000Z", null],
+			[3, "z new", iso(T0 + 4_000), iso(AGENTS["agent-a"].agentT0 + 4_000)],
+		]);
+		const first = lines[0];
+		expect(first && "agent_time" in first).toBe(true);
+		for (const line of lines) LogLineView.parse(line);
 	});
 
 	it("任务的日志超过上限被截断时，截断标记出现在合并结果里，并列出被截断的任务", async () => {

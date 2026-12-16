@@ -28,7 +28,7 @@ import type { RunSecrets } from "../secrets/run-secrets.js";
 import { Topics } from "../sse/topics.js";
 import { clipChars } from "../util/text.js";
 import { type LogMask, logMask, NO_LOG_MASK } from "./log-mask.js";
-import { readLogPage } from "./log-pages.js";
+import { parseLogLine, readLogPage } from "./log-pages.js";
 import {
 	declaresSecrets,
 	NO_SECRETS,
@@ -608,7 +608,7 @@ export class TaskLogs {
 		while (start === 0 || pos > 0) {
 			const end = bytes.indexOf(0x0a, pos);
 			if (end < 0) break;
-			const line = JSON.parse(bytes.subarray(pos, end).toString("utf8")) as LogLineView;
+			const line = parseLogLine(bytes.subarray(pos, end));
 			if (line.seq > afterSeq) found.push({ offset: start + pos, line });
 			pos = end + 1;
 		}
