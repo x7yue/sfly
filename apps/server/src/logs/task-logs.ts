@@ -67,7 +67,7 @@ import {
  * 没有控制面写的行时，两种序号相同。
  *
  * ## 进度
- * 只在 `tasks.progress` 保留最新值，不写文件；同样带两种时间，升级之前保存的值经 {@link taskProgressView} 读出。
+ * 只在 `tasks.progress` 保留最新值，不写文件；同样带两种时间。
  *
  * ## WARN / ERROR（`tasks.log_issues`，规格 #344）
  * 写进文件的 WARN / ERROR 行在写入时计数，并记下最近一条的级别、控制面时间和正文（打码之后，截到
@@ -121,17 +121,14 @@ export function normalizeLogRow(row: Buffer): Buffer {
 }
 
 /**
- * 保存的进度 → 接口里的进度，说明按 `secrets`（运行此刻的全部 secret 值）打码。升级之前保存的只有一个 `time`
- * （Agent 时间）：控制面时间未记录。
+ * 保存的进度 → 接口里的进度，说明按 `secrets`（运行此刻的全部 secret 值）打码。
  */
 export function taskProgressView(stored: TaskProgress, secrets: SecretSet): TaskProgressView {
 	const { current, total, time } = stored;
 	// 写入时已经按那一刻的 secret 打过码、截过；读取时再来一遍，之后才创建的子流程带来的 secret 也算（运行视图和 Agent 列表口径一样）。
 	// 要截：升级之前存下的说明没有上限（可以是 600 字、几 MiB），新存下的也可能因为后来多出的短值换成更长的掩码而超过上限（#744）。
 	const message = progressMessage(stored.message, secrets);
-	return "agent_time" in stored
-		? { current, total, message, time, agent_time: stored.agent_time ?? null }
-		: { current, total, message, time: null, agent_time: time };
+	return { current, total, message, time, agent_time: stored.agent_time ?? null };
 }
 
 /** 连续的若干行日志，`offset` 是第一行在日志文件中的字节偏移（没有行时为文件大小）。 */

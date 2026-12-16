@@ -387,7 +387,7 @@ describe("日志和进度的两种时间", () => {
 			);
 		});
 
-		it("升级之前保存的进度只有一个时间：读出时是 Agent 时间，控制面时间未记录", async () => {
+		it("升级之前保存的进度只有一个时间：读出时按原样交给接口，Agent 时间未记录", async () => {
 			const agent = await connect();
 			const { runId, task } = await start(agent);
 			// 升级之前的格式。
@@ -407,8 +407,8 @@ describe("日志和进度的两种时间", () => {
 				current: 3,
 				total: 9,
 				message: "旧",
-				time: null,
-				agent_time: "2024-05-01T00:00:01.000Z",
+				time: "2024-05-01T00:00:01.000Z",
+				agent_time: null,
 			});
 		});
 	});
