@@ -1,0 +1,4 @@
+# `pnpm lint:py-unused` 放行清单：vulture 报出来、但确实有人用的定义。
+# 一行一处，写成 `路径: 名字  # 谁在用它`。原因必填；对不上这次报出来的条目会报「过期」，删掉。
+# 能改成规则（装饰器、框架名字）或者写 `# noqa` 就别写在这里。
+sdk/python/src/sfly/context.py: exception  # docs/guide/sdk-reference.md 里写明的公开接口，用户在节点代码里调用
