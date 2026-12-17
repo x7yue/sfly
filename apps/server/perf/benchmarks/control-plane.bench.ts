@@ -30,9 +30,9 @@
 import { create } from "@bufbuild/protobuf";
 import { MetricBatchSchema } from "@sfly/proto";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, type Bench, type BenchRunOptions, beforeAll, test } from "vitest";
+import { afterAll, type Bench, type BenchRunOptions, beforeAll, expect, test } from "vitest";
 import { ConnectionClock } from "../../src/agents/agent-clock.js";
-import { TelemetryAcks } from "../../src/agents/telemetry-ack.js";
+import { TelemetryAcks, type TelemetryTarget } from "../../src/agents/telemetry-ack.js";
 import { type Database, openDatabase } from "../../src/db/database.js";
 import { tasks } from "../../src/db/schema.js";
 import { SAMPLE_POINTS } from "../../src/focus/focus-anomaly.js";
@@ -49,6 +49,7 @@ import {
 	startTestControlPlane,
 	type TestControlPlane,
 } from "../../test/support/test-control-plane.js";
+import { telemetryAcksFromEnv } from "../options.js";
 import { CHART_SERIES } from "../targets.js";
 
 const AGENT = "bench-agent";
@@ -74,6 +75,8 @@ interface BenchTask {
 	attempt: number;
 	runId: string;
 	chainInstanceId: string;
+	/** 这个任务下一批的遥测序号（#1166 A1：水位的推进要序号 > 0）。 */
+	seq: bigint;
 }
 
 let cp: TestControlPlane;
@@ -89,12 +92,30 @@ let labeledQueryTask: BenchTask;
 let now: number;
 /** 批次的来源：时钟与控制面一致的 Agent 连接，单调时钟读数 = Unix 毫秒。 */
 let source: MetricSource;
+/** perf 夹具是否声明 telemetry_acks（#1373，默认声明；环境变量 `SFLY_PERF_TELEMETRY_ACKS=0` 时不声明，与既有基线同口径）。 */
+const TELEMETRY_ACKS = telemetryAcksFromEnv(process.env);
+
+/** 遥测确认的替身（#1373）：声明了能力位，记下控制面合并回来的 ack 条数。 */
+const ackTarget = () => {
+	const target = {
+		telemetryAcks: true,
+		closed: false,
+		acks: 0,
+		send() {
+			target.acks += 1;
+		},
+	};
+	return target;
+};
+let writeAcks: ReturnType<typeof ackTarget>;
+let labeledWriteAcks: ReturnType<typeof ackTarget>;
 
 /** 一个任务在第 t 秒（Unix 秒）的一批：每个序列一个点，与 Agent 每秒发出的合并结果相同。 */
 const batch = (task: BenchTask, t: number) =>
 	create(MetricBatchSchema, {
 		taskId: task.taskId,
 		attempt: task.attempt,
+		seq: ++task.seq,
 		points: task.series.map(({ name, labels }, i) => {
 			const value = Math.sin(t / 60 + i) * 100;
 			return {
@@ -109,9 +130,15 @@ const batch = (task: BenchTask, t: number) =>
 		}),
 	});
 
-/** 从第 from 秒起接收 seconds 秒的批次（每秒一批，按顺序）。 */
-const ingest = async (task: BenchTask, from: number, seconds: number) => {
-	for (let t = from; t < from + seconds; t++) await metrics.ingest(source, batch(task, t));
+/** 从第 from 秒起接收 seconds 秒的批次（每秒一批，按顺序）；传了 telemetry 时走声明了能力位的写入路径。 */
+const ingest = async (
+	task: BenchTask,
+	from: number,
+	seconds: number,
+	telemetry?: TelemetryTarget,
+) => {
+	for (let t = from; t < from + seconds; t++)
+		await metrics.ingest(source, batch(task, t), telemetry);
 };
 
 const startTask = async (
@@ -132,6 +159,7 @@ const startTask = async (
 		attempt: assign.attempt,
 		runId,
 		chainInstanceId: row.chainInstanceId,
+		seq: 0n,
 	};
 };
 
@@ -199,6 +227,8 @@ beforeAll(async () => {
 	queryTask = await startTask(api, plain, plainSeries);
 	labeledWriteTask = await startTask(api, labeled, LABELED_SERIES);
 	labeledQueryTask = await startTask(api, labeled, LABELED_SERIES);
+	writeAcks = ackTarget();
+	labeledWriteAcks = ackTarget();
 	// 查询用的数据：两天前的 1 小时，全部写库（内存里没有尚未写入的点）。
 	for (const task of [queryTask, labeledQueryTask]) {
 		await ingest(task, now - 2 * 86_400, QUERY_SECONDS);
@@ -213,20 +243,39 @@ afterAll(async () => {
 });
 
 /** 一天前起，每次迭代接着上一次的时间往后写 120 秒（同一序列的点不能重复）。 */
-const segmentWrite = (task: BenchTask) => {
+const segmentWrite = (task: BenchTask, telemetry: TelemetryTarget | undefined) => {
 	let next = now - 86_400;
 	return async () => {
-		await ingest(task, next, SEGMENT_POINTS);
+		await ingest(task, next, SEGMENT_POINTS, telemetry);
 		next += SEGMENT_POINTS;
 	};
 };
 
+/** 声明了能力位时必须有 ack 发出；不声明的对照运行一个 ack 都不该有（#1373）。 */
+const expectAcks = (target: ReturnType<typeof ackTarget>) => {
+	if (TELEMETRY_ACKS)
+		expect(target.acks, "声明 telemetry_acks 的写入要产生遥测确认").toBeGreaterThan(0);
+	else expect(target.acks, "不声明 telemetry_acks 时没有遥测确认").toBe(0);
+};
+
 test("指标分段写入", async ({ bench }) => {
-	await study(bench, "segment_write", segmentWrite(writeTask), RUN);
+	await study(
+		bench,
+		"segment_write",
+		segmentWrite(writeTask, TELEMETRY_ACKS ? writeAcks : undefined),
+		RUN,
+	);
+	expectAcks(writeAcks);
 });
 
 test("带标签的指标分段写入", async ({ bench }) => {
-	await study(bench, "segment_write_labeled", segmentWrite(labeledWriteTask), LABELED_RUN);
+	await study(
+		bench,
+		"segment_write_labeled",
+		segmentWrite(labeledWriteTask, TELEMETRY_ACKS ? labeledWriteAcks : undefined),
+		LABELED_RUN,
+	);
+	expectAcks(labeledWriteAcks);
 });
 
 /**

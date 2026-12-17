@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { readVitestBench } from "../bench.js";
 import { runCommand } from "../command.js";
 import { definePerfItem, type ItemRun, target } from "../item.js";
+import { telemetryAcksFromEnv } from "../options.js";
 import type { Measurement } from "../report.js";
 import { CHART_QUERY_P95_MS } from "../targets.js";
 
@@ -133,6 +134,12 @@ export default definePerfItem({
 		if (failures.length > 0) {
 			return { measurements, error: `基准测试没有跑通：\n${failures.join("\n")}` };
 		}
-		return { measurements };
+		const telemetryAcks = telemetryAcksFromEnv(process.env);
+		return {
+			measurements,
+			notes: [
+				`遥测确认（telemetry_acks）：${telemetryAcks ? "声明（#1166 A1，新口径；写入走遥测确认路径并核对 ack 条数 > 0）" : "不声明（与 docs/perf 既有基线同口径）"}。`,
+			],
+		};
 	},
 });

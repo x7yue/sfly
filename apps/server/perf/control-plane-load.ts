@@ -22,6 +22,7 @@ import {
 	runLoad,
 	startFleet,
 } from "./metric-load.js";
+import { telemetryAcksFromEnv } from "./options.js";
 import type { Measurement, Series } from "./report.js";
 import { type PerfApi, sampleProcess, sleep } from "./stack.js";
 import { INGEST_POINTS_PER_SECOND, INGEST_SECONDS, QUERY_P95_MS } from "./targets.js";
@@ -89,6 +90,7 @@ export async function controlPlaneLoad(
 	ctx: PerfContext,
 	server: ControlPlaneUnderTest,
 	seconds: number,
+	options: { telemetryAcks?: boolean } = {},
 ): Promise<ItemRun> {
 	const api = server.api;
 	const plan = planLoad({
@@ -96,11 +98,13 @@ export async function controlPlaneLoad(
 		metricsPerTask: METRICS_PER_TASK,
 		agents: AGENTS,
 	});
+	const telemetryAcks = options.telemetryAcks ?? telemetryAcksFromEnv(process.env);
 	const fleet = await startFleet({
 		api,
 		grpcUrl: server.grpcUrl,
 		plan,
 		metricsPerTask: METRICS_PER_TASK,
+		telemetryAcks,
 		log: (m) => ctx.log(m),
 		defer: (c) => ctx.defer(c),
 	});
@@ -149,7 +153,7 @@ export async function controlPlaneLoad(
 	const probeRtt = distribution(load.probes.map((p) => p.rttMs));
 	const backlogGrowth = lateMedianGrowth(load.probes.map((p) => [p.ms, p.rttMs]));
 	const queryMs = distribution(load.queries.map((q) => q.durationMs));
-	const loadNote = `${AGENTS} 个假 Agent、${plan.tasks} 个任务 × ${METRICS_PER_TASK} 个指标，计划每秒 ${plan.pointsPerSecond} 个点、持续 ${seconds} 秒；实际上报 ${load.seconds} 秒、${realtimePoints} 个点（另补历史数据 ${HISTORY_SECONDS * METRICS_PER_TASK} 个点）。`;
+	const loadNote = `${AGENTS} 个假 Agent、${plan.tasks} 个任务 × ${METRICS_PER_TASK} 个指标，计划每秒 ${plan.pointsPerSecond} 个点、持续 ${seconds} 秒；实际上报 ${load.seconds} 秒、${realtimePoints} 个点（另补历史数据 ${HISTORY_SECONDS * METRICS_PER_TASK} 个点）。遥测确认（telemetry_acks）：${telemetryAcks ? "声明（#1166 A1，新口径）" : "不声明（与 docs/perf 既有基线同口径）"}。`;
 	const queryNote = `查询 ${queryMs?.count ?? 0} 次（每次 ${METRICS_PER_TASK} 个指标、默认 300 个桶），最后一次返回 ${lastQueryPoints} 个点；同步探测 ${probeRtt?.count ?? 0} 次。`;
 	const recorded: Measurement[] = [
 		{

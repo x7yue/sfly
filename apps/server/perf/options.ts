@@ -53,6 +53,11 @@ const DEFAULT_SOAK_SECONDS = INGEST_SECONDS;
 export const CONTROL_PLANE_SECONDS_ENV = "SFLY_PERF_CONTROL_PLANE_SECONDS";
 /** Agent 断线这一项（agent-disconnect）里控制面停掉的时长（秒）。 */
 export const DISCONNECT_SECONDS_ENV = "SFLY_PERF_DISCONNECT_SECONDS";
+/**
+ * 遥测确认能力位（#1166 A1）在 perf 夹具里的开关（#1373）：默认声明（新口径，覆盖 A1 的遥测确认路径）；
+ * 设为 `0` / `false` 时不声明（与 docs/perf 既有基线同口径）。
+ */
+export const TELEMETRY_ACKS_ENV = "SFLY_PERF_TELEMETRY_ACKS";
 
 export const USAGE = `用法：pnpm perf [--only <项>[,<项>...]] [--tmp-dir <目录>] [--out-dir <目录>] [--no-build] [--list] [--release]
       pnpm perf:soak [--duration <时长>] [--tmp-dir <目录>] [--out-dir <目录>] [--no-build] [--release]
@@ -67,6 +72,8 @@ export const USAGE = `用法：pnpm perf [--only <项>[,<项>...]] [--tmp-dir <�
 环境变量（秒数）：
   ${CONTROL_PLANE_SECONDS_ENV}  control-plane-metrics 的持续时间，默认 60（1 小时的目标由 perf:soak 覆盖）
   ${DISCONNECT_SECONDS_ENV}     agent-disconnect 里控制面停掉的时长，默认 45、至少 30；300 即 docs/ARCHITECTURE.md §7.6 的断线 5 分钟
+  ${TELEMETRY_ACKS_ENV}   control-plane-metrics 与 bench-control-plane 的 Hello / 遥测目标是否声明 telemetry_acks，默认 1（新口径）；
+                               设为 0 不声明（与 docs/perf 既有基线同口径）
 相对路径按仓库根目录解析。perf:soak 中途按 Ctrl-C 会停止负载，已采集的数据照常写进报告。`;
 
 /**
@@ -89,6 +96,16 @@ export function secondsFromEnv(
 		throw new Error(`${name} 至少 ${min.seconds} 秒（${min.reason}）：${seconds}`);
 	}
 	return seconds;
+}
+
+/** 环境变量 {@link TELEMETRY_ACKS_ENV} 的开关：没设、空、1/true 为声明；0/false 为不声明；其余报错。 */
+export function telemetryAcksFromEnv(env: Record<string, string | undefined>): boolean {
+	const raw = env[TELEMETRY_ACKS_ENV]?.trim().toLowerCase();
+	if (raw === undefined || raw === "" || raw === "1" || raw === "true") return true;
+	if (raw === "0" || raw === "false") return false;
+	throw new Error(
+		`${TELEMETRY_ACKS_ENV} 应为 1/0 或 true/false，实际为 ${JSON.stringify(env[TELEMETRY_ACKS_ENV])}`,
+	);
 }
 
 const DURATION = /^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?$/;
