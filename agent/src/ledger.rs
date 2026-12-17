@@ -264,9 +264,9 @@ impl Ledger {
 
     /// 任务结束：在一次持锁里把「执行中」换成「结果待发」，带着结束时执行器有没有启动过（心跳和 Hello 据此报
     /// `started`）。被放弃的任务的结果丢弃，任务也不再在手上：没有结果要发，叫醒 [`Ledger::discarded`]。
-    pub(crate) fn finish(&self, result: TaskResult) {
+    pub(crate) fn finish(&self, result: TaskResult) -> bool {
         let key = (result.task_id.clone(), result.attempt);
-        let wake = {
+        let (abandoned, wake) = {
             let mut state = self.state.lock().unwrap();
             let previous = state.attempts.remove(&key);
             debug_assert!(
@@ -277,7 +277,7 @@ impl Ledger {
                 Some(Stage::Running(running)) => (running.abandoned, running.started),
                 _ => (false, false),
             };
-            if abandoned {
+            let wake = if abandoned {
                 &self.discarded
             } else {
                 let order = state.next_order;
@@ -291,9 +291,11 @@ impl Ledger {
                     .attempts
                     .insert(key, Stage::Handed { order, finished });
                 &self.handed
-            }
+            };
+            (abandoned, wake)
         };
         wake.notify_one();
+        abandoned
     }
 
     /// 等到有任务不交出结果就离开了台账（被放弃的任务结束）：手上的任务少了一个，调用方要重新判断依赖「手上还有
@@ -445,19 +447,22 @@ impl Ledger {
     }
 
     /// 控制面在 Welcome 里放弃了这个任务：结果还没 Ack 的直接删掉；还在执行的立即强制取消，结果不再上报；
-    /// 结果已交出、还没发出的照常发出（控制面不再接受它）。
-    pub(crate) fn abandon(&self, task_id: &str, attempt: u32) {
+    /// 结果已交出、还没发出的照常发出（控制面不再接受它）。返回是否直接删掉了一个等 Ack 的结果
+    /// （这种尝试不会再走 Ack / Nack / finish，调用方要通知遥测缓冲清理它的表）。
+    pub(crate) fn abandon(&self, task_id: &str, attempt: u32) -> bool {
         let mut state = self.state.lock().unwrap();
         let key = (task_id.to_string(), attempt);
         match state.attempts.get_mut(&key) {
             Some(Stage::Running(running)) => {
                 running.abandoned = true;
                 running.signal(true);
+                false
             }
             Some(Stage::Unacked(_)) => {
                 state.attempts.remove(&key);
+                true
             }
-            Some(Stage::Handed { .. }) | None => {}
+            Some(Stage::Handed { .. }) | None => false,
         }
     }
 

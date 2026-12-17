@@ -151,6 +151,7 @@ pub(super) async fn serve(
              the control plane will fail the task as agent_lost and retry it only if the node has retries",
             given.task_id, given.attempt, given.sends
         );
+        telemetry.task_ended(&given.task_id, given.attempt);
     }
     for result in resent {
         send(
@@ -225,7 +226,11 @@ pub(super) async fn serve(
                             "control plane asked to update now: terminating {terminated} task(s)"
                         );
                     }
-                    Some(server_message::Body::Ack(ack)) => runtime.acked(&ack.task_id, ack.attempt),
+                    Some(server_message::Body::Ack(ack)) => {
+                        if runtime.acked(&ack.task_id, ack.attempt) {
+                            telemetry.task_ended(&ack.task_id, ack.attempt);
+                        }
+                    }
                     // 控制面最终处置了哪些遥测（#1166）：推进水位，确认过的从缓冲里释放。
                     Some(server_message::Body::TelemetryAck(ack)) => telemetry.acked(&ack),
                     // 控制面拒收了这条结果、而且再发也不会被接受（#1231）：从台账里拿掉，不再重发。任务照常按心跳里
@@ -234,10 +239,13 @@ pub(super) async fn serve(
                         .ledger
                         .nack(&nack.task_id, nack.attempt)
                     {
-                        Some(sends) => eprintln!(
-                            "result rejected: task {} attempt {} after {sends} send(s): {}",
-                            nack.task_id, nack.attempt, nack.reason
-                        ),
+                        Some(sends) => {
+                            eprintln!(
+                                "result rejected: task {} attempt {} after {sends} send(s): {}",
+                                nack.task_id, nack.attempt, nack.reason
+                            );
+                            telemetry.task_ended(&nack.task_id, nack.attempt);
+                        }
                         None => eprintln!(
                             "ignored rejection for task {} attempt {}: no such result",
                             nack.task_id, nack.attempt
