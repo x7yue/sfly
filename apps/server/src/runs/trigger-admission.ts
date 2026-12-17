@@ -91,10 +91,8 @@ function reject(
 		: { ok: false, status, code, message, details };
 }
 
-const invalidOrchestration = (problems: readonly { message: string }[]) => {
-	const list = boundList(problems, (p) => p.message);
-	return reject(400, "invalid_orchestration", list.message, list.details);
-};
+const invalidOrchestration = (problems: readonly { message: string }[]) =>
+	reject(400, "invalid_orchestration", problems.map((p) => p.message).join("; "), problems);
 
 /** 请求带的运行预设：没带时 undefined；不存在或不属于这个场景时 404。 */
 async function requestedPreset(
@@ -329,8 +327,12 @@ export function createTriggerAdmission(checks: {
 			budget,
 		);
 		if (paramProblems.length > 0) {
-			const list = boundList(paramProblems, (p) => p.message);
-			return reject(400, "invalid_params", list.message, list.details);
+			return reject(
+				400,
+				"invalid_params",
+				paramProblems.map((p) => p.message).join("; "),
+				paramProblems,
+			);
 		}
 		return {
 			ok: true,

@@ -149,10 +149,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /**
  * 请求 JSON 的嵌套层数上限（#1232）：超过就返回 400 `invalid_request`，不进 zod 校验。
  * 52 万层嵌套数组的合法 JSON 能让递归的扫描/校验把调用栈撑爆（RangeError → 500），所以校验前的扫描改成迭代，
- * 并在这里设一个上限：正常请求按字段层层嵌套，场景文档也就几层；512 层远低于 zod 递归会爆栈的深度（数千层），
- * 也够容纳合法的嵌套 JSON 参数。
+ * 并在这里设一个上限。场景文档可以有很深的嵌套输入值（既有用例的 free 输入值 2500 层，加上信封；
+ * 见 test/large-scenario-document.test.ts），上限要明显高于它；4096 层在保存、严格保存、检查、预检和触发的
+ * 真实路径上 zod、JSON.stringify 和 jsonb 都实测可用，仍远低于会让它们爆栈的深度。
  */
-export const MAX_REQUEST_NESTING_DEPTH = 512;
+export const MAX_REQUEST_NESTING_DEPTH = 4096;
 
 type RequestScan = "ok" | "nul" | "too_deep";
 

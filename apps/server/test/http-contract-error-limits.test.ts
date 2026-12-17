@@ -218,8 +218,8 @@ describe("契约校验失败的响应有上限（#1232）", () => {
 		}
 		const ok = await post(`{"params":{"a":${"[".repeat(20)}${"]".repeat(20)}}}`);
 		expect(ok.statusCode).toBe(200);
-		// 上限的边界：body、params 两层之外再套的数组层数到 MAX_REQUEST_NESTING_DEPTH - 1 层（数组最深层 depth 511）为止通过，
-		// 再多一层（depth 512）就是 400。
+		// 上限的边界：body、params 两层之外再套的数组层数到 MAX_REQUEST_NESTING_DEPTH - 2 层（数组最深层 depth 上限 - 2）
+		// 为止通过，再多一层（depth 上限 - 1）就是 400。
 		const atLimit = await post(
 			`{"params":{"a":${"[".repeat(MAX_REQUEST_NESTING_DEPTH - 2)}${"]".repeat(MAX_REQUEST_NESTING_DEPTH - 2)}}}`,
 		);
