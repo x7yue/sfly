@@ -30,6 +30,11 @@ export interface ItemRun {
 	notes?: string[];
 	/** 随时间变化的数据（内存曲线等），写进 report.json。 */
 	series?: Series[];
+	/**
+	 * 运行出错时的说明。已经得到的数值照常放在 `measurements` 里一并返回（#1371）：报告里该项记为出错、
+	 * 整轮不通过，但数值保留在报告里、照常参与与基准的对比。
+	 */
+	error?: string;
 }
 
 export interface PerfItem {

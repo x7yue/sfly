@@ -160,19 +160,44 @@ describe("vitest bench 的结果（控制面基准测试）", () => {
 				],
 			},
 		]);
-		expect(readVitestBench(json)).toEqual([
-			{ id: "segment_write", meanMs: 12.5, p99Ms: 30, samples: 80 },
-			{ id: "query_300", meanMs: 4, p99Ms: 9, samples: 200 },
-			{ id: "query_12", meanMs: 1.5, p99Ms: 3, samples: 500 },
-		]);
+		expect(readVitestBench(json)).toEqual({
+			results: [
+				{ id: "segment_write", meanMs: 12.5, p99Ms: 30, samples: 80 },
+				{ id: "query_300", meanMs: 4, p99Ms: 9, samples: 200 },
+				{ id: "query_12", meanMs: 1.5, p99Ms: 3, samples: 500 },
+			],
+			failures: [],
+		});
 	});
 
-	it("有基准没有跑通时报错并带上失败信息（没法测下去）", () => {
+	it("一个 test 失败（超时）时保留其余 test 的基准，失败信息单独列出", () => {
 		const json = report([
 			{ status: "passed" },
+			{
+				status: "passed",
+				benchmarks: [{ name: "a", tasks: [{ name: "query_300", latency: latency(4, 9, 200) }] }],
+			},
+			{
+				status: "failed",
+				failureMessages: ["Error: Test timed out in 900000ms."],
+			},
+		]);
+		expect(readVitestBench(json)).toEqual({
+			results: [{ id: "query_300", meanMs: 4, p99Ms: 9, samples: 200 }],
+			failures: ["test 2（failed）：Error: Test timed out in 900000ms."],
+		});
+	});
+
+	it("全部失败时返回空的 results 和非空 failures，不抛出（由调用方记成出错）", () => {
+		const json = report([
+			{ status: "failed", failureMessages: ["Error: Test timed out in 900000ms."] },
 			{ status: "failed", failureMessages: ["Error: connect ECONNREFUSED 127.0.0.1:5432"] },
 		]);
-		expect(() => readVitestBench(json)).toThrow(/test 1.*ECONNREFUSED/s);
+		const out = readVitestBench(json);
+		expect(out.results).toEqual([]);
+		expect(out.failures).toHaveLength(2);
+		expect(out.failures[0]).toMatch(/test 0.*timed out/s);
+		expect(out.failures[1]).toMatch(/test 1.*ECONNREFUSED/s);
 	});
 
 	it("报告里没有任何基准时报错（文件没被选中或格式变了）", () => {
@@ -193,7 +218,8 @@ describe("vitest bench 的真实输出（#1371）", () => {
 
 	it("真报告解析得出全部 19 个 study（顺序就是清单：改名或漏一组会在这里红）", async () => {
 		const report = JSON.parse(await read("vitest-bench.json.fixture"));
-		const results = readVitestBench(report);
+		const { results, failures } = readVitestBench(report);
+		expect(failures).toEqual([]);
 		expect(results.map((r) => r.id)).toEqual([
 			"segment_write",
 			"segment_write_labeled",

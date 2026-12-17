@@ -120,6 +120,57 @@ describe("判定", () => {
 		expect(report.items[0]?.status).toBe("error");
 		expect(report.failures).toEqual(["单任务每秒 1 万次事件：运行出错：控制面没有启动"]);
 	});
+
+	it("出错但已经拿到数值的项：仍记 error、不通过，数值保留并照常参与与基准的对比", () => {
+		const previous = buildReport(
+			input(
+				[
+					item([{ id: "rate", label: "事件速率", value: 10_000, unit: "次/秒" }], {
+						id: "bench",
+					}),
+				],
+				{ startedAt: "2026-11-06T09:00:00.000Z" },
+			),
+		);
+		const report = buildReport(
+			input(
+				[
+					item([{ id: "rate", label: "事件速率", value: 15_000, unit: "次/秒" }], {
+						id: "bench",
+						title: "基准测试",
+						error: "基准测试没有跑通：\ntest 2（failed）：Error: Test timed out in 900000ms.",
+					}),
+				],
+				{
+					baselines: {
+						local: { dir: "~/.local/share/sfly/perf/prev", report: previous },
+						release: NO_RELEASE,
+					},
+				},
+			),
+		);
+		expect(report.ok).toBe(false);
+		expect(report.items[0]?.status).toBe("error");
+		expect(report.failures).toEqual(["基准测试：运行出错：基准测试没有跑通："]);
+		expect(report.items[0]?.measurements).toEqual([
+			expect.objectContaining({
+				id: "rate",
+				value: 15_000,
+				verdict: "info",
+				local: expect.objectContaining({ value: 10_000, change: 0.5 }),
+			}),
+		]);
+		expect(report.comparisons.local).toMatchObject({
+			changes: [
+				expect.objectContaining({ measurement: "rate", previous: 10_000, current: 15_000 }),
+			],
+		});
+
+		const md = renderMarkdown(report);
+		expect(md).toContain("运行出错：");
+		expect(md).toContain("基准测试没有跑通：");
+		expect(md).toContain("| 事件速率 | 15000 次/秒 |");
+	});
 });
 
 describe("与基准对比", () => {
