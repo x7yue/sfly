@@ -118,11 +118,13 @@ export function registerSdkRoutes(
 		if (!bytes) {
 			return sendError(reply, 404, "not_found", `包索引里没有 ${STD_PACKAGE} 的文件 ${filename}`);
 		}
+		// bytes 是 stdIndex 缓存里共享的只读缓冲（#1232）：这里包一个共享同一段内存的 Buffer 视图直接发出去，不复制
+		// 整个 wheel（`Buffer.from(bytes)` 会复制一份）；reply.send 只读它，不改写。
 		return reply
 			.header("content-type", sdkApi.stdWheel.contentType)
 			.header(PACKAGE_INDEX_HEADER, deps.version)
 			.header("content-disposition", attachment(filename))
-			.send(Buffer.from(bytes));
+			.send(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
 	});
 }
 
