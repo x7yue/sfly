@@ -138,7 +138,9 @@ impl Runtime {
         // 任务到这里结束（产物也已上传）：打上这一刻的 Agent 时间与单调时钟读数。
         let result = executor::stamp_end(result);
         let status = result.status();
-        self.ledger.finish(result);
+        if self.ledger.finish(result) {
+            self.telemetry.task_ended(&task.task_id, task.attempt);
+        }
         // 结果已经交出、台账里的任务已经换了阶段之后才打这一行：测试据此等到这一刻（agent/tests/recovery.rs）。
         eprintln!(
             "task {} attempt {} finished: {status:?}",
@@ -159,15 +161,16 @@ impl Runtime {
 
     /// 任务的结果被 Ack：任务落定时（[`Ledger::ack`]），写结束标记或删除任务目录（[`retention::Tracker::task_acked`]）；
     /// 它所属的运行没有别的任务还在手上时，运行的后台进程目录开始算保留期（[`retention::Tracker::run_ended`]）。
-    pub(super) fn acked(&self, task_id: &str, attempt: u32) {
+    pub(super) fn acked(&self, task_id: &str, attempt: u32) -> bool {
         let Some(settled) = self.ledger.ack(task_id, attempt) else {
-            return;
+            return false;
         };
         self.dirs
             .task_acked(&self.work_dir, task_id, self.retention);
         if let Some(run_id) = settled.run_ended {
             self.dirs.run_ended(&run_id);
         }
+        true
     }
 
     /// 在后台扫描工作目录和后台进程目录，删除超过保留期的任务目录（[`retention::Tracker::sweep`]）和运行目录

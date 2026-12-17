@@ -336,3 +336,6 @@ mod latest_tests;
 /// 事件管道里的一行太长：日志（SDK 日志的消息、不认识的内容）超过 [`MAX_LINE_BYTES`] 拆开，一行超过
 /// [`MAX_EVENT_LINE_BYTES`] 丢弃并写一行警告（#674）。
 mod long_event_tests;
+
+/// 遥测缓冲按任务累积的表有界、任务结束后清理（#1375），指标占位条目有界。
+mod telemetry_tables_tests;

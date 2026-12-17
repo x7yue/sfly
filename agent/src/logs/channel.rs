@@ -11,14 +11,19 @@
 //!   动作明细在成形时分配（`Forwarder::flush_actions`）；动作摘要也由这里在成形时分配，被新版顶替时沿用最早那份
 //!   未确认的序号，水位不会有空洞。控制面按 (任务, 尝试, 流) 回累计水位。
 //! - 上限不变：日志、通知和动作明细合计最多排队 `limit` 字节（算的是「还没被确认」的字节数，比今天的「还没被传输层
-//!   取走」多出的是 ack 往返那一小段），超出时丢弃新的；指标的有界排队在 [`MetricQueue`] 里（超出时丢弃最早的点）；
+//!   取走」多出的是 ack 往返那一小段），超出时丢弃新的；指标的有界排队在 [`MetricQueue`] 里（超出时丢弃最早的点），
+//!   另外缓冲里按批次排队的指标条目（占位和成形后还没确认的消息）合计最多 [`MAX_METRIC_ENTRIES`] 条，超出时丢弃新
+//!   批次（点数计入 `dropped_points`，与 [`MetricQueue`] 丢弃最早的点同一口径），一次写满只警告一次；
 //!   动作摘要每个任务排一份，新版顶替旧版。
+//! - 按任务累积的表（水位 `watermarks`、摘要序号 `summary_seq`，以及 [`MetricQueue`] 的批次序号）在任务结束（结果被
+//!   Ack / Nack，或结果被放弃）且缓冲里没有引用这个任务的条目之后删除，不随任务数增长；任务没结束或缓冲里还有条目时
+//!   保留，序号和确认语义不变。
 //! - 控制面没声明 `Welcome.telemetry_acks`（旧控制面）时退回今天的行为：交给传输层就释放，不攒、不等一个永远不来的
 //!   ack。能力在每次握手时重新判定；从「开」退回「关」时，未确认的内容重放一次之后按今天的口径释放。
 //! - `Progress`、`Notification`、`TaskStarted` 和结果不纳入确认：进度每秒覆盖一次（重发旧的比丢掉更糟），通知本来就
 //!   尽力而为，`TaskStarted` 已经由 `Hello.running_tasks.started` 承担，结果走 `ledger` + `Ack` 那一套。
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use prost::Message as _;
@@ -27,6 +32,10 @@ use tokio::sync::mpsc;
 use crate::metrics::MetricQueue;
 use crate::oversize::Sent;
 use crate::proto::{ActionSummary, AgentMessage, MetricBatch, TelemetryAck, agent_message};
+
+/// 缓冲里按批次排队的指标条目（还没成形或还没被确认的占位、消息）合计最多多少条（#1375）。
+/// 每个任务每秒一批，正常连接下远到不了；断线很久时也不会无限攒占位条目。超出时丢弃新批次。
+pub const MAX_METRIC_ENTRIES: usize = 4096;
 
 /// 发往控制面的任务消息（`TaskStarted` / `LogBatch` / `Progress` / `MetricBatch` / `Notification` / `ActionSummary` /
 /// `ActionBatch`）。连接断开期间在缓冲里排队，重连后按顺序发出：先重发没被 Ack 的结果，排队的消息随后发出
@@ -47,7 +56,10 @@ pub struct Telemetry {
 struct Shared {
     /// 日志、通知和动作明细合计最多排队多少字节（还没被确认的）。
     limit: usize,
+    /// 缓冲里最多有多少条指标条目（占位和成形后还没被确认的）。
+    metric_entries_limit: usize,
     buffer: Mutex<Buffer>,
+    metrics: Arc<Mutex<MetricQueue>>,
 }
 
 struct Buffer {
@@ -68,6 +80,15 @@ struct Buffer {
     summaries: HashMap<Key, (u64, ActionSummary)>,
     /// 正在丢弃：上一次排队的日志 / 通知 / 动作明细因为队列满了被丢弃。一次写满只警告一次，放得下之后再写满才再警告。
     dropping: bool,
+    /// 缓冲里还有多少条引用每个任务的条目（带确认键的消息、动作摘要占位、指标占位）。减到 0 且任务已结束
+    /// 才删这个任务的水位、摘要序号和指标队列里的序号。
+    refs: HashMap<Key, usize>,
+    /// 结果已经被最终处置（Ack / Nack / 放弃）的任务；等缓冲引用和指标队列里的批次都处理完再删除。
+    ended: HashSet<Key>,
+    /// 缓冲里现在的指标条目数（占位、成形后的消息、跳过的占位都算，释放时减一）。
+    metric_entries: usize,
+    /// 指标条目满了正在丢弃新批次：一次写满只警告一次，接收一批后再写满才再警告。
+    metric_full: bool,
 }
 
 /// 任务在 Agent 手里的身份：任务 ID 和尝试号。
@@ -113,6 +134,10 @@ struct Ack {
 /// 缓冲里的一条。占位（指标、动作摘要）轮到它时才成形，成形之后和普通消息一样留着等确认。
 struct Entry {
     kind: Kind,
+    /// 是不是指标条目（占位、成形的指标消息、跳过的指标占位），用来算 [`MAX_METRIC_ENTRIES`]。
+    metric: bool,
+    /// 这条条目引用的任务键（带确认键的消息、动作摘要占位、指标占位）；跳过或释放时据此减引用。
+    key: Option<Key>,
     /// 编码之后的字节数（占位成形的时才知道，先记 0）。
     size: usize,
     /// 算进排队上限的字节数（只有日志、通知和动作明细算）。
@@ -133,18 +158,24 @@ enum Kind {
 
 impl Entry {
     fn message(message: AgentMessage, counted: usize, ack: Option<Ack>) -> Self {
+        let key = ack.as_ref().map(|ack| (ack.task_id.clone(), ack.attempt));
         let size = message.encoded_len();
         Self {
             kind: Kind::Message(Arc::new(message)),
+            metric: false,
+            key,
             size,
             counted,
             ack,
         }
     }
 
-    fn placeholder(kind: Kind) -> Self {
+    fn placeholder(kind: Kind, key: Key) -> Self {
+        let metric = matches!(kind, Kind::Metrics);
         Self {
             kind,
+            metric,
+            key: Some(key),
             size: 0,
             counted: 0,
             ack: None,
@@ -153,8 +184,42 @@ impl Entry {
 }
 
 impl Buffer {
-    /// 从队头释放已经确认（或不需要确认、已经发出去）的条目。
-    fn release(&mut self) {
+    /// 把一条条目放进缓冲；它引用的任务键在水位、摘要序号里留到它释放。
+    fn push_entry(&mut self, entry: Entry) {
+        if let Some(key) = &entry.key {
+            *self.refs.entry(key.clone()).or_insert(0) += 1;
+        }
+        self.entries.push_back(entry);
+    }
+
+    /// 缓冲里少了一条引用这个任务的条目；引用减到 0 且任务已经结束就删掉这个任务的表，
+    /// 返回被删的任务键（调用方还要删指标队列里的序号）。
+    fn drop_ref(&mut self, key: &Key) -> Option<Key> {
+        let count = self.refs.get_mut(key)?;
+        debug_assert!(*count > 0);
+        *count -= 1;
+        if *count != 0 {
+            return None;
+        }
+        self.refs.remove(key);
+        if self.ended.remove(key) {
+            self.forget(key);
+            Some(key.clone())
+        } else {
+            None
+        }
+    }
+
+    /// 删掉一个任务在缓冲区里的所有表。
+    fn forget(&mut self, key: &Key) {
+        self.watermarks.remove(key);
+        self.summary_seq.remove(key);
+        self.summaries.remove(key);
+    }
+
+    /// 从队头释放已经确认（或不需要确认、已经发出去）的条目，返回已经清理掉表、指标队列里也要删除序号的任务键。
+    fn release(&mut self) -> Vec<Key> {
+        let mut freed = Vec::new();
         while self.acked < self.sent {
             let Some(entry) = self.entries.front() else {
                 break;
@@ -165,8 +230,17 @@ impl Buffer {
             }
             let entry = self.entries.pop_front().expect("队头刚看过");
             self.bytes -= entry.counted;
+            if entry.metric {
+                self.metric_entries -= 1;
+            }
+            if let Some(key) = &entry.key
+                && let Some(key) = self.drop_ref(key)
+            {
+                freed.push(key);
+            }
             self.acked += 1;
         }
+        freed
     }
 
     /// 这个水位有没有盖住这一条（控制面最终处置到了它）。
@@ -276,8 +350,28 @@ pub struct TelemetryReceiver {
 
 /// 新建一条任务消息通道；`limit` 是最多排队的日志、通知和动作明细的字节数，`metric_limit` 是最多排队的指标点数。
 pub fn telemetry(limit: usize, metric_limit: usize) -> (Telemetry, TelemetryReceiver) {
+    telemetry_inner(limit, metric_limit, MAX_METRIC_ENTRIES)
+}
+
+#[cfg(test)]
+pub(super) fn telemetry_with_metric_entries(
+    limit: usize,
+    metric_limit: usize,
+    metric_entries: usize,
+) -> (Telemetry, TelemetryReceiver) {
+    telemetry_inner(limit, metric_limit, metric_entries)
+}
+
+fn telemetry_inner(
+    limit: usize,
+    metric_limit: usize,
+    metric_entries_limit: usize,
+) -> (Telemetry, TelemetryReceiver) {
+    let metrics = Arc::new(Mutex::new(MetricQueue::new(metric_limit)));
     let shared = Arc::new(Shared {
         limit,
+        metric_entries_limit,
+        metrics: metrics.clone(),
         buffer: Mutex::new(Buffer {
             entries: VecDeque::new(),
             acked: 0,
@@ -288,9 +382,12 @@ pub fn telemetry(limit: usize, metric_limit: usize) -> (Telemetry, TelemetryRece
             summary_seq: HashMap::new(),
             summaries: HashMap::new(),
             dropping: false,
+            refs: HashMap::new(),
+            ended: HashSet::new(),
+            metric_entries: 0,
+            metric_full: false,
         }),
     });
-    let metrics = Arc::new(Mutex::new(MetricQueue::new(metric_limit)));
     let (wake, woke) = mpsc::unbounded_channel();
     (
         Telemetry {
@@ -351,28 +448,47 @@ impl Telemetry {
         }
         buffer.dropping = false;
         buffer.bytes += counted;
-        buffer
-            .entries
-            .push_back(Entry::message(message, counted, ack));
+        buffer.push_entry(Entry::message(message, counted, ack));
         drop(buffer);
         let _ = self.wake.send(());
     }
 
     /// 排队一批指标（超出上限时丢弃最早的点）。序号在这里分配：断线期间成形、排队，重放时序号不变。
+    /// 缓冲里的指标条目到了 [`MAX_METRIC_ENTRIES`] 时丢弃新到的批次（点数据计入 `dropped_points`），不分配序号。
     pub fn send_metrics(&self, batch: MetricBatch) {
-        let full = match self.metrics.lock() {
-            Ok(mut queue) => {
-                let warn = queue.push(batch);
-                warn.then_some(queue.limit())
-            }
-            Err(_) => None,
+        let Ok(mut buffer) = self.shared.buffer.lock() else {
+            return;
         };
-        if let Some(limit) = full {
+        let Ok(mut queue) = self.metrics.lock() else {
+            return;
+        };
+        if buffer.metric_entries >= self.shared.metric_entries_limit {
+            let points = batch.points.len() as u64;
+            if points > 0 {
+                queue.drop_points(&batch.task_id, batch.attempt, points);
+            }
+            if !buffer.metric_full {
+                buffer.metric_full = true;
+                eprintln!(
+                    "metric buffer is full ({} metric batches queued): dropping new metric batches until it has room",
+                    self.shared.metric_entries_limit
+                );
+            }
+            return;
+        }
+        let key = (batch.task_id.clone(), batch.attempt);
+        let warn = queue.push(batch);
+        if warn {
             eprintln!(
-                "metric queue is full ({limit} points queued while disconnected): dropping the oldest points"
+                "metric queue is full ({} points queued while disconnected): dropping the oldest points",
+                queue.limit()
             );
         }
-        self.shared.push(Entry::placeholder(Kind::Metrics));
+        buffer.metric_full = false;
+        buffer.metric_entries += 1;
+        buffer.push_entry(Entry::placeholder(Kind::Metrics, key));
+        drop(queue);
+        drop(buffer);
         let _ = self.wake.send(());
     }
 
@@ -395,9 +511,7 @@ impl Telemetry {
             *next
         };
         buffer.summaries.insert(key.clone(), (seq, summary));
-        buffer
-            .entries
-            .push_back(Entry::placeholder(Kind::Summary(key)));
+        buffer.push_entry(Entry::placeholder(Kind::Summary(key.clone()), key));
         drop(buffer);
         let _ = self.wake.send(());
     }
@@ -423,13 +537,68 @@ impl Telemetry {
     }
 }
 
+impl Telemetry {
+    /// 任务的结果已经被最终处置（Ack / Nack，或结果被放弃）：标记任务结束，缓冲和指标队列里没有它的引用/批次后
+    /// 删掉按它累积的表。
+    pub fn task_ended(&self, task_id: &str, attempt: u32) {
+        self.shared.task_ended(task_id, attempt);
+    }
+}
+
+#[cfg(test)]
 impl Shared {
-    /// 追加一个占位（指标、动作摘要）：不进字节上限，轮到它时成形。
-    fn push(&self, entry: Entry) {
+    pub(super) fn table_sizes(&self) -> (usize, usize, usize, usize, usize) {
+        let buffer = self.buffer.lock().unwrap();
+        let metrics = self.metrics.lock().unwrap();
+        let (seqs, _) = metrics.table_sizes();
+        (
+            buffer.watermarks.len(),
+            buffer.summary_seq.len(),
+            buffer.summaries.len(),
+            buffer.metric_entries,
+            seqs,
+        )
+    }
+    pub(super) fn metric_full(&self) -> bool {
+        self.buffer.lock().unwrap().metric_full
+    }
+    pub(super) fn metric_dropped(&self) -> usize {
+        self.metrics.lock().unwrap().table_sizes().1
+    }
+}
+
+impl Shared {
+    /// 删掉指标队列里这个任务的表（序号、丢弃计数、结束标记）。
+    fn forget_metrics(&self, keys: &[Key]) {
+        if keys.is_empty() {
+            return;
+        }
+        if let Ok(mut queue) = self.metrics.lock() {
+            for key in keys {
+                queue.forget(key);
+            }
+        }
+    }
+
+    /// 任务结束：给缓冲和指标队列各留一个结束标记；缓冲里没有任何引用它的条目（包括还没取走的指标占位）
+    /// 时当场删表。
+    fn task_ended(&self, task_id: &str, attempt: u32) {
+        let key = (task_id.to_string(), attempt);
         let Ok(mut buffer) = self.buffer.lock() else {
             return;
         };
-        buffer.entries.push_back(entry);
+        let mut metrics = self.metrics.lock().ok();
+        if let Some(queue) = metrics.as_mut() {
+            queue.task_ended(&key);
+        }
+        if buffer.refs.contains_key(&key) {
+            buffer.ended.insert(key);
+        } else {
+            buffer.forget(&key);
+            if let Some(queue) = metrics.as_mut() {
+                queue.forget(&key);
+            }
+        }
     }
 }
 
@@ -450,16 +619,20 @@ impl TelemetryReceiver {
             return;
         };
         for streams in &ack.streams {
-            let watermarks = buffer
-                .watermarks
-                .entry((streams.task_id.clone(), streams.attempt))
-                .or_default();
+            let key = (streams.task_id.clone(), streams.attempt);
+            // 只更新还在缓冲里（或有水位记录）的任务：已经清理掉的任务、不认识的键不再建表。
+            if !buffer.watermarks.contains_key(&key) && !buffer.refs.contains_key(&key) {
+                continue;
+            }
+            let watermarks = buffer.watermarks.entry(key).or_default();
             watermarks.logs = watermarks.logs.max(streams.logs);
             watermarks.metrics = watermarks.metrics.max(streams.metrics);
             watermarks.actions = watermarks.actions.max(streams.actions);
             watermarks.summary = watermarks.summary.max(streams.summary);
         }
-        buffer.release();
+        let freed = buffer.release();
+        drop(buffer);
+        self.shared.forget_metrics(&freed);
     }
 
     /// 取下一条要交给传输层的消息。不推进 `sent`：交出去之后再 [`sent`](Self::sent)，
@@ -488,13 +661,36 @@ impl TelemetryReceiver {
         self.wake.len()
     }
 
+    #[cfg(test)]
+    pub(super) fn table_sizes(&self) -> (usize, usize, usize, usize, usize) {
+        self.shared.table_sizes()
+    }
+
+    #[cfg(test)]
+    pub(super) fn metric_full(&self) -> bool {
+        self.shared.metric_full()
+    }
+
+    #[cfg(test)]
+    pub(super) fn metric_dropped(&self) -> usize {
+        self.shared.metric_dropped()
+    }
+
+    /// 任务的结果已经被最终处置（Ack / Nack，或结果被放弃）：标记任务结束，缓冲和指标队列里没有它的引用/批次后
+    /// 删掉按它累积的表。
+    pub fn task_ended(&mut self, task_id: &str, attempt: u32) {
+        self.shared.task_ended(task_id, attempt);
+    }
+
     /// 这一条已经交给传输层：`sent` 前进一格。
     pub fn sent(&mut self) {
         let Ok(mut buffer) = self.shared.buffer.lock() else {
             return;
         };
         buffer.sent += 1;
-        buffer.release();
+        let freed = buffer.release();
+        drop(buffer);
+        self.shared.forget_metrics(&freed);
     }
 
     /// 从 `sent` 取下一条；占位没有内容时跳过（位置照样前进）。
@@ -528,6 +724,7 @@ impl TelemetryReceiver {
                             body: Some(agent_message::Body::Metrics(batch.clone())),
                         });
                         let size = message.encoded_len();
+                        let key = (batch.task_id.clone(), batch.attempt);
                         let entry = &mut buffer.entries[index];
                         entry.ack = Some(Ack {
                             task_id: batch.task_id.clone(),
@@ -535,6 +732,7 @@ impl TelemetryReceiver {
                             stream: Stream::Metrics,
                             seq: batch.seq,
                         });
+                        debug_assert_eq!(entry.key.as_ref(), Some(&key));
                         entry.size = size;
                         entry.kind = Kind::Message(message.clone());
                         return Some(Outgoing::shared(message, size));
@@ -564,9 +762,15 @@ impl TelemetryReceiver {
                 Next::Empty => {}
             }
             // 占位轮到时已经没有内容（指标被丢弃、摘要被顶替）：跳过它，位置照样前进。
+            let key = buffer.entries[index].key.take();
             buffer.entries[index].kind = Kind::Skip;
+            let mut freed: Vec<Key> = key
+                .and_then(|key| buffer.drop_ref(&key))
+                .into_iter()
+                .collect();
             buffer.sent += 1;
-            buffer.release();
+            freed.extend(buffer.release());
+            self.shared.forget_metrics(&freed);
         }
     }
 }

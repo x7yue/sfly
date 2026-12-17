@@ -20,6 +20,19 @@ use crate::{
     oversize, peer, retention, socket, update,
 };
 
+/// 控制面在 Welcome 里放弃了一个任务：交给台账处理。等 Ack 的结果被直接删掉之后不会再走 Ack / Nack / finish，
+/// 遥测缓冲的清理只能在这里通知。
+pub(crate) fn abandon_task(
+    ledger: &Ledger,
+    telemetry: &logs::Telemetry,
+    task_id: &str,
+    attempt: u32,
+) {
+    if ledger.abandon(task_id, attempt) {
+        telemetry.task_ended(task_id, attempt);
+    }
+}
+
 /// Agent 主循环：连接控制面并执行任务；连接失败或断开后按退避时间自动重连。
 /// 只有不可恢复的错误（例如环境准备失败 [`environment::EnvironmentError`]）才会返回。控制面拒绝这台 Agent 的连接
 /// （凭据无效或被吊销、名字和凭据不一致、被停用……）**不退出**：按 [`REJECTED_RETRY_MIN`](crate::REJECTED_RETRY_MIN) 起的退避重试，管理员在
@@ -214,9 +227,12 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                         "control plane abandoned task {} attempt {}",
                         disposition.task_id, disposition.attempt
                     );
-                    runtime
-                        .ledger
-                        .abandon(&disposition.task_id, disposition.attempt);
+                    abandon_task(
+                        &runtime.ledger,
+                        &runtime.telemetry,
+                        &disposition.task_id,
+                        disposition.attempt,
+                    );
                 }
                 // 版本与控制面不一致：控制面不再派新任务；能自更新时开始（或继续）更新，在心跳里上报更新状态（ADR 0014）。
                 updater.on_welcome(&connection.welcome);
