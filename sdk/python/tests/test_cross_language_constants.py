@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import math
 import re
@@ -90,3 +91,67 @@ def test_call_error_kinds_are_the_ones_the_agent_replies_with() -> None:
     rust = {re.sub(r"(?<!^)([A-Z])", r"_\1", v).lower() for v in variants}
     sdk = {value for name, value in vars(Kind).items() if name.isupper()}
     assert rust == sdk
+
+
+def _ts_string(path: str, name: str) -> str:
+    """读 TS 里 `const NAME = "..."`（单引号或双引号）的字符串字面量。"""
+    found = re.search(
+        rf"^(?:export\s+)?const\s+{name}\s*=\s*(['\"].*?['\"])\s*;",
+        _source(path),
+        re.MULTILINE,
+    )
+    assert found, f"没有从 {path} 里读到 {name} 的字符串字面量"
+    value = ast.literal_eval(found[1])
+    assert isinstance(value, str)
+    return value
+
+
+def _ts_string_array(path: str, name: str) -> tuple[str, ...]:
+    """读 TS 里 `export const NAME = [...] as const` 的字符串数组。"""
+    found = re.search(
+        rf"^export\s+const\s+{name}\s*=\s*\[(.*?)\]\s*as\s+const\s*;",
+        _source(path),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert found, f"没有从 {path} 里读到 {name} 的数组字面量"
+    items = re.findall(r"""(?:'[^']*'|"[^"]*")""", found[1])
+    values = tuple(ast.literal_eval(item) for item in items)
+    assert all(isinstance(value, str) for value in values)
+    return values
+
+
+def test_feishu_body_limit_is_the_one_packages_orchestration_defines() -> None:
+    ts = "packages/orchestration/src/feishu-message.ts"
+    assert feishu.BODY_LIMIT_BYTES == _ts(ts, "FEISHU_BODY_LIMIT_BYTES")
+
+
+def test_feishu_message_types_are_the_ones_packages_orchestration_lists() -> None:
+    ts = "packages/orchestration/src/feishu-message.ts"
+    assert feishu.MSG_TYPES == _ts_string_array(ts, "FEISHU_MSG_TYPES")
+
+
+def test_feishu_at_all_is_the_one_the_control_plane_sends() -> None:
+    ts = "apps/server/src/feishu/messages.ts"
+    assert feishu.AT_ALL == _ts_string(ts, "AT_ALL")
+
+
+def test_feishu_truncated_mark_is_the_one_the_control_plane_appends() -> None:
+    ts = "apps/server/src/feishu/messages.ts"
+    assert feishu.TRUNCATED_MARK == _ts_string(ts, "TRUNCATED_MARK")
+
+
+def test_feishu_body_limit_label_is_computed_from_the_same_limit() -> None:
+    ts = "packages/orchestration/src/feishu-message.ts"
+    found = re.search(
+        r"^export\s+const\s+FEISHU_BODY_LIMIT_LABEL\s*=\s*`\$\{\s*(\w+)\s*/\s*([\d_]+)\s*\}([^`]*)`\s*;",
+        _source(ts),
+        re.MULTILINE,
+    )
+    assert found, "没有从 feishu-message.ts 里读到 FEISHU_BODY_LIMIT_LABEL 的模板算式"
+    source_name, divisor_text, suffix = found[1], found[2], found[3]
+    assert source_name == "FEISHU_BODY_LIMIT_BYTES", f"标签算式用的常量变了：{source_name}"
+    limit = _ts(ts, "FEISHU_BODY_LIMIT_BYTES")
+    divisor = int(divisor_text.replace("_", ""))
+    assert limit % divisor == 0, f"标签算式的除数 {divisor} 不能整除上限 {limit}"
+    shown = f"{limit // divisor}{suffix}"
+    assert feishu._LIMIT_LABEL == shown
