@@ -14,6 +14,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import { checkAccessRules } from "../auth/access-rules.js";
 import type { Sse } from "../sse/sse.js";
+import { boundDetailsValue, boundErrorMessage, ERROR_LIST_LIMIT } from "../util/error-limits.js";
 import { accessGuardOf, isSecureRequest } from "./access.js";
 import { sendError } from "./errors.js";
 import { isMovedRoute, MOVED_ROUTE_MARKER } from "./moved-routes.js";
@@ -33,7 +34,8 @@ declare module "fastify" {
 /**
  * 按 @sfly/schema 的契约注册路由（ADR 0007，约定见 packages/schema/src/http/contract.ts）：
  * 先用契约校验路径参数、查询参数与请求体（失败返回 400，默认错误码 `invalid_request`，契约可以用
- * `requestError` 换成更具体的错误码；details 为 zod issues，path 以 params / query / body 开头），
+ * `requestError` 换成更具体的错误码；details 为 zod issues，path 以 params / query / body 开头；
+ * issues 很多时只列前 ERROR_LIST_LIMIT 条、超长字段截断，message 与 details 的大小都有上限，#1232），
  * handler 拿到解析后的值。
  *
  * 访问检查（ADR 0029「一处检查」）也在这里，在读请求体之前、校验请求之前、进处理函数之前：解析凭据、按接口的声明得出项目、查归属和范围
@@ -42,7 +44,8 @@ declare module "fastify" {
  *
  * NUL（`\u0000`）存不进 PostgreSQL 的文本，数据库会直接报错，所以在进 handler 之前统一拦下：
  * 路径参数含 NUL，说明这个标识不指向任何东西，返回 404 `not_found`；查询参数与 JSON 请求体
- * （递归遍历普通对象和数组，上传的字节流不检查）里含 NUL 的字符串，返回 400 `invalid_request`。
+ * （迭代遍历普通对象和数组，上传的字节流不检查）里含 NUL 的字符串，返回 400 `invalid_request`；
+ * 容器嵌套超过 MAX_REQUEST_NESTING_DEPTH 层的请求体也是 400 `invalid_request`（不进 zod 校验）。
  *
  * - {@link contractRoute}：JSON 接口，handler 的返回值在类型上受响应 schema 约束（运行时不再解析，
  *   响应与契约一致由测试用契约解析来保证）；也可以直接返回 `reply`（sendError 的结果、201 状态码）。
@@ -143,10 +146,37 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return proto === null || Object.getPrototypeOf(proto) === null;
 }
 
-function hasNul(value: unknown): boolean {
-	if (typeof value === "string") return value.includes("\u0000");
-	if (Array.isArray(value)) return value.some(hasNul);
-	return isPlainObject(value) && Object.values(value).some(hasNul);
+/**
+ * 请求 JSON 的嵌套层数上限（#1232）：超过就返回 400 `invalid_request`，不进 zod 校验。
+ * 52 万层嵌套数组的合法 JSON 能让递归的扫描/校验把调用栈撑爆（RangeError → 500），所以校验前的扫描改成迭代，
+ * 并在这里设一个上限：正常请求按字段层层嵌套，场景文档也就几层；512 层远低于 zod 递归会爆栈的深度（数千层），
+ * 也够容纳合法的嵌套 JSON 参数。
+ */
+export const MAX_REQUEST_NESTING_DEPTH = 512;
+
+type RequestScan = "ok" | "nul" | "too_deep";
+
+/**
+ * 迭代扫描请求里的字符串与嵌套深度：遇到含 NUL 的字符串返回 `nul`，容器嵌套超过
+ * {@link MAX_REQUEST_NESTING_DEPTH} 层返回 `too_deep`。不用递归，极深嵌套也不会爆栈。
+ */
+function scanRequestValue(root: unknown): RequestScan {
+	const stack: { value: unknown; depth: number }[] = [{ value: root, depth: 0 }];
+	for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
+		const { value, depth } = top;
+		if (typeof value === "string") {
+			if (value.includes("\u0000")) return "nul";
+			continue;
+		}
+		const isArray = Array.isArray(value);
+		if (!isArray && !isPlainObject(value)) continue;
+		if (depth >= MAX_REQUEST_NESTING_DEPTH) return "too_deep";
+		const children: unknown[] = isArray ? value : Object.values(value);
+		for (let i = children.length - 1; i >= 0; i--) {
+			stack.push({ value: children[i], depth: depth + 1 });
+		}
+	}
+	return "ok";
 }
 
 function register<D extends RouteDef>(
@@ -195,11 +225,27 @@ function register<D extends RouteDef>(
 			}
 		},
 		handler: async (req, reply) => {
-			if (hasNul(req.params)) {
+			if (scanRequestValue(req.params) === "nul") {
 				return sendError(reply, 404, "not_found", "路径参数含 NUL 字符，没有对应的资源");
 			}
-			if (hasNul(req.query) || hasNul(req.body)) {
-				return sendError(reply, 400, "invalid_request", "请求里的字符串不能含 NUL 字符（\\u0000）");
+			for (const value of [req.query, req.body]) {
+				const scan = scanRequestValue(value);
+				if (scan === "nul") {
+					return sendError(
+						reply,
+						400,
+						"invalid_request",
+						"请求里的字符串不能含 NUL 字符（\\u0000）",
+					);
+				}
+				if (scan === "too_deep") {
+					return sendError(
+						reply,
+						400,
+						"invalid_request",
+						`请求里的 JSON 嵌套超过 ${MAX_REQUEST_NESTING_DEPTH} 层`,
+					);
+				}
 			}
 			const issues: z.core.$ZodIssue[] = [];
 			const parsePart = (part: "params" | "query" | "body", value: unknown) => {
@@ -221,13 +267,22 @@ function register<D extends RouteDef>(
 					query: req.query,
 					body: req.body,
 				});
-				const summary = issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("；");
+				// 只截断输出（#1232）：issues 很多时只取前 ERROR_LIST_LIMIT 条，每条先过一遍有界副本（超长的 message、
+				// path、keys 等字段被截断），message 用截断后的这些条目拼，并写明总数和未列出的条数。
+				const shown = issues
+					.slice(0, ERROR_LIST_LIMIT)
+					.map((issue) => boundDetailsValue(issue) as z.core.$ZodIssue);
+				const summary = shown.map((i) => `${i.path.join(".")}: ${i.message}`).join("；");
 				return sendError(
 					reply,
 					400,
 					specific?.code ?? "invalid_request",
-					specific?.message ?? `请求不符合接口契约：${summary}`,
-					issues,
+					boundErrorMessage(
+						specific?.message ?? `请求不符合接口契约：${summary}`,
+						issues.length,
+						shown.length,
+					),
+					shown,
 				);
 			}
 			return handler(request, reply, req);

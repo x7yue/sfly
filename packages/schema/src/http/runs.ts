@@ -442,7 +442,9 @@ export const runsApi = {
 	}),
 	/**
 	 * 触发场景的最新版本（201）。预检不通过时 400 `invalid_orchestration`（details 是原因列表），
-	 * 参数不对时 400 `invalid_params`。
+	 * 参数不对时 400 `invalid_params`（details 是问题列表）。这类 400 拒绝（invalid_orchestration、invalid_params，
+	 * 以及预设或参数引用的密钥不存在时的 secret_not_found）的 message 和 details 只列前 10 条，
+	 * message 末尾写明总数和未列出的条数（#1232）。
 	 *
 	 * 带上 `preset`（运行预设的 ID）时，预设参数取预设保存的值，`params` 只需要给其余的参数；预设在触发的事务里读取，
 	 * 之后修改预设不影响这次运行。`params` 里给 secret 预设参数传了任何值（即使和预设相同，以免调用方猜测原值），或给其他预设参数传了不同的值
