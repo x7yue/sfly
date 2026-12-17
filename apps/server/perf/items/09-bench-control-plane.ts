@@ -108,7 +108,8 @@ export default definePerfItem({
 		const report = await readFile(output, "utf8").catch(() => {
 			throw new Error(`vitest bench 以退出码 ${code} 结束，没有写出报告`);
 		});
-		const measurements: Measurement[] = readVitestBench(JSON.parse(report)).flatMap((r) => {
+		const { results, failures } = readVitestBench(JSON.parse(report));
+		const measurements: Measurement[] = results.flatMap((r) => {
 			const known = BENCHES[r.id];
 			const label = known?.label ?? r.id;
 			return [
@@ -129,6 +130,9 @@ export default definePerfItem({
 				},
 			];
 		});
+		if (failures.length > 0) {
+			return { measurements, error: `基准测试没有跑通：\n${failures.join("\n")}` };
+		}
 		return { measurements };
 	},
 });

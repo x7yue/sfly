@@ -138,9 +138,14 @@ interface JsonReport {
 
 /**
  * 读取 `vitest bench --reporter=json` 的报告（vitest 5：`test()` 里用 `bench` 夹具注册的基准）。
- * 有测试没跑通、或者报告里一项结果都没有时抛出错误。
+ * 没跑通的测试不丢已经拿到的数值：通过的那些基准照常放进 `results`，没跑通的按一条失败信息放进 `failures`
+ * （#1371：一个 test 超时只丢它自己的基准，其余 test 的数值仍然写进报告）。报告里一项结果都没有（既没有基准、
+ * 也没有失败）时才抛出错误。
  */
-export function readVitestBench(report: unknown): VitestBenchResult[] {
+export function readVitestBench(report: unknown): {
+	results: VitestBenchResult[];
+	failures: string[];
+} {
 	const results: VitestBenchResult[] = [];
 	const failures: string[] = [];
 	for (const file of (report as JsonReport).testResults ?? []) {
@@ -163,7 +168,6 @@ export function readVitestBench(report: unknown): VitestBenchResult[] {
 			}
 		}
 	}
-	if (failures.length > 0) throw new Error(`基准测试没有跑通：\n${failures.join("\n")}`);
-	if (results.length === 0) throw new Error("没有基准测试结果");
-	return results;
+	if (results.length === 0 && failures.length === 0) throw new Error("没有基准测试结果");
+	return { results, failures };
 }

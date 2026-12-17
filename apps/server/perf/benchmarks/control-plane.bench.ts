@@ -21,8 +21,11 @@
 //   focus_1 是 10 个指标、1 个桶（只要最新值的读数），focus_60_chart_100 是一张图表的 2 个带标签指标（100 个序列）、
 //   60 个桶（概览的图表）。
 // - focus_c8_* / focus_c32_*：同样的两种读法，8 个、32 个并发读同一个任务（几个人同时开着概览，每 2 秒各读一次），
-//   带与不带 `recent`；一次迭代 = 一批并发读，吞吐 = 并发数 / 平均耗时。延迟之外，同一个测试再用 pg_stat_database
-//   在每种情况前后取差，打印每次读的库访问量（`[focus-db]` 开头的几行），看带 `recent` 多给数据库添了多少负载。
+//   带与不带 `recent`；一次迭代 = 一批并发读，吞吐 = 并发数 / 平均耗时。延迟之外，每个组合再用 pg_stat_database
+//   在前后取差，打印每次读的库访问量（`[focus-db]` 开头的几行），看带 `recent` 多给数据库添了多少负载。
+//   并发读按组合拆成 8 个独立的 test（#1371），各自带超时预算：一个组合卡住或超时只丢它自己的两个数值，
+//   其余 test 的数值照常写进报告（见 perf/bench.ts 与 perf/items/09-bench-control-plane.ts）。
+//   诊断只跑 5 批（shape 1 仍 20 批，很便宜）：它不进报告，只用来求每次读的库访问量；总时长预期从约 630 秒降到约 470 秒。
 
 import { create } from "@bufbuild/protobuf";
 import { MetricBatchSchema } from "@sfly/proto";
@@ -284,38 +287,48 @@ test("一张图表的带标签降采样查询", async ({ bench }) => {
 	await study(bench, "query_300_chart_100", () => two(300), LABELED_RUN);
 });
 
-test("关注项读数的序列查询（带最近点的时间）", async ({ bench }) => {
-	const read = (task: BenchTask, names: readonly string[], points: number, recent: boolean) => () =>
-		queries.taskSeries(
-			task.taskId,
-			{
-				declared: names.map((name) => ({
-					name,
-					unit: "",
-					kind: "gauge" as const,
-					...(task === labeledQueryTask && { labels: ["pid", "name"] }),
-				})),
-				names,
-				expired: false,
-				points,
-				...(recent && { recent: SAMPLE_POINTS }),
-			},
-			database.db,
-		);
-	const chart = LABELED_METRICS.slice(0, CHART_SERIES / PROCESSES.length);
-	// 先核对一次：每个序列都读到了最近 10 个点的时间，每秒一个。
-	for (const [task, names] of [
-		[queryTask, METRICS],
-		[labeledQueryTask, chart],
-	] as const) {
-		const { series } = await read(task, names, 1, true)();
-		for (const s of series) {
-			const last = s.recent.at(-1) ?? 0;
-			if (s.recent.length !== SAMPLE_POINTS || last - (s.recent[0] ?? 0) !== SAMPLE_POINTS - 1) {
-				throw new Error(`${s.name} 最近的点不对：${s.recent.join(",")}`);
+/** 一张图表引用的指标：CHART_SERIES 个序列 = 这么多个带标签指标 × 50 个进程。 */
+const chart = LABELED_METRICS.slice(0, CHART_SERIES / PROCESSES.length);
+
+/** 关注项读数的读法（resolveRunFocus）：`recent` 时每个序列另给最近 SAMPLE_POINTS 个点的时间。 */
+const read = (task: BenchTask, names: readonly string[], points: number, recent: boolean) => () =>
+	queries.taskSeries(
+		task.taskId,
+		{
+			declared: names.map((name) => ({
+				name,
+				unit: "",
+				kind: "gauge" as const,
+				...(task === labeledQueryTask && { labels: ["pid", "name"] }),
+			})),
+			names,
+			expired: false,
+			points,
+			...(recent && { recent: SAMPLE_POINTS }),
+		},
+		database.db,
+	);
+
+/** 一次性核对：每个序列都读到了最近 10 个点的时间，每秒一个（8 个并发读 test 共用，只做一次）。 */
+let recentChecked: Promise<void> | undefined;
+const checkRecentPoints = () =>
+	(recentChecked ??= (async () => {
+		for (const [task, names] of [
+			[queryTask, METRICS],
+			[labeledQueryTask, chart],
+		] as const) {
+			const { series } = await read(task, names, 1, true)();
+			for (const s of series) {
+				const last = s.recent.at(-1) ?? 0;
+				if (s.recent.length !== SAMPLE_POINTS || last - (s.recent[0] ?? 0) !== SAMPLE_POINTS - 1) {
+					throw new Error(`${s.name} 最近的点不对：${s.recent.join(",")}`);
+				}
 			}
 		}
-	}
+	})());
+
+test("关注项读数的序列查询（带最近点的时间）", async ({ bench }) => {
+	await checkRecentPoints();
 	await study(bench, "focus_1", read(queryTask, METRICS, 1, false), RUN);
 	await study(bench, "focus_1_recent", read(queryTask, METRICS, 1, true), RUN);
 	await study(bench, "focus_60_chart_100", read(labeledQueryTask, chart, 60, false), LABELED_RUN);
@@ -412,53 +425,99 @@ const dbCounters = async () => {
 	return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v)]));
 };
 
-test("关注项读数的并发读（8、32 个并发，带与不带最近点的时间）", async ({ bench }) => {
-	const read = (task: BenchTask, names: readonly string[], points: number, recent: boolean) => () =>
-		queries.taskSeries(
-			task.taskId,
-			{
-				declared: names.map((name) => ({
-					name,
-					unit: "",
-					kind: "gauge" as const,
-					...(task === labeledQueryTask && { labels: ["pid", "name"] }),
-				})),
-				names,
-				expired: false,
-				points,
-				...(recent && { recent: SAMPLE_POINTS }),
-			},
-			database.db,
-		);
-	const chart = LABELED_METRICS.slice(0, CHART_SERIES / PROCESSES.length);
-	const shapes = [
-		{ id: "1", task: queryTask, names: METRICS, points: 1, run: RUN },
-		{ id: "chart_100", task: labeledQueryTask, names: chart, points: 60, run: LABELED_RUN },
-	] as const;
-	const DB_BATCHES = 20;
-	for (const shape of shapes) {
-		for (const n of [8, 32]) {
-			for (const recent of [false, true]) {
-				const name = `focus_c${n}_${shape.id}${recent ? "_recent" : ""}`;
-				const batch = concurrently(read(shape.task, shape.names, shape.points, recent), n);
-				await study(bench, name, batch, shape.run);
-				// 统计库访问量的这一段要等两轮 11 秒（PGSTAT_IDLE_INTERVAL），也用同一套进度：10 秒内不出现，之后每 15 秒一行。
-				const dbProgress = startProgress(`${name} 的库访问量统计`);
-				try {
-					await dbProgress.iteration(async () => {
-						const before = await dbCounters();
-						for (let i = 0; i < DB_BATCHES; i++) await batch();
-						const after = await dbCounters();
-						const per = (k: string) =>
-							(((after[k] ?? 0) - (before[k] ?? 0)) / (n * DB_BATCHES)).toFixed(1);
-						console.log(
-							`[focus-db] ${name} 每次读：访问 ${per("blocks")} 个块（读盘 ${per("disk_blocks")}），返回 ${per("returned")} 行，取 ${per("fetched")} 行，${per("xacts")} 个事务`,
-						);
-					});
-				} finally {
-					dbProgress.end();
-				}
+/**
+ * 并发读的 8 个组合（#1371）：每个组合一个独立的 test，各自有超时预算；一个组合超时只丢它自己的两个数值，
+ * 其余 test 的数值照常保留（perf/bench.ts 读部分结果，item 09 记出错并保留数值）。
+ *
+ * 超时预算（第三参数）：干净时每个组合 ≈ study + 22 秒死等 + 诊断。
+ * 死等共 176 秒 = 8 个组合 × 前后各一次 dbCounters() × 11 秒（PGSTAT_IDLE_INTERVAL，等库把累计统计刷出来）。
+ * - shape 1 的四个组合：120_000 ms。study 约 3.5 秒（12 轮 × 几毫秒）+ 等 22 秒 + 诊断 20 批 × 4–16 毫秒 ≈ 26 秒。
+ * - chart_100 × 8 并发两个组合：240_000 ms。study 约 25 秒（12 轮 × 2.1 秒）+ 等 22 秒 + 诊断 5 批 × 2.1 秒 ≈ 58 秒。
+ * - chart_100 × 32 并发两个组合：480_000 ms。study 约 73 秒（12 轮 × 6.1 秒）+ 等 22 秒 + 诊断 5 批 × 6.1 秒 ≈ 125 秒。
+ * 都约 4 倍余量：宿主内存紧张慢 2 倍仍在预算内。
+ *
+ * DB_BATCHES 只影响 [focus-db] 诊断行（不进报告）：shape 1 保持 20（很便宜）；chart_100 降到 5——
+ * 5 批 × 8/32 并发 = 40/160 次读取求平均，20 批在 c32 上要 122 秒/组合。
+ */
+interface FocusConcurrentCase {
+	name: string;
+	n: 8 | 32;
+	task: () => BenchTask;
+	names: readonly string[];
+	points: number;
+	recent: boolean;
+	run: BenchRunOptions;
+	timeoutMs: number;
+	dbBatches: number;
+	/** test 名字里的形状说明。 */
+	shapeText: string;
+}
+
+/** shape 1 的四个组合：study 约 3.5 秒 + 等 22 秒 + 诊断 20 批，预算 120_000 ms。 */
+const SHAPES = [
+	{
+		id: "1",
+		task: () => queryTask,
+		names: METRICS,
+		points: 1,
+		run: RUN,
+		dbBatches: 20,
+		shapeText: "1 个桶",
+		timeouts: { 8: 120_000, 32: 120_000 },
+	},
+	{
+		id: "chart_100",
+		task: () => labeledQueryTask,
+		names: chart,
+		points: 60,
+		run: LABELED_RUN,
+		dbBatches: 5,
+		shapeText: "图表 60 个桶（2 个带标签指标 × 50 个进程）",
+		timeouts: { 8: 240_000, 32: 480_000 },
+	},
+] as const;
+
+const FOCUS_CONCURRENT_CASES: readonly FocusConcurrentCase[] = SHAPES.flatMap((shape) =>
+	([8, 32] as const).flatMap((n) =>
+		([false, true] as const).map((recent) => ({
+			name: `focus_c${n}_${shape.id}${recent ? "_recent" : ""}`,
+			n,
+			task: shape.task,
+			names: shape.names,
+			points: shape.points,
+			recent,
+			run: shape.run,
+			timeoutMs: shape.timeouts[n],
+			dbBatches: shape.dbBatches,
+			shapeText: shape.shapeText,
+		})),
+	),
+);
+
+for (const c of FOCUS_CONCURRENT_CASES) {
+	test(
+		`关注项读数的并发读：${c.name}（${c.n} 个并发，${c.shapeText}，${c.recent ? "带最近 10 个点的时间" : "不读最近的点"}）`,
+		async ({ bench }) => {
+			await checkRecentPoints();
+			const batch = concurrently(read(c.task(), c.names, c.points, c.recent), c.n);
+			await study(bench, c.name, batch, c.run);
+			// 统计库访问量的这一段要等两轮 11 秒（PGSTAT_IDLE_INTERVAL），也用同一套进度：10 秒内不出现，之后每 15 秒一行。
+			const dbProgress = startProgress(`${c.name} 的库访问量统计`);
+			try {
+				await dbProgress.iteration(async () => {
+					const before = await dbCounters();
+					for (let i = 0; i < c.dbBatches; i++) await batch();
+					const after = await dbCounters();
+					const per = (k: string) =>
+						(((after[k] ?? 0) - (before[k] ?? 0)) / (c.n * c.dbBatches)).toFixed(1);
+					console.log(
+						`[focus-db] ${c.name} 每次读：访问 ${per("blocks")} 个块（读盘 ${per("disk_blocks")}），返回 ${per("returned")} 行，取 ${per("fetched")} 行，${per("xacts")} 个事务`,
+					);
+				});
+			} finally {
+				dbProgress.end();
 			}
-		}
-	}
-}, 900_000);
+		},
+		c.timeoutMs,
+	);
+}
