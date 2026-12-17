@@ -11,6 +11,7 @@ import { describePresetProblems, presetRefs } from "../presets/preset-validity.j
 import { type PresetRow, presetParamNames, withPresetSecrets } from "../presets/preset-view.js";
 import type { ProjectId } from "../projects/project-id.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
+import { boundList } from "../util/error-limits.js";
 import { isUuid } from "../util/uuid.js";
 import {
 	defaultSecretNames,
@@ -136,17 +137,12 @@ function applyPreset(
 		);
 	}
 	if (preset.missing.length > 0) {
-		return reject(
-			400,
-			"secret_not_found",
-			preset.missing
-				.map(
-					({ param, secret }) =>
-						`这个项目里没有密钥 ${secret}（运行预设「${preset.name}」的参数 ${param} 引用它）`,
-				)
-				.join("; "),
+		const list = boundList(
 			preset.missing,
+			({ param, secret }) =>
+				`这个项目里没有密钥 ${secret}（运行预设「${preset.name}」的参数 ${param} 引用它）`,
 		);
+		return reject(400, "secret_not_found", list.message);
 	}
 	// 引用的参数按 secret 锁定：请求里给它任何值都拒绝（值是密钥解出来的，不能让调用方猜）。
 	const fixed = withPresetValues(request.params, preset.values, preset.secrets);
@@ -195,19 +191,18 @@ async function resolveSecretRefs(
 		);
 	}
 	if (checked) {
-		return reject(400, "invalid_params", checked.problems.join("; "), checked.problems);
+		const list = boundList(checked.problems, (problem) => problem);
+		return reject(400, "invalid_params", list.message, list.details);
 	}
 	const found = await secrets.values(tx, project, [...new Set(refs.map(([, name]) => name))]);
 	const missing = refs.filter(([, name]) => !found.has(name));
 	if (missing.length > 0) {
-		return reject(
-			400,
-			"secret_not_found",
-			missing
-				.map(([param, name]) => `这个项目里没有密钥 ${name}（参数 ${param} 引用它）`)
-				.join("; "),
-			missing.map(([param, name]) => ({ param, secret: name })),
+		const list = boundList(
+			missing,
+			([param, name]) => `这个项目里没有密钥 ${name}（参数 ${param} 引用它）`,
+			([param, name]) => ({ param, secret: name }),
 		);
+		return reject(400, "secret_not_found", list.message, list.details);
 	}
 	return {
 		ok: true,
@@ -294,28 +289,26 @@ export function createTriggerAdmission(checks: {
 		) as Record<string, string>;
 		const lost = Object.entries(defaultRefs).filter(([, name]) => !secretValues.has(name));
 		if (lost.length > 0) {
-			return reject(
-				400,
-				"secret_not_found",
-				lost
-					.map(([param, name]) => `这个项目里没有密钥 ${name}（参数 ${param} 的默认值引用它）`)
-					.join("; "),
-				lost.map(([param, secret]) => ({ param, secret })),
+			const list = boundList(
+				lost,
+				([param, name]) => `这个项目里没有密钥 ${name}（参数 ${param} 的默认值引用它）`,
+				([param, secret]) => ({ param, secret }),
 			);
+			return reject(400, "secret_not_found", list.message, list.details);
 		}
 		const secretRefs = { ...defaultRefs, ...applied.refs, ...(request.secret_refs ?? {}) };
 		// 请求里 secret 参数的值是读取接口打的码 ******：它不是值，不能当成值传给节点（预设固定的值不在 request.params 里）。
 		const placeholders = placeholderParams(declarations, request.params);
 		if (placeholders.length > 0) {
-			const errors = placeholders.map(
-				(name) =>
-					`参数 ${name} 的值是 ${SECRET_MASK}：这是读取时给 secret 参数打的码，不是值。不传这个参数就用默认值，要用别的值就传真正的值`,
-			);
-			return reject(400, "invalid_params", errors.join("; "), errors);
+			const describe = (name: string) =>
+				`参数 ${name} 的值是 ${SECRET_MASK}：这是读取时给 secret 参数打的码，不是值。不传这个参数就用默认值，要用别的值就传真正的值`;
+			const list = boundList(placeholders, describe, describe);
+			return reject(400, "invalid_params", list.message, list.details);
 		}
 		const filled = fillParams(declarations, provided);
 		if ("errors" in filled) {
-			return reject(400, "invalid_params", filled.errors.join("; "), filled.errors);
+			const list = boundList(filled.errors, (error) => error);
+			return reject(400, "invalid_params", list.message, list.details);
 		}
 		const { presetName, presetParams } = applied.runPreset;
 		const checkedPlan = withPresetSecrets(effective, new Set(Object.keys(secretRefs)));

@@ -15,12 +15,15 @@ import { z } from "zod";
  *    响应里也不用封闭对象（`z.strictObject`）：`packages/schema/test/response-schemas.test.ts` 逐个检查。
  *    要让响应沿用保存校验里带转换或封闭的 schema 时，另写一个响应视图（见 orchestration-document.ts 里的 `XxxView`）。
  * 4. 请求（params / query / body）可以用 coerce、default；控制面拿到的是解析后的值，
- *    校验失败统一返回 400 `invalid_request`，`details` 为 zod 的 issues。
- *    含 NUL（`\u0000`）的输入由控制面在校验前统一拦下：路径参数 404 `not_found`，查询参数与 JSON 请求体 400 `invalid_request`。
+ *    校验失败统一返回 400 `invalid_request`，`details` 为 zod 的 issues（数组，字段不变；issues 很多时只列前 10 条，
+ *    超长的 message / path / keys 被截断，`message` 里写明总数和未列出的条数，整个响应有大小上限，#1232）。
+ *    含 NUL（`\u0000`）的输入由控制面在校验前统一拦下：路径参数 404 `not_found`，查询参数与 JSON 请求体 400 `invalid_request`；
+ *    JSON 嵌套超过 4096 层的请求体同样 400 `invalid_request`（不进校验）。
  * 5. `key` 是 TanStack Query 的 query key 前缀，第一段是领域名；前端一律用 `queryKey()` 生成，
  *    失效时用 `domainKey(def)`（领域前缀，如 `["packages"]`）让该领域的查询全部重新获取。
  * 6. 错误响应统一为 `ApiErrorBody`。请求校验失败默认是 400 `invalid_request`；需要更具体的错误码时
- *    （例如保存版本的 `base_version_required`）用 `requestError` 按原始请求选出错误码，details 仍是 zod issues。
+ *    （例如保存版本的 `base_version_required`）用 `requestError` 按原始请求选出错误码，details 仍是 zod issues
+ *    （同样只列前 10 条、截断；`requestError` 给的 `message` 也会截断到上限，超出的条数写在末尾）。
  * 7. 控制面的每个 HTTP 路由都在契约里（控制面启动时检查，apps/server/src/http/contract-route.ts）：
  *    JSON 接口用 `endpoint`；SSE 用 `stream`（`events` 是事件名 → data 的 schema）；
  *    返回字节流的下载用 `download`。请求体是原始字节的上传（发布节点包、上传产物）用 `endpoint`，
