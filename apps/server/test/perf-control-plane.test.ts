@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { distribution, pushLatencies } from "../perf/latency.js";
 import { planLoad, reconcilePoints } from "../perf/metric-load.js";
+import { TELEMETRY_ACKS_ENV, telemetryAcksFromEnv } from "../perf/options.js";
 import { SseParser } from "../perf/sse.js";
 
 describe("延迟分布（distribution）", () => {
@@ -100,5 +101,19 @@ describe("核对写入的点数与上报的点数（reconcilePoints）", () => {
 			missing: 10,
 			extra: 0,
 		});
+	});
+});
+
+describe("遥测确认能力位的开关（telemetryAcksFromEnv，#1373）", () => {
+	it("默认声明；0/false 不声明；其余值报错", () => {
+		expect(telemetryAcksFromEnv({})).toBe(true);
+		expect(telemetryAcksFromEnv({ [TELEMETRY_ACKS_ENV]: "" })).toBe(true);
+		expect(telemetryAcksFromEnv({ [TELEMETRY_ACKS_ENV]: "1" })).toBe(true);
+		expect(telemetryAcksFromEnv({ [TELEMETRY_ACKS_ENV]: "true" })).toBe(true);
+		expect(telemetryAcksFromEnv({ [TELEMETRY_ACKS_ENV]: "0" })).toBe(false);
+		expect(telemetryAcksFromEnv({ [TELEMETRY_ACKS_ENV]: "false" })).toBe(false);
+		expect(() => telemetryAcksFromEnv({ [TELEMETRY_ACKS_ENV]: "maybe" })).toThrow(
+			TELEMETRY_ACKS_ENV,
+		);
 	});
 });

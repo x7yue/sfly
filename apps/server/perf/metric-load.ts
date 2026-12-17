@@ -4,6 +4,7 @@
 
 import { type AssignedTask, FakeAgent, TaskStatus } from "../test/support/fake-agent.js";
 import { publishPackage } from "../test/support/package-archive.js";
+import { telemetryAcksFromEnv } from "./options.js";
 import type { PerfApi } from "./stack.js";
 import { sleep } from "./stack.js";
 
@@ -107,9 +108,12 @@ export async function startFleet(options: {
 	grpcUrl: string;
 	plan: LoadPlan;
 	metricsPerTask: number;
+	/** Hello 里是否声明 telemetry_acks（#1373）；默认按 {@link TELEMETRY_ACKS_ENV}。 */
+	telemetryAcks?: boolean;
 	log: (m: string) => void;
 	defer: (cleanup: () => unknown) => void;
 }): Promise<LoadFleet> {
+	const telemetryAcks = options.telemetryAcks ?? telemetryAcksFromEnv(process.env);
 	const { api, plan } = options;
 	const metrics = Array.from({ length: options.metricsPerTask }, (_, i) => metricName(i));
 	await publishPackage({ fetch: (path, init) => api.fetch(path, init) }, PACKAGE, PACKAGE_VERSION, {
@@ -123,7 +127,7 @@ export async function startFleet(options: {
 			// 时钟与控制面一致的新版本 Agent（同一台机器的系统时钟）：点带单调时钟读数，控制面时间就是点的 Unix 秒。
 			const agent = await FakeAgent.connect(
 				options.grpcUrl,
-				{ name: `load-${i}`, slots },
+				{ name: `load-${i}`, slots, telemetryAcks },
 				// 这里同时连 10 个假 Agent（#1358）：认证名额只有 4 个，被拒了就按假 Agent 的退避重连。
 				{ clock: { now: () => new Date() }, retryOnBusy: true },
 			);
