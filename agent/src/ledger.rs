@@ -264,9 +264,9 @@ impl Ledger {
 
     /// 任务结束：在一次持锁里把「执行中」换成「结果待发」，带着结束时执行器有没有启动过（心跳和 Hello 据此报
     /// `started`）。被放弃的任务的结果丢弃，任务也不再在手上：没有结果要发，叫醒 [`Ledger::discarded`]。
-    pub(crate) fn finish(&self, result: TaskResult) {
+    pub(crate) fn finish(&self, result: TaskResult) -> bool {
         let key = (result.task_id.clone(), result.attempt);
-        let wake = {
+        let (abandoned, wake) = {
             let mut state = self.state.lock().unwrap();
             let previous = state.attempts.remove(&key);
             debug_assert!(
@@ -277,7 +277,7 @@ impl Ledger {
                 Some(Stage::Running(running)) => (running.abandoned, running.started),
                 _ => (false, false),
             };
-            if abandoned {
+            let wake = if abandoned {
                 &self.discarded
             } else {
                 let order = state.next_order;
@@ -291,9 +291,11 @@ impl Ledger {
                     .attempts
                     .insert(key, Stage::Handed { order, finished });
                 &self.handed
-            }
+            };
+            (abandoned, wake)
         };
         wake.notify_one();
+        abandoned
     }
 
     /// 等到有任务不交出结果就离开了台账（被放弃的任务结束）：手上的任务少了一个，调用方要重新判断依赖「手上还有

@@ -11,9 +11,10 @@
 //! - 排队（[`MetricQueue`]）：合并后的批次在这里等待发送，所有任务合计最多排队 `limit` 个点；
 //!   超出时丢弃最早的点，按任务记下丢弃数，随这个任务下一次发出的批次（`dropped_points`）上报。
 //!   一次写满只警告一次（与日志队列一致），又有一批不丢弃地放下之后再写满才再警告。
+//!   发往控制面的遥测缓冲条目满时（#1375）丢弃新批次，点数和这里一样计入 `dropped_points`，不分配序号。
 
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
@@ -219,8 +220,13 @@ pub struct MetricQueue {
     seqs: HashMap<(String, u32), u64>,
     /// (task_id, attempt) → 还没上报的丢弃点数。
     dropped: HashMap<(String, u32), u64>,
+    /// 缓冲条目满时丢掉的新批次点数：没有对应的批次和占位，先留在这里，等同一任务下一批入队时并入
+    /// `dropped` 随那一批上报。
+    refused: HashMap<(String, u32), u64>,
     /// 正在丢弃：上一次排队（有点的批次）丢弃了点。一次写满只警告一次，放得下之后再写满才再警告。
     dropping: bool,
+    /// 结果已经被最终处置的 (task_id, attempt)：等队列里没有它的批次和丢弃计数后再删序号（#1375）。
+    ended: HashSet<(String, u32)>,
 }
 
 impl MetricQueue {
@@ -231,13 +237,61 @@ impl MetricQueue {
             limit,
             seqs: HashMap::new(),
             dropped: HashMap::new(),
+            refused: HashMap::new(),
             dropping: false,
+            ended: HashSet::new(),
         }
     }
 
     /// 最多排队的点数。
     pub fn limit(&self) -> usize {
         self.limit
+    }
+
+    #[cfg(test)]
+    pub(crate) fn table_sizes(&self) -> (usize, usize) {
+        (self.seqs.len(), self.dropped.len())
+    }
+
+    /// 缓冲满时丢掉的新批次点数：不分配序号，记进这个任务的丢弃计数，随下一次发出的批次上报（#1375）。
+    /// 这个任务还有排队中的批次或等待上报的丢弃点数时直接并进 `dropped`；否则先放进 `refused`，等它下一批入队
+    /// 时再并入（不能放进 `dropped`：`pop` 会按占位的顺序取丢弃计数，没有占位的计数会让取出的批次和占位对不上）。
+    pub fn drop_points(&mut self, task_id: &str, attempt: u32, points: u64) {
+        if points == 0 {
+            return;
+        }
+        let key = (task_id.to_string(), attempt);
+        let target = if self.has_batch(&key) || self.dropped.contains_key(&key) {
+            &mut self.dropped
+        } else {
+            &mut self.refused
+        };
+        *target.entry(key).or_default() += points;
+    }
+
+    fn has_batch(&self, key: &(String, u32)) -> bool {
+        self.batches
+            .iter()
+            .any(|b| b.task_id == key.0 && b.attempt == key.1)
+    }
+
+    /// 任务的结果已经被最终处置（Ack / Nack / 放弃）：记下结束标记，序号等缓冲里引用它的条目都释放之后由
+    /// [`MetricQueue::forget`] 删掉。队列里还有批次或丢弃计数时把它们并进 `dropped`（随下一批带出去）。
+    pub fn task_ended(&mut self, key: &(String, u32)) {
+        self.ended.insert(key.clone());
+        if (self.has_batch(key) || self.dropped.contains_key(key))
+            && let Some(points) = self.refused.remove(key)
+        {
+            *self.dropped.entry(key.clone()).or_default() += points;
+        }
+    }
+
+    /// 缓冲里已经没有引用这个任务的条目（任务已结束）：删掉它的序号、丢弃计数和结束标记。
+    pub fn forget(&mut self, key: &(String, u32)) {
+        self.seqs.remove(key);
+        self.dropped.remove(key);
+        self.refused.remove(key);
+        self.ended.remove(key);
     }
 
     /// 同一任务下一批的序号（任务内从 1 开始）。
@@ -254,6 +308,10 @@ impl MetricQueue {
     pub fn push(&mut self, batch: MetricBatch) -> bool {
         let empty = batch.points.is_empty();
         let mut batch = batch;
+        let key = (batch.task_id.clone(), batch.attempt);
+        if let Some(points) = self.refused.remove(&key) {
+            *self.dropped.entry(key).or_default() += points;
+        }
         batch.seq = self.next_seq(&batch.task_id, batch.attempt);
         self.points += batch.points.len();
         self.batches.push_back(batch);
@@ -300,10 +358,8 @@ impl MetricQueue {
             });
         };
         self.points -= batch.points.len();
-        batch.dropped_points += self
-            .dropped
-            .remove(&(batch.task_id.clone(), batch.attempt))
-            .unwrap_or_default();
+        let key = (batch.task_id.clone(), batch.attempt);
+        batch.dropped_points += self.dropped.remove(&key).unwrap_or_default();
         Some(batch)
     }
 }
