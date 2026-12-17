@@ -5,6 +5,10 @@ use crate::proto::{
     TelemetryAck, TelemetryStreams, agent_message,
 };
 
+use crate::ledger::Ledger;
+use crate::main_loop::abandon_task;
+use crate::proto::{AssignTask, TaskResult};
+
 use super::channel::telemetry_with_metric_entries;
 use super::*;
 
@@ -253,4 +257,164 @@ async fn metric_entries_are_bounded_drop_new_count_points_and_warn_once() {
     rx.task_ended("task", 1);
     assert_eq!(rx.table_sizes(), (0, 0, 0, 0, 0));
     assert_eq!(rx.metric_dropped(), 0, "丢弃计数随表清理");
+}
+
+fn assign(task_id: &str) -> AssignTask {
+    AssignTask {
+        task_id: task_id.into(),
+        attempt: 1,
+        run_id: "run".into(),
+        ..Default::default()
+    }
+}
+
+fn task_result(task_id: &str) -> TaskResult {
+    TaskResult {
+        task_id: task_id.into(),
+        attempt: 1,
+        ..Default::default()
+    }
+}
+
+/// 让台账里的任务走到「结果已发出、等 Ack」。
+async fn make_unacked(ledger: &Ledger, task_id: &str) {
+    ledger.accept(&assign(task_id)).unwrap();
+    ledger.started(task_id, 1);
+    ledger.finish(task_result(task_id));
+    let sent = ledger.next_result().await;
+    assert_eq!((sent.task_id.as_str(), sent.attempt), (task_id, 1));
+}
+
+/// Welcome 放弃任务时，只有直接删掉等 Ack 的结果（Unacked）才报告「已清除」。
+#[tokio::test]
+async fn abandon_reports_only_unacked_results_as_removed() {
+    let ledger = Ledger::default();
+    assert!(!ledger.abandon("missing", 1));
+
+    ledger.accept(&assign("running")).unwrap();
+    ledger.started("running", 1);
+    assert!(!ledger.abandon("running", 1), "运行中的任务等它自己结束");
+
+    ledger.accept(&assign("handed")).unwrap();
+    ledger.started("handed", 1);
+    ledger.finish(task_result("handed"));
+    assert!(!ledger.abandon("handed", 1), "已交出还没发出的照常发出");
+
+    ledger.accept(&assign("unacked")).unwrap();
+    ledger.started("unacked", 1);
+    ledger.finish(task_result("unacked"));
+    let first = ledger.next_result().await;
+    assert_eq!(first.task_id, "handed");
+    let second = ledger.next_result().await;
+    assert_eq!(second.task_id, "unacked");
+    assert!(ledger.abandon("unacked", 1));
+    assert!(!ledger.abandon("unacked", 1), "已经删掉，不会再删一次");
+}
+
+/// Welcome 放弃等 Ack 的任务：缓冲里没有它的条目时立即删表；还有未确认条目时等确认释放后删；
+/// 删表之后迟到的 Ack 不会把表建回来。
+#[tokio::test]
+async fn abandoning_an_unacked_task_cleans_telemetry_tables() {
+    // 情况一：表里有内容但缓冲里已经没有它的条目（条目都已确认释放）。
+    {
+        let (tx, mut rx) = telemetry(1 << 20, 1000);
+        rx.connected(true);
+        let ledger = Ledger::default();
+        make_unacked(&ledger, "drained").await;
+
+        tx.send(log_message("drained", 1, 1));
+        tx.send_action_summary(summary("drained", 1));
+        tx.send_metrics(metric_batch("drained", 1, 1));
+        for _ in 0..3 {
+            take(&mut rx).await;
+        }
+        rx.acked(&ack("drained", 1));
+        assert_eq!(rx.table_sizes().1, 1, "摘要序号还在表里");
+        assert_eq!(rx.table_sizes().4, 1, "指标序号还在表里");
+
+        abandon_task(&ledger, &tx, "drained", 1);
+        assert_eq!(rx.table_sizes(), (0, 0, 0, 0, 0), "没有条目引用就立即删");
+
+        // 迟到的 Ack 不会重建表。
+        rx.acked(&ack("drained", 1));
+        assert_eq!(rx.table_sizes(), (0, 0, 0, 0, 0));
+    }
+
+    // 情况二：还有未确认条目（refs > 0）：先记结束，确认释放后再删。
+    {
+        let (tx, mut rx) = telemetry(1 << 20, 1000);
+        rx.connected(true);
+        let ledger = Ledger::default();
+        make_unacked(&ledger, "pending").await;
+
+        tx.send(log_message("pending", 1, 1));
+        take(&mut rx).await;
+        rx.acked(&ack_with("pending", 1, 1));
+        tx.send(log_message("pending", 1, 2));
+        tx.send_action_summary(summary("pending", 1));
+        tx.send_metrics(metric_batch("pending", 1, 1));
+        for _ in 0..3 {
+            take(&mut rx).await;
+        }
+
+        abandon_task(&ledger, &tx, "pending", 1);
+        let (watermarks, summary_seq, _, metric_entries, seqs) = rx.table_sizes();
+        assert_eq!(watermarks, 1, "未确认条目的水位还没释放");
+        assert_eq!(summary_seq, 1);
+        assert_eq!(metric_entries, 1);
+        assert_eq!(seqs, 1);
+
+        rx.acked(&ack("pending", 1));
+        assert_eq!(rx.table_sizes(), (0, 0, 0, 0, 0), "确认释放后删表");
+
+        rx.acked(&ack("pending", 1));
+        assert_eq!(rx.table_sizes(), (0, 0, 0, 0, 0), "迟到 Ack 不重建");
+    }
+}
+
+/// Running 分支被放弃后仍走 finish / abandoned 路径，task_ended 只生效一次；清理后同 key 的新条目照常保留表。
+#[tokio::test]
+async fn abandoned_running_task_ends_once_and_new_entries_keep_their_tables() {
+    let (tx, mut rx) = telemetry(1 << 20, 1000);
+    rx.connected(true);
+    let ledger = Ledger::default();
+    ledger.accept(&assign("run")).unwrap();
+    ledger.started("run", 1);
+
+    tx.send(log_message("run", 1, 1));
+    take(&mut rx).await;
+    rx.acked(&ack_with("run", 1, 1));
+    tx.send(log_message("run", 1, 2));
+    tx.send_action_summary(summary("run", 1));
+    tx.send_metrics(metric_batch("run", 1, 1));
+    for _ in 0..3 {
+        take(&mut rx).await;
+    }
+
+    // Running：Welcome 放弃只是取消，不通知遥测结束。
+    abandon_task(&ledger, &tx, "run", 1);
+    let (watermarks, summary_seq, _, metric_entries, seqs) = rx.table_sizes();
+    assert_eq!(
+        (watermarks, summary_seq, metric_entries, seqs),
+        (1, 1, 1, 1)
+    );
+
+    // 任务结束走 finish，返回 abandoned：runtime 调一次 task_ended。
+    assert!(ledger.finish(task_result("run")));
+    tx.task_ended("run", 1);
+    assert_eq!(rx.table_sizes().0, 1, "还有未确认条目时保留");
+
+    rx.acked(&ack("run", 1));
+    assert_eq!(rx.table_sizes(), (0, 0, 0, 0, 0));
+    // 再通知一次没有副作用。
+    tx.task_ended("run", 1);
+    assert_eq!(rx.table_sizes(), (0, 0, 0, 0, 0));
+
+    // 同一个 key 后续的新条目不受旧的结束标记影响：确认水位后表照常保留。
+    tx.send(log_message("run", 1, 1));
+    take(&mut rx).await;
+    rx.acked(&ack_with("run", 1, 1));
+    assert_eq!(rx.table_sizes().0, 1, "新条目不被误删");
+    rx.task_ended("run", 1);
+    assert_eq!(rx.table_sizes(), (0, 0, 0, 0, 0));
 }

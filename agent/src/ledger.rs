@@ -447,19 +447,22 @@ impl Ledger {
     }
 
     /// 控制面在 Welcome 里放弃了这个任务：结果还没 Ack 的直接删掉；还在执行的立即强制取消，结果不再上报；
-    /// 结果已交出、还没发出的照常发出（控制面不再接受它）。
-    pub(crate) fn abandon(&self, task_id: &str, attempt: u32) {
+    /// 结果已交出、还没发出的照常发出（控制面不再接受它）。返回是否直接删掉了一个等 Ack 的结果
+    /// （这种尝试不会再走 Ack / Nack / finish，调用方要通知遥测缓冲清理它的表）。
+    pub(crate) fn abandon(&self, task_id: &str, attempt: u32) -> bool {
         let mut state = self.state.lock().unwrap();
         let key = (task_id.to_string(), attempt);
         match state.attempts.get_mut(&key) {
             Some(Stage::Running(running)) => {
                 running.abandoned = true;
                 running.signal(true);
+                false
             }
             Some(Stage::Unacked(_)) => {
                 state.attempts.remove(&key);
+                true
             }
-            Some(Stage::Handed { .. }) | None => {}
+            Some(Stage::Handed { .. }) | None => false,
         }
     }
 
