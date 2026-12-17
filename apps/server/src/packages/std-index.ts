@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { PUBLIC_PROJECT } from "../projects/project-id.js";
 import type { PackageRepository } from "./package-repository.js";
 import { canonicalVersion, sameVersion } from "./pep440.js";
-import { countZipEntries, readZipEntry, ZipError } from "./zip-entry.js";
+import { countZipEntries, readZipEntryAsync, ZipError } from "./zip-entry.js";
 
 /**
  * 标准节点包 sfly-std 在控制面的包索引里（#556，docs/ARCHITECTURE.md §4.3）。
@@ -28,11 +28,20 @@ import { countZipEntries, readZipEntry, ZipError } from "./zip-entry.js";
  *   （`zip-entry.ts`）；超过的版本不列并报告，不让索引失败。
  * - 归档和 wheel 都不可变（`名字@版本` 不能覆盖），所以每个归档的 wheel 摘要算一次、按归档的 sha256 缓存；归档读不出来
  *   （解压超限、格式不对）的结论也缓存，同一个归档不会每次请求都再解压一遍。
+ * - **解压后的 wheel 字节也缓存**（#1232）：下载路由每次都要返回整个 wheel，原来每次都重读归档、同步解压、算 sha256
+ *   （32 MiB 的 wheel 要 58–59 ms 的主线程时间）。现在解压后的字节按归档 sha256 记在 LRU 里，总字节数不超过
+ *   {@link MAX_CACHED_WHEEL_BYTES}（两倍 {@link MAX_WHEEL_BYTES}：能同时留住当前和上一个发布的最大 wheel，不会无限增长）；
+ *   被挤出去的归档再下载时重新读、重新解压。解压本身改走异步接口（{@link readZipEntryAsync}，libuv 线程池），
+ *   同一个归档的并发请求共用一次读文件和解压（in-flight promise 表），失败结论照旧缓存。
+ *   缓存里的字节是共享的只读 `Uint8Array`：调用方不得改写（下载路由直接把它交给 `reply.send`，不复制）。
  */
 export const STD_PACKAGE = "sfly-std";
 
 /** 索引里 sfly-std 的 wheel 解压后的字节数上限；超过的版本不列出。 */
 export const MAX_WHEEL_BYTES = 32 * 1024 * 1024;
+
+/** 解压后的 wheel 字节缓存的总字节数上限（LRU 淘汰）：两倍 {@link MAX_WHEEL_BYTES}。 */
+export const MAX_CACHED_WHEEL_BYTES = 2 * MAX_WHEEL_BYTES;
 
 /** 索引里的一个 sfly-std wheel。 */
 export interface StdWheel {
@@ -63,6 +72,11 @@ interface Cached {
 	sha256: string;
 }
 
+interface Extracted extends Cached {
+	/** 解压后的 wheel 字节；共享的只读缓冲，调用方不得改写。 */
+	bytes: Uint8Array;
+}
+
 export function createStdIndex({
 	packages,
 	onSkipped,
@@ -73,25 +87,90 @@ export function createStdIndex({
 }) {
 	// 键是归档的 sha256；归档不可变，缓存永远有效。值是 wheel 的文件名和摘要、没有 wheel（null）、读不出来的原因。
 	const cache = new Map<string, Cached | null | ZipError>();
+	// 解压后的 wheel 字节按归档的 sha256 缓存（LRU，总量不超过 MAX_CACHED_WHEEL_BYTES）。
+	const bytesCache = new Map<string, Uint8Array>();
+	let cachedBytes = 0;
+	// 同一个归档正在读/解压时，并发的请求等同一个 promise，不重复读文件、解压。
+	const extracting = new Map<string, Promise<Extracted | undefined>>();
+
+	const forgetBytes = (sha: string): void => {
+		const old = bytesCache.get(sha);
+		if (old === undefined) return;
+		bytesCache.delete(sha);
+		cachedBytes -= old.byteLength;
+	};
+
+	const rememberBytes = (sha: string, bytes: Uint8Array): void => {
+		forgetBytes(sha);
+		if (bytes.byteLength > MAX_CACHED_WHEEL_BYTES) return;
+		while (cachedBytes + bytes.byteLength > MAX_CACHED_WHEEL_BYTES) {
+			const oldest = bytesCache.keys().next();
+			if (oldest.done) break;
+			forgetBytes(oldest.value);
+		}
+		bytesCache.set(sha, bytes);
+		cachedBytes += bytes.byteLength;
+	};
+
+	const lookupBytes = (sha: string): Uint8Array | undefined => {
+		const bytes = bytesCache.get(sha);
+		if (bytes === undefined) return undefined;
+		// 命中的挪到最近使用的位置：淘汰的是最久没用的。
+		bytesCache.delete(sha);
+		bytesCache.set(sha, bytes);
+		return bytes;
+	};
+
+	/** 读归档、异步解压 wheel、算摘要；同一归档并发只做一次。结论（包括 ZipError 和没有 wheel）写进 cache。 */
+	function extractOnce(archive: { path: string; sha256: string }): Promise<Extracted | undefined> {
+		const running = extracting.get(archive.sha256);
+		if (running !== undefined) return running;
+		const promise = (async () => {
+			try {
+				const known = cache.get(archive.sha256);
+				const found = await extractWheel(new Uint8Array(await readFile(archive.path)));
+				if (!found) {
+					cache.set(archive.sha256, null);
+					return undefined;
+				}
+				// 字节缓存被 LRU 挤出去后重新解压时，cache 里已经有这个归档的 wheel 摘要（归档不可变），直接复用，
+				// 不再对大 wheel 重算一遍 sha256；第一次解压才需要算。
+				const digest =
+					known !== undefined && known !== null && !(known instanceof ZipError)
+						? known.sha256
+						: sha256(found.bytes);
+				const extracted: Extracted = {
+					filename: found.filename,
+					sha256: digest,
+					bytes: found.bytes,
+				};
+				if (known === undefined) {
+					cache.set(archive.sha256, { filename: found.filename, sha256: digest });
+				}
+				rememberBytes(archive.sha256, found.bytes);
+				return extracted;
+			} catch (error) {
+				if (error instanceof ZipError) cache.set(archive.sha256, error);
+				throw error;
+			} finally {
+				extracting.delete(archive.sha256);
+			}
+		})();
+		extracting.set(archive.sha256, promise);
+		return promise;
+	}
 
 	async function wheelOf(archive: { path: string; sha256: string }): Promise<Cached | undefined> {
 		const hit = cache.get(archive.sha256);
 		if (hit instanceof ZipError) throw hit;
 		if (hit !== undefined) return hit ?? undefined;
-		try {
-			const found = extractWheel(new Uint8Array(await readFile(archive.path)));
-			const cached = found && { filename: found.filename, sha256: sha256(found.bytes) };
-			cache.set(archive.sha256, cached ?? null);
-			return cached;
-		} catch (error) {
-			if (error instanceof ZipError) cache.set(archive.sha256, error);
-			throw error;
-		}
+		const extracted = await extractOnce(archive);
+		return extracted ? { filename: extracted.filename, sha256: extracted.sha256 } : undefined;
 	}
 
 	/** 公共项目里已发布的 sfly-std 版本和它们的 wheel，按发布的先后；读不出 wheel 的版本跳过并报告。 */
 	async function entries() {
-		const found: Array<{ wheel: StdWheel; archive: { path: string } }> = [];
+		const found: Array<{ wheel: StdWheel; archive: { path: string; sha256: string } }> = [];
 		for (const archive of await packages.archivesIn(PUBLIC_PROJECT, STD_PACKAGE)) {
 			try {
 				const wheel = await wheelOf(archive);
@@ -146,7 +225,11 @@ export function createStdIndex({
 		async read(filename: string): Promise<Uint8Array | undefined> {
 			const found = (await entries()).find((e) => e.wheel.filename === filename);
 			if (!found) return undefined;
-			return extractWheel(new Uint8Array(await readFile(found.archive.path)))?.bytes;
+			const cached = lookupBytes(found.archive.sha256);
+			if (cached !== undefined) return cached;
+			// 字节缓存里没有（被 LRU 挤出去了）：重新读归档、解压；同一归档的并发请求仍只做一次。
+			const extracted = await extractOnce(found.archive);
+			return extracted?.bytes;
 		},
 	};
 }
@@ -154,7 +237,9 @@ export function createStdIndex({
 export type StdIndex = ReturnType<typeof createStdIndex>;
 
 /** 节点包归档根目录里唯一的 wheel（和 Agent 装包时取的一样，Agent 的 `extract_wheel`）；解压超限、归档读不出来时抛 {@link ZipError}。 */
-function extractWheel(archive: Uint8Array): { filename: string; bytes: Uint8Array } | undefined {
+async function extractWheel(
+	archive: Uint8Array,
+): Promise<{ filename: string; bytes: Uint8Array } | undefined> {
 	const wheels: string[] = [];
 	countZipEntries(archive, (name) => {
 		const isWheel = !name.includes("/") && name.endsWith(".whl");
@@ -163,7 +248,7 @@ function extractWheel(archive: Uint8Array): { filename: string; bytes: Uint8Arra
 	});
 	const [filename] = wheels;
 	if (wheels.length !== 1 || filename === undefined) return undefined;
-	const bytes = readZipEntry(archive, filename, MAX_WHEEL_BYTES);
+	const bytes = await readZipEntryAsync(archive, filename, MAX_WHEEL_BYTES);
 	return bytes && { filename, bytes };
 }
 
