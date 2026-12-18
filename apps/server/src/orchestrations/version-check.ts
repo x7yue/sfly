@@ -1,6 +1,7 @@
 import {
 	addFingerprints,
 	diffDocuments,
+	diffFrom,
 	type Fingerprint,
 	limitWarnings,
 	mergedCount,
@@ -69,11 +70,23 @@ export async function savedWarnings<T>(
 	compute: () => Promise<T[]>,
 	stage: WarningStage = "saved",
 ): Promise<T[]> {
+	return (await tolerated(log, compute, stage)) ?? [];
+}
+
+/**
+ * {@link savedWarnings} 的那一种处理，只是算不出来时给 `undefined`，不给空的列表：结果还要留给后面用的地方
+ * （{@link PreviousStatic}），「没算出来」和「算出来是空的」要分得开。
+ */
+export async function tolerated<T>(
+	log: ErrorLog,
+	compute: () => Promise<T>,
+	stage: WarningStage,
+): Promise<T | undefined> {
 	try {
 		return await compute();
 	} catch {
 		log.error({ stage }, FAILED_TEXT[stage]);
-		return [];
+		return undefined;
 	}
 }
 
@@ -85,6 +98,32 @@ export function versionDiff(
 	after: StoredOrchestrationDocument,
 ): DocumentDiffView {
 	return diffDocuments(before, after);
+}
+
+/**
+ * 从同一份 `before` 出发比几份文档（@sfly/orchestration 的 diffFrom）：`before` 只整理一次，结果和 {@link versionDiff} 一样。
+ * 局部编辑的一次请求里要拿最新版本比两次（提交前判断有没有改动、提交后算响应里的差异，#1383）。
+ */
+export function versionDiffFrom(
+	before: StoredOrchestrationDocument,
+): (after: StoredOrchestrationDocument) => DocumentDiffView {
+	return diffFrom(before);
+}
+
+/**
+ * 最新版本自己的静态检查结果（{@link checkDocument}），给新文档的警告加 `existing` 时要用的那一半。
+ * 局部编辑在提交之前就要算它（判断有没有改动的那一步），提交之后算响应里的警告时接着用，不再对着同一个版本算第二次（#1383）；
+ * 只在同一个请求里用局部变量传，不留到别的请求。
+ */
+export type PreviousStatic = readonly DocumentWarningView[];
+
+/** 算 {@link PreviousStatic}：`previous` 是最新版本的文档。 */
+export function previousStaticCheck(
+	db: Db | Tx,
+	project: ProjectId,
+	previous: StoredOrchestrationDocument,
+): Promise<PreviousStatic> {
+	return checkDocument(db, project, previous);
 }
 
 /** 同一个节点（或注释框）上同一种警告的标识，和 `limitWarnings` 合并时一致。 */
@@ -131,7 +170,8 @@ const groupIsExisting = (now: GroupSum | undefined, before: GroupSum | undefined
  * 逐条列出的警告按「同一条警告」的键和条数对。同一组警告有合并的（新文档里或最新版本里）时，整组一起比：
  * 条数更多、或条数一样但内容不同（改好一条又多了一条）算新增，条数更少、或完全一样才算已有；
  * 整组算新增时，逐条列出的仍各自按键对，合并的那一条算新增。
- * `secrets` 和新文档用的是同一份（{@link versionWarnings}）。
+ * `secrets` 和新文档用的是同一份（{@link versionWarnings}）。`previousStatic` 是这个请求里已经对着 `previous` 算好的
+ * 静态检查结果（{@link PreviousStatic}），给了就不再算；引用了不存在的密钥的提醒每次都按 `secrets` 现算。
  */
 async function flagExistingWarnings(
 	db: Db | Tx,
@@ -139,10 +179,11 @@ async function flagExistingWarnings(
 	warnings: readonly DocumentWarningView[],
 	previous: StoredOrchestrationDocument | undefined,
 	secrets: ReadonlySet<string>,
+	previousStatic?: PreviousStatic,
 ): Promise<CheckedWarningView[]> {
 	const before = previous
 		? limitWarnings([
-				...(await checkDocument(db, project, previous)),
+				...(previousStatic ?? (await previousStaticCheck(db, project, previous))),
 				...secretRefUnknownWarnings(previous, secrets),
 			])
 		: [];
@@ -180,17 +221,17 @@ export async function versionCheck(
 	previous: StoredOrchestrationDocument | undefined,
 	diffBase: StoredOrchestrationDocument,
 	secrets: ReadonlySet<string>,
-	/** 给了：警告算不出来时按 {@link savedWarnings}（还没保存的那一步）处理。 */
-	tolerant?: ErrorLog,
 ): Promise<VersionCheckView> {
-	const checked = () => checkedWarnings(db, project, orchestrationId, document, previous, secrets);
 	return {
-		warnings: tolerant ? await savedWarnings(tolerant, checked, "unsaved") : await checked(),
+		warnings: await checkedWarnings(db, project, orchestrationId, document, previous, secrets),
 		diff: versionDiff(diffBase, document),
 	};
 }
 
-/** {@link versionCheck} 的警告部分：新文档的警告，每条带 `existing`。 */
+/**
+ * {@link versionCheck} 的警告部分：新文档的警告，每条带 `existing`。`previousStatic` 见 {@link flagExistingWarnings}：
+ * 必须是对着同一份 `previous` 算出来的。
+ */
 export async function checkedWarnings(
 	db: Db | Tx,
 	project: ProjectId,
@@ -198,9 +239,10 @@ export async function checkedWarnings(
 	document: StoredOrchestrationDocument,
 	previous: StoredOrchestrationDocument | undefined,
 	secrets: ReadonlySet<string>,
+	previousStatic?: PreviousStatic,
 ): Promise<CheckedWarningView[]> {
 	const warnings = await versionWarnings(db, project, orchestrationId, document, previous, secrets);
-	return flagExistingWarnings(db, project, warnings, previous, secrets);
+	return flagExistingWarnings(db, project, warnings, previous, secrets, previousStatic);
 }
 
 /** 这次改动新带进来的警告（`strict` 和 `sfly scenario check` 的退出码只看它们）。 */

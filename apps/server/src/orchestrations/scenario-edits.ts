@@ -25,7 +25,12 @@ import { agentDevNames, agentDevNodes } from "../agents/project-agents.js";
 import type { Db } from "../db/database.js";
 import { findPackageVersion } from "../packages/package-repository.js";
 import { type ProjectId, readableProjects } from "../projects/project-id.js";
-import type { OrchestrationStore, VersionSummary } from "./orchestration-store.js";
+import {
+	initialDocument,
+	type OrchestrationStore,
+	type OrchestrationVersionView,
+	type VersionSummary,
+} from "./orchestration-store.js";
 import {
 	buildPackageNamesQuery,
 	buildVersionExistsQuery,
@@ -43,10 +48,12 @@ export type PreparedEdits =
 			kind: "edited";
 			/** 作用了操作之后的文档：交给保存或检查。 */
 			document: OrchestrationDocument;
-			/** 作用操作之前的最新版本，算差异用。 */
+			/** 作用操作之前的最新版本，算差异用；还没有版本时是初始文档。 */
 			before: StoredOrchestrationDocument;
 			/** 最新版本号：保存时的 base_version。 */
 			base: number;
+			/** 最新版本本身（还没有版本时没有）：后面的检查接着用它，同一个请求里不再读一遍（#1383）。 */
+			head: OrchestrationVersionView | undefined;
 	  }
 	| { kind: "not_found" }
 	| { kind: "conflict"; head: VersionSummary | null }
@@ -60,31 +67,35 @@ export async function prepareEdits(
 	operations: readonly EditOperation[],
 	baseVersion: number | undefined,
 ): Promise<PreparedEdits> {
-	const head = await orchestrations.head(orchestrationId);
-	const project = await orchestrations.projectOf(orchestrationId);
-	if (!head || project === undefined) return { kind: "not_found" };
-	if (baseVersion !== undefined && baseVersion !== head.number) {
+	const start = await orchestrations.editBase(orchestrationId);
+	if (!start) return { kind: "not_found" };
+	const { project, head } = start;
+	const before = head?.document ?? initialDocument();
+	const base = head?.number ?? 0;
+	if (baseVersion !== undefined && baseVersion !== base) {
 		return {
 			kind: "conflict",
-			head:
-				head.number > 0 && head.author !== null && head.created_at !== null
-					? {
-							number: head.number,
-							author: head.author,
-							author_via: head.author_via,
-							created_at: head.created_at,
-						}
-					: null,
+			head: head
+				? {
+						number: head.number,
+						author: head.author,
+						author_via: head.author_via,
+						created_at: head.created_at,
+					}
+				: null,
 		};
 	}
 	const outcome = applyEditOperations(
-		head.document,
+		before,
 		operations,
-		await editContext(db, project, head.document, operations),
+		await editContext(db, project, before, operations),
 	);
 	if (!outcome.ok) return { kind: "invalid_operation", problem: outcome.problem };
 	// 整份解析之前先看大小。
-	const tooLarge = await orchestrations.editSizeProblem(outcome.doc, head);
+	const tooLarge = await orchestrations.editSizeProblem(outcome.doc, {
+		number: base,
+		document: before,
+	});
 	if (tooLarge !== undefined) {
 		return {
 			kind: "invalid_document",
@@ -104,7 +115,7 @@ export async function prepareEdits(
 			issues,
 		};
 	}
-	return { kind: "edited", document: parsed.data, before: head.document, base: head.number };
+	return { kind: "edited", document: parsed.data, before, base, head };
 }
 
 /**

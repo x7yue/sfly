@@ -307,10 +307,22 @@ const nodeRef = (n: Node): NodeRef => {
 		: { id: n.id, kind: n.kind, display_name: name };
 };
 
-export function diffDocuments(before: DiffableDocument, after: DiffableDocument): DocumentDiff {
+/**
+ * 从同一份 `before` 出发比较多份文档：`before` 只整理一次（{@link normalize}，大文档上是一次完整的解析），返回的函数每次只整理
+ * `after`。结果和 {@link diffDocuments} 逐字节相同；比较只读整理出来的文档，不改它，所以同一个起点可以反复用
+ * （结果里的前后值直接引用整理出来的文档：调用方只读结果，不要改它）。
+ * 控制面的局部编辑在一次请求里拿同一份最新版本比两次（提交前判断有没有改动、提交后算响应里的差异，#1383）。
+ */
+export function diffFrom(before: DiffableDocument): (after: DiffableDocument) => DocumentDiff {
 	const b = normalize(before);
-	const a = normalize(after);
+	return (after) => diffNormal(b, normalize(after));
+}
 
+export function diffDocuments(before: DiffableDocument, after: DiffableDocument): DocumentDiff {
+	return diffFrom(before)(after);
+}
+
+function diffNormal(b: NormalDoc, a: NormalDoc): DocumentDiff {
 	const settings = [
 		...(equal(b.default_agent, a.default_agent)
 			? []

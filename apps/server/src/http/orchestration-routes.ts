@@ -1,4 +1,3 @@
-import { isEmptyDiff } from "@sfly/orchestration";
 import { orchestrationsApi, SCOPE_LABELS, unsafeNameProblem } from "@sfly/schema";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
@@ -11,6 +10,7 @@ import { routeKey } from "../auth/access-rules.js";
 import type { AccessStore } from "../auth/access-store.js";
 import type { Db } from "../db/database.js";
 import { runNotificationBotWarnings } from "../feishu/bot-checks.js";
+import type { CheckedEdit } from "../orchestrations/edit-check.js";
 import { listOrchestrationSummaries } from "../orchestrations/orchestration-list.js";
 import {
 	type CheckVersionResult,
@@ -26,6 +26,7 @@ import {
 	checkedWarnings,
 	savedWarnings,
 	versionDiff,
+	versionDiffFrom,
 	versionWarnings,
 } from "../orchestrations/version-check.js";
 import { SecretsGone } from "../presets/preset-store.js";
@@ -409,24 +410,28 @@ export function registerOrchestrationRoutes(
 		const prepared = await editsOf(params.id, body.operations, body.base_version);
 		if (prepared.kind !== "edited") return rejectEdits(reply, prepared, body.base_version);
 		// 结果和最新版本相同：不存出新版本，返回当前版本（检查走和保存同一段代码，警告和差异与保存时一样）。
-		if (prepared.base > 0) {
-			const checked = await orchestrations.checkVersion(
+		// 有改动时，这一步放行的文档、大小检查的凭证、最新版本的静态检查和差异的起点留着（`checked`），保存和算响应接着用：
+		// 同一份东西在一个请求里只算一次（#1383）。
+		let checked: CheckedEdit | undefined;
+		if (prepared.head) {
+			const check = await orchestrations.checkEdit(
 				params.id,
 				prepared.document,
-				prepared.base,
+				prepared.head,
 				raw.log,
 			);
-			if (checked.kind !== "checked") return rejectVersion(reply, checked, prepared.base, DERIVED);
-			if (isEmptyDiff(checked.check.diff)) {
-				const current = await orchestrations.getVersion(params.id, prepared.base);
-				if (current) return { ...current, ...checked.check, unchanged: true as const };
+			if (check.kind === "unchanged") {
+				return { ...prepared.head, ...check.check, unchanged: true as const };
 			}
+			if (check.kind !== "changed") return rejectVersion(reply, check, prepared.base, DERIVED);
+			checked = check.edit;
 		}
 		const result = await orchestrations.saveVersion(
 			params.id,
-			prepared.document,
+			checked?.document ?? prepared.document,
 			actor,
 			prepared.base,
+			checked ? { cleared: checked.cleared } : {},
 		);
 		if (result.kind !== "saved") return rejectVersion(reply, result, prepared.base, DERIVED);
 		const saved = result.version;
@@ -442,15 +447,23 @@ export function registerOrchestrationRoutes(
 				saved.document,
 				result.previous,
 				await secretNamesIn(db, project),
+				// 提交之前对着同一个上一版本算好的那一半；没算出来（或还没有版本）时这里照常重算。
+				checked?.previousStatic,
 			);
 		});
-		return { ...saved, warnings, diff: versionDiff(prepared.before, saved.document) };
+		const diffFrom = checked?.diffFrom ?? versionDiffFrom(prepared.before);
+		return { ...saved, warnings, diff: diffFrom(saved.document) };
 	});
 
 	contractRoute(app, orchestrationsApi.checkEdits, async ({ params, body }, reply) => {
 		const prepared = await editsOf(params.id, body.operations, body.base_version);
 		if (prepared.kind !== "edited") return rejectEdits(reply, prepared, body.base_version);
-		const result = await orchestrations.checkVersion(params.id, prepared.document, prepared.base);
+		const result = await orchestrations.checkVersion(
+			params.id,
+			prepared.document,
+			prepared.base,
+			prepared.head,
+		);
 		if (result.kind !== "checked") return rejectVersion(reply, result, prepared.base, DERIVED);
 		return result.check;
 	});
