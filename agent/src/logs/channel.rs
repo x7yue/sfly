@@ -94,6 +94,14 @@ struct Buffer {
 /// 任务在 Agent 手里的身份：任务 ID 和尝试号。
 type Key = (String, u32);
 
+/// 一次释放（[`Buffer::release`]）的结果。
+struct Released {
+    /// 缓冲里已经没有引用、表已经清理掉的任务键：指标队列里也要删掉它们的表（序号、丢弃计数、结束标记）。
+    tasks: Vec<Key>,
+    /// 释放掉的已成形的指标批次的点数：归还 [`MetricQueue`] 的点数预算。
+    metric_points: usize,
+}
+
 /// 一个任务四路遥测的水位：被最终处置到了第几个（任务内从 1 开始）。
 #[derive(Default)]
 struct Watermarks {
@@ -148,8 +156,8 @@ struct Entry {
 
 enum Kind {
     Message(Arc<AgentMessage>),
-    /// 从 [`MetricQueue`] 取一批。
-    Metrics,
+    /// 从 [`MetricQueue`] 取 (任务, 尝试, 序号) 对应的那一次 `push` 的批次（#1382：占位和槽位按序号一一对应）。
+    Metrics(u64),
     /// 取这个任务最新的一份动作摘要；占位在它成形之前不会被顶替掉（沿用同一个序号）。
     Summary(Key),
     /// 轮到时已经没有内容的占位（指标被丢弃、摘要被顶替）：跳过，位置照样前进。
@@ -171,7 +179,7 @@ impl Entry {
     }
 
     fn placeholder(kind: Kind, key: Key) -> Self {
-        let metric = matches!(kind, Kind::Metrics);
+        let metric = matches!(kind, Kind::Metrics(_));
         Self {
             kind,
             metric,
@@ -217,30 +225,45 @@ impl Buffer {
         self.summaries.remove(key);
     }
 
-    /// 从队头释放已经确认（或不需要确认、已经发出去）的条目，返回已经清理掉表、指标队列里也要删除序号的任务键。
-    fn release(&mut self) -> Vec<Key> {
-        let mut freed = Vec::new();
+    /// 从队头释放已经确认（或不需要确认、已经发出去）的条目：返回已经清理掉表、指标队列里也要删除序号的任务键，
+    /// 以及释放掉的已成形的指标批次的点数（归还 [`MetricQueue`] 的点数预算）。
+    fn release(&mut self) -> Released {
+        let mut released = Released {
+            tasks: Vec::new(),
+            metric_points: 0,
+        };
         while self.acked < self.sent {
             let Some(entry) = self.entries.front() else {
                 break;
             };
-            let released = !self.confirms || entry.ack.as_ref().is_none_or(|ack| self.covered(ack));
-            if !released {
+            let done = !self.confirms || entry.ack.as_ref().is_none_or(|ack| self.covered(ack));
+            if !done {
                 break;
             }
             let entry = self.entries.pop_front().expect("队头刚看过");
             self.bytes -= entry.counted;
             if entry.metric {
                 self.metric_entries -= 1;
+                // 已成形的指标批次点数还在 MetricQueue 的预算里（#1382），释放时归还；跳过的占位没有点数。
+                // 占位成形之后才交给传输层，确认 / 发出即释放时不会还是占位。
+                if let Kind::Message(message) = &entry.kind
+                    && let Some(agent_message::Body::Metrics(batch)) = &message.body
+                {
+                    released.metric_points += batch.points.len();
+                }
+                debug_assert!(
+                    matches!(&entry.kind, Kind::Message(_) | Kind::Skip),
+                    "没成形的占位不会在确认或发送时释放"
+                );
             }
             if let Some(key) = &entry.key
                 && let Some(key) = self.drop_ref(key)
             {
-                freed.push(key);
+                released.tasks.push(key);
             }
             self.acked += 1;
         }
-        freed
+        released
     }
 
     /// 这个水位有没有盖住这一条（控制面最终处置到了它）。
@@ -477,8 +500,8 @@ impl Telemetry {
             return;
         }
         let key = (batch.task_id.clone(), batch.attempt);
-        let warn = queue.push(batch);
-        if warn {
+        let pushed = queue.push(batch);
+        if pushed.warn {
             eprintln!(
                 "metric queue is full ({} points queued while disconnected): dropping the oldest points",
                 queue.limit()
@@ -486,7 +509,7 @@ impl Telemetry {
         }
         buffer.metric_full = false;
         buffer.metric_entries += 1;
-        buffer.push_entry(Entry::placeholder(Kind::Metrics, key));
+        buffer.push_entry(Entry::placeholder(Kind::Metrics(pushed.seq), key));
         drop(queue);
         drop(buffer);
         let _ = self.wake.send(());
@@ -565,16 +588,21 @@ impl Shared {
     pub(super) fn metric_dropped(&self) -> usize {
         self.metrics.lock().unwrap().table_sizes().1
     }
+    pub(super) fn metric_discarded(&self) -> u64 {
+        self.metrics.lock().unwrap().discarded()
+    }
 }
 
 impl Shared {
-    /// 删掉指标队列里这个任务的表（序号、丢弃计数、结束标记）。
-    fn forget_metrics(&self, keys: &[Key]) {
-        if keys.is_empty() {
+    /// 缓冲释放了一批条目：先归还释放掉的已成形的指标批次的点数，再删掉已经没有引用的任务的指标表
+    /// （序号、丢弃计数、结束标记）。调用时持有缓冲锁，锁顺序保持 缓冲 → 指标。
+    fn release_metrics(&self, released: Released) {
+        if released.metric_points == 0 && released.tasks.is_empty() {
             return;
         }
         if let Ok(mut queue) = self.metrics.lock() {
-            for key in keys {
+            queue.release_points(released.metric_points);
+            for key in &released.tasks {
                 queue.forget(key);
             }
         }
@@ -630,9 +658,9 @@ impl TelemetryReceiver {
             watermarks.actions = watermarks.actions.max(streams.actions);
             watermarks.summary = watermarks.summary.max(streams.summary);
         }
-        let freed = buffer.release();
+        let released = buffer.release();
         drop(buffer);
-        self.shared.forget_metrics(&freed);
+        self.shared.release_metrics(released);
     }
 
     /// 取下一条要交给传输层的消息。不推进 `sent`：交出去之后再 [`sent`](Self::sent)，
@@ -676,6 +704,11 @@ impl TelemetryReceiver {
         self.shared.metric_dropped()
     }
 
+    #[cfg(test)]
+    pub(super) fn metric_discarded(&self) -> u64 {
+        self.shared.metric_discarded()
+    }
+
     /// 任务的结果已经被最终处置（Ack / Nack，或结果被放弃）：标记任务结束，缓冲和指标队列里没有它的引用/批次后
     /// 删掉按它累积的表。
     pub fn task_ended(&mut self, task_id: &str, attempt: u32) {
@@ -688,9 +721,9 @@ impl TelemetryReceiver {
             return;
         };
         buffer.sent += 1;
-        let freed = buffer.release();
+        let released = buffer.release();
         drop(buffer);
-        self.shared.forget_metrics(&freed);
+        self.shared.release_metrics(released);
     }
 
     /// 从 `sent` 取下一条；占位没有内容时跳过（位置照样前进）。
@@ -700,7 +733,7 @@ impl TelemetryReceiver {
             let index = usize::try_from(buffer.sent - buffer.acked).ok()?;
             enum Next {
                 Message(Arc<AgentMessage>, usize),
-                Metrics,
+                Metrics(Option<Key>, u64),
                 Summary(Key),
                 Empty,
             }
@@ -708,7 +741,7 @@ impl TelemetryReceiver {
                 let entry = buffer.entries.get(index)?;
                 match &entry.kind {
                     Kind::Message(message) => Next::Message(message.clone(), entry.size),
-                    Kind::Metrics => Next::Metrics,
+                    Kind::Metrics(seq) => Next::Metrics(entry.key.clone(), *seq),
                     Kind::Summary(key) => Next::Summary(key.clone()),
                     Kind::Skip => Next::Empty,
                 }
@@ -717,9 +750,24 @@ impl TelemetryReceiver {
                 Next::Message(message, size) => {
                     return Some(Outgoing::shared(message, size));
                 }
-                Next::Metrics => {
-                    let batch = self.metrics.lock().ok().and_then(|mut queue| queue.pop());
+                Next::Metrics(slot_key, seq) => {
+                    // 按占位自己的 (task_id, attempt, seq) 取那一次 push 的槽位（#1382）：被别的任务超限丢空、
+                    // 甚至整个丢掉的批次不会错配到别的占位上。
+                    let batch = slot_key.as_ref().and_then(|key| {
+                        self.metrics
+                            .lock()
+                            .ok()
+                            .and_then(|mut queue| queue.pop(key, seq))
+                    });
                     if let Some(batch) = batch {
+                        if let Some(slot_key) = &slot_key {
+                            debug_assert_eq!(buffer.entries[index].key.as_ref(), Some(slot_key));
+                            debug_assert_eq!(
+                                (&batch.task_id, batch.attempt, batch.seq),
+                                (&slot_key.0, slot_key.1, seq),
+                                "取出的批次必须是这个占位自己那一次 push 的"
+                            );
+                        }
                         let message = Arc::new(AgentMessage {
                             body: Some(agent_message::Body::Metrics(batch.clone())),
                         });
@@ -764,13 +812,20 @@ impl TelemetryReceiver {
             // 占位轮到时已经没有内容（指标被丢弃、摘要被顶替）：跳过它，位置照样前进。
             let key = buffer.entries[index].key.take();
             buffer.entries[index].kind = Kind::Skip;
-            let mut freed: Vec<Key> = key
-                .and_then(|key| buffer.drop_ref(&key))
-                .into_iter()
-                .collect();
+            let mut released = Released {
+                tasks: Vec::new(),
+                metric_points: 0,
+            };
+            if let Some(key) = key
+                && let Some(key) = buffer.drop_ref(&key)
+            {
+                released.tasks.push(key);
+            }
             buffer.sent += 1;
-            freed.extend(buffer.release());
-            self.shared.forget_metrics(&freed);
+            let more = buffer.release();
+            released.tasks.extend(more.tasks);
+            released.metric_points += more.metric_points;
+            self.shared.release_metrics(released);
         }
     }
 }
