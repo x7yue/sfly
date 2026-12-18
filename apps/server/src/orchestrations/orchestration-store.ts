@@ -32,6 +32,7 @@ import {
 	stillCurrent,
 	untilFresh,
 } from "./document-size.js";
+import { type AdmittedDocument, type EditCheck, editCheck } from "./edit-check.js";
 import { readSource } from "./scenario-source.js";
 import { type ErrorLog, newWarnings, versionCheck } from "./version-check.js";
 import { insertVersion, lockRefs, prepareDocument } from "./version-write.js";
@@ -111,6 +112,15 @@ export type CheckVersionResult =
 			previous: StoredOrchestrationDocument | undefined;
 	  }
 	| Exclude<SaveVersionResult, { kind: "saved" | "strict_rejected" }>;
+
+/** 文档过不了保存之前的检查时的几种结果（{@link CheckVersionResult} 里除了 `checked` 的）。 */
+type CheckRefusal = Exclude<CheckVersionResult, { kind: "checked" }>;
+
+/** 局部编辑的起点（{@link OrchestrationStore.editBase}）：场景所在的项目和最新版本（还没有版本时没有）。 */
+export interface EditBase {
+	project: ProjectId;
+	head: OrchestrationVersionView | undefined;
+}
 
 /** 归档的结果。`running`：还有 count 个运行中的运行，不能归档。`changed`：原来没有归档（已归档的再归档照样成功，什么都不改）。 */
 export type ArchiveResult =
@@ -461,6 +471,22 @@ export class OrchestrationStore {
 	}
 
 	/**
+	 * 局部编辑的起点：一次读场景、一次读最新版本（场景不存在时 undefined）。和 {@link head} 读的是同一份，只是把版本原样交出来
+	 * （带版本自己的 ID），编辑之后没有改动时直接拿它当响应，同一个请求里不再读第二遍（#1383）。
+	 */
+	async editBase(id: string): Promise<EditBase | undefined> {
+		const orchestration = await this.#row(id);
+		if (!orchestration) return undefined;
+		return {
+			project: orchestration.projectId,
+			head:
+				orchestration.headVersion > 0
+					? await this.getVersion(id, orchestration.headVersion)
+					: undefined,
+		};
+	}
+
+	/**
 	 * 复制编排：新编排使用新名字，说明、运行通知设置、运行预设和关注项一起复制，源编排有版本时，以源编排最新版本的内容作为第 1 版（作者为复制的人）。
 	 * 关注项的最后修改记为复制的人（{@link copiedFocus}）。`target` 是副本所在的项目（#930，调用方已经确认在它有编辑），不写时是源编排所在的项目。
 	 * 源编排不存在时返回 undefined；源预设引用的项目密钥刚被删掉时什么都不复制，返回 {@link SecretsGone}；源场景的最新版本不能成为新版本
@@ -628,21 +654,28 @@ export class OrchestrationStore {
 	 * 没有位置的节点（命令行、API 上传的文档可以不写坐标）保存时用整理布局补上，已有位置的节点不动。
 	 * secret 参数写法不对（写了默认值等）时不保存（{@link prepareDocument}）。
 	 * `strict`：这次改动新带进来了警告时不保存（{@link versionCheck}，同一个事务里判断），返回 `strict_rejected`。
+	 * `cleared`：这个请求里刚给这份文档做过的大小检查的放行凭证（{@link checkEdit}），第一次尝试接着用，不再把文档扫一遍（#1383）。
+	 * 只认同一个对象；凭证过期（最新版本变了）重试时照常重新检查。事务里的每一道检查都不变。
 	 */
 	async saveVersion(
 		orchestrationId: string,
 		document: OrchestrationDocument,
 		actor: Actor,
 		baseVersion: number,
-		options: { strict?: boolean } = {},
+		options: { strict?: boolean; cleared?: Clearance } = {},
 	): Promise<SaveVersionResult> {
 		const prepared = prepareDocument(document);
+		let given = options.cleared;
 		const result = await untilFresh<SaveVersionResult>(async () => {
 			let cleared: Clearance | undefined;
 			if ("document" in prepared) {
-				cleared = await this.#sizer.clearDocument(prepared.document, "save", () =>
-					this.#headOf(orchestrationId),
-				);
+				cleared =
+					given?.document === prepared.document
+						? given
+						: await this.#sizer.clearDocument(prepared.document, "save", () =>
+								this.#headOf(orchestrationId),
+							);
+				given = undefined;
 				if (cleared === undefined) return { kind: "not_found" };
 				if (cleared.kind === "reject") {
 					// 版本冲突
@@ -718,29 +751,80 @@ export class OrchestrationStore {
 	/**
 	 * 检查一份文档，不保存：和 {@link saveVersion} 走同样的步骤（编辑起点的冲突检查、{@link prepareDocument}），
 	 * 只是不追加版本、不加锁；返回带标记的警告和差异（{@link versionCheck}）。`baseVersion` 不给时对照最新版本，不报冲突。
+	 * `head`：调用方在这个请求里刚读到的最新版本（局部编辑的检查给，见 {@link #admit}）。
 	 */
 	async checkVersion(
 		orchestrationId: string,
 		document: OrchestrationDocument,
 		baseVersion: number | undefined,
-		/** 给了：警告算不出来时记日志、警告留空（后面还要保存的局部编辑用，见 {@link savedWarnings}）。 */
-		tolerant?: ErrorLog,
+		head?: OrchestrationVersionView,
 	): Promise<CheckVersionResult> {
+		const admitted = await this.#admit(orchestrationId, document, baseVersion, head);
+		if (admitted.kind !== "admitted") return admitted;
+		const { project, document: checked, previous } = admitted;
+		return {
+			kind: "checked",
+			check: await versionCheck(
+				this.deps.db,
+				project,
+				orchestrationId,
+				checked,
+				previous,
+				previous ?? initialDocument(),
+				// 只检查、不保存：只是提示，不加锁。
+				await secretNamesIn(this.deps.db, project),
+			),
+			document: checked,
+			previous,
+		};
+	}
+
+	/**
+	 * 局部编辑提交之前的检查：前一半和 {@link checkVersion} 是同一段（{@link #admit}），`head` 是编辑的起点（编辑是在它上面做的，
+	 * 所以也是 base_version）。后一半见 {@link editCheck}：没有改动时给完整的警告和差异；有改动时给保存和算响应要接着用的几样，
+	 * 其中的文档原样交给 {@link saveVersion}。警告算不出来时记到 `log`，不挡保存。
+	 */
+	async checkEdit(
+		orchestrationId: string,
+		document: OrchestrationDocument,
+		head: OrchestrationVersionView,
+		log: ErrorLog,
+	): Promise<EditCheck | CheckRefusal> {
+		const admitted = await this.#admit(orchestrationId, document, head.number, head);
+		if (admitted.kind !== "admitted") return admitted;
+		const diffBase = admitted.previous ?? initialDocument();
+		return editCheck(this.deps.db, orchestrationId, admitted, diffBase, log);
+	}
+
+	/**
+	 * 保存之前的每一道检查，不读警告：场景在不在、编辑起点的冲突、{@link prepareDocument}、大小、名字。
+	 * `head` 是调用方在这个请求里刚读到的最新版本：版本不可变，这里新读的一次场景确认它现在还是最新的那一个，就直接用它的文档，
+	 * 不再读一遍、解析一遍（#1383）；已经不是了就照常读。只在同一个请求里传，不留到别的请求。
+	 */
+	async #admit(
+		orchestrationId: string,
+		document: OrchestrationDocument,
+		baseVersion: number | undefined,
+		head: OrchestrationVersionView | undefined,
+	): Promise<AdmittedDocument | CheckRefusal> {
 		const orchestration = await this.#row(orchestrationId);
 		if (!orchestration) return { kind: "not_found" };
 		if (baseVersion !== undefined && baseVersion !== orchestration.headVersion) {
 			return conflict(this.deps.db, orchestration);
 		}
+		const known =
+			head?.orchestration_id === orchestrationId && head.number === orchestration.headVersion;
 		const previous =
-			orchestration.headVersion > 0
-				? await versionRow(this.deps.db, orchestrationId, orchestration.headVersion)
-				: undefined;
+			orchestration.headVersion === 0
+				? undefined
+				: known
+					? head.document
+					: (await versionRow(this.deps.db, orchestrationId, orchestration.headVersion))?.document;
 		const prepared = prepareDocument(document);
 		if ("problems" in prepared) {
 			return { kind: "secret_param_rejected", problems: prepared.problems };
 		}
 		const checked = prepared.document;
-		const before = previous?.document;
 		// 大小和保存同一个判断。
 		const cleared = await this.#sizer.clearDocument(checked, "save", () =>
 			this.#headOf(orchestrationId),
@@ -750,23 +834,14 @@ export class OrchestrationStore {
 			return { kind: "invalid_document", issues: [this.#sizer.issue(cleared, "save")] };
 		}
 		// 和保存同一个判断（保存时在 `insertVersion` 里，名字在保存的事务里）：检查和保存同一份请求体得到同样的错误。
-		const issues = [...documentNameIssues(checked, before), ...reservedParamIssues(checked)];
+		const issues = [...documentNameIssues(checked, previous), ...reservedParamIssues(checked)];
 		if (issues.length > 0) return { kind: "invalid_document", issues };
 		return {
-			kind: "checked",
-			check: await versionCheck(
-				this.deps.db,
-				orchestration.projectId,
-				orchestrationId,
-				checked,
-				before,
-				before ?? initialDocument(),
-				// 只检查、不保存：只是提示，不加锁。
-				await secretNamesIn(this.deps.db, orchestration.projectId),
-				tolerant,
-			),
+			kind: "admitted",
+			project: orchestration.projectId,
 			document: checked,
-			previous: before,
+			previous,
+			cleared,
 		};
 	}
 
