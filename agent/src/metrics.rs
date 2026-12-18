@@ -212,32 +212,54 @@ impl Merger {
 /// 批次在**入队时成形**（[`push`](MetricQueue::push)）：每个任务每秒一批，和连接正常时一样，序号也在入队时分配
 /// （#1166，控制面按它回累计确认）。断线很久之后补发会多发几条小消息（以前按任务合并成一批）；换来的是序号稳定、
 /// 水位没有歧义：重放的批次序号不变，不会因为出队时的合并让序号和内容对不上。
+///
+/// 每个占位条目和一次 `push` 一一对应（按 (task_id, attempt, seq) 找槽位，见 [`pop`](MetricQueue::pop)）：超限把某一批
+/// 的点丢空时，它的槽位仍留着等对应的占位来取（有点数就发批次、只有丢弃计数就发空批次、都没有就跳过）。
+/// 点数预算算的是排队中的点和已经成形（已被占位取走）但还没被确认释放的点；已形成的批次不可变，超限只从排队中的
+/// 最旧批次丢点，缓冲确认释放（或不需要确认、发出即释放）时由 [`release_points`](MetricQueue::release_points) 归还。
 pub struct MetricQueue {
-    batches: VecDeque<MetricBatch>,
+    /// 还没被占位取走的批次槽位：任务键 → 序号 → 批次（点数可能已被超限丢空）。
+    slots: HashMap<(String, u32), BTreeMap<u64, MetricBatch>>,
+    /// 还没被占位取走的槽位，按入队先后排（最旧在前）：超限时从最旧的还有点数的排队批次丢点。
+    order: VecDeque<((String, u32), u64)>,
+    /// 排队中和已经成形但还没被确认释放的指标点数合计。
     points: usize,
     limit: usize,
     /// (task_id, attempt) → 已经分配的批次序号。
     seqs: HashMap<(String, u32), u64>,
     /// (task_id, attempt) → 还没上报的丢弃点数。
     dropped: HashMap<(String, u32), u64>,
-    /// 缓冲条目满时丢掉的新批次点数：没有对应的批次和占位，先留在这里，等同一任务下一批入队时并入
-    /// `dropped` 随那一批上报。
+    /// 缓冲条目满时丢掉的新批次点数：没有对应的批次和占位，先留在这里，等同一任务下一批入队或任务结束时并入
+    /// `dropped`。
     refused: HashMap<(String, u32), u64>,
+    /// 已经随表清理掉、没有占位条目带走的丢弃点数累计（dropped + refused），只增不减，供观测。
+    #[cfg_attr(not(test), allow(dead_code))]
+    discarded: u64,
     /// 正在丢弃：上一次排队（有点的批次）丢弃了点。一次写满只警告一次，放得下之后再写满才再警告。
     dropping: bool,
     /// 结果已经被最终处置的 (task_id, attempt)：等队列里没有它的批次和丢弃计数后再删序号（#1375）。
     ended: HashSet<(String, u32)>,
 }
 
+/// [`MetricQueue::push`] 的结果：入队时分配的序号，以及这次是不是开始丢弃、调用方要不要打一条警告。
+pub struct Pushed {
+    /// 这一批的序号（任务内从 1 开始，入队时分配；被接收的批次连续分配、不跳号）。
+    pub seq: u64,
+    /// 这次入队开始丢弃（队列写满，调用方应打一条警告）；持续写满期间只在第一次为 true。
+    pub warn: bool,
+}
+
 impl MetricQueue {
     pub fn new(limit: usize) -> Self {
         Self {
-            batches: VecDeque::new(),
+            slots: HashMap::new(),
+            order: VecDeque::new(),
             points: 0,
             limit,
             seqs: HashMap::new(),
             dropped: HashMap::new(),
             refused: HashMap::new(),
+            discarded: 0,
             dropping: false,
             ended: HashSet::new(),
         }
@@ -253,9 +275,15 @@ impl MetricQueue {
         (self.seqs.len(), self.dropped.len())
     }
 
+    /// 已经随表清理掉、没有占位条目带走的丢弃点数累计（dropped + refused）。
+    #[cfg(test)]
+    pub(crate) fn discarded(&self) -> u64 {
+        self.discarded
+    }
+
     /// 缓冲满时丢掉的新批次点数：不分配序号，记进这个任务的丢弃计数，随下一次发出的批次上报（#1375）。
-    /// 这个任务还有排队中的批次或等待上报的丢弃点数时直接并进 `dropped`；否则先放进 `refused`，等它下一批入队
-    /// 时再并入（不能放进 `dropped`：`pop` 会按占位的顺序取丢弃计数，没有占位的计数会让取出的批次和占位对不上）。
+    /// 这个任务还有排队中的批次（占位没取走的槽位）或等待上报的丢弃点数时直接并进 `dropped`；否则先放进 `refused`，
+    /// 等它下一批入队或任务结束时再并入。
     pub fn drop_points(&mut self, task_id: &str, attempt: u32, points: u64) {
         if points == 0 {
             return;
@@ -269,29 +297,33 @@ impl MetricQueue {
         *target.entry(key).or_default() += points;
     }
 
+    /// 这个任务还有没被占位取走的槽位（哪怕点数已经被超限丢空）：丢弃计数可以交给它带出去。
     fn has_batch(&self, key: &(String, u32)) -> bool {
-        self.batches
-            .iter()
-            .any(|b| b.task_id == key.0 && b.attempt == key.1)
+        self.slots.contains_key(key)
     }
 
     /// 任务的结果已经被最终处置（Ack / Nack / 放弃）：记下结束标记，序号等缓冲里引用它的条目都释放之后由
-    /// [`MetricQueue::forget`] 删掉。队列里还有批次或丢弃计数时把它们并进 `dropped`（随下一批带出去）。
+    /// [`MetricQueue::forget`] 删掉。`refused` 里的点数无条件并进 `dropped`（没有占位条目带走时由 `forget`
+    /// 计进 `discarded`，任何情况下都不会少报）；还有排队中的槽位时随下一批带出去。
     pub fn task_ended(&mut self, key: &(String, u32)) {
         self.ended.insert(key.clone());
-        if (self.has_batch(key) || self.dropped.contains_key(key))
-            && let Some(points) = self.refused.remove(key)
-        {
+        if let Some(points) = self.refused.remove(key) {
             *self.dropped.entry(key.clone()).or_default() += points;
         }
     }
 
-    /// 缓冲里已经没有引用这个任务的条目（任务已结束）：删掉它的序号、丢弃计数和结束标记。
+    /// 缓冲里已经没有引用这个任务的条目（任务已结束）：删掉它的序号、丢弃计数和结束标记；
+    /// 还没被占位带走的 dropped / refused 点数记进 `discarded`。
     pub fn forget(&mut self, key: &(String, u32)) {
         self.seqs.remove(key);
-        self.dropped.remove(key);
-        self.refused.remove(key);
         self.ended.remove(key);
+        debug_assert!(
+            !self.slots.contains_key(key),
+            "任务释放时它的指标占位都已经取走槽位"
+        );
+        let dropped = self.dropped.remove(key).unwrap_or(0);
+        let refused = self.refused.remove(key).unwrap_or(0);
+        self.discarded += dropped + refused;
     }
 
     /// 同一任务下一批的序号（任务内从 1 开始）。
@@ -301,66 +333,104 @@ impl MetricQueue {
         *next
     }
 
-    /// 排队一批；超出上限时丢弃最早的点。返回 true 表示这次开始丢弃、调用方应打一条警告：
-    /// 与日志队列一致，持续写满期间只在第一次丢弃时返回 true，直到又有一批不丢弃地放下。
+    /// 排队一批；超出上限时从最旧的排队批次丢点。返回入队时分配的序号，以及这次是不是开始丢弃、调用方应否打一条
+    /// 警告：与日志队列一致，持续写满期间只在第一次丢弃时返回 true，直到又有一批不丢弃地放下。
     ///
-    /// 序号在这里分配（入队即成形）：批次留在队列里等着发、断线后重放，序号都不变。
-    pub fn push(&mut self, batch: MetricBatch) -> bool {
+    /// 序号在这里分配（入队即成形）：批次留在队列里等着发、断线后重放，序号都不变。已经成形（已被占位取走）的批次
+    /// 不可变，超限只丢排队中的批次；它的点数仍占着预算，直到缓冲确认释放时由
+    /// [`release_points`](Self::release_points) 归还。一批的点可能被整个丢空，槽位仍留着等对应的占位取走。
+    pub fn push(&mut self, mut batch: MetricBatch) -> Pushed {
         let empty = batch.points.is_empty();
-        let mut batch = batch;
         let key = (batch.task_id.clone(), batch.attempt);
         if let Some(points) = self.refused.remove(&key) {
-            *self.dropped.entry(key).or_default() += points;
+            *self.dropped.entry(key.clone()).or_default() += points;
         }
-        batch.seq = self.next_seq(&batch.task_id, batch.attempt);
+        let seq = self.next_seq(&batch.task_id, batch.attempt);
+        batch.seq = seq;
         self.points += batch.points.len();
-        self.batches.push_back(batch);
+        self.order.push_back((key.clone(), seq));
+        self.slots.entry(key).or_default().insert(seq, batch);
         let mut dropped = false;
         while self.points > self.limit {
-            let Some(front) = self.batches.front_mut() else {
+            // 找最旧的还有点数的排队槽位（被丢空或已取走的跳过）。
+            let Some((key, seq)) = self
+                .order
+                .iter()
+                .find(|(key, seq)| {
+                    self.slots
+                        .get(key)
+                        .and_then(|slots| slots.get(seq))
+                        .is_some_and(|batch| !batch.points.is_empty())
+                })
+                .cloned()
+            else {
+                // 剩下在途（已成形）的批次，它们不可变，等释放归还预算。
                 break;
             };
-            let n = (self.points - self.limit).min(front.points.len());
-            front.points.drain(..n);
+            let need = self.points - self.limit;
+            let n = {
+                let slot = self
+                    .slots
+                    .get_mut(&key)
+                    .and_then(|slots| slots.get_mut(&seq))
+                    .expect("order 里的槽位都在 slots 里");
+                let n = need.min(slot.points.len());
+                slot.points.drain(..n);
+                n
+            };
             self.points -= n;
-            *self
-                .dropped
-                .entry((front.task_id.clone(), front.attempt))
-                .or_default() += n as u64;
-            if front.points.is_empty() {
-                self.batches.pop_front();
-            }
+            *self.dropped.entry(key).or_default() += n as u64;
             if n > 0 {
                 dropped = true;
             }
         }
         if empty {
-            return false;
+            return Pushed { seq, warn: false };
         }
         let warn = dropped && !self.dropping;
         self.dropping = dropped;
-        warn
+        Pushed { seq, warn }
     }
 
-    /// 取出最早的一批（入队时就成形了，不再合并后面的批次），带上这个任务的丢弃计数；
-    /// 没有排队的点、只有丢弃计数时发一批空的；都没有时为 None。
-    pub fn pop(&mut self) -> Option<MetricBatch> {
-        let Some(mut batch) = self.batches.pop_front() else {
-            let key = self.dropped.keys().next()?.clone();
-            let dropped = self.dropped.remove(&key).unwrap_or_default();
-            let seq = self.next_seq(&key.0, key.1);
-            return Some(MetricBatch {
-                task_id: key.0,
-                attempt: key.1,
-                points: Vec::new(),
-                dropped_points: dropped,
-                seq,
-            });
-        };
-        self.points -= batch.points.len();
-        let key = (batch.task_id.clone(), batch.attempt);
-        batch.dropped_points += self.dropped.remove(&key).unwrap_or_default();
+    /// 取出 (任务, 尝试, 序号) 对应的那一次 `push` 的批次，带上这个任务的丢弃计数：
+    /// 有点数就正常发；点数已被丢弃但有 `dropped` 时发一批空的带 `dropped_points`（与以前没有批次时合成空批一致）；
+    /// 都没有（或槽位不存在）时返回 None，占位条目跳过。槽位在这里取走；已经成形的点数要等缓冲确认释放时再
+    /// [`release_points`](Self::release_points) 归还预算。
+    pub fn pop(&mut self, key: &(String, u32), seq: u64) -> Option<MetricBatch> {
+        self.remove_from_order(key, seq);
+        let mut batch = self
+            .slots
+            .get_mut(key)
+            .and_then(|slots| slots.remove(&seq))?;
+        if self.slots.get(key).is_some_and(|slots| slots.is_empty()) {
+            self.slots.remove(key);
+        }
+        let dropped = self.dropped.remove(key).unwrap_or_default();
+        if batch.points.is_empty() && batch.dropped_points + dropped == 0 {
+            return None;
+        }
+        batch.dropped_points += dropped;
         Some(batch)
+    }
+
+    /// 从入队顺序里拿掉一个槽位（占位取走它时）。正常按入队顺序取走，位置就在队头。
+    fn remove_from_order(&mut self, key: &(String, u32), seq: u64) {
+        if let Some(index) = self
+            .order
+            .iter()
+            .position(|(entry_key, entry_seq)| entry_key == key && *entry_seq == seq)
+        {
+            self.order.remove(index);
+        }
+    }
+
+    /// 缓冲确认释放（或不需要确认、发出即释放）了一条已成形的指标批次：把它的点数从预算里还回去。
+    pub fn release_points(&mut self, points: usize) {
+        debug_assert!(
+            points <= self.points,
+            "释放的点数不能超过已经计入预算的点数"
+        );
+        self.points = self.points.saturating_sub(points);
     }
 }
 
@@ -369,9 +439,13 @@ mod tests {
     use super::*;
 
     fn batch(task_id: &str, n: usize) -> MetricBatch {
+        batch_for(task_id, 1, n)
+    }
+
+    fn batch_for(task_id: &str, attempt: u32, n: usize) -> MetricBatch {
         MetricBatch {
             task_id: task_id.into(),
-            attempt: 1,
+            attempt,
             seq: 0,
             points: (0..n)
                 .map(|i| MetricPoint {
@@ -388,11 +462,20 @@ mod tests {
         }
     }
 
+    fn key(task_id: &str, attempt: u32) -> (String, u32) {
+        (task_id.to_string(), attempt)
+    }
+
+    /// 模拟占位条目按入队顺序把槽位都取走、并在确认释放后归还点数预算的完整生命周期。
     fn drain(queue: &mut MetricQueue) -> (usize, u64) {
         let (mut points, mut dropped) = (0, 0);
-        while let Some(b) = queue.pop() {
-            points += b.points.len();
-            dropped += b.dropped_points;
+        let order: Vec<_> = queue.order.iter().cloned().collect();
+        for (key, seq) in order {
+            if let Some(b) = queue.pop(&key, seq) {
+                points += b.points.len();
+                dropped += b.dropped_points;
+                queue.release_points(b.points.len());
+            }
         }
         (points, dropped)
     }
@@ -587,8 +670,8 @@ mod tests {
     #[test]
     fn repeated_overflow_warns_only_once_and_still_counts_dropped_points() {
         let mut queue = MetricQueue::new(10);
-        assert!(!queue.push(batch("t", 10)));
-        let warnings = (0..5).filter(|_| queue.push(batch("t", 3))).count();
+        assert!(!queue.push(batch("t", 10)).warn);
+        let warnings = (0..5).filter(|_| queue.push(batch("t", 3)).warn).count();
         assert_eq!(warnings, 1);
         assert_eq!(drain(&mut queue), (10, 15));
     }
@@ -596,13 +679,13 @@ mod tests {
     #[test]
     fn overflow_warns_again_after_the_queue_has_recovered() {
         let mut queue = MetricQueue::new(10);
-        assert!(queue.push(batch("t", 12)));
-        assert!(!queue.push(batch("t", 2)));
+        assert!(queue.push(batch("t", 12)).warn);
+        assert!(!queue.push(batch("t", 2)).warn);
         // 重连后排空，再写入不超限：恢复；之后再写满可以再打一次。
         drain(&mut queue);
-        assert!(!queue.push(batch("t", 4)));
-        assert!(queue.push(batch("t", 8)));
-        assert!(!queue.push(batch("t", 1)));
+        assert!(!queue.push(batch("t", 4)).warn);
+        assert!(queue.push(batch("t", 8)).warn);
+        assert!(!queue.push(batch("t", 1)).warn);
         assert_eq!(drain(&mut queue), (10, 3));
     }
 
@@ -612,11 +695,17 @@ mod tests {
     fn batches_form_when_queued_and_their_sequence_has_no_gaps() {
         let mut queue = MetricQueue::new(1_000);
         for _ in 0..3 {
-            assert!(!queue.push(batch("t", 2)));
+            assert!(!queue.push(batch("t", 2)).warn);
         }
-        assert!(!queue.push(batch("other", 1)));
-        let popped: Vec<(String, u64, usize)> = std::iter::from_fn(|| queue.pop())
-            .map(|b| (b.task_id, b.seq, b.points.len()))
+        assert!(!queue.push(batch("other", 1)).warn);
+        let order: Vec<_> = queue.order.iter().cloned().collect();
+        let popped: Vec<(String, u64, usize)> = order
+            .iter()
+            .filter_map(|(key, seq)| {
+                let b = queue.pop(key, *seq)?;
+                queue.release_points(b.points.len());
+                Some((b.task_id, b.seq, b.points.len()))
+            })
             .collect();
         assert_eq!(
             popped,
@@ -628,5 +717,167 @@ mod tests {
             ],
             "一批就是入队时的那一批（不合并），序号连续"
         );
+    }
+
+    /// #1382：缓冲满时被拒收的点数先记进 `refused`（不占序号），同一任务下一批入队时并进 `dropped` 随它上报。
+    #[test]
+    fn refused_points_are_carried_by_the_next_batch_of_the_same_task() {
+        let mut queue = MetricQueue::new(100);
+        queue.drop_points("t", 1, 5);
+        let pushed = queue.push(batch("t", 2));
+        assert_eq!((pushed.seq, pushed.warn), (1, false));
+        let b = queue.pop(&key("t", 1), 1).expect("有点数的批次");
+        assert_eq!(b.seq, 1);
+        assert_eq!(b.points.len(), 2);
+        assert_eq!(b.dropped_points, 5, "refused 被这一批带走");
+        assert_eq!(queue.table_sizes(), (1, 0));
+        assert!(queue.pop(&key("t", 1), 1).is_none(), "槽位已经取走");
+        assert_eq!(queue.discarded(), 0);
+    }
+
+    /// #1382：`task_ended` 无条件把 `refused` 并进 `dropped`（即使此刻没有它的排队槽位），
+    /// 之后弹出的批次会带上；没有任何批次带走时由 `forget` 计进 `discarded`。
+    #[test]
+    fn task_ended_moves_refused_points_into_dropped_and_the_next_batch_carries_them() {
+        let mut queue = MetricQueue::new(10);
+        queue.drop_points("t", 1, 5);
+        assert_eq!(queue.table_sizes(), (0, 0), "refused 不进表");
+        queue.task_ended(&key("t", 1));
+        // 无条件合并进 dropped。
+        assert_eq!(queue.table_sizes(), (0, 1));
+        let pushed = queue.push(batch("t", 2));
+        assert_eq!(pushed.seq, 1);
+        let b = queue.pop(&key("t", 1), 1).expect("有点数的批次");
+        assert_eq!(
+            b.dropped_points, 5,
+            "task_ended 后的下一批带上 refused 点数"
+        );
+        assert_eq!(b.points.len(), 2);
+        assert_eq!(queue.table_sizes(), (1, 0));
+        queue.release_points(b.points.len());
+        queue.forget(&key("t", 1));
+        assert_eq!(queue.table_sizes(), (0, 0));
+        assert_eq!(queue.discarded(), 0, "已经被批次带走的不再算 discarded");
+    }
+
+    /// #1382：没有占位条目带走的 `dropped` / `refused` 在 `forget` 时计入 `discarded`，表清空；重复 forget 不重复计。
+    #[test]
+    fn discarded_counts_dropped_and_refused_points_left_when_the_task_is_forgotten() {
+        let mut queue = MetricQueue::new(10);
+        // 只有 refused：没入队就结束了。
+        queue.drop_points("a", 1, 3);
+        queue.forget(&key("a", 1));
+        assert_eq!(queue.discarded(), 3);
+        assert_eq!(queue.table_sizes(), (0, 0));
+        // 先 task_ended 把 refused 并进 dropped，再由 forget 计入。
+        queue.drop_points("b", 2, 2);
+        queue.task_ended(&key("b", 2));
+        assert_eq!(queue.table_sizes(), (0, 1));
+        queue.forget(&key("b", 2));
+        assert_eq!(queue.discarded(), 5);
+        assert_eq!(queue.table_sizes(), (0, 0));
+        // 重复 forget 不会重复计数。
+        queue.forget(&key("b", 2));
+        queue.forget(&key("a", 1));
+        assert_eq!(queue.discarded(), 5);
+        assert_eq!(queue.table_sizes(), (0, 0));
+    }
+
+    /// #1382：已经成形（被占位取走但还没确认释放）的批次点数仍占着预算；释放归还后新批次才重新放得下。
+    #[test]
+    fn points_budget_counts_formed_batches_until_released() {
+        let mut queue = MetricQueue::new(10);
+        let pushed = queue.push(batch("t", 6));
+        assert_eq!(pushed.seq, 1);
+        assert!(!pushed.warn);
+        let first = queue.pop(&key("t", 1), 1).expect("第一批");
+        assert_eq!(first.points.len(), 6);
+        // 第一批还在途（没确认释放），它的 6 点仍占预算：再入队 6 点会超限，新批次被丢 2 点。
+        let pushed = queue.push(batch("t", 6));
+        assert_eq!(pushed.seq, 2);
+        assert!(pushed.warn);
+        let second = queue.pop(&key("t", 1), 2).expect("第二批");
+        assert_eq!(second.points.len(), 4);
+        assert_eq!(second.dropped_points, 2);
+        // 释放第一批后预算归还 6 点，再入队 6 点恰好放下、不再丢。
+        queue.release_points(first.points.len());
+        let pushed = queue.push(batch("t", 6));
+        assert_eq!(pushed.seq, 3);
+        assert!(!pushed.warn);
+        let third = queue.pop(&key("t", 1), 3).expect("第三批");
+        assert_eq!(third.points.len(), 6);
+        assert_eq!(third.dropped_points, 0);
+        queue.release_points(second.points.len());
+        queue.release_points(third.points.len());
+        assert_eq!(queue.points, 0);
+        queue.forget(&key("t", 1));
+        assert_eq!(queue.table_sizes(), (0, 0));
+        assert_eq!(queue.discarded(), 0);
+    }
+
+    /// #1382：槽位按 (task_id, attempt, seq) 记录；小上限下多任务/多 attempt 的批次被丢空后，
+    /// 每个占位拿回自己那一次 push 的槽位，dropped 归属正确，不会把别的任务的批次分配给这个占位。
+    #[test]
+    fn placeholders_get_their_own_slots_across_tasks_and_attempts_after_overflow() {
+        let mut queue = MetricQueue::new(2);
+        let a1_1 = queue.push(batch_for("a", 1, 2));
+        let a1_2 = queue.push(batch_for("a", 1, 2));
+        let a2_1 = queue.push(batch_for("a", 2, 2));
+        let b1_1 = queue.push(batch_for("b", 1, 2));
+        assert_eq!(
+            (a1_1.seq, a1_2.seq, a2_1.seq, b1_1.seq),
+            (1, 2, 1, 1),
+            "序号按 (task_id, attempt) 从 1 递增、被接收的批次不跳号"
+        );
+        assert_eq!(queue.points, 2);
+        // 按占位条目的入队顺序取：a@1#1、a@1#2、a@2#1、b@1#1。
+        let b = queue
+            .pop(&key("a", 1), 1)
+            .expect("a@1#1 发空批次带 dropped");
+        assert_eq!(
+            (
+                b.task_id.as_str(),
+                b.attempt,
+                b.seq,
+                b.points.len(),
+                b.dropped_points
+            ),
+            ("a", 1, 1, 0, 4)
+        );
+        assert!(
+            queue.pop(&key("a", 1), 2).is_none(),
+            "a@1#2 既没点数也没 dropped，占位跳过"
+        );
+        let b = queue
+            .pop(&key("a", 2), 1)
+            .expect("a@2#1 发空批次带 dropped");
+        assert_eq!(
+            (
+                b.task_id.as_str(),
+                b.attempt,
+                b.seq,
+                b.points.len(),
+                b.dropped_points
+            ),
+            ("a", 2, 1, 0, 2)
+        );
+        let b = queue.pop(&key("b", 1), 1).expect("b@1#1 的点数还在");
+        assert_eq!(
+            (
+                b.task_id.as_str(),
+                b.attempt,
+                b.seq,
+                b.points.len(),
+                b.dropped_points
+            ),
+            ("b", 1, 1, 2, 0)
+        );
+        queue.release_points(b.points.len());
+        assert_eq!(queue.points, 0);
+        queue.forget(&key("a", 1));
+        queue.forget(&key("a", 2));
+        queue.forget(&key("b", 1));
+        assert_eq!(queue.table_sizes(), (0, 0));
+        assert_eq!(queue.discarded(), 0, "丢弃的点数都被各自的占位带走了");
     }
 }
