@@ -4,7 +4,7 @@
 // （不存在任务的结果，控制面按顺序处理同一连接上的消息，它的 Ack 返回时前面的消息都已处理完）。往返时间减去
 // 单独测得的探测本身的中位数，再除以条数，就是这一条消息占用控制面的时间。任务结果有 Ack，逐个计时即可。
 //
-// 另外测以旧方式连接（Hello 不带凭据，只限默认项目里已登记的名字，#848 的过渡期）：连上、断开、再连，
+// 另外测带 Agent 凭据的连接与重连（#848 起只有这种连接）：连上、断开、再连，
 // 覆盖 Hello 与重连这条路。这一项只记录数值；硬性断言只看有没有哪一类消息把控制面压到每条约定的上限以上。
 import { type AssignedTask, FakeAgent, TaskStatus } from "../test/support/fake-agent.js";
 import { publishPackage } from "../test/support/package-archive.js";
@@ -29,11 +29,11 @@ const LOG_LINE_CHARS = 120;
 const ACTION_EVENTS = 20;
 /** 任务结果用多少个新任务逐个量（每个任务只报一次结果）。 */
 const RESULT_TASKS = 50;
-/** 以旧方式连接与重连的次数。 */
+/** 连接与重连的次数。 */
 const LEGACY_ROUNDS = 20;
 /** 每一条消息占用控制面的上限（毫秒，硬性断言）。本机实测在个位数，留出一个数量级的余量。 */
 const PER_MESSAGE_LIMIT_MS = 50;
-/** 以旧方式连接（Hello + Welcome）的上限（毫秒，硬性断言）。 */
+/** 连接与重连（Hello + Welcome）的上限（毫秒，硬性断言）。 */
 const LEGACY_HELLO_LIMIT_MS = 2_000;
 /** 同步探测本身的中位数样本数。 */
 const PROBE_SAMPLES = 20;
@@ -199,7 +199,7 @@ export async function messageTypes(
 	ctx.log(`量「任务结果」：${RESULT_TASKS} 个新任务，逐个计时`);
 	const result = await measureResults(ctx, api, grpcUrl);
 
-	ctx.log(`量以旧方式连接与重连：${LEGACY_ROUNDS} 次`);
+	ctx.log(`量 Agent 凭据连接与重连：${LEGACY_ROUNDS} 次`);
 	const legacyHello = await measureLegacyHello(ctx, api, grpcUrl);
 
 	const measurements: Measurement[] = [];
@@ -233,14 +233,14 @@ export async function messageTypes(
 	});
 	measurements.push({
 		id: "message_legacy_hello_p95_ms",
-		label: "以旧方式连接（Hello + Welcome，p95）",
+		label: "Agent 凭据连接与重连（Hello + Welcome，p95）",
 		value: legacyHello.connect.p95,
 		unit: "ms",
 		check: hard("<=", LEGACY_HELLO_LIMIT_MS),
 	});
 	measurements.push({
 		id: "message_legacy_hello_p50_ms",
-		label: "以旧方式连接（Hello + Welcome，p50）",
+		label: "Agent 凭据连接与重连（Hello + Welcome，p50）",
 		value: legacyHello.connect.p50,
 		unit: "ms",
 	});
@@ -252,7 +252,7 @@ export async function messageTypes(
 				`${t.label}（${t.size}）：每轮往返 ${t.rounds.map((r) => r.toFixed(0)).join(" / ")} ms`,
 		),
 		`任务结果：${result.tasks} 个新任务，往返 p50 ${result.rtt.p50.toFixed(1)} ms、p95 ${result.rtt.p95.toFixed(1)} ms`,
-		`以旧方式连接：${legacyHello.reconnects} 次连接与重连，p50 ${legacyHello.connect.p50.toFixed(1)} ms、p95 ${legacyHello.connect.p95.toFixed(1)} ms`,
+		`Agent 凭据连接与重连：${legacyHello.reconnects} 次连接与重连，p50 ${legacyHello.connect.p50.toFixed(1)} ms、p95 ${legacyHello.connect.p95.toFixed(1)} ms`,
 	];
 	return { measurements, notes };
 }
@@ -331,33 +331,25 @@ async function measureResults(
 }
 
 /**
- * 以旧方式连接：Hello 不带凭据，只限默认项目里已登记的名字。控制面只接受「登记过、且这个名字没有有效凭据」的旧方式连接，
- * 所以先签发一个凭据、用它连一次把名字登记下来，再吊销这个凭据（凭据全部吊销之后才又接受旧方式），之后不带凭据反复断开重连，
- * 量 Hello 到 Welcome 的时间。
+ * 带 Agent 凭据的连接与重连（#848 起只有这种连接）：签发一个凭据，用它在同名上反复连上、断开，量 Hello 到 Welcome 的时间。
+ * 报告里的测量 id 仍是 `message_legacy_hello_*`（对比时 id 不能变）。
  */
 async function measureLegacyHello(
 	ctx: PerfContext,
 	api: ControlPlaneUnderTest["api"],
 	grpcUrl: string,
 ): Promise<{ connect: Distribution; reconnects: number }> {
-	const name = "legacy-messages";
+	const name = "reconnect-messages";
 	const issued = (await api.postJson(
 		`/projects/default/agents/${encodeURIComponent(name)}/credentials`,
 		{},
 	)) as { credential: { id: string }; token: string };
-	const registered = await FakeAgent.connect(grpcUrl, { name, token: issued.token });
-	await registered.disconnect();
-	await api.request(
-		`/projects/default/agents/${encodeURIComponent(name)}/credentials/${issued.credential.id}`,
-		{ method: "DELETE" },
-	);
 
 	const samples: number[] = [];
 	for (let i = 0; i < LEGACY_ROUNDS; i++) {
 		ctx.signal.throwIfAborted();
 		const started = Date.now();
-		// token 写空字符串：不带凭据的旧方式（见 test/support/fake-agent.ts 的 connect）。
-		const agent = await FakeAgent.connect(grpcUrl, { name, token: "" });
+		const agent = await FakeAgent.connect(grpcUrl, { name, token: issued.token });
 		samples.push(Date.now() - started);
 		await agent.disconnect();
 	}

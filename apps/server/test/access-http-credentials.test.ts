@@ -1,11 +1,12 @@
 // 访问检查经 HTTP 的第三个文件（#1026）：凭据的生命周期——开发 Agent 的凭据随用户停用失效、
-// 共享令牌不再登记（#848）、旧的三条过渡通道不再放行（#494 的窗口已经关上）。
+// 共享令牌不再登记（#848）、三条过渡通道只留给排空中的上一版 Agent（#848 收窄 #494 的窗口）。
 // 带凭据的请求本身在同目录的 access-http.test.ts；管理员写记录与怪值在 access-http-admin.test.ts。
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIN_AGENT_VERSION } from "../src/agents/min-agent-version.js";
 import { ApiClient } from "./support/api-client.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
+import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 import { seedTask } from "./support/seed-task.js";
@@ -97,7 +98,7 @@ describe("共享令牌：不再登记（#848）", () => {
 	});
 });
 
-describe("旧的三条过渡通道不再放行（#848 关上了 #494 的窗口）", () => {
+describe("排空中的上一版 Agent（带 Agent 凭据、版本不一致）手上的任务还能装包、传产物、在任务里下载产物（ADR 0014、ADR 0029「迁移与过渡」，#848 收窄）", () => {
 	const DOC = {
 		default_agent: "draining-a",
 		nodes: [
@@ -112,6 +113,8 @@ describe("旧的三条过渡通道不再放行（#848 关上了 #494 的窗口�
 	beforeAll(async () => {
 		cp = await startTestControlPlane({ defaultCredentials: false });
 		await publishPackage(cp.asTester(), "stub", "1.0.0", { echo: ["text"] });
+		await publishPackage(cp.asTester(), "stub", "2.0.0", { echo: ["text"] });
+		await publishPackage(cp.asTester(), "other", "1.0.0", { echo: ["text"] });
 	});
 	afterAll(async () => {
 		await Promise.all(agents.splice(0).map((a) => a.disconnect()));
@@ -128,27 +131,74 @@ describe("旧的三条过渡通道不再放行（#848 关上了 #494 的窗口�
 		});
 	const download = (task: string, headers: Record<string, string>, name = "report.txt") =>
 		cp.fetch(`/tasks/${task}/artifacts/${name}`, { headers });
-
-	it("升过级的上一版 Agent（版本不一致，带 Agent 凭据）手上还有任务时：不带凭据、带共享令牌的下载归档、上传产物、下载产物都是 401；凭据上传照常", async () => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, { name: "draining-a" });
-		agents.push(agent);
+	/** 以 Agent 凭据连上并触发一次运行，拿到派给它的任务；随后断开，以版本不一致重连（同一个 Agent 凭据）并上报手上的任务。 */
+	const drainingTask = async (name: string) => {
+		const first = await FakeAgent.connect(cp.grpcUrl, { name });
 		const api = new ApiClient(cp.asTester());
-		await api.triggerOk(await api.orchestrationWith(DOC));
-		const task = await agent.nextAssign();
-		await agent.disconnect();
-		const draining = await FakeAgent.connect(cp.grpcUrl, {
-			name: "draining-a",
+		const runId = await api.triggerOk(await api.orchestrationWith({ ...DOC, default_agent: name }));
+		const task = await first.nextAssign();
+		await first.disconnect();
+		const agent = await FakeAgent.connect(cp.grpcUrl, {
+			name,
 			agentVersion: MIN_AGENT_VERSION,
 			runningTasks: [{ taskId: task.taskId, attempt: task.attempt }],
 		});
-		agents.push(draining);
+		agents.push(agent);
+		return { agent, runId, task };
+	};
+
+	it("不放行：版本一致、带 Agent 凭据的 Agent 手上的任务，不带凭据、带旧共享令牌的下载归档、上传产物、下载产物都是 401（凭据照常）", async () => {
+		const agent = await FakeAgent.connect(cp.grpcUrl, { name: "modern-a" });
+		agents.push(agent);
+		const api = new ApiClient(cp.asTester());
+		await api.triggerOk(await api.orchestrationWith({ ...DOC, default_agent: "modern-a" }));
+		const task = await agent.nextAssign();
 		for (const headers of [{}, bearer("s3cret")]) {
 			expect((await archive(headers)).status).toBe(401);
 			expect((await upload(task.taskId, headers)).status).toBe(401);
 			expect((await download(task.taskId, headers)).status).toBe(401);
 		}
-		expect((await upload(task.taskId, draining.auth)).status).toBe(201);
-		await draining.succeed(task);
+		expect((await upload(task.taskId, agent.auth)).status).toBe(201);
+		await agent.succeed(task);
+	});
+
+	it("放行：升级控制面之后，上一版的 Agent 即使用 Agent 凭据连接，手上的任务也照常做完（ADR 0014；它下载归档不带凭据）", async () => {
+		const first = await FakeAgent.connect(cp.grpcUrl, { name: "draining-a" });
+		const api = new ApiClient(cp.asTester());
+		await api.triggerOk(await api.orchestrationWith({ ...DOC, default_agent: "draining-a" }));
+		const task = await first.nextAssign();
+		// 版本一致、带 Agent 凭据：不放行。
 		expect((await archive({})).status).toBe(401);
+		await first.disconnect();
+		// 以另一个版本重连（同一个 Agent 凭据），上报手上的任务：不派新任务，只等它做完。
+		const agent = await FakeAgent.connect(cp.grpcUrl, {
+			name: "draining-a",
+			agentVersion: MIN_AGENT_VERSION,
+			runningTasks: [{ taskId: task.taskId, attempt: task.attempt }],
+		});
+		agents.push(agent);
+		await eventually(async () => expect((await archive({})).status).toBe(200));
+		// 不带凭据的三条通道照常；旧的共享令牌（已不再登记）仍是 401。
+		expect((await archive(bearer("s3cret"))).status).toBe(401);
+		expect((await upload(task.taskId, {})).status).toBe(201);
+		expect((await download(task.taskId, {})).status).toBe(200);
+		await agent.succeed(task);
+		await eventually(async () => expect((await archive({})).status).toBe(401));
+	});
+
+	it("不放行：任务要的不是这个版本、这个包；任务结束之后；别的接口一律 401", async () => {
+		const { agent, task } = await drainingTask("draining-b");
+		await eventually(async () => expect((await archive({})).status).toBe(200));
+		// 运行锁定的是 stub@1.0.0：2.0.0 和别的包不是它要的。
+		expect((await archive({}, "stub", "2.0.0")).status).toBe(401);
+		expect((await archive({}, "other", "1.0.0")).status).toBe(401);
+		// 同一个任务的日志、动作不在放行的三条里。
+		expect((await cp.fetch(`/tasks/${task.taskId}/logs`)).status).toBe(401);
+		expect((await upload(task.taskId, {})).status).toBe(201);
+		await agent.succeed(task);
+		// 任务结束了：不再在排空中的上一版 Agent 手上。
+		await eventually(async () => expect((await archive({})).status).toBe(401));
+		expect((await upload(task.taskId, {}, "late.txt")).status).toBe(401);
+		expect((await download(task.taskId, {})).status).toBe(401);
 	});
 });

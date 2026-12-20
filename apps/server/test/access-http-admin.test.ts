@@ -1,6 +1,6 @@
 // 访问检查经 HTTP 的第二个文件（#1026）：平台管理员写记录的结果、成员角色和请求里的怪值，
 // 以及路径里的 ID 不是 UUID 时每种凭据都得到 404 或 403、不会是 500（真库）。
-// 带凭据的请求本身在同目录的 access-http.test.ts；凭据生命周期和共享令牌、旧过渡通道的关闭在 access-http-credentials.test.ts。
+// 带凭据的请求本身在同目录的 access-http.test.ts；凭据生命周期、共享令牌和排空中的过渡通道在 access-http-credentials.test.ts。
 
 import { httpContract } from "@sfly/schema";
 import pg from "pg";

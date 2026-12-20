@@ -28,7 +28,11 @@ import {
 	isDotSegment,
 	nameProblem,
 } from "@sfly/schema";
-import type { AgentAuthenticator, AuthOutcome } from "../agents/agent-auth.js";
+import {
+	type AgentAuthenticator,
+	type AuthOutcome,
+	unknownTokenMessage,
+} from "../agents/agent-auth.js";
 import { agentClockReading } from "../agents/agent-clock.js";
 import { sourceAddress } from "../agents/agent-endpoint.js";
 import {
@@ -383,7 +387,7 @@ async function handshake(args: HandshakeArgs): Promise<Online> {
 			);
 		}
 		if (!withinBytes(hello.token, HELLO_TOKEN_BYTES)) {
-			throw new ConnectError("invalid agent token", Code.Unauthenticated);
+			throw new ConnectError(unknownTokenMessage(), Code.Unauthenticated);
 		}
 		const nameIssue = nameProblem(hello.name);
 		if (nameIssue !== undefined) {

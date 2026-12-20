@@ -125,7 +125,7 @@ export class AgentAuthenticator {
 		}
 		const auth: AgentAuth = { kind: "agent", credentialId: credential.id };
 		const project = credential.projectId;
-		const refusal = await this.#standing(auth, name, project, db, check);
+		const refusal = await this.#standing(name, project, db, check);
 		if (refusal !== undefined) return { ok: false, ...refusal };
 		await check.step();
 		await db
@@ -160,7 +160,7 @@ export class AgentAuthenticator {
 		) {
 			return { code: "unauthenticated", message: OWNER_DISABLED };
 		}
-		return this.#standing(auth, name, project, db, new AuthCheck());
+		return this.#standing(name, project, db, new AuthCheck());
 	}
 
 	/**
@@ -168,7 +168,6 @@ export class AgentAuthenticator {
 	 * 登记在这个项目里、被停用：已被停用。通过返回 undefined。
 	 */
 	async #standing(
-		_auth: AgentAuth,
 		name: string,
 		project: ProjectId,
 		db: Db | Tx,

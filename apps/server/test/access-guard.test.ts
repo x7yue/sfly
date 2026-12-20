@@ -1,14 +1,16 @@
 // 契约路由上的访问检查（ADR 0029「一处检查」，规格 #489）：鉴权模块不依赖 Fastify，这里连内存里的 AccessStore 单独测。
-// 这一份是凭据本身：不带凭据、共享令牌、失效的凭据和跨站。
+// 这一份是凭据本身：不带凭据、共享令牌、过渡窗口、失效的凭据和跨站。
 // 角色 × 接口的范围表、别的项目、公共项目、令牌和平台管理员各在同目录的 access-guard-scope / -public / -account / -admin.test.ts（#1026）。
 import { readdirSync, readFileSync } from "node:fs";
-import { httpContract } from "@sfly/schema";
+import { httpContract, type RouteDef } from "@sfly/schema";
 import { beforeEach, describe, expect, it } from "vitest";
+import { AccessGuard } from "../src/auth/access-guard.js";
 import { ACCOUNT_ROUTES, locatorOf, routeKey } from "../src/auth/access-rules.js";
 import { hashCredential } from "../src/auth/credential-hash.js";
 import {
 	BEFORE,
 	type Credentials,
+	clock,
 	DEFAULT,
 	guard,
 	login,
@@ -78,38 +80,126 @@ describe("契约路由的访问检查", () => {
 			}
 		});
 
-		it("以旧方式连接的 Agent 还要用的三条通道（归档、上传产物、任务里下载产物）不再放行（#848）：不带凭据、带共享令牌都是 401", async () => {
-			registerShared();
+		describe("排空中的上一版 Agent（版本不一致，带 Agent 凭据）还要用的三条通道（ADR 0029「迁移与过渡」，ADR 0014）", () => {
+			const calls: string[] = [];
+			const legacyGuard = (
+				allow: Partial<Record<"archive" | "upload" | "taskArtifacts", boolean>>,
+			) =>
+				new AccessGuard({
+					store,
+					clock,
+					legacy: {
+						archive: async (project, name, version) => {
+							calls.push(`archive ${project} ${name} ${version}`);
+							return allow.archive === true;
+						},
+						upload: async (taskId) => {
+							calls.push(`upload ${taskId}`);
+							return allow.upload === true;
+						},
+						taskArtifacts: async (taskId) => {
+							calls.push(`taskArtifacts ${taskId}`);
+							return allow.taskArtifacts === true;
+						},
+					},
+				});
 			const TASK = "00000000-0000-4000-8000-00000000aaaa";
-			const cases = [
-				{
-					def: route("GET /projects/:project/packages/:name/versions/:version/archive"),
-					params: { project: "default", name: "probe", version: "1.0.0" },
-				},
-				{
-					def: route("PUT /tasks/:id/artifacts/*"),
-					params: { id: TASK, "*": "report.txt" },
-				},
-				{
-					def: route("GET /tasks/:id/artifacts/*"),
-					params: { id: TASK, "*": "report.txt" },
-				},
-			];
-			for (const { def, params } of cases) {
+			const archive = route("GET /projects/:project/packages/:name/versions/:version/archive");
+			const upload = route("PUT /tasks/:id/artifacts/*");
+			const download = route("GET /tasks/:id/artifacts/*");
+			const at = (def: RouteDef, credentials: Credentials, params: Record<string, string>) => ({
+				route: def,
+				params,
+				fetchSite: "same-origin",
+				...credentials,
+			});
+			const ARCHIVE = { project: "default", name: "probe", version: "1.0.0" };
+			const ARTIFACT = { id: TASK, "*": "report.txt" };
+
+			it("符合放行条件的：不带凭据、带共享令牌都通过，没有身份；问的是 URL 里的版本和任务", async () => {
+				registerShared();
+				calls.length = 0;
+				const allowing = legacyGuard({ archive: true, upload: true, taskArtifacts: true });
 				for (const credentials of [{}, shared]) {
-					const result = await guard.check({
-						route: def,
-						params,
-						fetchSite: "same-origin",
-						...credentials,
+					expect(await allowing.check(at(archive, credentials, ARCHIVE))).toEqual({
+						ok: true,
+						access: null,
 					});
-					expect(result, routeKey(def)).toMatchObject({
-						ok: false,
-						status: 401,
-						code: "unauthorized",
+					expect(await allowing.check(at(upload, credentials, ARTIFACT))).toEqual({
+						ok: true,
+						access: null,
+					});
+					expect(await allowing.check(at(download, credentials, ARTIFACT))).toEqual({
+						ok: true,
+						access: null,
 					});
 				}
-			}
+				expect(calls).toEqual([
+					"archive default probe 1.0.0",
+					`upload ${TASK}`,
+					`taskArtifacts ${TASK}`,
+					"archive default probe 1.0.0",
+					`upload ${TASK}`,
+					`taskArtifacts ${TASK}`,
+				]);
+			});
+
+			it("不符合的：401；ID 不是 UUID、路径里的项目写法不对的不去问", async () => {
+				calls.length = 0;
+				const refusing = legacyGuard({});
+				for (const [def, params] of [
+					[archive, ARCHIVE],
+					[upload, ARTIFACT],
+					[download, ARTIFACT],
+				] as const) {
+					expect(outcome(await refusing.check(at(def, {}, params))), routeKey(def)).toBe(401);
+				}
+				expect(calls).toHaveLength(3);
+				calls.length = 0;
+				const allowing = legacyGuard({ archive: true, upload: true, taskArtifacts: true });
+				expect(outcome(await allowing.check(at(upload, {}, { id: "not-a-uuid", "*": "x" })))).toBe(
+					401,
+				);
+				expect(
+					outcome(await allowing.check(at(archive, {}, { ...ARCHIVE, project: "Bad_Project" }))),
+				).toBe(401);
+				expect(calls).toEqual([]);
+			});
+
+			it("别的接口不问放行：同样的任务 ID 读任务的日志、动作是 401", async () => {
+				calls.length = 0;
+				const allowing = legacyGuard({ archive: true, upload: true, taskArtifacts: true });
+				for (const def of OUTSIDE_PROJECT) {
+					const key = routeKey(def);
+					if (key === routeKey(archive) || key === routeKey(upload) || key === routeKey(download))
+						continue;
+					expect(
+						outcome(await allowing.check(at(def, {}, { id: TASK, project: "default" }))),
+						key,
+					).toBe(401);
+				}
+				expect(calls).toEqual([]);
+			});
+
+			it("没有给放行的判断（没有排空中的上一版 Agent）：三条也是 401", async () => {
+				for (const [def, params] of [
+					[archive, ARCHIVE],
+					[upload, ARTIFACT],
+					[download, ARTIFACT],
+				] as const) {
+					expect(outcome(await guard.check(at(def, {}, params))), routeKey(def)).toBe(401);
+				}
+			});
+
+			it("带了失效的凭据不走放行：401（凭据无效），不退回到「不带凭据」", async () => {
+				calls.length = 0;
+				const allowing = legacyGuard({ archive: true, upload: true, taskArtifacts: true });
+				const result = await allowing.check(
+					at(upload, { authorization: "Bearer 从没见过的令牌" }, ARTIFACT),
+				);
+				expect(result).toMatchObject({ ok: false, status: 401 });
+				expect(calls).toEqual([]);
+			});
 		});
 
 		it("账号类接口：登录、初始化、状态不要凭据（带什么都不看）；其余需要登录，不带凭据是 401，不读库", async () => {

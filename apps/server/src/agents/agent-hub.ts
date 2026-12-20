@@ -424,6 +424,19 @@ export class AgentHub {
 		return info.agent_version !== this.deps.version;
 	}
 
+	/**
+	 * 此刻还要过渡放行的 Agent：版本和控制面不一致、正在把手上的任务做完的上一版 Agent（ADR 0014：不派新任务，只等它做完再
+	 * 自更新），并且是带 Agent 凭据连接的。升级控制面之后，上一版的 Agent 即使用 Agent 凭据连接，下载归档也不带凭据，它手上的
+	 * 旧 SDK 不认识任务凭据（#719 之前），手上的任务要能照常做完。不带凭据、共享令牌的连接已经连不上（#848），不放在这里。
+	 */
+	legacyConnected(): AgentRef[] {
+		return [...this.#connections.values()]
+			.filter(
+				(conn) => !conn.closed && conn.auth.kind === "agent" && this.versionMismatch(conn.info),
+			)
+			.map((conn) => conn.ref);
+	}
+
 	/** 已推送 Welcome 的全部连接（推送新的票据公钥用，#504）。 */
 	welcomed(): AgentConnection[] {
 		return [...this.#connections.values()].filter((conn) => !conn.closed && conn.welcomed);

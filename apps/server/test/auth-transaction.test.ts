@@ -710,7 +710,9 @@ describe("认证有期限时走独立的事务", () => {
 		const { auth, db } = authenticator();
 		const gate = new AuthBorrowGate(3);
 		const timers = new ManualTimers();
-		const full = await auth.authenticate(undefined, "ghost-agent", {
+		// 不认识的令牌：要查库（不是空 token 直接拒绝），才会在语句之间被期限打断。
+		const token = "sfly_agt_not-a-real-token";
+		const full = await auth.authenticate(token, "ghost-agent", {
 			gate,
 			deadline: 1_000,
 			now: () => timers.now,
@@ -720,11 +722,11 @@ describe("认证有期限时走独立的事务", () => {
 		db.statements.length = 0;
 		let reads = 0;
 		const thrown = await rejection(
-			auth.authenticate(undefined, "ghost-agent", {
+			auth.authenticate(token, "ghost-agent", {
 				gate,
 				deadline: 1_000,
-				// 已经过期：不再发语句。
-				now: () => (reads++ < 6 ? 0 : 1_001),
+				// 第一条语句（开始事务）之后过期：不再发下一条语句。
+				now: () => (reads++ < 4 ? 0 : 1_001),
 				timers,
 			}),
 		);
