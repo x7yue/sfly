@@ -1,0 +1,75 @@
+════════ ① iris-themes.css — 5 blocks × 46 color tokens = 230 value comparisons ════════
+PASS  :root block found
+PASS  [data-theme="iris"] block found
+PASS  [data-theme="aurora"] block found
+PASS  [data-theme="ember"] block found
+PASS  [data-theme="lime"] block found
+PASS  default :root == zinc tokens, 4 override blocks == their tokens — 230/230 values equal (5×46=230)
+PASS  no [data-theme="zinc"] block: zinc is the unqualified :root default (data-theme="zinc" also resolves to :root)
+PASS  glow alpha: zinc 0.08 (rgba(250,250,250,0.08)); others rgba(143,128,255,0.1) / rgba(95,215,211,0.1) / rgba(242,156,54,0.1) / rgba(188,233,85,0.1)
+PASS  glow tokens are not copied across themes (zinc .08 vs others .10)
+PASS  non-color vars (28: radius 8 / stroke 7 / font / motion / shadow-sel / shadow-run) identical to refined-tokens.css
+PASS  override blocks contain only the 46 colors + 4 effect vars + 9 theme literals (no radius/stroke/type/motion repeated)
+PASS  9 non-token literal vars × 5 themes = 45 values equal the source scheme <style> (glow-0 / logo-hi / board-inset / shadow-glass-fallback / mini-view-fill / 4 shadows)
+PASS  iris-themes.css has no external URLs
+PASS  effect tokens (addendum A) — 20/20 CSS+JSON values equal accent/running/danger hex @ .55/.80/.16/.45 (5 palettes × 4)
+PASS  color tokens stay 46 per palette (effect tokens are NOT added to color)
+
+════════ ② iris-themes.json — 5 × 46 values vs read-only sources ════════
+PASS  default = "zinc"
+PASS  order = ["zinc","iris","aurora","ember","lime"]
+PASS  palettes[*].tokens.color — 230/230 values identical (hex/alpha/rgba/group/use) to tokens-scheme-N.json / iris-refine tokens.json
+PASS  float identical across all 5 palettes (15)
+PASS  constants identical across all 5 palettes
+PASS  iris-themes.json palettes[*].effect — 20/20 values equal (hex/alpha/rgba/group:"derived"/use); 46 colors untouched
+PASS  isDefault flag: only zinc
+PASS  labels present: zinc:极简白 · iris:鸢尾紫 · aurora:极光青 · ember:余烬琥珀 · lime:石墨青柠
+PASS  iris-themes.json has no external URLs
+
+════════ ③ browser — computed :root tokens (agent-browser, 1440×900) ════════
+PASS  state "(no hash)" → zinc: data-theme="(none)" body bg rgb(9, 9, 11) aria-pressed=zinc minimap(sel=rgb(250, 250, 250) node=rgb(63, 63, 70) viewStroke=rgb(250, 250, 250) viewFill=rgba(250, 250, 250, 0.08)) follows theme — 46/46 vars match
+PASS  state "#theme=zinc" → zinc: data-theme="(none)" body bg rgb(9, 9, 11) aria-pressed=zinc minimap(sel=rgb(250, 250, 250) node=rgb(63, 63, 70) viewStroke=rgb(250, 250, 250) viewFill=rgba(250, 250, 250, 0.08)) follows theme — 46/46 vars match
+PASS  state "#theme=iris" → iris: data-theme="iris" body bg rgb(11, 11, 16) aria-pressed=iris minimap(sel=rgb(143, 128, 255) node=rgb(62, 62, 90) viewStroke=rgb(143, 128, 255) viewFill=rgba(143, 128, 255, 0.08)) follows theme — 46/46 vars match
+PASS  state "#theme=aurora" → aurora: data-theme="aurora" body bg rgb(7, 21, 27) aria-pressed=aurora minimap(sel=rgb(95, 215, 211) node=rgb(46, 82, 99) viewStroke=rgb(95, 215, 211) viewFill=rgba(95, 215, 211, 0.18)) follows theme — 46/46 vars match
+PASS  state "#theme=ember" → ember: data-theme="ember" body bg rgb(18, 14, 10) aria-pressed=ember minimap(sel=rgb(242, 156, 54) node=rgb(87, 70, 54) viewStroke=rgb(242, 156, 54) viewFill=rgba(242, 156, 54, 0.08)) follows theme — 46/46 vars match
+PASS  state "#theme=lime" → lime: data-theme="lime" body bg rgb(12, 13, 16) aria-pressed=lime minimap(sel=rgb(188, 233, 85) node=rgb(65, 72, 82) viewStroke=rgb(188, 233, 85) viewFill=rgba(188, 233, 85, 0.18)) follows theme — 46/46 vars match
+PASS  state "#theme=nope" → zinc: data-theme="(none)" body bg rgb(9, 9, 11) aria-pressed=zinc minimap(sel=rgb(250, 250, 250) node=rgb(63, 63, 70) viewStroke=rgb(250, 250, 250) viewFill=rgba(250, 250, 250, 0.08)) follows theme — 46/46 vars match
+PASS  computed :root color vars — 322/322 equal the expected theme tokens (7 states × 46 = 322 probes)
+PASS  computed literal vars (--glow-0 / --logo-hi / --board-inset / --shadow-glass-fallback) — 20/20 equal expected per theme
+
+════════ ④ existing hash routes — alone and combined with #theme= ════════
+PASS  "#cmd=1" → theme="(zinc)" mode=edit tab=run sel=load deco=- palette=true checks=true — parity with scheme-4 @ "#cmd=1": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#theme=aurora&cmd=1" → theme="aurora" mode=edit tab=run sel=load deco=- palette=true checks=true — parity with scheme-4 @ "#cmd=1": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#cmd=1&theme=ember" → theme="ember" mode=edit tab=run sel=load deco=- palette=true checks=true — parity with scheme-4 @ "#cmd=1&": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#mode=readonly" → theme="(zinc)" mode=readonly tab=run sel=load deco=- palette=false checks=true — parity with scheme-4 @ "#mode=readonly": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#theme=iris&mode=readonly" → theme="iris" mode=readonly tab=run sel=load deco=- palette=false checks=true — parity with scheme-4 @ "#mode=readonly": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#mode=readonly&theme=lime" → theme="lime" mode=readonly tab=run sel=load deco=- palette=false checks=true — parity with scheme-4 @ "#mode=readonly&": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#tab=config&node=report" → theme="(zinc)" mode=edit tab=config sel=report deco=- palette=false checks=null — parity with scheme-4 @ "#tab=config&node=report": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#theme=ember&tab=config&node=report" → theme="ember" mode=edit tab=config sel=report deco=- palette=false checks=null — parity with scheme-4 @ "#tab=config&node=report": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#tab=io&node=load&theme=aurora" → theme="aurora" mode=edit tab=io sel=load deco=- palette=false checks=null — parity with scheme-4 @ "#tab=io&node=load&": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#node=metrics&theme=lime" → theme="lime" mode=edit tab=run sel=metrics deco=- palette=false checks=true — parity with scheme-4 @ "#node=metrics&": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#checks=0" → theme="(zinc)" mode=edit tab=run sel=load deco=- palette=false checks=false — parity with scheme-4 @ "#checks=0": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#theme=aurora&checks=0&deco=low" → theme="aurora" mode=edit tab=run sel=load deco=low palette=false checks=false — parity with scheme-4 @ "#checks=0&deco=low": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#deco=low&cmd=1&theme=lime" → theme="lime" mode=edit tab=run sel=load deco=low palette=true checks=true — parity with scheme-4 @ "#deco=low&cmd=1&": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#theme=iris&mode=readonly&tab=io&node=metrics&checks=0&deco=low" → theme="iris" mode=readonly tab=io sel=metrics deco=low palette=false checks=null — parity with scheme-4 @ "#mode=readonly&tab=io&node=metrics&checks=0&deco=low": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+PASS  "#mode=readonly&tab=config&node=archive" → theme="(zinc)" mode=readonly tab=config sel=archive deco=- palette=false checks=null — parity with scheme-4 @ "#mode=readonly&tab=config&node=archive": identical (palOpen/scrimOpen/mode/ro/tab/sel/checksOpen/deco)
+
+════════ ④b click / keyboard switching & aria ════════
+PASS  5 options are native <button type="button"> (tabIndex ≥ 0) in role="group" aria-label="配色方案"; labels = 极简白 / 鸢尾紫 / 极光青 / 余烬琥珀 / 石墨青柠
+PASS  click each option switches instantly: root data-theme + computed --accent + single aria-pressed=true (5/5)
+PASS  keyboard: ArrowRight from 极简白 → focused+applied 鸢尾紫 (accent #8F80FF); ArrowLeft → focused+applied 极简白 (accent #FAFAFA) [focused=true, active=ts-opt]
+
+════════ ⑤ overlap check & structure ════════
+PASS  default (no hash): #themeSwitch [551, 799, 911, 831] 360×32px (position:absolute; z-index:18) — switcher occludes existing controls/text: 0; overlaps with non-overlay elements: 0; inside free canvas zone (right of minimap x=445, below subflow y=767, left of inspector x=1017, above board bottom y=888)
+      toast box in default state: [703,858,737,880] — no intersection with switcher
+PASS  #cmd=1: #themeSwitch [551, 799, 911, 831] 360×32px (position:absolute; z-index:18) — switcher occludes existing controls/text: 0; overlaps with non-overlay elements: 0; inside free canvas zone (right of minimap x=445, below subflow y=767, left of inspector x=1017, above board bottom y=888); behind modal overlay: DIV#palette.palette [460,93,980,807] overlap 2884px², top-most at intersection = #palFoot
+PASS  #theme=iris&cmd=1: #themeSwitch [551, 799, 911, 831] 360×32px (position:absolute; z-index:18) — switcher occludes existing controls/text: 0; overlaps with non-overlay elements: 0; inside free canvas zone (right of minimap x=445, below subflow y=767, left of inspector x=1017, above board bottom y=888); behind modal overlay: DIV#palette.palette [460,93,980,807] overlap 2884px², top-most at intersection = #palFoot
+PASS  switcher css appendix marker found
+PASS  style block proof: switcher style − generated 3-line header − theme blocks − control css − 5 var swaps === scheme-4 <style> byte-for-byte
+PASS  script proof: switcher <script> − [theme-switcher] blocks === scheme-4 <script> byte-for-byte (all existing hash routes / interactions untouched)
+PASS  markup proof: switcher HTML − style/script (proven above) − the 1 inserted control block === scheme-4 HTML byte-for-byte
+PASS  switcher has no external script/link/@import/url()
+PASS  only sample-data URLs in copy: https://api.example.com/orders , https://hooks.example.com/sfly (not loaded as resources)
+
+SUMMARY: 60 PASS, 0 FAIL
+VERDICT: PASS
