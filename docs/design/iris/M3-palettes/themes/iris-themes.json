@@ -1,0 +1,3157 @@
+{
+  "collection": "Iris Night Deck · Themes",
+  "version": "themes-1.0",
+  "generated": "2026-12-20",
+  "default": "zinc",
+  "order": [
+    "zinc",
+    "iris",
+    "aurora",
+    "ember",
+    "lime"
+  ],
+  "labels": {
+    "zinc": {
+      "zh": "极简白",
+      "en": "Zinc Minimal",
+      "label": "极简白 Zinc Minimal"
+    },
+    "iris": {
+      "zh": "鸢尾紫",
+      "en": "Iris Night Deck",
+      "label": "鸢尾紫 Iris Night Deck"
+    },
+    "aurora": {
+      "zh": "极光青",
+      "en": "Aurora Teal",
+      "label": "极光青 Aurora Teal"
+    },
+    "ember": {
+      "zh": "余烬琥珀",
+      "en": "Ember Amber",
+      "label": "余烬琥珀 Ember Amber"
+    },
+    "lime": {
+      "zh": "石墨青柠",
+      "en": "Graphite Lime",
+      "label": "石墨青柠 Graphite Lime"
+    }
+  },
+  "palettes": {
+    "zinc": {
+      "name": "极简白 Zinc Minimal",
+      "zh": "极简白",
+      "en": "Zinc Minimal",
+      "source": "scheme-4（默认）",
+      "isDefault": true,
+      "tokens": {
+        "color": {
+          "bg": {
+            "hex": "#09090B",
+            "alpha": 1,
+            "rgba": "#09090B",
+            "group": "surface",
+            "use": "页面底色、根画板填充"
+          },
+          "surface": {
+            "hex": "#111113",
+            "alpha": 1,
+            "rgba": "#111113",
+            "group": "surface",
+            "use": "卡片/面板/表格容器、子流程容器"
+          },
+          "raised": {
+            "hex": "#18181B",
+            "alpha": 1,
+            "rgba": "#18181B",
+            "group": "surface",
+            "use": "浮层内块、输入槽、次按钮、检查卡底"
+          },
+          "raised-2": {
+            "hex": "#1E1E22",
+            "alpha": 1,
+            "rgba": "#1E1E22",
+            "group": "surface",
+            "use": "节点卡底、图标底、玻璃实色回退"
+          },
+          "sunk": {
+            "hex": "#050506",
+            "alpha": 1,
+            "rgba": "#050506",
+            "group": "surface",
+            "use": "画布凹槽、代码块、scrim 基色"
+          },
+          "glass": {
+            "hex": "#18181B",
+            "alpha": 1,
+            "rgba": "#18181B",
+            "group": "surface",
+            "use": "玻璃底色（回退实色 / 文档用）"
+          },
+          "border": {
+            "hex": "#27272A",
+            "alpha": 1,
+            "rgba": "#27272A",
+            "group": "line",
+            "use": "默认 1px 线、节点/面板/芯片边、表格行线"
+          },
+          "border-strong": {
+            "hex": "#3F3F46",
+            "alpha": 1,
+            "rgba": "#3F3F46",
+            "group": "line",
+            "use": "次按钮边、kbd 边、强调分隔"
+          },
+          "border-field": {
+            "hex": "#71717A",
+            "alpha": 1,
+            "rgba": "#71717A",
+            "group": "line",
+            "use": "输入/下拉/搜索控件边（方案 4：对 raised 3.67:1，对 raised-2 3.44:1，满足非文本 3:1）"
+          },
+          "fg-1": {
+            "hex": "#FAFAFA",
+            "alpha": 1,
+            "rgba": "#FAFAFA",
+            "group": "text",
+            "use": "标题、节点名、正文、数值"
+          },
+          "fg-2": {
+            "hex": "#D4D4D8",
+            "alpha": 1,
+            "rgba": "#D4D4D8",
+            "group": "text",
+            "use": "次要文字、表头、字段名、chip 文字"
+          },
+          "fg-3": {
+            "hex": "#A1A1AA",
+            "alpha": 1,
+            "rgba": "#A1A1AA",
+            "group": "text",
+            "use": "占位符、元信息、时间戳、不活跃 tab"
+          },
+          "accent": {
+            "hex": "#FAFAFA",
+            "alpha": 1,
+            "rgba": "#FAFAFA",
+            "group": "accent",
+            "use": "主按钮底（近白 #FAFAFA + 近黑 accent-fg 字）、选中描边/左条、tabs 下划线、链接、minimap 视口（方案 4：极简白）"
+          },
+          "accent-hover": {
+            "hex": "#E4E4E7",
+            "alpha": 1,
+            "rgba": "#E4E4E7",
+            "group": "accent",
+            "use": "主按钮 hover（略暗的 #E4E4E7）、选中 chip 文字、玻璃行选中图标（方案 4）"
+          },
+          "accent-fg": {
+            "hex": "#09090B",
+            "alpha": 1,
+            "rgba": "#09090B",
+            "group": "accent",
+            "use": "accent 实底上的文字与图标"
+          },
+          "selection": {
+            "hex": "#27272A",
+            "alpha": 1,
+            "rgba": "#27272A",
+            "group": "accent",
+            "use": "选中行/选中节点 chip/活跃导航/草稿 tag"
+          },
+          "hover": {
+            "hex": "#212124",
+            "alpha": 1,
+            "rgba": "#212124",
+            "group": "accent",
+            "use": "实色面行/按钮 hover 底"
+          },
+          "focus": {
+            "hex": "#FAFAFA",
+            "alpha": 1,
+            "rgba": "#FAFAFA",
+            "group": "accent",
+            "use": "焦点环 2px、聚焦控件描边（方案 4：近白 #FAFAFA；蓝 #0A84FF 留给 running）"
+          },
+          "ok": {
+            "hex": "#3ED68A",
+            "alpha": 1,
+            "rgba": "#3ED68A",
+            "group": "status",
+            "use": "成功：文字/图标/条（方案 4：Apple 系统绿微调偏薄荷 #3ED68A，与 warn 在 protan 下 ΔE 14.7）"
+          },
+          "ok-bg": {
+            "hex": "#0E2619",
+            "alpha": 1,
+            "rgba": "#0E2619",
+            "group": "status",
+            "use": "成功：胶囊底/软填充"
+          },
+          "warn": {
+            "hex": "#FFDF3A",
+            "alpha": 1,
+            "rgba": "#FFDF3A",
+            "group": "status",
+            "use": "重试/警告：文字/图标/高亮下划线（方案 4：Apple 系统黄提亮 #FFDF3A，与 ok 拉开）"
+          },
+          "warn-bg": {
+            "hex": "#2B2410",
+            "alpha": 1,
+            "rgba": "#2B2410",
+            "group": "status",
+            "use": "重试/警告：胶囊底/高亮底"
+          },
+          "danger": {
+            "hex": "#FF453A",
+            "alpha": 1,
+            "rgba": "#FF453A",
+            "group": "status",
+            "use": "失败：文字/图标/危险描边（方案 4：Apple 系统红 #FF453A）"
+          },
+          "danger-bg": {
+            "hex": "#2E1211",
+            "alpha": 1,
+            "rgba": "#2E1211",
+            "group": "status",
+            "use": "失败：胶囊底/危险 hover"
+          },
+          "running": {
+            "hex": "#0A84FF",
+            "alpha": 1,
+            "rgba": "#0A84FF",
+            "group": "status",
+            "use": "运行中：点/胶囊文字/流动虚线/时间条（方案 4：Apple 系统蓝 #0A84FF，只表示“正在发生”）"
+          },
+          "running-bg": {
+            "hex": "#0B1D33",
+            "alpha": 1,
+            "rgba": "#0B1D33",
+            "group": "status",
+            "use": "运行中：胶囊底"
+          },
+          "queued": {
+            "hex": "#A1A1AA",
+            "alpha": 1,
+            "rgba": "#A1A1AA",
+            "group": "status",
+            "use": "排队中：静止时钟环/文字（方案 4：中性灰 #A1A1AA）"
+          },
+          "queued-bg": {
+            "hex": "#1C1C1F",
+            "alpha": 1,
+            "rgba": "#1C1C1F",
+            "group": "status",
+            "use": "排队中：胶囊底"
+          },
+          "skipped": {
+            "hex": "#8B8B94",
+            "alpha": 1,
+            "rgba": "#8B8B94",
+            "group": "status",
+            "use": "已跳过：斜杠环/文字（方案 4：中性灰 #8B8B94）"
+          },
+          "skipped-bg": {
+            "hex": "#151517",
+            "alpha": 1,
+            "rgba": "#151517",
+            "group": "status",
+            "use": "已跳过：胶囊底"
+          },
+          "wire": {
+            "hex": "#71717A",
+            "alpha": 1,
+            "rgba": "#71717A",
+            "group": "derived",
+            "use": "连线基线 1.5px（方案 4：对 sunk 4.22 / surface 3.90，≥3:1）"
+          },
+          "glass-72": {
+            "hex": "#18181B",
+            "alpha": 0.72,
+            "rgba": "rgba(24,24,27,0.72)",
+            "group": "derived",
+            "use": "玻璃底：侧栏、检查器、命令面板、菜单、Toast"
+          },
+          "glass-60": {
+            "hex": "#18181B",
+            "alpha": 0.6,
+            "rgba": "rgba(24,24,27,0.6)",
+            "group": "derived",
+            "use": "玻璃底：顶栏"
+          },
+          "glass-border": {
+            "hex": "#FFFFFF",
+            "alpha": 0.1,
+            "rgba": "rgba(255,255,255,0.1)",
+            "group": "derived",
+            "use": "玻璃 1px 外描边（真 alpha，paint opacity=1）"
+          },
+          "glass-line": {
+            "hex": "#FFFFFF",
+            "alpha": 0.06,
+            "rgba": "rgba(255,255,255,0.06)",
+            "group": "derived",
+            "use": "玻璃内分隔线（顶栏底边、面板分区）"
+          },
+          "hairline": {
+            "hex": "#FFFFFF",
+            "alpha": 0.05,
+            "rgba": "rgba(255,255,255,0.05)",
+            "group": "derived",
+            "use": "实色面顶部内高光 inset 0 1px 0"
+          },
+          "dot-grid": {
+            "hex": "#FFFFFF",
+            "alpha": 0.07,
+            "rgba": "rgba(255,255,255,0.07)",
+            "group": "derived",
+            "use": "画布点阵 20px 节距 2px 点（方案 4：同精调 .07）"
+          },
+          "glow": {
+            "hex": "#FAFAFA",
+            "alpha": 0.08,
+            "rgba": "rgba(250,250,250,0.08)",
+            "group": "derived",
+            "use": "顶部柔光唯一一层 radial（方案 4：近白中性柔光 α .08）"
+          },
+          "sel-glow": {
+            "hex": "#FAFAFA",
+            "alpha": 0.18,
+            "rgba": "rgba(250,250,250,0.18)",
+            "group": "derived",
+            "use": "选中节点 4px 外发光（方案 4：近白 α .18）"
+          },
+          "run-glow": {
+            "hex": "#0A84FF",
+            "alpha": 0.24,
+            "rgba": "rgba(10,132,255,0.24)",
+            "group": "derived",
+            "use": "运行中点 3px 光晕"
+          },
+          "scrim": {
+            "hex": "#050506",
+            "alpha": 0.58,
+            "rgba": "rgba(5,5,6,0.58)",
+            "group": "derived",
+            "use": "命令面板/Modal 遮罩"
+          },
+          "focus-halo": {
+            "hex": "#FAFAFA",
+            "alpha": 0.22,
+            "rgba": "rgba(250,250,250,0.22)",
+            "group": "derived",
+            "use": "控件聚焦 3px 柔光环（方案 4：近白 α .22）"
+          },
+          "disabled-bg": {
+            "hex": "#1C1C1F",
+            "alpha": 1,
+            "rgba": "#1C1C1F",
+            "group": "derived",
+            "use": "禁用底（替代整块 opacity .45）"
+          },
+          "disabled-fg": {
+            "hex": "#8B8B94",
+            "alpha": 1,
+            "rgba": "#8B8B94",
+            "group": "derived",
+            "use": "禁用文字/图标（方案 4：对 disabled-bg 5.03，对 raised-2 4.92）"
+          },
+          "disabled-border": {
+            "hex": "#2E2E33",
+            "alpha": 1,
+            "rgba": "#2E2E33",
+            "group": "derived",
+            "use": "禁用描边"
+          },
+          "hover-glass": {
+            "hex": "#FFFFFF",
+            "alpha": 0.07,
+            "rgba": "rgba(255,255,255,0.07)",
+            "group": "derived",
+            "use": "玻璃面行 hover 底（叠加在玻璃上，不遮玻璃）"
+          }
+        },
+        "float": {
+          "r-xs": {
+            "value": 6,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "chip、kind chip、kbd、菜单行、tag"
+          },
+          "r-sm": {
+            "value": 8,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "图标按钮、收藏行、版本钮、分段控件"
+          },
+          "r-md": {
+            "value": 10,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "按钮、输入/下拉、代码块、图标底"
+          },
+          "r-lg": {
+            "value": 12,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "节点卡、检查卡、键值卡、菜单、Toast（新增：原散落 12）"
+          },
+          "r-xl": {
+            "value": 14,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "检查器、命令面板、minimap、表格容器（原 lg 14 归并）"
+          },
+          "r-2xl": {
+            "value": 16,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "壳层：侧栏、顶栏、画布凹槽、项目钮（原散落 16）"
+          },
+          "r-3xl": {
+            "value": 18,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "子流程容器（原 xl 18 归并）"
+          },
+          "r-pill": {
+            "value": 999,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "状态胶囊、头像、开关"
+          },
+          "sw-hair": {
+            "value": 1,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "默认描边 1px"
+          },
+          "sw-select": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "选中节点描边 1.5px"
+          },
+          "sw-wire": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "连线基线 1.5px"
+          },
+          "sw-flow": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "运行中流动虚线 2px"
+          },
+          "sw-focus": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "焦点环 2px"
+          },
+          "sw-icon": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "图标线性描边 1.5px"
+          },
+          "sw-dot": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "画布点阵圆点直径 2px"
+          }
+        },
+        "constants": {
+          "type": {
+            "caption": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "use": "徽标、图注、时间戳辅助、胶囊文字、kbd"
+            },
+            "meta": {
+              "size": 13,
+              "line": 18,
+              "weight": 400,
+              "tracking": 0,
+              "use": "侧栏次级、表头、字段名、说明"
+            },
+            "mono": {
+              "size": 13,
+              "line": 21,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "日志、代码块、运行号"
+            },
+            "mono-sm": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "节点次行、版本号、键名、时间"
+            },
+            "body": {
+              "size": 14,
+              "line": 22,
+              "weight": 400,
+              "tracking": 0,
+              "use": "正文、表格、输入框、按钮"
+            },
+            "body-strong": {
+              "size": 14,
+              "line": 22,
+              "weight": 500,
+              "tracking": 0,
+              "use": "按钮文字、选中行、节点名、检查卡标题"
+            },
+            "lead": {
+              "size": 16,
+              "line": 24,
+              "weight": 500,
+              "tracking": 0,
+              "use": "检查器节点名、卡片标题、区块标题"
+            },
+            "section": {
+              "size": 20,
+              "line": 28,
+              "weight": 600,
+              "tracking": 0,
+              "use": "面板标题、运行名（中文用 Bold）"
+            },
+            "title": {
+              "size": 24,
+              "line": 32,
+              "weight": 600,
+              "tracking": "-0.04em（仅纯拉丁/数字；中文 0）",
+              "use": "页面标题"
+            },
+            "hero": {
+              "size": 28,
+              "line": 34,
+              "weight": 600,
+              "tracking": 0,
+              "use": "KPI 主数字（tabular-nums）"
+            }
+          },
+          "spacing": [
+            2,
+            4,
+            6,
+            8,
+            10,
+            12,
+            14,
+            16,
+            20,
+            24,
+            28,
+            32,
+            40,
+            48
+          ],
+          "shell": {
+            "sidebar": 248,
+            "sidebarRail": 68,
+            "topbar": 60,
+            "gutter": 12,
+            "inspectorW": 400,
+            "inspectorH": 780,
+            "paletteW": 520,
+            "minimapW": 160,
+            "minimapH": 104,
+            "minimapMinW": 44,
+            "minimapMinH": 40,
+            "boardW": 1156,
+            "boardH": 804,
+            "contentPadX": 32,
+            "contentPadY": 28,
+            "contentMaxW": 1360
+          },
+          "density": {
+            "controlMd": 36,
+            "controlSm": 30,
+            "controlLg": 40,
+            "tableHeader": 36,
+            "tableRow": 46,
+            "tableRowCompact": 38,
+            "nodeCardW": 232,
+            "nodeCardH": 72,
+            "subflowW": 568,
+            "subflowH": 372,
+            "subflowHead": 44,
+            "menuRow": 36,
+            "menuPad": 6,
+            "tabsH": 42,
+            "capsuleH": 24,
+            "chipH": 20,
+            "focusRing": 2,
+            "focusOffset": 2
+          },
+          "motion": {
+            "fast": "150ms",
+            "base": "200ms",
+            "easePop": "cubic-bezier(.175,.885,.32,1.1)",
+            "easeStand": "linear",
+            "slideIn": "8px",
+            "slideInOut": "12px",
+            "menuShift": "-6px",
+            "paletteScale": "0.98",
+            "flow": "900ms linear infinite",
+            "breathe": "2000ms ease-in-out infinite",
+            "ring": "2000ms ease-out infinite",
+            "toastHold": "2200ms"
+          },
+          "breakpoints": {
+            "canvasMinW": 1280,
+            "sideCollapseBelow": 1180
+          },
+          "reduced": {
+            "motion": "prefers-reduced-motion: reduce → 所有 animation/transition 0ms，状态点静止实心，连线无流动虚线",
+            "transparency": "prefers-reduced-transparency: reduce 或 @supports not (backdrop-filter) → 玻璃底改 raised-2 实底，无 blur，描边改 border",
+            "deco": "data-deco=\"low\" → 去顶部柔光、点阵、外发光、呼吸光晕（保留状态色）"
+          }
+        }
+      },
+      "effect": {
+        "sel-glow-strong": {
+          "hex": "#FAFAFA",
+          "alpha": 0.55,
+          "rgba": "rgba(250,250,250,0.55)",
+          "group": "derived",
+          "use": "Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端）"
+        },
+        "run-glow-strong": {
+          "hex": "#0A84FF",
+          "alpha": 0.8,
+          "rgba": "rgba(10,132,255,0.8)",
+          "group": "derived",
+          "use": "Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕）"
+        },
+        "danger-glow": {
+          "hex": "#FF453A",
+          "alpha": 0.16,
+          "rgba": "rgba(255,69,58,0.16)",
+          "group": "derived",
+          "use": "Figma 效果：失败态弱光晕（danger 选中/提示的柔光）"
+        },
+        "danger-glow-strong": {
+          "hex": "#FF453A",
+          "alpha": 0.45,
+          "rgba": "rgba(255,69,58,0.45)",
+          "group": "derived",
+          "use": "Figma 效果：失败态选中强光晕（danger 卡片描光）"
+        }
+      }
+    },
+    "iris": {
+      "name": "鸢尾紫 Iris Night Deck",
+      "zh": "鸢尾紫",
+      "en": "Iris Night Deck",
+      "source": "iris-refine 原版",
+      "isDefault": false,
+      "tokens": {
+        "color": {
+          "bg": {
+            "hex": "#0B0B10",
+            "alpha": 1,
+            "rgba": "#0B0B10",
+            "group": "surface",
+            "use": "页面底色、根画板填充"
+          },
+          "surface": {
+            "hex": "#13131B",
+            "alpha": 1,
+            "rgba": "#13131B",
+            "group": "surface",
+            "use": "卡片/面板/表格容器、子流程容器"
+          },
+          "raised": {
+            "hex": "#1B1B27",
+            "alpha": 1,
+            "rgba": "#1B1B27",
+            "group": "surface",
+            "use": "浮层内块、输入槽、次按钮、检查卡底"
+          },
+          "raised-2": {
+            "hex": "#232333",
+            "alpha": 1,
+            "rgba": "#232333",
+            "group": "surface",
+            "use": "节点卡底、图标底、玻璃实色回退"
+          },
+          "sunk": {
+            "hex": "#07070B",
+            "alpha": 1,
+            "rgba": "#07070B",
+            "group": "surface",
+            "use": "画布凹槽、代码块、scrim 基色"
+          },
+          "glass": {
+            "hex": "#1B1B27",
+            "alpha": 1,
+            "rgba": "#1B1B27",
+            "group": "surface",
+            "use": "玻璃底色（回退实色 / 文档用）"
+          },
+          "border": {
+            "hex": "#262638",
+            "alpha": 1,
+            "rgba": "#262638",
+            "group": "line",
+            "use": "默认 1px 线、节点/面板/芯片边、表格行线"
+          },
+          "border-strong": {
+            "hex": "#3E3E5A",
+            "alpha": 1,
+            "rgba": "#3E3E5A",
+            "group": "line",
+            "use": "次按钮边、kbd 边、强调分隔"
+          },
+          "border-field": {
+            "hex": "#6A6A94",
+            "alpha": 1,
+            "rgba": "#6A6A94",
+            "group": "line",
+            "use": "输入/下拉/搜索控件边（new：对 raised 3.33:1，满足非文本 3:1）"
+          },
+          "fg-1": {
+            "hex": "#F2F2F8",
+            "alpha": 1,
+            "rgba": "#F2F2F8",
+            "group": "text",
+            "use": "标题、节点名、正文、数值"
+          },
+          "fg-2": {
+            "hex": "#BFBFD6",
+            "alpha": 1,
+            "rgba": "#BFBFD6",
+            "group": "text",
+            "use": "次要文字、表头、字段名、chip 文字"
+          },
+          "fg-3": {
+            "hex": "#9797B3",
+            "alpha": 1,
+            "rgba": "#9797B3",
+            "group": "text",
+            "use": "占位符、元信息、时间戳、不活跃 tab"
+          },
+          "accent": {
+            "hex": "#8F80FF",
+            "alpha": 1,
+            "rgba": "#8F80FF",
+            "group": "accent",
+            "use": "主按钮底、选中描边/左条、tabs 下划线、链接、minimap 视口"
+          },
+          "accent-hover": {
+            "hex": "#A79CFF",
+            "alpha": 1,
+            "rgba": "#A79CFF",
+            "group": "accent",
+            "use": "主按钮 hover、选中 chip 文字、玻璃行选中图标"
+          },
+          "accent-fg": {
+            "hex": "#0B0B10",
+            "alpha": 1,
+            "rgba": "#0B0B10",
+            "group": "accent",
+            "use": "accent 实底上的文字与图标"
+          },
+          "selection": {
+            "hex": "#2A2350",
+            "alpha": 1,
+            "rgba": "#2A2350",
+            "group": "accent",
+            "use": "选中行/选中节点 chip/活跃导航/草稿 tag"
+          },
+          "hover": {
+            "hex": "#222232",
+            "alpha": 1,
+            "rgba": "#222232",
+            "group": "accent",
+            "use": "实色面行/按钮 hover 底"
+          },
+          "focus": {
+            "hex": "#A79CFF",
+            "alpha": 1,
+            "rgba": "#A79CFF",
+            "group": "accent",
+            "use": "焦点环 2px、聚焦控件描边"
+          },
+          "ok": {
+            "hex": "#5FD98F",
+            "alpha": 1,
+            "rgba": "#5FD98F",
+            "group": "status",
+            "use": "成功：文字/图标/条"
+          },
+          "ok-bg": {
+            "hex": "#11291D",
+            "alpha": 1,
+            "rgba": "#11291D",
+            "group": "status",
+            "use": "成功：胶囊底/软填充"
+          },
+          "warn": {
+            "hex": "#F5BC5A",
+            "alpha": 1,
+            "rgba": "#F5BC5A",
+            "group": "status",
+            "use": "重试/警告：文字/图标/高亮下划线"
+          },
+          "warn-bg": {
+            "hex": "#33260F",
+            "alpha": 1,
+            "rgba": "#33260F",
+            "group": "status",
+            "use": "重试/警告：胶囊底/高亮底"
+          },
+          "danger": {
+            "hex": "#FF7A8A",
+            "alpha": 1,
+            "rgba": "#FF7A8A",
+            "group": "status",
+            "use": "失败：文字/图标/危险描边"
+          },
+          "danger-bg": {
+            "hex": "#3A1620",
+            "alpha": 1,
+            "rgba": "#3A1620",
+            "group": "status",
+            "use": "失败：胶囊底/危险 hover"
+          },
+          "running": {
+            "hex": "#7FA6FF",
+            "alpha": 1,
+            "rgba": "#7FA6FF",
+            "group": "status",
+            "use": "运行中：点/胶囊文字/流动虚线/时间条（只表示“正在发生”）"
+          },
+          "running-bg": {
+            "hex": "#16223F",
+            "alpha": 1,
+            "rgba": "#16223F",
+            "group": "status",
+            "use": "运行中：胶囊底"
+          },
+          "queued": {
+            "hex": "#9C9CB8",
+            "alpha": 1,
+            "rgba": "#9C9CB8",
+            "group": "status",
+            "use": "排队中：静止时钟环/文字"
+          },
+          "queued-bg": {
+            "hex": "#1E1E2C",
+            "alpha": 1,
+            "rgba": "#1E1E2C",
+            "group": "status",
+            "use": "排队中：胶囊底"
+          },
+          "skipped": {
+            "hex": "#8A8AA6",
+            "alpha": 1,
+            "rgba": "#8A8AA6",
+            "group": "status",
+            "use": "已跳过：斜杠环/文字"
+          },
+          "skipped-bg": {
+            "hex": "#191924",
+            "alpha": 1,
+            "rgba": "#191924",
+            "group": "status",
+            "use": "已跳过：胶囊底"
+          },
+          "wire": {
+            "hex": "#666694",
+            "alpha": 1,
+            "rgba": "#666694",
+            "group": "derived",
+            "use": "连线基线 1.5px（精调：对 sunk 3.73 / surface 3.43，≥3:1）"
+          },
+          "glass-72": {
+            "hex": "#1B1B27",
+            "alpha": 0.72,
+            "rgba": "rgba(27,27,39,0.72)",
+            "group": "derived",
+            "use": "玻璃底：侧栏、检查器、命令面板、菜单、Toast"
+          },
+          "glass-60": {
+            "hex": "#1B1B27",
+            "alpha": 0.6,
+            "rgba": "rgba(27,27,39,0.6)",
+            "group": "derived",
+            "use": "玻璃底：顶栏"
+          },
+          "glass-border": {
+            "hex": "#FFFFFF",
+            "alpha": 0.1,
+            "rgba": "rgba(255,255,255,0.1)",
+            "group": "derived",
+            "use": "玻璃 1px 外描边（真 alpha，paint opacity=1）"
+          },
+          "glass-line": {
+            "hex": "#FFFFFF",
+            "alpha": 0.06,
+            "rgba": "rgba(255,255,255,0.06)",
+            "group": "derived",
+            "use": "玻璃内分隔线（顶栏底边、面板分区）"
+          },
+          "hairline": {
+            "hex": "#FFFFFF",
+            "alpha": 0.05,
+            "rgba": "rgba(255,255,255,0.05)",
+            "group": "derived",
+            "use": "实色面顶部内高光 inset 0 1px 0"
+          },
+          "dot-grid": {
+            "hex": "#FFFFFF",
+            "alpha": 0.07,
+            "rgba": "rgba(255,255,255,0.07)",
+            "group": "derived",
+            "use": "画布点阵 20px 节距 2px 点（精调：.05→.07）"
+          },
+          "glow": {
+            "hex": "#8F80FF",
+            "alpha": 0.1,
+            "rgba": "rgba(143,128,255,0.1)",
+            "group": "derived",
+            "use": "顶部柔光唯一一层 radial"
+          },
+          "sel-glow": {
+            "hex": "#8F80FF",
+            "alpha": 0.18,
+            "rgba": "rgba(143,128,255,0.18)",
+            "group": "derived",
+            "use": "选中节点 4px 外发光"
+          },
+          "run-glow": {
+            "hex": "#7FA6FF",
+            "alpha": 0.24,
+            "rgba": "rgba(127,166,255,0.24)",
+            "group": "derived",
+            "use": "运行中点 3px 光晕"
+          },
+          "scrim": {
+            "hex": "#07070B",
+            "alpha": 0.58,
+            "rgba": "rgba(7,7,11,0.58)",
+            "group": "derived",
+            "use": "命令面板/Modal 遮罩"
+          },
+          "focus-halo": {
+            "hex": "#A79CFF",
+            "alpha": 0.22,
+            "rgba": "rgba(167,156,255,0.22)",
+            "group": "derived",
+            "use": "控件聚焦 3px 柔光环"
+          },
+          "disabled-bg": {
+            "hex": "#181824",
+            "alpha": 1,
+            "rgba": "#181824",
+            "group": "derived",
+            "use": "禁用底（替代整块 opacity .45）"
+          },
+          "disabled-fg": {
+            "hex": "#8E8EAB",
+            "alpha": 1,
+            "rgba": "#8E8EAB",
+            "group": "derived",
+            "use": "禁用文字/图标（对 disabled-bg 5.53，对 raised-2 4.86）"
+          },
+          "disabled-border": {
+            "hex": "#2A2A3C",
+            "alpha": 1,
+            "rgba": "#2A2A3C",
+            "group": "derived",
+            "use": "禁用描边"
+          },
+          "hover-glass": {
+            "hex": "#FFFFFF",
+            "alpha": 0.07,
+            "rgba": "rgba(255,255,255,0.07)",
+            "group": "derived",
+            "use": "玻璃面行 hover 底（叠加在玻璃上，不遮玻璃）"
+          }
+        },
+        "float": {
+          "r-xs": {
+            "value": 6,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "chip、kind chip、kbd、菜单行、tag"
+          },
+          "r-sm": {
+            "value": 8,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "图标按钮、收藏行、版本钮、分段控件"
+          },
+          "r-md": {
+            "value": 10,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "按钮、输入/下拉、代码块、图标底"
+          },
+          "r-lg": {
+            "value": 12,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "节点卡、检查卡、键值卡、菜单、Toast（新增：原散落 12）"
+          },
+          "r-xl": {
+            "value": 14,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "检查器、命令面板、minimap、表格容器（原 lg 14 归并）"
+          },
+          "r-2xl": {
+            "value": 16,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "壳层：侧栏、顶栏、画布凹槽、项目钮（原散落 16）"
+          },
+          "r-3xl": {
+            "value": 18,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "子流程容器（原 xl 18 归并）"
+          },
+          "r-pill": {
+            "value": 999,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "状态胶囊、头像、开关"
+          },
+          "sw-hair": {
+            "value": 1,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "默认描边 1px"
+          },
+          "sw-select": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "选中节点描边 1.5px"
+          },
+          "sw-wire": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "连线基线 1.5px"
+          },
+          "sw-flow": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "运行中流动虚线 2px"
+          },
+          "sw-focus": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "焦点环 2px"
+          },
+          "sw-icon": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "图标线性描边 1.5px"
+          },
+          "sw-dot": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "画布点阵圆点直径 2px"
+          }
+        },
+        "constants": {
+          "type": {
+            "caption": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "use": "徽标、图注、时间戳辅助、胶囊文字、kbd"
+            },
+            "meta": {
+              "size": 13,
+              "line": 18,
+              "weight": 400,
+              "tracking": 0,
+              "use": "侧栏次级、表头、字段名、说明"
+            },
+            "mono": {
+              "size": 13,
+              "line": 21,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "日志、代码块、运行号"
+            },
+            "mono-sm": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "节点次行、版本号、键名、时间"
+            },
+            "body": {
+              "size": 14,
+              "line": 22,
+              "weight": 400,
+              "tracking": 0,
+              "use": "正文、表格、输入框、按钮"
+            },
+            "body-strong": {
+              "size": 14,
+              "line": 22,
+              "weight": 500,
+              "tracking": 0,
+              "use": "按钮文字、选中行、节点名、检查卡标题"
+            },
+            "lead": {
+              "size": 16,
+              "line": 24,
+              "weight": 500,
+              "tracking": 0,
+              "use": "检查器节点名、卡片标题、区块标题"
+            },
+            "section": {
+              "size": 20,
+              "line": 28,
+              "weight": 600,
+              "tracking": 0,
+              "use": "面板标题、运行名（中文用 Bold）"
+            },
+            "title": {
+              "size": 24,
+              "line": 32,
+              "weight": 600,
+              "tracking": "-0.04em（仅纯拉丁/数字；中文 0）",
+              "use": "页面标题"
+            },
+            "hero": {
+              "size": 28,
+              "line": 34,
+              "weight": 600,
+              "tracking": 0,
+              "use": "KPI 主数字（tabular-nums）"
+            }
+          },
+          "spacing": [
+            2,
+            4,
+            6,
+            8,
+            10,
+            12,
+            14,
+            16,
+            20,
+            24,
+            28,
+            32,
+            40,
+            48
+          ],
+          "shell": {
+            "sidebar": 248,
+            "sidebarRail": 68,
+            "topbar": 60,
+            "gutter": 12,
+            "inspectorW": 400,
+            "inspectorH": 780,
+            "paletteW": 520,
+            "minimapW": 160,
+            "minimapH": 104,
+            "minimapMinW": 44,
+            "minimapMinH": 40,
+            "boardW": 1156,
+            "boardH": 804,
+            "contentPadX": 32,
+            "contentPadY": 28,
+            "contentMaxW": 1360
+          },
+          "density": {
+            "controlMd": 36,
+            "controlSm": 30,
+            "controlLg": 40,
+            "tableHeader": 36,
+            "tableRow": 46,
+            "tableRowCompact": 38,
+            "nodeCardW": 232,
+            "nodeCardH": 72,
+            "subflowW": 568,
+            "subflowH": 372,
+            "subflowHead": 44,
+            "menuRow": 36,
+            "menuPad": 6,
+            "tabsH": 42,
+            "capsuleH": 24,
+            "chipH": 20,
+            "focusRing": 2,
+            "focusOffset": 2
+          },
+          "motion": {
+            "fast": "150ms",
+            "base": "200ms",
+            "easePop": "cubic-bezier(.175,.885,.32,1.1)",
+            "easeStand": "linear",
+            "slideIn": "8px",
+            "slideInOut": "12px",
+            "menuShift": "-6px",
+            "paletteScale": "0.98",
+            "flow": "900ms linear infinite",
+            "breathe": "2000ms ease-in-out infinite",
+            "ring": "2000ms ease-out infinite",
+            "toastHold": "2200ms"
+          },
+          "breakpoints": {
+            "canvasMinW": 1280,
+            "sideCollapseBelow": 1180
+          },
+          "reduced": {
+            "motion": "prefers-reduced-motion: reduce → 所有 animation/transition 0ms，状态点静止实心，连线无流动虚线",
+            "transparency": "prefers-reduced-transparency: reduce 或 @supports not (backdrop-filter) → 玻璃底改 raised-2 实底，无 blur，描边改 border",
+            "deco": "data-deco=\"low\" → 去顶部柔光、点阵、外发光、呼吸光晕（保留状态色）"
+          }
+        }
+      },
+      "effect": {
+        "sel-glow-strong": {
+          "hex": "#8F80FF",
+          "alpha": 0.55,
+          "rgba": "rgba(143,128,255,0.55)",
+          "group": "derived",
+          "use": "Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端）"
+        },
+        "run-glow-strong": {
+          "hex": "#7FA6FF",
+          "alpha": 0.8,
+          "rgba": "rgba(127,166,255,0.8)",
+          "group": "derived",
+          "use": "Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕）"
+        },
+        "danger-glow": {
+          "hex": "#FF7A8A",
+          "alpha": 0.16,
+          "rgba": "rgba(255,122,138,0.16)",
+          "group": "derived",
+          "use": "Figma 效果：失败态弱光晕（danger 选中/提示的柔光）"
+        },
+        "danger-glow-strong": {
+          "hex": "#FF7A8A",
+          "alpha": 0.45,
+          "rgba": "rgba(255,122,138,0.45)",
+          "group": "derived",
+          "use": "Figma 效果：失败态选中强光晕（danger 卡片描光）"
+        }
+      }
+    },
+    "aurora": {
+      "name": "极光青 Aurora Teal",
+      "zh": "极光青",
+      "en": "Aurora Teal",
+      "source": "scheme-1",
+      "isDefault": false,
+      "tokens": {
+        "color": {
+          "bg": {
+            "hex": "#07151B",
+            "alpha": 1,
+            "rgba": "#07151B",
+            "group": "surface",
+            "use": "页面底色、根画板填充"
+          },
+          "surface": {
+            "hex": "#0B1E26",
+            "alpha": 1,
+            "rgba": "#0B1E26",
+            "group": "surface",
+            "use": "卡片/面板/表格容器、子流程容器"
+          },
+          "raised": {
+            "hex": "#102833",
+            "alpha": 1,
+            "rgba": "#102833",
+            "group": "surface",
+            "use": "浮层内块、输入槽、次按钮、检查卡底"
+          },
+          "raised-2": {
+            "hex": "#163642",
+            "alpha": 1,
+            "rgba": "#163642",
+            "group": "surface",
+            "use": "节点卡底、图标底、玻璃实色回退"
+          },
+          "sunk": {
+            "hex": "#040C10",
+            "alpha": 1,
+            "rgba": "#040C10",
+            "group": "surface",
+            "use": "画布凹槽、代码块、scrim 基色"
+          },
+          "glass": {
+            "hex": "#102833",
+            "alpha": 1,
+            "rgba": "#102833",
+            "group": "surface",
+            "use": "玻璃底色（回退实色 / 文档用）"
+          },
+          "border": {
+            "hex": "#1C3642",
+            "alpha": 1,
+            "rgba": "#1C3642",
+            "group": "line",
+            "use": "默认 1px 线、节点/面板/芯片边、表格行线"
+          },
+          "border-strong": {
+            "hex": "#2E5263",
+            "alpha": 1,
+            "rgba": "#2E5263",
+            "group": "line",
+            "use": "次按钮边、kbd 边、强调分隔"
+          },
+          "border-field": {
+            "hex": "#5E8D9E",
+            "alpha": 1,
+            "rgba": "#5E8D9E",
+            "group": "line",
+            "use": "输入/下拉/搜索控件边（对 raised 4.21:1，满足非文本 3:1）"
+          },
+          "fg-1": {
+            "hex": "#EAF6F7",
+            "alpha": 1,
+            "rgba": "#EAF6F7",
+            "group": "text",
+            "use": "标题、节点名、正文、数值"
+          },
+          "fg-2": {
+            "hex": "#B6D2D9",
+            "alpha": 1,
+            "rgba": "#B6D2D9",
+            "group": "text",
+            "use": "次要文字、表头、字段名、chip 文字"
+          },
+          "fg-3": {
+            "hex": "#8DABB5",
+            "alpha": 1,
+            "rgba": "#8DABB5",
+            "group": "text",
+            "use": "占位符、元信息、时间戳、不活跃 tab"
+          },
+          "accent": {
+            "hex": "#5FD7D3",
+            "alpha": 1,
+            "rgba": "#5FD7D3",
+            "group": "accent",
+            "use": "主按钮底、选中描边/左条、tabs 下划线、链接、minimap 视口（冰青 Aurora Teal）"
+          },
+          "accent-hover": {
+            "hex": "#8BE9E5",
+            "alpha": 1,
+            "rgba": "#8BE9E5",
+            "group": "accent",
+            "use": "主按钮 hover、选中 chip 文字、玻璃行选中图标"
+          },
+          "accent-fg": {
+            "hex": "#03161A",
+            "alpha": 1,
+            "rgba": "#03161A",
+            "group": "accent",
+            "use": "accent 实底上的文字与图标"
+          },
+          "selection": {
+            "hex": "#0C3C3E",
+            "alpha": 1,
+            "rgba": "#0C3C3E",
+            "group": "accent",
+            "use": "选中行/选中节点 chip/活跃导航/草稿 tag"
+          },
+          "hover": {
+            "hex": "#16313D",
+            "alpha": 1,
+            "rgba": "#16313D",
+            "group": "accent",
+            "use": "实色面行/按钮 hover 底"
+          },
+          "focus": {
+            "hex": "#8BE9E5",
+            "alpha": 1,
+            "rgba": "#8BE9E5",
+            "group": "accent",
+            "use": "焦点环 2px、聚焦控件描边"
+          },
+          "ok": {
+            "hex": "#8DECB9",
+            "alpha": 1,
+            "rgba": "#8DECB9",
+            "group": "status",
+            "use": "成功：文字/图标/条"
+          },
+          "ok-bg": {
+            "hex": "#0B2A1F",
+            "alpha": 1,
+            "rgba": "#0B2A1F",
+            "group": "status",
+            "use": "成功：胶囊底/软填充"
+          },
+          "warn": {
+            "hex": "#FBC041",
+            "alpha": 1,
+            "rgba": "#FBC041",
+            "group": "status",
+            "use": "重试/警告：文字/图标/高亮下划线"
+          },
+          "warn-bg": {
+            "hex": "#33260E",
+            "alpha": 1,
+            "rgba": "#33260E",
+            "group": "status",
+            "use": "重试/警告：胶囊底/高亮底"
+          },
+          "danger": {
+            "hex": "#F26A6E",
+            "alpha": 1,
+            "rgba": "#F26A6E",
+            "group": "status",
+            "use": "失败：文字/图标/危险描边"
+          },
+          "danger-bg": {
+            "hex": "#3A1917",
+            "alpha": 1,
+            "rgba": "#3A1917",
+            "group": "status",
+            "use": "失败：胶囊底/危险 hover"
+          },
+          "running": {
+            "hex": "#6692FF",
+            "alpha": 1,
+            "rgba": "#6692FF",
+            "group": "status",
+            "use": "运行中：点/胶囊文字/流动虚线/时间条（只表示“正在发生”）"
+          },
+          "running-bg": {
+            "hex": "#13234A",
+            "alpha": 1,
+            "rgba": "#13234A",
+            "group": "status",
+            "use": "运行中：胶囊底"
+          },
+          "queued": {
+            "hex": "#9DB4BD",
+            "alpha": 1,
+            "rgba": "#9DB4BD",
+            "group": "status",
+            "use": "排队中：静止时钟环/文字"
+          },
+          "queued-bg": {
+            "hex": "#17272E",
+            "alpha": 1,
+            "rgba": "#17272E",
+            "group": "status",
+            "use": "排队中：胶囊底"
+          },
+          "skipped": {
+            "hex": "#8299A3",
+            "alpha": 1,
+            "rgba": "#8299A3",
+            "group": "status",
+            "use": "已跳过：斜杠环/文字"
+          },
+          "skipped-bg": {
+            "hex": "#121F26",
+            "alpha": 1,
+            "rgba": "#121F26",
+            "group": "status",
+            "use": "已跳过：胶囊底"
+          },
+          "wire": {
+            "hex": "#55899A",
+            "alpha": 1,
+            "rgba": "#55899A",
+            "group": "derived",
+            "use": "连线基线 1.5px（对 sunk 5.10 / surface 4.42 / raised-2 3.31，≥3:1）"
+          },
+          "glass-72": {
+            "hex": "#102833",
+            "alpha": 0.72,
+            "rgba": "rgba(16,40,51,0.72)",
+            "group": "derived",
+            "use": "玻璃底：侧栏、检查器、命令面板、菜单、Toast"
+          },
+          "glass-60": {
+            "hex": "#102833",
+            "alpha": 0.6,
+            "rgba": "rgba(16,40,51,0.6)",
+            "group": "derived",
+            "use": "玻璃底：顶栏"
+          },
+          "glass-border": {
+            "hex": "#BEF0F5",
+            "alpha": 0.1,
+            "rgba": "rgba(190,240,245,0.1)",
+            "group": "derived",
+            "use": "玻璃 1px 外描边（真 alpha，paint opacity=1）"
+          },
+          "glass-line": {
+            "hex": "#BEF0F5",
+            "alpha": 0.06,
+            "rgba": "rgba(190,240,245,0.06)",
+            "group": "derived",
+            "use": "玻璃内分隔线（顶栏底边、面板分区）"
+          },
+          "hairline": {
+            "hex": "#D2F6FA",
+            "alpha": 0.05,
+            "rgba": "rgba(210,246,250,0.05)",
+            "group": "derived",
+            "use": "实色面顶部内高光 inset 0 1px 0"
+          },
+          "dot-grid": {
+            "hex": "#A0E8EE",
+            "alpha": 0.07,
+            "rgba": "rgba(160,232,238,0.07)",
+            "group": "derived",
+            "use": "画布点阵 20px 节距 2px 点"
+          },
+          "glow": {
+            "hex": "#5FD7D3",
+            "alpha": 0.1,
+            "rgba": "rgba(95,215,211,0.1)",
+            "group": "derived",
+            "use": "顶部柔光唯一一层 radial"
+          },
+          "sel-glow": {
+            "hex": "#5FD7D3",
+            "alpha": 0.18,
+            "rgba": "rgba(95,215,211,0.18)",
+            "group": "derived",
+            "use": "选中节点 4px 外发光"
+          },
+          "run-glow": {
+            "hex": "#6692FF",
+            "alpha": 0.24,
+            "rgba": "rgba(102,146,255,0.24)",
+            "group": "derived",
+            "use": "运行中点 3px 光晕"
+          },
+          "scrim": {
+            "hex": "#040C10",
+            "alpha": 0.58,
+            "rgba": "rgba(4,12,16,0.58)",
+            "group": "derived",
+            "use": "命令面板/Modal 遮罩"
+          },
+          "focus-halo": {
+            "hex": "#8BE9E5",
+            "alpha": 0.22,
+            "rgba": "rgba(139,233,229,0.22)",
+            "group": "derived",
+            "use": "控件聚焦 3px 柔光环"
+          },
+          "disabled-bg": {
+            "hex": "#102028",
+            "alpha": 1,
+            "rgba": "#102028",
+            "group": "derived",
+            "use": "禁用底（替代整块 opacity .45）"
+          },
+          "disabled-fg": {
+            "hex": "#87A5AF",
+            "alpha": 1,
+            "rgba": "#87A5AF",
+            "group": "derived",
+            "use": "禁用文字/图标（对 disabled-bg 6.38，对 raised-2 4.90）"
+          },
+          "disabled-border": {
+            "hex": "#1F3A46",
+            "alpha": 1,
+            "rgba": "#1F3A46",
+            "group": "derived",
+            "use": "禁用描边"
+          },
+          "hover-glass": {
+            "hex": "#BEF0F5",
+            "alpha": 0.07,
+            "rgba": "rgba(190,240,245,0.07)",
+            "group": "derived",
+            "use": "玻璃面行 hover 底（叠加在玻璃上，不遮玻璃）"
+          }
+        },
+        "float": {
+          "r-xs": {
+            "value": 6,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "chip、kind chip、kbd、菜单行、tag"
+          },
+          "r-sm": {
+            "value": 8,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "图标按钮、收藏行、版本钮、分段控件"
+          },
+          "r-md": {
+            "value": 10,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "按钮、输入/下拉、代码块、图标底"
+          },
+          "r-lg": {
+            "value": 12,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "节点卡、检查卡、键值卡、菜单、Toast（新增：原散落 12）"
+          },
+          "r-xl": {
+            "value": 14,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "检查器、命令面板、minimap、表格容器（原 lg 14 归并）"
+          },
+          "r-2xl": {
+            "value": 16,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "壳层：侧栏、顶栏、画布凹槽、项目钮（原散落 16）"
+          },
+          "r-3xl": {
+            "value": 18,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "子流程容器（原 xl 18 归并）"
+          },
+          "r-pill": {
+            "value": 999,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "状态胶囊、头像、开关"
+          },
+          "sw-hair": {
+            "value": 1,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "默认描边 1px"
+          },
+          "sw-select": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "选中节点描边 1.5px"
+          },
+          "sw-wire": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "连线基线 1.5px"
+          },
+          "sw-flow": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "运行中流动虚线 2px"
+          },
+          "sw-focus": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "焦点环 2px"
+          },
+          "sw-icon": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "图标线性描边 1.5px"
+          },
+          "sw-dot": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "画布点阵圆点直径 2px"
+          }
+        },
+        "constants": {
+          "type": {
+            "caption": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "use": "徽标、图注、时间戳辅助、胶囊文字、kbd"
+            },
+            "meta": {
+              "size": 13,
+              "line": 18,
+              "weight": 400,
+              "tracking": 0,
+              "use": "侧栏次级、表头、字段名、说明"
+            },
+            "mono": {
+              "size": 13,
+              "line": 21,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "日志、代码块、运行号"
+            },
+            "mono-sm": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "节点次行、版本号、键名、时间"
+            },
+            "body": {
+              "size": 14,
+              "line": 22,
+              "weight": 400,
+              "tracking": 0,
+              "use": "正文、表格、输入框、按钮"
+            },
+            "body-strong": {
+              "size": 14,
+              "line": 22,
+              "weight": 500,
+              "tracking": 0,
+              "use": "按钮文字、选中行、节点名、检查卡标题"
+            },
+            "lead": {
+              "size": 16,
+              "line": 24,
+              "weight": 500,
+              "tracking": 0,
+              "use": "检查器节点名、卡片标题、区块标题"
+            },
+            "section": {
+              "size": 20,
+              "line": 28,
+              "weight": 600,
+              "tracking": 0,
+              "use": "面板标题、运行名（中文用 Bold）"
+            },
+            "title": {
+              "size": 24,
+              "line": 32,
+              "weight": 600,
+              "tracking": "-0.04em（仅纯拉丁/数字；中文 0）",
+              "use": "页面标题"
+            },
+            "hero": {
+              "size": 28,
+              "line": 34,
+              "weight": 600,
+              "tracking": 0,
+              "use": "KPI 主数字（tabular-nums）"
+            }
+          },
+          "spacing": [
+            2,
+            4,
+            6,
+            8,
+            10,
+            12,
+            14,
+            16,
+            20,
+            24,
+            28,
+            32,
+            40,
+            48
+          ],
+          "shell": {
+            "sidebar": 248,
+            "sidebarRail": 68,
+            "topbar": 60,
+            "gutter": 12,
+            "inspectorW": 400,
+            "inspectorH": 780,
+            "paletteW": 520,
+            "minimapW": 160,
+            "minimapH": 104,
+            "minimapMinW": 44,
+            "minimapMinH": 40,
+            "boardW": 1156,
+            "boardH": 804,
+            "contentPadX": 32,
+            "contentPadY": 28,
+            "contentMaxW": 1360
+          },
+          "density": {
+            "controlMd": 36,
+            "controlSm": 30,
+            "controlLg": 40,
+            "tableHeader": 36,
+            "tableRow": 46,
+            "tableRowCompact": 38,
+            "nodeCardW": 232,
+            "nodeCardH": 72,
+            "subflowW": 568,
+            "subflowH": 372,
+            "subflowHead": 44,
+            "menuRow": 36,
+            "menuPad": 6,
+            "tabsH": 42,
+            "capsuleH": 24,
+            "chipH": 20,
+            "focusRing": 2,
+            "focusOffset": 2
+          },
+          "motion": {
+            "fast": "150ms",
+            "base": "200ms",
+            "easePop": "cubic-bezier(.175,.885,.32,1.1)",
+            "easeStand": "linear",
+            "slideIn": "8px",
+            "slideInOut": "12px",
+            "menuShift": "-6px",
+            "paletteScale": "0.98",
+            "flow": "900ms linear infinite",
+            "breathe": "2000ms ease-in-out infinite",
+            "ring": "2000ms ease-out infinite",
+            "toastHold": "2200ms"
+          },
+          "breakpoints": {
+            "canvasMinW": 1280,
+            "sideCollapseBelow": 1180
+          },
+          "reduced": {
+            "motion": "prefers-reduced-motion: reduce → 所有 animation/transition 0ms，状态点静止实心，连线无流动虚线",
+            "transparency": "prefers-reduced-transparency: reduce 或 @supports not (backdrop-filter) → 玻璃底改 raised-2 实底，无 blur，描边改 border",
+            "deco": "data-deco=\"low\" → 去顶部柔光、点阵、外发光、呼吸光晕（保留状态色）"
+          }
+        }
+      },
+      "effect": {
+        "sel-glow-strong": {
+          "hex": "#5FD7D3",
+          "alpha": 0.55,
+          "rgba": "rgba(95,215,211,0.55)",
+          "group": "derived",
+          "use": "Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端）"
+        },
+        "run-glow-strong": {
+          "hex": "#6692FF",
+          "alpha": 0.8,
+          "rgba": "rgba(102,146,255,0.8)",
+          "group": "derived",
+          "use": "Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕）"
+        },
+        "danger-glow": {
+          "hex": "#F26A6E",
+          "alpha": 0.16,
+          "rgba": "rgba(242,106,110,0.16)",
+          "group": "derived",
+          "use": "Figma 效果：失败态弱光晕（danger 选中/提示的柔光）"
+        },
+        "danger-glow-strong": {
+          "hex": "#F26A6E",
+          "alpha": 0.45,
+          "rgba": "rgba(242,106,110,0.45)",
+          "group": "derived",
+          "use": "Figma 效果：失败态选中强光晕（danger 卡片描光）"
+        }
+      }
+    },
+    "ember": {
+      "name": "余烬琥珀 Ember Amber",
+      "zh": "余烬琥珀",
+      "en": "Ember Amber",
+      "source": "scheme-2",
+      "isDefault": false,
+      "tokens": {
+        "color": {
+          "bg": {
+            "hex": "#120E0A",
+            "alpha": 1,
+            "rgba": "#120E0A",
+            "group": "surface",
+            "use": "页面底色、根画板填充"
+          },
+          "surface": {
+            "hex": "#1A1410",
+            "alpha": 1,
+            "rgba": "#1A1410",
+            "group": "surface",
+            "use": "卡片/面板/表格容器、子流程容器"
+          },
+          "raised": {
+            "hex": "#221B15",
+            "alpha": 1,
+            "rgba": "#221B15",
+            "group": "surface",
+            "use": "浮层内块、输入槽、次按钮、检查卡底"
+          },
+          "raised-2": {
+            "hex": "#2B231B",
+            "alpha": 1,
+            "rgba": "#2B231B",
+            "group": "surface",
+            "use": "节点卡底、图标底、玻璃实色回退"
+          },
+          "sunk": {
+            "hex": "#0B0806",
+            "alpha": 1,
+            "rgba": "#0B0806",
+            "group": "surface",
+            "use": "画布凹槽、代码块、scrim 基色"
+          },
+          "glass": {
+            "hex": "#221B15",
+            "alpha": 1,
+            "rgba": "#221B15",
+            "group": "surface",
+            "use": "玻璃底色（回退实色 / 文档用）"
+          },
+          "border": {
+            "hex": "#382D22",
+            "alpha": 1,
+            "rgba": "#382D22",
+            "group": "line",
+            "use": "默认 1px 线、节点/面板/芯片边、表格行线"
+          },
+          "border-strong": {
+            "hex": "#574636",
+            "alpha": 1,
+            "rgba": "#574636",
+            "group": "line",
+            "use": "次按钮边、kbd 边、强调分隔"
+          },
+          "border-field": {
+            "hex": "#846F5B",
+            "alpha": 1,
+            "rgba": "#846F5B",
+            "group": "line",
+            "use": "输入/下拉/搜索控件边（方案 2：对 raised 3.57:1，对 raised-2 3.24:1，满足非文本 3:1）"
+          },
+          "fg-1": {
+            "hex": "#F8F1E6",
+            "alpha": 1,
+            "rgba": "#F8F1E6",
+            "group": "text",
+            "use": "标题、节点名、正文、数值"
+          },
+          "fg-2": {
+            "hex": "#D6C7B3",
+            "alpha": 1,
+            "rgba": "#D6C7B3",
+            "group": "text",
+            "use": "次要文字、表头、字段名、chip 文字"
+          },
+          "fg-3": {
+            "hex": "#A99883",
+            "alpha": 1,
+            "rgba": "#A99883",
+            "group": "text",
+            "use": "占位符、元信息、时间戳、不活跃 tab"
+          },
+          "accent": {
+            "hex": "#F29C36",
+            "alpha": 1,
+            "rgba": "#F29C36",
+            "group": "accent",
+            "use": "主按钮底、选中描边/左条、tabs 下划线、链接、minimap 视口（方案 2：余烬琥珀）"
+          },
+          "accent-hover": {
+            "hex": "#FFC06A",
+            "alpha": 1,
+            "rgba": "#FFC06A",
+            "group": "accent",
+            "use": "主按钮 hover、选中 chip 文字、玻璃行选中图标"
+          },
+          "accent-fg": {
+            "hex": "#1A1107",
+            "alpha": 1,
+            "rgba": "#1A1107",
+            "group": "accent",
+            "use": "accent 实底上的文字与图标"
+          },
+          "selection": {
+            "hex": "#3D2A13",
+            "alpha": 1,
+            "rgba": "#3D2A13",
+            "group": "accent",
+            "use": "选中行/选中节点 chip/活跃导航/草稿 tag"
+          },
+          "hover": {
+            "hex": "#2C231B",
+            "alpha": 1,
+            "rgba": "#2C231B",
+            "group": "accent",
+            "use": "实色面行/按钮 hover 底"
+          },
+          "focus": {
+            "hex": "#FFC06A",
+            "alpha": 1,
+            "rgba": "#FFC06A",
+            "group": "accent",
+            "use": "焦点环 2px、聚焦控件描边"
+          },
+          "ok": {
+            "hex": "#63D8B2",
+            "alpha": 1,
+            "rgba": "#63D8B2",
+            "group": "status",
+            "use": "成功：文字/图标/条（方案 2 取薄荷绿，与琥珀 accent 在红绿色弱下 ΔE ≥ 20）"
+          },
+          "ok-bg": {
+            "hex": "#12291F",
+            "alpha": 1,
+            "rgba": "#12291F",
+            "group": "status",
+            "use": "成功：胶囊底/软填充"
+          },
+          "warn": {
+            "hex": "#F7EA86",
+            "alpha": 1,
+            "rgba": "#F7EA86",
+            "group": "status",
+            "use": "重试/警告：文字/图标/高亮下划线（方案 2 偏柠檬黄，与琥珀 accent 拉开）"
+          },
+          "warn-bg": {
+            "hex": "#302B0F",
+            "alpha": 1,
+            "rgba": "#302B0F",
+            "group": "status",
+            "use": "重试/警告：胶囊底/高亮底"
+          },
+          "danger": {
+            "hex": "#E97A72",
+            "alpha": 1,
+            "rgba": "#E97A72",
+            "group": "status",
+            "use": "失败：文字/图标/危险描边（方案 2 取珊瑚红）"
+          },
+          "danger-bg": {
+            "hex": "#3B1614",
+            "alpha": 1,
+            "rgba": "#3B1614",
+            "group": "status",
+            "use": "失败：胶囊底/危险 hover"
+          },
+          "running": {
+            "hex": "#5FB0FF",
+            "alpha": 1,
+            "rgba": "#5FB0FF",
+            "group": "status",
+            "use": "运行中：点/胶囊文字/流动虚线/时间条（只表示“正在发生”）"
+          },
+          "running-bg": {
+            "hex": "#122039",
+            "alpha": 1,
+            "rgba": "#122039",
+            "group": "status",
+            "use": "运行中：胶囊底"
+          },
+          "queued": {
+            "hex": "#BAAE9F",
+            "alpha": 1,
+            "rgba": "#BAAE9F",
+            "group": "status",
+            "use": "排队中：静止时钟环/文字"
+          },
+          "queued-bg": {
+            "hex": "#2A221B",
+            "alpha": 1,
+            "rgba": "#2A221B",
+            "group": "status",
+            "use": "排队中：胶囊底"
+          },
+          "skipped": {
+            "hex": "#9C8F80",
+            "alpha": 1,
+            "rgba": "#9C8F80",
+            "group": "status",
+            "use": "已跳过：斜杠环/文字"
+          },
+          "skipped-bg": {
+            "hex": "#211A14",
+            "alpha": 1,
+            "rgba": "#211A14",
+            "group": "status",
+            "use": "已跳过：胶囊底"
+          },
+          "wire": {
+            "hex": "#86725E",
+            "alpha": 1,
+            "rgba": "#86725E",
+            "group": "derived",
+            "use": "连线基线 1.5px（方案 2：对 sunk 4.36 / surface 3.98 / raised 3.71，≥3:1）"
+          },
+          "glass-72": {
+            "hex": "#221B15",
+            "alpha": 0.72,
+            "rgba": "rgba(34,27,21,0.72)",
+            "group": "derived",
+            "use": "玻璃底：侧栏、检查器、命令面板、菜单、Toast"
+          },
+          "glass-60": {
+            "hex": "#221B15",
+            "alpha": 0.6,
+            "rgba": "rgba(34,27,21,0.6)",
+            "group": "derived",
+            "use": "玻璃底：顶栏"
+          },
+          "glass-border": {
+            "hex": "#FFF1DF",
+            "alpha": 0.1,
+            "rgba": "rgba(255,241,223,0.1)",
+            "group": "derived",
+            "use": "玻璃 1px 外描边（真 alpha，paint opacity=1）"
+          },
+          "glass-line": {
+            "hex": "#FFF1DF",
+            "alpha": 0.06,
+            "rgba": "rgba(255,241,223,0.06)",
+            "group": "derived",
+            "use": "玻璃内分隔线（顶栏底边、面板分区）"
+          },
+          "hairline": {
+            "hex": "#FFF1DF",
+            "alpha": 0.05,
+            "rgba": "rgba(255,241,223,0.05)",
+            "group": "derived",
+            "use": "实色面顶部内高光 inset 0 1px 0"
+          },
+          "dot-grid": {
+            "hex": "#FFF1DF",
+            "alpha": 0.07,
+            "rgba": "rgba(255,241,223,0.07)",
+            "group": "derived",
+            "use": "画布点阵 20px 节距 2px 点（精调：.05→.07）"
+          },
+          "glow": {
+            "hex": "#F29C36",
+            "alpha": 0.1,
+            "rgba": "rgba(242,156,54,0.1)",
+            "group": "derived",
+            "use": "顶部柔光唯一一层 radial"
+          },
+          "sel-glow": {
+            "hex": "#F29C36",
+            "alpha": 0.18,
+            "rgba": "rgba(242,156,54,0.18)",
+            "group": "derived",
+            "use": "选中节点 4px 外发光"
+          },
+          "run-glow": {
+            "hex": "#5FB0FF",
+            "alpha": 0.24,
+            "rgba": "rgba(95,176,255,0.24)",
+            "group": "derived",
+            "use": "运行中点 3px 光晕"
+          },
+          "scrim": {
+            "hex": "#0B0806",
+            "alpha": 0.58,
+            "rgba": "rgba(11,8,6,0.58)",
+            "group": "derived",
+            "use": "命令面板/Modal 遮罩"
+          },
+          "focus-halo": {
+            "hex": "#FFC06A",
+            "alpha": 0.22,
+            "rgba": "rgba(255,192,106,0.22)",
+            "group": "derived",
+            "use": "控件聚焦 3px 柔光环"
+          },
+          "disabled-bg": {
+            "hex": "#1E1712",
+            "alpha": 1,
+            "rgba": "#1E1712",
+            "group": "derived",
+            "use": "禁用底（替代整块 opacity .45）"
+          },
+          "disabled-fg": {
+            "hex": "#9C8C79",
+            "alpha": 1,
+            "rgba": "#9C8C79",
+            "group": "derived",
+            "use": "禁用文字/图标（方案 2：对 disabled-bg 5.43，对 raised-2 4.74）"
+          },
+          "disabled-border": {
+            "hex": "#3C3126",
+            "alpha": 1,
+            "rgba": "#3C3126",
+            "group": "derived",
+            "use": "禁用描边"
+          },
+          "hover-glass": {
+            "hex": "#FFF1DF",
+            "alpha": 0.07,
+            "rgba": "rgba(255,241,223,0.07)",
+            "group": "derived",
+            "use": "玻璃面行 hover 底（叠加在玻璃上，不遮玻璃）"
+          }
+        },
+        "float": {
+          "r-xs": {
+            "value": 6,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "chip、kind chip、kbd、菜单行、tag"
+          },
+          "r-sm": {
+            "value": 8,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "图标按钮、收藏行、版本钮、分段控件"
+          },
+          "r-md": {
+            "value": 10,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "按钮、输入/下拉、代码块、图标底"
+          },
+          "r-lg": {
+            "value": 12,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "节点卡、检查卡、键值卡、菜单、Toast（新增：原散落 12）"
+          },
+          "r-xl": {
+            "value": 14,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "检查器、命令面板、minimap、表格容器（原 lg 14 归并）"
+          },
+          "r-2xl": {
+            "value": 16,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "壳层：侧栏、顶栏、画布凹槽、项目钮（原散落 16）"
+          },
+          "r-3xl": {
+            "value": 18,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "子流程容器（原 xl 18 归并）"
+          },
+          "r-pill": {
+            "value": 999,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "状态胶囊、头像、开关"
+          },
+          "sw-hair": {
+            "value": 1,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "默认描边 1px"
+          },
+          "sw-select": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "选中节点描边 1.5px"
+          },
+          "sw-wire": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "连线基线 1.5px"
+          },
+          "sw-flow": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "运行中流动虚线 2px"
+          },
+          "sw-focus": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "焦点环 2px"
+          },
+          "sw-icon": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "图标线性描边 1.5px"
+          },
+          "sw-dot": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "画布点阵圆点直径 2px"
+          }
+        },
+        "constants": {
+          "type": {
+            "caption": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "use": "徽标、图注、时间戳辅助、胶囊文字、kbd"
+            },
+            "meta": {
+              "size": 13,
+              "line": 18,
+              "weight": 400,
+              "tracking": 0,
+              "use": "侧栏次级、表头、字段名、说明"
+            },
+            "mono": {
+              "size": 13,
+              "line": 21,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "日志、代码块、运行号"
+            },
+            "mono-sm": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "节点次行、版本号、键名、时间"
+            },
+            "body": {
+              "size": 14,
+              "line": 22,
+              "weight": 400,
+              "tracking": 0,
+              "use": "正文、表格、输入框、按钮"
+            },
+            "body-strong": {
+              "size": 14,
+              "line": 22,
+              "weight": 500,
+              "tracking": 0,
+              "use": "按钮文字、选中行、节点名、检查卡标题"
+            },
+            "lead": {
+              "size": 16,
+              "line": 24,
+              "weight": 500,
+              "tracking": 0,
+              "use": "检查器节点名、卡片标题、区块标题"
+            },
+            "section": {
+              "size": 20,
+              "line": 28,
+              "weight": 600,
+              "tracking": 0,
+              "use": "面板标题、运行名（中文用 Bold）"
+            },
+            "title": {
+              "size": 24,
+              "line": 32,
+              "weight": 600,
+              "tracking": "-0.04em（仅纯拉丁/数字；中文 0）",
+              "use": "页面标题"
+            },
+            "hero": {
+              "size": 28,
+              "line": 34,
+              "weight": 600,
+              "tracking": 0,
+              "use": "KPI 主数字（tabular-nums）"
+            }
+          },
+          "spacing": [
+            2,
+            4,
+            6,
+            8,
+            10,
+            12,
+            14,
+            16,
+            20,
+            24,
+            28,
+            32,
+            40,
+            48
+          ],
+          "shell": {
+            "sidebar": 248,
+            "sidebarRail": 68,
+            "topbar": 60,
+            "gutter": 12,
+            "inspectorW": 400,
+            "inspectorH": 780,
+            "paletteW": 520,
+            "minimapW": 160,
+            "minimapH": 104,
+            "minimapMinW": 44,
+            "minimapMinH": 40,
+            "boardW": 1156,
+            "boardH": 804,
+            "contentPadX": 32,
+            "contentPadY": 28,
+            "contentMaxW": 1360
+          },
+          "density": {
+            "controlMd": 36,
+            "controlSm": 30,
+            "controlLg": 40,
+            "tableHeader": 36,
+            "tableRow": 46,
+            "tableRowCompact": 38,
+            "nodeCardW": 232,
+            "nodeCardH": 72,
+            "subflowW": 568,
+            "subflowH": 372,
+            "subflowHead": 44,
+            "menuRow": 36,
+            "menuPad": 6,
+            "tabsH": 42,
+            "capsuleH": 24,
+            "chipH": 20,
+            "focusRing": 2,
+            "focusOffset": 2
+          },
+          "motion": {
+            "fast": "150ms",
+            "base": "200ms",
+            "easePop": "cubic-bezier(.175,.885,.32,1.1)",
+            "easeStand": "linear",
+            "slideIn": "8px",
+            "slideInOut": "12px",
+            "menuShift": "-6px",
+            "paletteScale": "0.98",
+            "flow": "900ms linear infinite",
+            "breathe": "2000ms ease-in-out infinite",
+            "ring": "2000ms ease-out infinite",
+            "toastHold": "2200ms"
+          },
+          "breakpoints": {
+            "canvasMinW": 1280,
+            "sideCollapseBelow": 1180
+          },
+          "reduced": {
+            "motion": "prefers-reduced-motion: reduce → 所有 animation/transition 0ms，状态点静止实心，连线无流动虚线",
+            "transparency": "prefers-reduced-transparency: reduce 或 @supports not (backdrop-filter) → 玻璃底改 raised-2 实底，无 blur，描边改 border",
+            "deco": "data-deco=\"low\" → 去顶部柔光、点阵、外发光、呼吸光晕（保留状态色）"
+          }
+        }
+      },
+      "effect": {
+        "sel-glow-strong": {
+          "hex": "#F29C36",
+          "alpha": 0.55,
+          "rgba": "rgba(242,156,54,0.55)",
+          "group": "derived",
+          "use": "Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端）"
+        },
+        "run-glow-strong": {
+          "hex": "#5FB0FF",
+          "alpha": 0.8,
+          "rgba": "rgba(95,176,255,0.8)",
+          "group": "derived",
+          "use": "Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕）"
+        },
+        "danger-glow": {
+          "hex": "#E97A72",
+          "alpha": 0.16,
+          "rgba": "rgba(233,122,114,0.16)",
+          "group": "derived",
+          "use": "Figma 效果：失败态弱光晕（danger 选中/提示的柔光）"
+        },
+        "danger-glow-strong": {
+          "hex": "#E97A72",
+          "alpha": 0.45,
+          "rgba": "rgba(233,122,114,0.45)",
+          "group": "derived",
+          "use": "Figma 效果：失败态选中强光晕（danger 卡片描光）"
+        }
+      }
+    },
+    "lime": {
+      "name": "石墨青柠 Graphite Lime",
+      "zh": "石墨青柠",
+      "en": "Graphite Lime",
+      "source": "scheme-3",
+      "isDefault": false,
+      "tokens": {
+        "color": {
+          "bg": {
+            "hex": "#0C0D10",
+            "alpha": 1,
+            "rgba": "#0C0D10",
+            "group": "surface",
+            "use": "页面底色、根画板填充（中性冷石墨，hue 225 / 饱和度 14%）"
+          },
+          "surface": {
+            "hex": "#14161A",
+            "alpha": 1,
+            "rgba": "#14161A",
+            "group": "surface",
+            "use": "卡片/面板/表格容器、子流程容器"
+          },
+          "raised": {
+            "hex": "#1C1F24",
+            "alpha": 1,
+            "rgba": "#1C1F24",
+            "group": "surface",
+            "use": "浮层内块、输入槽、次按钮、检查卡底"
+          },
+          "raised-2": {
+            "hex": "#24282F",
+            "alpha": 1,
+            "rgba": "#24282F",
+            "group": "surface",
+            "use": "节点卡底、图标底、玻璃实色回退"
+          },
+          "sunk": {
+            "hex": "#08090B",
+            "alpha": 1,
+            "rgba": "#08090B",
+            "group": "surface",
+            "use": "画布凹槽、代码块、scrim 基色"
+          },
+          "glass": {
+            "hex": "#1C1F24",
+            "alpha": 1,
+            "rgba": "#1C1F24",
+            "group": "surface",
+            "use": "玻璃底色（回退实色 / 文档用）"
+          },
+          "border": {
+            "hex": "#2B3038",
+            "alpha": 1,
+            "rgba": "#2B3038",
+            "group": "line",
+            "use": "默认 1px 线、节点/面板/芯片边、表格行线"
+          },
+          "border-strong": {
+            "hex": "#414852",
+            "alpha": 1,
+            "rgba": "#414852",
+            "group": "line",
+            "use": "次按钮边、kbd 边、强调分隔"
+          },
+          "border-field": {
+            "hex": "#6E7684",
+            "alpha": 1,
+            "rgba": "#6E7684",
+            "group": "line",
+            "use": "输入/下拉/搜索控件边（对 raised 3.61:1、raised-2 3.23:1，满足非文本 3:1）"
+          },
+          "fg-1": {
+            "hex": "#F3F5F7",
+            "alpha": 1,
+            "rgba": "#F3F5F7",
+            "group": "text",
+            "use": "标题、节点名、正文、数值"
+          },
+          "fg-2": {
+            "hex": "#C3C9D1",
+            "alpha": 1,
+            "rgba": "#C3C9D1",
+            "group": "text",
+            "use": "次要文字、表头、字段名、chip 文字"
+          },
+          "fg-3": {
+            "hex": "#9AA2AD",
+            "alpha": 1,
+            "rgba": "#9AA2AD",
+            "group": "text",
+            "use": "占位符、元信息、时间戳、不活跃 tab"
+          },
+          "accent": {
+            "hex": "#BCE955",
+            "alpha": 1,
+            "rgba": "#BCE955",
+            "group": "accent",
+            "use": "主按钮底、选中描边/左条、tabs 下划线、链接、minimap 视口（青柠，hue 78）"
+          },
+          "accent-hover": {
+            "hex": "#CFF472",
+            "alpha": 1,
+            "rgba": "#CFF472",
+            "group": "accent",
+            "use": "主按钮 hover、选中 chip 文字、玻璃行选中图标"
+          },
+          "accent-fg": {
+            "hex": "#0B1403",
+            "alpha": 1,
+            "rgba": "#0B1403",
+            "group": "accent",
+            "use": "accent 实底上的文字与图标（近黑墨绿）"
+          },
+          "selection": {
+            "hex": "#283014",
+            "alpha": 1,
+            "rgba": "#283014",
+            "group": "accent",
+            "use": "选中行/选中节点 chip/活跃导航/草稿 tag（暗橄榄）"
+          },
+          "hover": {
+            "hex": "#23272D",
+            "alpha": 1,
+            "rgba": "#23272D",
+            "group": "accent",
+            "use": "实色面行/按钮 hover 底（中性石墨）"
+          },
+          "focus": {
+            "hex": "#CFF472",
+            "alpha": 1,
+            "rgba": "#CFF472",
+            "group": "accent",
+            "use": "焦点环 2px、聚焦控件描边"
+          },
+          "ok": {
+            "hex": "#35D0B5",
+            "alpha": 1,
+            "rgba": "#35D0B5",
+            "group": "status",
+            "use": "成功：文字/图标/条（翡翠青绿，hue 170，与青柠拉开）"
+          },
+          "ok-bg": {
+            "hex": "#0C2A26",
+            "alpha": 1,
+            "rgba": "#0C2A26",
+            "group": "status",
+            "use": "成功：胶囊底/软填充"
+          },
+          "warn": {
+            "hex": "#F58A2E",
+            "alpha": 1,
+            "rgba": "#F58A2E",
+            "group": "status",
+            "use": "重试/警告：文字/图标/高亮下划线（琥珀橙，hue 28）"
+          },
+          "warn-bg": {
+            "hex": "#32210D",
+            "alpha": 1,
+            "rgba": "#32210D",
+            "group": "status",
+            "use": "重试/警告：胶囊底/高亮底"
+          },
+          "danger": {
+            "hex": "#FF6B7A",
+            "alpha": 1,
+            "rgba": "#FF6B7A",
+            "group": "status",
+            "use": "失败：文字/图标/危险描边（珊瑚红）"
+          },
+          "danger-bg": {
+            "hex": "#3A1619",
+            "alpha": 1,
+            "rgba": "#3A1619",
+            "group": "status",
+            "use": "失败：胶囊底/危险 hover"
+          },
+          "running": {
+            "hex": "#6EA8FF",
+            "alpha": 1,
+            "rgba": "#6EA8FF",
+            "group": "status",
+            "use": "运行中：点/胶囊文字/流动虚线/时间条（只表示“正在发生”）"
+          },
+          "running-bg": {
+            "hex": "#13233F",
+            "alpha": 1,
+            "rgba": "#13233F",
+            "group": "status",
+            "use": "运行中：胶囊底"
+          },
+          "queued": {
+            "hex": "#A1A9B5",
+            "alpha": 1,
+            "rgba": "#A1A9B5",
+            "group": "status",
+            "use": "排队中：静止时钟环/文字（中性冷灰）"
+          },
+          "queued-bg": {
+            "hex": "#1F2329",
+            "alpha": 1,
+            "rgba": "#1F2329",
+            "group": "status",
+            "use": "排队中：胶囊底"
+          },
+          "skipped": {
+            "hex": "#8C94A0",
+            "alpha": 1,
+            "rgba": "#8C94A0",
+            "group": "status",
+            "use": "已跳过：斜杠环/文字（中性冷灰）"
+          },
+          "skipped-bg": {
+            "hex": "#1A1D22",
+            "alpha": 1,
+            "rgba": "#1A1D22",
+            "group": "status",
+            "use": "已跳过：胶囊底"
+          },
+          "wire": {
+            "hex": "#6A7282",
+            "alpha": 1,
+            "rgba": "#6A7282",
+            "group": "derived",
+            "use": "连线基线 1.5px（对 sunk 4.12 / surface 3.75，≥3:1）"
+          },
+          "glass-72": {
+            "hex": "#1C1F24",
+            "alpha": 0.72,
+            "rgba": "rgba(28,31,36,0.72)",
+            "group": "derived",
+            "use": "玻璃底：侧栏、检查器、命令面板、菜单、Toast"
+          },
+          "glass-60": {
+            "hex": "#1C1F24",
+            "alpha": 0.6,
+            "rgba": "rgba(28,31,36,0.6)",
+            "group": "derived",
+            "use": "玻璃底：顶栏"
+          },
+          "glass-border": {
+            "hex": "#FFFFFF",
+            "alpha": 0.1,
+            "rgba": "rgba(255,255,255,0.1)",
+            "group": "derived",
+            "use": "玻璃 1px 外描边（真 alpha，paint opacity=1）"
+          },
+          "glass-line": {
+            "hex": "#FFFFFF",
+            "alpha": 0.06,
+            "rgba": "rgba(255,255,255,0.06)",
+            "group": "derived",
+            "use": "玻璃内分隔线（顶栏底边、面板分区）"
+          },
+          "hairline": {
+            "hex": "#FFFFFF",
+            "alpha": 0.05,
+            "rgba": "rgba(255,255,255,0.05)",
+            "group": "derived",
+            "use": "实色面顶部内高光 inset 0 1px 0"
+          },
+          "dot-grid": {
+            "hex": "#FFFFFF",
+            "alpha": 0.07,
+            "rgba": "rgba(255,255,255,0.07)",
+            "group": "derived",
+            "use": "画布点阵 20px 节距 2px 点"
+          },
+          "glow": {
+            "hex": "#BCE955",
+            "alpha": 0.1,
+            "rgba": "rgba(188,233,85,0.1)",
+            "group": "derived",
+            "use": "顶部柔光唯一一层 radial（青柠，10%）"
+          },
+          "sel-glow": {
+            "hex": "#BCE955",
+            "alpha": 0.18,
+            "rgba": "rgba(188,233,85,0.18)",
+            "group": "derived",
+            "use": "选中节点 4px 外发光"
+          },
+          "run-glow": {
+            "hex": "#6EA8FF",
+            "alpha": 0.24,
+            "rgba": "rgba(110,168,255,0.24)",
+            "group": "derived",
+            "use": "运行中点 3px 光晕"
+          },
+          "scrim": {
+            "hex": "#08090B",
+            "alpha": 0.58,
+            "rgba": "rgba(8,9,11,0.58)",
+            "group": "derived",
+            "use": "命令面板/Modal 遮罩"
+          },
+          "focus-halo": {
+            "hex": "#CFF472",
+            "alpha": 0.22,
+            "rgba": "rgba(207,244,114,0.22)",
+            "group": "derived",
+            "use": "控件聚焦 3px 柔光环"
+          },
+          "disabled-bg": {
+            "hex": "#191C21",
+            "alpha": 1,
+            "rgba": "#191C21",
+            "group": "derived",
+            "use": "禁用底（替代整块 opacity .45）"
+          },
+          "disabled-fg": {
+            "hex": "#8E96A3",
+            "alpha": 1,
+            "rgba": "#8E96A3",
+            "group": "derived",
+            "use": "禁用文字/图标（对 disabled-bg 5.73，对 raised-2 4.96）"
+          },
+          "disabled-border": {
+            "hex": "#2C3138",
+            "alpha": 1,
+            "rgba": "#2C3138",
+            "group": "derived",
+            "use": "禁用描边"
+          },
+          "hover-glass": {
+            "hex": "#FFFFFF",
+            "alpha": 0.07,
+            "rgba": "rgba(255,255,255,0.07)",
+            "group": "derived",
+            "use": "玻璃面行 hover 底（叠加在玻璃上，不遮玻璃）"
+          }
+        },
+        "float": {
+          "r-xs": {
+            "value": 6,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "chip、kind chip、kbd、菜单行、tag"
+          },
+          "r-sm": {
+            "value": 8,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "图标按钮、收藏行、版本钮、分段控件"
+          },
+          "r-md": {
+            "value": 10,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "按钮、输入/下拉、代码块、图标底"
+          },
+          "r-lg": {
+            "value": 12,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "节点卡、检查卡、键值卡、菜单、Toast（新增：原散落 12）"
+          },
+          "r-xl": {
+            "value": 14,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "检查器、命令面板、minimap、表格容器（原 lg 14 归并）"
+          },
+          "r-2xl": {
+            "value": 16,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "壳层：侧栏、顶栏、画布凹槽、项目钮（原散落 16）"
+          },
+          "r-3xl": {
+            "value": 18,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "子流程容器（原 xl 18 归并）"
+          },
+          "r-pill": {
+            "value": 999,
+            "scopes": [
+              "CORNER_RADIUS"
+            ],
+            "use": "状态胶囊、头像、开关"
+          },
+          "sw-hair": {
+            "value": 1,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "默认描边 1px"
+          },
+          "sw-select": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "选中节点描边 1.5px"
+          },
+          "sw-wire": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "连线基线 1.5px"
+          },
+          "sw-flow": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "运行中流动虚线 2px"
+          },
+          "sw-focus": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "焦点环 2px"
+          },
+          "sw-icon": {
+            "value": 1.5,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "图标线性描边 1.5px"
+          },
+          "sw-dot": {
+            "value": 2,
+            "scopes": [
+              "STROKE_FLOAT"
+            ],
+            "use": "画布点阵圆点直径 2px"
+          }
+        },
+        "constants": {
+          "type": {
+            "caption": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "use": "徽标、图注、时间戳辅助、胶囊文字、kbd"
+            },
+            "meta": {
+              "size": 13,
+              "line": 18,
+              "weight": 400,
+              "tracking": 0,
+              "use": "侧栏次级、表头、字段名、说明"
+            },
+            "mono": {
+              "size": 13,
+              "line": 21,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "日志、代码块、运行号"
+            },
+            "mono-sm": {
+              "size": 12,
+              "line": 16,
+              "weight": 400,
+              "tracking": 0,
+              "mono": true,
+              "use": "节点次行、版本号、键名、时间"
+            },
+            "body": {
+              "size": 14,
+              "line": 22,
+              "weight": 400,
+              "tracking": 0,
+              "use": "正文、表格、输入框、按钮"
+            },
+            "body-strong": {
+              "size": 14,
+              "line": 22,
+              "weight": 500,
+              "tracking": 0,
+              "use": "按钮文字、选中行、节点名、检查卡标题"
+            },
+            "lead": {
+              "size": 16,
+              "line": 24,
+              "weight": 500,
+              "tracking": 0,
+              "use": "检查器节点名、卡片标题、区块标题"
+            },
+            "section": {
+              "size": 20,
+              "line": 28,
+              "weight": 600,
+              "tracking": 0,
+              "use": "面板标题、运行名（中文用 Bold）"
+            },
+            "title": {
+              "size": 24,
+              "line": 32,
+              "weight": 600,
+              "tracking": "-0.04em（仅纯拉丁/数字；中文 0）",
+              "use": "页面标题"
+            },
+            "hero": {
+              "size": 28,
+              "line": 34,
+              "weight": 600,
+              "tracking": 0,
+              "use": "KPI 主数字（tabular-nums）"
+            }
+          },
+          "spacing": [
+            2,
+            4,
+            6,
+            8,
+            10,
+            12,
+            14,
+            16,
+            20,
+            24,
+            28,
+            32,
+            40,
+            48
+          ],
+          "shell": {
+            "sidebar": 248,
+            "sidebarRail": 68,
+            "topbar": 60,
+            "gutter": 12,
+            "inspectorW": 400,
+            "inspectorH": 780,
+            "paletteW": 520,
+            "minimapW": 160,
+            "minimapH": 104,
+            "minimapMinW": 44,
+            "minimapMinH": 40,
+            "boardW": 1156,
+            "boardH": 804,
+            "contentPadX": 32,
+            "contentPadY": 28,
+            "contentMaxW": 1360
+          },
+          "density": {
+            "controlMd": 36,
+            "controlSm": 30,
+            "controlLg": 40,
+            "tableHeader": 36,
+            "tableRow": 46,
+            "tableRowCompact": 38,
+            "nodeCardW": 232,
+            "nodeCardH": 72,
+            "subflowW": 568,
+            "subflowH": 372,
+            "subflowHead": 44,
+            "menuRow": 36,
+            "menuPad": 6,
+            "tabsH": 42,
+            "capsuleH": 24,
+            "chipH": 20,
+            "focusRing": 2,
+            "focusOffset": 2
+          },
+          "motion": {
+            "fast": "150ms",
+            "base": "200ms",
+            "easePop": "cubic-bezier(.175,.885,.32,1.1)",
+            "easeStand": "linear",
+            "slideIn": "8px",
+            "slideInOut": "12px",
+            "menuShift": "-6px",
+            "paletteScale": "0.98",
+            "flow": "900ms linear infinite",
+            "breathe": "2000ms ease-in-out infinite",
+            "ring": "2000ms ease-out infinite",
+            "toastHold": "2200ms"
+          },
+          "breakpoints": {
+            "canvasMinW": 1280,
+            "sideCollapseBelow": 1180
+          },
+          "reduced": {
+            "motion": "prefers-reduced-motion: reduce → 所有 animation/transition 0ms，状态点静止实心，连线无流动虚线",
+            "transparency": "prefers-reduced-transparency: reduce 或 @supports not (backdrop-filter) → 玻璃底改 raised-2 实底，无 blur，描边改 border",
+            "deco": "data-deco=\"low\" → 去顶部柔光、点阵、外发光、呼吸光晕（保留状态色）"
+          }
+        }
+      },
+      "effect": {
+        "sel-glow-strong": {
+          "hex": "#BCE955",
+          "alpha": 0.55,
+          "rgba": "rgba(188,233,85,0.55)",
+          "group": "derived",
+          "use": "Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端）"
+        },
+        "run-glow-strong": {
+          "hex": "#6EA8FF",
+          "alpha": 0.8,
+          "rgba": "rgba(110,168,255,0.8)",
+          "group": "derived",
+          "use": "Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕）"
+        },
+        "danger-glow": {
+          "hex": "#FF6B7A",
+          "alpha": 0.16,
+          "rgba": "rgba(255,107,122,0.16)",
+          "group": "derived",
+          "use": "Figma 效果：失败态弱光晕（danger 选中/提示的柔光）"
+        },
+        "danger-glow-strong": {
+          "hex": "#FF6B7A",
+          "alpha": 0.45,
+          "rgba": "rgba(255,107,122,0.45)",
+          "group": "derived",
+          "use": "Figma 效果：失败态选中强光晕（danger 卡片描光）"
+        }
+      }
+    }
+  }
+}

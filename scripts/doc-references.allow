@@ -25,3 +25,247 @@ DESIGN.md | .impeccable/design.json | `impeccable document` 在本机生成的�
 # 说明命令行不读这个变量（#494）：提到它，是为了让从旧版本过来的人知道用不着它。
 docs/ARCHITECTURE.md | SFLY_NICKNAME | 说明命令行不读这个变量（#494），提到它是为了让读者知道用不着
 docs/guide/platform-cli.md | SFLY_NICKNAME | 说明命令行不读这个变量（#494），提到它是为了让读者知道用不着
+
+# Iris 冻结设计规格（docs/design/iris/：#1392 的冻结件，从设计工作区逐字节镜像，PR 只镜像不改字）：
+# 下面的引用都是冻结件原文里的写法，改字就破坏逐字节一致，所以按名单放行。
+# · 设计文档内部的 § 章节互引：指 docs/design/iris/ 里 SPEC.md / REFINED.md / THEMES.md / pages-*.md 等
+#   设计文档的章节号（SPEC、REFINED 自己的 0–15 章与 THEMES 的 1–12 章），不是仓库三份编号文档
+#   （SEMANTICS / ARCHITECTURE / DESIGN-SYSTEM），检查器只认那三份，核对不了。
+# · audit/tree-*.json、modal-*.json 是 Figma 只读探针的节点转储，里面的 § 是设计画板上的文案和节点名。
+# · SPEC.md 写的 apps/web/src/styles/iris-themes.css 是 M5 实现（#1395）的目标路径，现在仓库里还没有。
+# · audit/README.md 的 scripts/… 相对它自己所在目录（docs/design/iris/M4-spec/audit/）。
+# · pages-admin.md 的 sfly … 是页面规格里照抄的设计稿界面文案（示例命令），不是真实 CLI 引用。
+docs/design/iris/M3-palettes/themes/THEMES.md | §9 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
+docs/design/iris/M3-palettes/themes/THEMES.md | §6 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
+docs/design/iris/M3-palettes/themes/THEMES.md | §3 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
+docs/design/iris/M3-palettes/themes/THEMES.md | §4 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
+docs/design/iris/M3-palettes/themes/THEMES.md | §3.6 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/CHANGE-LOG.md | §0.4 | 冻结件变更日志引用同目录 SPEC.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/CHANGE-LOG.md | §7.3 | 冻结件变更日志引用同目录 SPEC.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/ISSUES.md | §8.7 | 冻结件 issue 索引引用同目录 SPEC.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/ISSUES.md | §2.1 | 冻结件 issue 索引引用同目录 SPEC.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/ISSUES.md | §0.4 | 冻结件 issue 索引引用同目录 SPEC.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §2.7 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §5 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §0 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §15 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §6 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §9 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §8 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §5.1 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §4 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §7.7 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §7.6 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §8.7 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §7.4 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §4.5 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §12 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §4.4 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §8.5 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §10.3 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §2.4 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §6.3 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §4.1 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §5.5 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §0.2 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §3 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §3.2 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §3.5 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §10 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §5.2 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §2.5 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §4.2 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §7 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §1.3 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §5.3 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §13 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §7.2 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §2 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §0.3 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/REVIEW.md | §0.4 | 冻结件 REVIEW.md 引用同目录设计文档（SPEC.md / REFINED.md 等）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §1 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §7 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §0 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §15 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §2.4 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §12 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §8 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §0.4 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §2 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §5 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §6 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §8.3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §1.6 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §1.8 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §1.7 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §1.3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §4.5 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §4.2 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §11.2 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §4 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §7.2 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §10.3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §7.3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §7.4 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §3.2 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §8.7 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §8.8 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | apps/web/src/styles/iris-themes.css | M5 实现（#1395）的目标路径，冻结时仓库还没有这个文件
+docs/design/iris/M4-spec/SPEC.md | §8.4 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §6.3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §4.1 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §3.1 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §5.5 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §11 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §3.3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §5.1 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §6.2 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §2.1 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §2.2 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §2.3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §9 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §10 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §13 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §14 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §00 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §09 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/audit/README.md | §1.4 | 冻结件审计说明引用同目录 SPEC.md / THEMES.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/audit/README.md | §1.9 | 冻结件审计说明引用同目录 SPEC.md / THEMES.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/audit/README.md | §10.2 | 冻结件审计说明引用同目录 SPEC.md / THEMES.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/audit/README.md | §2.5 | 冻结件审计说明引用同目录 SPEC.md / THEMES.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/audit/README.md | §2.6 | 冻结件审计说明引用同目录 SPEC.md / THEMES.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/audit/README.md | §3 | 冻结件审计说明引用同目录 SPEC.md / THEMES.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/audit/README.md | §2.4 | 冻结件审计说明引用同目录 SPEC.md / THEMES.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/audit/README.md | §5 | 冻结件审计说明引用同目录 SPEC.md / THEMES.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/audit/README.md | scripts/compare-vars.mjs | 相对 audit/README.md 所在目录（docs/design/iris/M4-spec/audit/）的路径，脚本就在同目录 scripts/ 下
+docs/design/iris/M4-spec/audit/README.md | scripts/dump-chunked.mjs | 相对 audit/README.md 所在目录（docs/design/iris/M4-spec/audit/）的路径，脚本就在同目录 scripts/ 下
+docs/design/iris/M4-spec/audit/README.md | scripts/dump-vars.js | 相对 audit/README.md 所在目录（docs/design/iris/M4-spec/audit/）的路径，脚本就在同目录 scripts/ 下
+docs/design/iris/M4-spec/audit/README.md | scripts/lib.cjs | 相对 audit/README.md 所在目录（docs/design/iris/M4-spec/audit/）的路径，脚本就在同目录 scripts/ 下
+docs/design/iris/M4-spec/audit/README.md | scripts/probe-offscale.js | 相对 audit/README.md 所在目录（docs/design/iris/M4-spec/audit/）的路径，脚本就在同目录 scripts/ 下
+docs/design/iris/M4-spec/audit/README.md | scripts/scan-styles.js | 相对 audit/README.md 所在目录（docs/design/iris/M4-spec/audit/）的路径，脚本就在同目录 scripts/ 下
+docs/design/iris/M4-spec/audit/README.md | scripts/analyze-shell.cjs | 相对 audit/README.md 所在目录（docs/design/iris/M4-spec/audit/）的路径，脚本就在同目录 scripts/ 下
+docs/design/iris/M4-spec/audit/README.md | scripts/probe-modal-all.js | 相对 audit/README.md 所在目录（docs/design/iris/M4-spec/audit/）的路径，脚本就在同目录 scripts/ 下
+docs/design/iris/M4-spec/audit/modal-pages.json | §7.7 | Figma 只读 Modal 探针转储，节点名「notes/ref §7.7 Modal 与危险确认」是画板标注，不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §02 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §1 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §1.2 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §1.3 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §1.5 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §10.1 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §10.2 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §11 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §12 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §2 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §4 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §5.4 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §6 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §7.1 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §7.2 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §7.3 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §7.5 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §7.6 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §7.7 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §8 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-core.json | §9 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §02 对比度」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §1 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §10.1 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §10.2 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §11 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §12 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §5.1 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §5.2 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §6 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §7.1 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §7.3 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §7.4 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §7.5 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §7.6 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §7.7 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-pages.json | §9 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「§12 /scenes」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-refine.json | §02 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §05 回退」），不是仓库文档章节引用
+docs/design/iris/M4-spec/audit/tree-refine.json | §05 | Figma 只读节点树转储，TEXT 节点里的 § 是设计画板文案（如「见 §05 回退」），不是仓库文档章节引用
+docs/design/iris/M4-spec/pages-admin.md | §13 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §5 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §2.0 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §12 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §8 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §18 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §7 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §7.6 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §14 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §3 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §1.1 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §2.1 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §2.5 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §2.6 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §2.3 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §11 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | sfly agent register | 设计稿界面文案（接入面板的注册命令示例），不是对真实 CLI 的引用
+docs/design/iris/M4-spec/pages-admin.md | §1.3 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | §7.7 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-admin.md | sfly run / | 设计稿目录组文案（CLI 参考的条目名），不是对真实 CLI 的引用
+docs/design/iris/M4-spec/pages-admin.md | sfly scenes | 设计稿目录组文案（CLI 参考的条目名），不是对真实 CLI 的引用
+docs/design/iris/M4-spec/pages-admin.md | sfly login --project | 设计稿界面文案（接入指南的登录示例命令），不是对真实 CLI 的引用
+docs/design/iris/M4-spec/pages-admin.md | sfly runs | 设计稿界面文案（运行记录页的示例命令），不是对真实 CLI 的引用
+docs/design/iris/M4-spec/pages-admin.md | §2 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §2 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §1.3 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §12 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §11.2 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §11.3 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §1.4 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §3 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §4 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §8 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §5 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §7 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §1.7 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §1.8 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §10.1 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §7.2 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §7.6 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §1.6 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §7.7 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §11 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §10 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/pages-core.md | §13 | 冻结件页面规格引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §10 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §11 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §5 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §6 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §7 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §8 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §9 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §7.4 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §2.2 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §2.3 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §2.1 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §7.7 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §5.2 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §2.4 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §1.3 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §17 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-core-by-pages.md | §2 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §11 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §5 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §6 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §7 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §8 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §9 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §7.3 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §7.4 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §5.3 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/review-pages-by-core.md | §7.7 | 冻结件交叉评审引用同目录设计文档（SPEC.md / REFINED.md）的章节，不是仓库三份编号文档
+docs/design/iris/REFINED.md | §5.4 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §02 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §04 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §06 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §07 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §9 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §8 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §10 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §11 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §12 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §7 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/REFINED.md | §4 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档

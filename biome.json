@@ -15,6 +15,7 @@
 			"!packages/client/test/contract-parity.ts",
 			"!apps/server/drizzle",
 			"!docs/perf",
+			"!docs/design/iris",
 			"!biome-plugins/fixtures"
 		]
 	},

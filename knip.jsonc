@@ -6,8 +6,12 @@
 	"$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
 	"workspaces": {
 		".": {
-			// biome 插件的样例：biome-plugins.test.ts 对它们跑 biome lint，不是被 import 的代码。
-			"ignore": ["biome-plugins/fixtures/**"]
+			"ignore": [
+				// biome 插件的样例：biome-plugins.test.ts 对它们跑 biome lint，不是被 import 的代码。
+				"biome-plugins/fixtures/**",
+				// Iris 冻结设计规格的只读审计探针：设计侧按 docs/design/iris/M4-spec/audit/README.md 用 node 手动跑，不是被 import 的代码，冻结镜像不可增删（#1392）。
+				"docs/design/iris/M4-spec/audit/scripts/**"
+			]
 		},
 		"apps/server": {
 			"entry": [

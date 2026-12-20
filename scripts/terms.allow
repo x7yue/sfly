@@ -3,3 +3,10 @@
 # 能改写的直接改写，这里只放确实要写这几个词的：别的意思、引用别人的原话之类。
 CODING_STANDARDS.md | 旧说法（敏感、保密、机密） | 这一条本身在说明检查的是哪几个旧说法，不是在用它们
 scripts/lint-docs.sh | 旧说法（敏感、保密、机密） | 注释里写明检查的是哪几个旧说法，不是在用它们
+
+# Iris 冻结设计规格（docs/design/iris/，#1392）：冻结件从设计工作区逐字节镜像、不可改字，下面几处
+# 是设计稿原文里的说法，说的不是 GLOSSARY.md 词条里的那个概念。
+docs/design/iris/M4-spec/REVIEW.md | 设计稿没有批注 / 贴纸 | 冻结件原文：说设计稿里没有画板批注贴纸，不是术语表里的「已移除的便签」
+docs/design/iris/M4-spec/review-pages-by-core.md | 若列表页刻意不显示协作者 | 冻结件原文：交叉评审里说设计稿头像叠组的协作者，不是术语表里的「成员」
+docs/design/iris/M4-spec/audit/tree-core.json | 场景名 · v12 草稿版本钮 · 保存态 6px ok 点 | 冻结件原文（Figma 节点转储）：设计稿顶栏的草稿版本按钮，不是术语表里的「本地草稿」
+docs/design/iris/M4-spec/audit/tree-pages.json | 失败 胶囊 + 草稿版本 tag | 冻结件原文（Figma 节点转储）：设计稿面板的草稿版本 tag，不是术语表里的「本地草稿」
