@@ -419,7 +419,7 @@ test("进行中的卡片：运行的状态标签脉冲一处，当前节点的�
 	expect(queuedDot?.pulses).toBe(0);
 	const grey = await page.evaluate(() => {
 		const probe = window.document.createElement("i");
-		probe.className = "text-pending";
+		probe.className = "text-queued";
 		window.document.body.append(probe);
 		const color = getComputedStyle(probe).color;
 		probe.remove();

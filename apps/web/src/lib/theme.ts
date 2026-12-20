@@ -13,9 +13,22 @@ export function isTheme(value: unknown): value is Theme {
 	return typeof value === "string" && (THEMES as readonly string[]).includes(value);
 }
 
-/** 把主题写到根元素：zinc（默认）移除属性；其它合法值写 `data-theme`；非法值按 zinc 处理。返回实际生效的主题。 */
-export function applyTheme(theme: unknown, root: HTMLElement = document.documentElement): Theme {
+/** 没有 DOM 环境（Node 里直接 import 调这些函数）时返回 undefined，不抛 ReferenceError。 */
+function defaultRoot(): HTMLElement | undefined {
+	try {
+		return typeof document === "undefined" ? undefined : document.documentElement;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * 把主题写到根元素：zinc（默认）移除属性；其它合法值写 `data-theme`；非法值按 zinc 处理。返回实际生效的主题。
+ * 没有根元素（没有 document）时只做校验并返回生效值，不碰 DOM。
+ */
+export function applyTheme(theme: unknown, root: HTMLElement | undefined = defaultRoot()): Theme {
 	const next = isTheme(theme) ? theme : DEFAULT_THEME;
+	if (!root) return next;
 	if (next === DEFAULT_THEME) root.removeAttribute("data-theme");
 	else root.dataset.theme = next;
 	return next;
@@ -23,6 +36,7 @@ export function applyTheme(theme: unknown, root: HTMLElement = document.document
 
 type ThemeStorage = Pick<Storage, "getItem">;
 
+/** localStorage 被禁用（隐私模式、策略）时访问本身就会抛错，连读都包在 try 里。 */
 function defaultStorage(): ThemeStorage | undefined {
 	try {
 		return typeof localStorage === "undefined" ? undefined : localStorage;
@@ -43,7 +57,7 @@ export function storedTheme(storage: ThemeStorage | undefined = defaultStorage()
 
 /** 启动时按 localStorage 的 `sfly.theme` 挂 `data-theme`。 */
 export function initTheme(
-	root: HTMLElement = document.documentElement,
+	root: HTMLElement | undefined = defaultRoot(),
 	storage: ThemeStorage | undefined = defaultStorage(),
 ): Theme {
 	return applyTheme(storedTheme(storage), root);

@@ -40,11 +40,12 @@
 	--chart-3: #7a7a7a;
 	--chart-4: #456e97;
 	--chart-grid: rgba(255, 255, 255, 0.05);
-	/* 画布连线走过的 / 还没走到的路段、已完成的节点（下沉成轮廓）；旧 --base-gray-350 / gray-600 / gray-925 */
+	/* 画布连线走过的 / 还没走到的路段、已完成的节点（下沉成轮廓）；旧 --base-gray-350 / gray-600，
+	   以及旧 --canvas-bg（= 旧 --bg = #1a1a1a）与旧 --fg-3（#969696）的 40% 混色（≈ #4c4c4c） */
 	--canvas-edge-travelled: #a8a8a8;
 	--canvas-edge-ahead: #5a5a5a;
-	--canvas-run-done-bg: #161616;
-	--canvas-run-done-border: #494949;
+	--canvas-run-done-bg: #1a1a1a;
+	--canvas-run-done-border: color-mix(in srgb, #969696 40%, #1a1a1a);
 
 	/* ── shadcn/ui 兼容别名（暂留到 #1415 清理）──
 	   shadcn 的 accent 是中性悬停色，与 Iris 的 --accent（主操作色）同名冲突，先改名 --ui-accent / --ui-accent-foreground。 */
@@ -152,7 +153,9 @@
  * FlowCanvas 给出）。已完成、跳过、停止的卡片「下沉」成只有轮廓的胶囊——底色就是这层底色，一圈灰描边（对底色约 1.8:1）
  * 留住形状：不会挖出一块最暗、最显眼的洞，也不会整个溶进底板。不用不透明度；注释框里下沉的卡片，次要文字换成
  * --canvas-annotation-fg-2（NodeCard），文字对比度不降。
- * D-07 保留（按 REVIEW 建议默认，待设计确认）：这些值不随主题变（画布底色取旧值 #161616）。
+ * D-07 保留（按 REVIEW 建议默认，待设计确认）：注释框底板与画布底色取旧值（画布底色是旧 --canvas-bg = 旧 --bg = #1a1a1a），
+ * 不随主题变。子流程区域在 Iris 里是实色的 --surface，区域里的下沉卡片底色跟着它（主题切换时一起变），
+ * 所以 [data-ground-subflow] 写在最后：它在注释框底板（和画布）上面，区域里的节点两样都带时以区域为准。
  */
 [data-ground] {
 	--node-ground: var(--canvas-annotation-panel);
@@ -160,5 +163,8 @@
 	--canvas-run-done-border: color-mix(in srgb, #969696 40%, var(--node-ground));
 }
 [data-ground="canvas"] {
-	--node-ground: #161616;
+	--node-ground: #1a1a1a;
+}
+[data-ground-subflow] {
+	--node-ground: var(--surface);
 }

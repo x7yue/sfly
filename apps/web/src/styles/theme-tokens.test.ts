@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { initMotionPause, toggleMotionPaused } from "#/lib/motion-pause";
 import {
 	applyTheme,
 	DEFAULT_THEME,
@@ -97,6 +98,10 @@ const literalNames = [
 ];
 const colorVarNames = new Set([...colorNames, ...effectNames].map((n) => `--${n}`));
 const floatVarNames = new Set(floatNames.map((n) => `--${n}`));
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
 
 describe("主题完整性：iris-themes.css 与冻结的 iris-themes.json 逐值一致", () => {
 	it("styles/iris-themes.css 与 docs/design/iris 冻结件字节一致", () => {
@@ -293,6 +298,42 @@ describe("data-theme 只改颜色：非颜色变量只在 :root，非法值回�
 		expect("theme" in root2.el.dataset).toBe(false);
 	});
 
+	it("没有 DOM 时直接调用 applyTheme / initTheme 不抛错：返回生效主题，不碰 document", () => {
+		expect(typeof document).toBe("undefined");
+		expect(applyTheme("iris")).toBe("iris");
+		expect(applyTheme("lime")).toBe("lime");
+		expect(applyTheme("zinc")).toBe("zinc");
+		expect(applyTheme("bogus")).toBe("zinc");
+		expect(initTheme(undefined, { getItem: () => "aurora" })).toBe("aurora");
+		expect(initTheme(undefined, undefined)).toBe("zinc");
+	});
+
+	it("localStorage 整个被禁用（读写都抛错）时 initMotionPause / toggleMotionPaused / initTheme 不抛错", () => {
+		const dataset: Record<string, string> = {};
+		const doc = { documentElement: { dataset, removeAttribute() {} } };
+		const blocked = {
+			getItem() {
+				throw new Error("storage disabled");
+			},
+			setItem() {
+				throw new Error("storage disabled");
+			},
+		};
+		vi.stubGlobal("document", doc);
+		vi.stubGlobal("window", { localStorage: blocked, addEventListener() {} });
+		expect(() => initMotionPause()).not.toThrow();
+		expect("motion" in dataset).toBe(false);
+		expect(() => toggleMotionPaused()).not.toThrow();
+		// 主题初始化：getItem 抛错回落 zinc，写属性留在假根元素上
+		expect(initTheme(doc.documentElement as unknown as HTMLElement, blocked)).toBe("zinc");
+		expect(() => initTheme()).not.toThrow();
+	});
+
+	it("没有 DOM 时 initMotionPause / toggleMotionPaused 不抛错", () => {
+		expect(() => initMotionPause()).not.toThrow();
+		expect(() => toggleMotionPaused()).not.toThrow();
+	});
+
 	it("index.html 内联启动脚本与 theme.ts 同规则（防闪烁，在 module 脚本之前运行）", () => {
 		const inline = /<script>([\s\S]*?)<\/script>\s*<\/head>/.exec(indexHtml)?.[1];
 		expect(inline, "index.html 的 <head> 里应有内联主题脚本").toBeTruthy();
@@ -396,6 +437,43 @@ describe("降级规则（degrade.css）与 D-06 对比度偏好", () => {
 		expect(degradeCss).toContain('[data-deco="low"] .dot-grid');
 		expect(degradeCss).toContain('[data-deco="low"] .pulse-ring::after');
 		expect(degradeCss).toContain('[data-deco="low"] .edge-anim');
+		// 画布点阵是 SVG（FlowCanvas 的 Background），不是 background-image：低装饰直接藏掉背景层
+		const svgBg = /\[data-deco="low"\][^{]*\.react-flow__background\s*\{([^}]*)\}/.exec(
+			stripComments(degradeCss),
+		)?.[1];
+		expect(svgBg).toContain("display: none");
+		// 两处读点色的地方（画布 SVG 与场景列表的径向渐变）都读 --dot-grid，透明后一起消失
+		expect(read(join(srcDir, "components/canvas/FlowCanvas.tsx"))).toContain(
+			'color="var(--dot-grid)"',
+		);
+		expect(read(join(srcDir, "scenarios/ScenarioList.tsx"))).toContain(
+			"radial-gradient(var(--dot-grid)_1px,transparent_1px)",
+		);
+	});
+
+	it('低装饰与高对比度同时生效时低装饰赢：:root[data-deco="low"] 优先级高于高对比度的 :root，--dot-grid 保持 transparent', () => {
+		const css = stripComments(degradeCss);
+		const contrast = cssBlock(css, "@media (prefers-contrast: more)");
+		expect(contrast).toContain("--dot-grid: var(--glass-border)");
+		// 高对比度块写在 :root 上（0,1,0）
+		expect(contrast).toMatch(/:root\s*\{[^}]*--dot-grid:\s*var\(--glass-border\)/);
+		// 低装饰的变量块选择器里带 :root[data-deco="low"]（0,2,0），与高对比度的 :root 同时命中时后者赢不了
+		const lowRule = /([^{}]+)\{([^}]*--dot-grid:\s*transparent;[^}]*)\}/.exec(css);
+		expect(lowRule, "找不到低装饰的 --dot-grid: transparent 规则").toBeTruthy();
+		const selectors = (lowRule?.[1] ?? "").split(",").map((s) => s.trim());
+		expect(selectors).toContain(':root[data-deco="low"]');
+		expect(selectors).toContain('[data-deco="low"]');
+		// 低装饰规则里不再写下不影响 SVG 的 background-image: none 给画布背景
+		const lowBody = lowRule?.[2] ?? "";
+		expect(lowBody).toContain("--dot-grid: transparent");
+		expect(lowBody).toContain("--glow: transparent");
+		// 复现级联：两个候选声明都作用于根元素，优先级高者胜出，结果是透明
+		const specificity = (sel: string) => {
+			const attrs = (sel.match(/\[[^\]]+\]/g) ?? []).length;
+			const pseudoClasses = (sel.match(/(?<!:):[\w-]+/g) ?? []).length;
+			return attrs + pseudoClasses;
+		};
+		expect(specificity(':root[data-deco="low"]')).toBeGreaterThan(specificity(":root"));
 	});
 
 	it("D-06 prefers-contrast: more 映射到 Iris token（提亮描边与辅助文字、加粗焦点环）", () => {
@@ -533,6 +611,41 @@ describe("旧 token 清理与 @theme inline 映射", () => {
 		expect(hits).toEqual([]);
 	});
 
+	it("全仓 var(--…) / Tailwind (--…) 引用的自定义属性都有定义（防再出现 --node-ground-tint 这类悬空引用）", () => {
+		// CSS 里声明的（所有样式文件）
+		const declared = new Set<string>();
+		for (const name of readdirSync(stylesDir).filter((f) => f.endsWith(".css"))) {
+			const css = stripComments(read(join(stylesDir, name)));
+			for (const m of css.matchAll(/(--[\w-]+)\s*:/g)) declared.add(m[1] as string);
+		}
+		// TS / TSX 里运行时写入的（style 对象的键、setProperty、CSSProperties 字面量）
+		const tsFiles = [...sources(srcDir), ...sources(join(webRoot, "e2e"))];
+		for (const file of tsFiles) {
+			const text = read(file);
+			for (const m of text.matchAll(/["']?(--[\w-]+)["']?\s*:/g)) declared.add(m[1] as string);
+			for (const m of text.matchAll(/setProperty\(\s*["'](--[\w-]+)["']/g))
+				declared.add(m[1] as string);
+		}
+		// 运行时才由 Radix / floating-ui 写进 style 的属性（不写在源码里）
+		const runtime = new Set(["--anchor-width", "--available-height", "--transform-origin"]);
+		const missing = new Map<string, string[]>();
+		for (const file of tsFiles) {
+			const rel = relative(webRoot, file);
+			for (const m of read(file).matchAll(/var\((--[\w-]+)/g)) {
+				const name = m[1] as string;
+				if (!declared.has(name) && !runtime.has(name))
+					missing.set(name, [...(missing.get(name) ?? []), rel]);
+			}
+			// Tailwind v4 的简写：h-(--shell-topbar)、duration-(--dur-base) 等
+			for (const m of read(file).matchAll(/\((--[\w-]+)\)/g)) {
+				const name = m[1] as string;
+				if (!declared.has(name) && !runtime.has(name))
+					missing.set(name, [...(missing.get(name) ?? []), rel]);
+			}
+		}
+		expect([...missing.entries()]).toEqual([]);
+	});
+
 	it("tokens.css 不再定义旧基础色与旧三层变量", () => {
 		const decls = stripComments(tokensCss);
 		for (const legacy of [
@@ -615,9 +728,33 @@ describe("旧 token 清理与 @theme inline 映射", () => {
 		expect(tokensCss).toContain("--chart-grid: rgba(255, 255, 255, 0.05);");
 		expect(tokensCss).toContain("--canvas-edge-travelled: #a8a8a8;");
 		expect(tokensCss).toContain("--canvas-edge-ahead: #5a5a5a;");
-		expect(tokensCss).toContain("--canvas-run-done-bg: #161616;");
-		expect(tokensCss).toContain("--canvas-run-done-border: #494949;");
+		// 旧 canvas-bg = 旧 bg = #1a1a1a；旧边色 = 旧 fg-3（#969696）40% 混在 #1a1a1a 上（≈ #4c4c4c）
+		expect(tokensCss).toContain("--canvas-run-done-bg: #1a1a1a;");
+		expect(tokensCss).toContain(
+			"--canvas-run-done-border: color-mix(in srgb, #969696 40%, #1a1a1a);",
+		);
 		expect(tokensCss).toContain("--canvas-annotation-panel: oklch(");
+		// 节点底色（data-ground）：批注框底板 / 画布旧底色 / 子流程区域实色 surface，子流程写在最后（区域叠在批注框上）
+		const ground = stripComments(tokensCss);
+		const panel = /\[data-ground\]\s*\{([^}]*--node-ground[^}]*)\}/.exec(ground)?.[1] ?? "";
+		expect(panel).toContain("--node-ground: var(--canvas-annotation-panel)");
+		expect(panel).toContain("--canvas-run-done-bg: var(--node-ground)");
+		expect(panel).toContain(
+			"--canvas-run-done-border: color-mix(in srgb, #969696 40%, var(--node-ground))",
+		);
+		const canvas = /\[data-ground="canvas"\]\s*\{([^}]*)\}/.exec(ground)?.[1] ?? "";
+		expect(canvas).toContain("--node-ground: #1a1a1a");
+		const subflow = /\[data-ground-subflow\]\s*\{([^}]*)\}/.exec(ground)?.[1] ?? "";
+		expect(subflow).toContain("--node-ground: var(--surface)");
+		expect(ground.indexOf("[data-ground-subflow]")).toBeGreaterThan(
+			ground.indexOf('[data-ground="canvas"]'),
+		);
+		// 子流程区域画的是实色 bg-surface；下沉卡片不能引用已删除的 --node-ground-tint 渐变
+		expect(read(join(srcDir, "components/canvas/SubflowRegions.tsx"))).toContain("bg-surface");
+		expect(tokensCss).not.toContain("--node-ground-tint");
+		for (const file of sources(srcDir)) {
+			expect(read(file), relative(srcDir, file)).not.toContain("--node-ground-tint");
+		}
 		// 保留项不出现在任何 [data-theme] 覆盖块
 		for (const [theme, block] of themeBlocks) {
 			const legacy = [...block.decls.keys()].filter((n) => /^--(chart|canvas-)/.test(n));

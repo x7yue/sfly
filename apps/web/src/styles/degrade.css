@@ -86,8 +86,11 @@
 }
 
 /* ── 4. 低装饰（docs/design/iris/M4-spec/SPEC.md 的 2.4 / 6.3）：去顶部柔光、点阵、外发光、呼吸光晕；选中只留 accent 1.5px 描边 + 内高光，状态色不变 ── */
+/* 选择器写成 :root[data-deco="low"]（优先级 0,2,0）：和后面 @media (prefers-contrast: more) 里的 :root（0,1,0）同时生效时，
+   低装饰仍然赢，--dot-grid 保持透明，不会被高对比度的高亮网格盖回来；挂在根元素以外的节点上时 [data-deco="low"] 同样生效。 */
+:root[data-deco="low"],
 [data-deco="low"] {
-	/* 顶部柔光与点阵：颜色变透明，用到 --glow / --dot-grid 的地方自然消失 */
+	/* 顶部柔光与点阵：颜色变透明，用到 --glow / --dot-grid 的地方自然消失（画布的 SVG 点阵、场景列表的径向渐变都读它） */
 	--glow: transparent;
 	--glow-0: transparent;
 	--dot-grid: transparent;
@@ -101,9 +104,12 @@
 [data-deco="low"] .glow-top {
 	display: none;
 }
-[data-deco="low"] .dot-grid,
-[data-deco="low"] .react-flow__background {
+[data-deco="low"] .dot-grid {
 	background-image: none;
+}
+/* 画布点阵是 React Flow 画的 SVG <pattern>，不是 background-image：直接藏掉背景层（画布底色在容器 bg-sunk 上） */
+[data-deco="low"] .react-flow__background {
+	display: none;
 }
 [data-deco="low"] .pulse-ring::after {
 	animation: none !important;

@@ -289,7 +289,8 @@ test("开关打开是中性高亮；输入框在强制颜色模式下聚焦时�
 	const selected = await page.evaluate(() =>
 		getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
 	);
-	expect(selected).toBe("#FAFAFA");
+	// Vite 构建产物里的 token 值是原样的小写十六进制（#fafafa），比对时统一大小写
+	expect(selected.toLowerCase()).toBe("#fafafa");
 	await expect(dryRun).toHaveCSS("background-color", "rgb(250, 250, 250)");
 
 	await page.emulateMedia({ forcedColors: "active" });

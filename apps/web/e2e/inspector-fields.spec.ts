@@ -16,7 +16,7 @@ const uploadNodes = [
 			type: "object",
 			properties: {
 				release_file: { type: "string" },
-				request_timeout_ms: { type: "integer" },
+				request_timeout_ms_for_upload_retries: { type: "integer" },
 				mode: { enum: ["fast", "safe"] },
 			},
 			required: ["release_file"],
@@ -61,7 +61,7 @@ test("参数名很长也不被截断：必填星号看得见，名称列共用�
 }) => {
 	const panel = await openUpload(page, controlPlane);
 	const required = panel.locator("label", { hasText: "release_file" });
-	const long = panel.locator("label", { hasText: "request_timeout_ms" });
+	const long = panel.locator("label", { hasText: "request_timeout_ms_for_upload_retries" });
 
 	await expect(required).toContainText("release_file*");
 	for (const label of [required, long]) {
@@ -73,7 +73,7 @@ test("参数名很长也不被截断：必填星号看得见，名称列共用�
 
 	// 名称列共用一个宽度：控件从同一个位置开始；有按钮的两个字段控件的右沿对齐。
 	const frame = panel.locator('[data-slot="reference-editor"]').first();
-	const input = panel.getByRole("textbox", { name: "输入 request_timeout_ms" });
+	const input = panel.getByRole("textbox", { name: "输入 request_timeout_ms_for_upload_retries" });
 	const labels = await Promise.all([box(required), box(long)]);
 	expect(labels[0].x).toBeCloseTo(labels[1].x, 0);
 	const [a, b] = await Promise.all([box(frame), box(input)]);
@@ -86,7 +86,9 @@ test("输入到一半不报错：第一次失焦才显示，错误文字与输�
 	controlPlane,
 }) => {
 	const panel = await openUpload(page, controlPlane);
-	const timeout = panel.getByRole("textbox", { name: "输入 request_timeout_ms" });
+	const timeout = panel.getByRole("textbox", {
+		name: "输入 request_timeout_ms_for_upload_retries",
+	});
 	const error = panel.getByText("需要整数");
 
 	await timeout.click();
@@ -117,7 +119,9 @@ test("Ctrl S 被字段错误拦下：错误亮出来，焦点直接到出错的�
 	controlPlane,
 }) => {
 	const panel = await openUpload(page, controlPlane);
-	const timeout = panel.getByRole("textbox", { name: "输入 request_timeout_ms" });
+	const timeout = panel.getByRole("textbox", {
+		name: "输入 request_timeout_ms_for_upload_retries",
+	});
 
 	// 还没显示的错误：焦点在输入框里按 Ctrl S，错误显示出来，焦点留在这个输入框。
 	await timeout.click();

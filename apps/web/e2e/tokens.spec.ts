@@ -133,6 +133,9 @@ test.describe("个人令牌页", () => {
 		const box = issued.getByLabel("令牌原值");
 		const token = await issuedToken(issued);
 		// 基线里原值是遮住的，这里量：原值比只读框宽（框里放不下，只显示一部分）。
+		// 实际加载的等宽字（Geist Mono 字体包随 #1396 引入，之前回退到中文字体）下 57 个字符在 520px 弹窗里放得下，
+		// 把视口收窄到 480：弹窗按 max-w calc(100vw-40px) 收窄，只读框跟着变窄，原值就比框宽了（任何字体下都成立）。
+		await page.setViewportSize({ width: 480, height: 800 });
 		const sizes = await box.evaluate((el: HTMLInputElement) => ({
 			scroll: el.scrollWidth,
 			client: el.clientWidth,

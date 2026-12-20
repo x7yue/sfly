@@ -61,9 +61,9 @@ export interface NodeDecoration {
 }
 
 /**
- * 节点卡片所在的底色（卡片上的 data-ground / data-ground-subflow，见 tokens.css）：所在注释框的颜色或画布，
- * 在子流程区域里时再叠上区域的淡紫（框里的子流程两样都有）。已完成、跳过、停止的卡片「下沉」到这层底色：
- * 底色等于它，只留一圈灰描边。
+ * 节点卡片所在的底色（卡片上的 data-ground / data-ground-subflow，见 tokens.css）：所在注释框的颜色或画布；
+ * 在子流程区域里时 subflow 为 true，底色取区域实色的 --surface（区域画在注释框上面，框里的子流程两样都有，以区域为准）。
+ * 已完成、跳过、停止的卡片「下沉」到这层底色：底色等于它，只留一圈灰描边。
  */
 export interface NodeGround {
 	color: AnnotationColor | "canvas";

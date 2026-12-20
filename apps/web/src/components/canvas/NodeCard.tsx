@@ -162,7 +162,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				// tokens.css 的 data-ground），一圈屏幕上 1px 的灰描边留住胶囊的形状；退后的状态都不用不透明度，跳过、停止的
 				// 标题换成次要文字色，文字对比度不降（docs/DESIGN-SYSTEM.md §2.2）。注释框里的次要文字换成按底板色相算的那一档。
 				sunk &&
-					"data-[run]:border-canvas-run-done-border data-[run]:bg-canvas-run-done-bg data-[run]:bg-[image:linear-gradient(var(--node-ground-tint),var(--node-ground-tint))] data-[run]:border-[length:max(1px,calc(1px/var(--canvas-zoom)))]",
+					"data-[run]:border-canvas-run-done-border data-[run]:bg-canvas-run-done-bg data-[run]:border-[length:max(1px,calc(1px/var(--canvas-zoom)))]",
 				inAnnotation && sunk && "[--fg-2:var(--canvas-annotation-fg-2)]",
 				"data-[run=skipped]:text-fg-2 data-[run=stopped]:text-fg-2",
 				"data-[run=pending]:text-fg-2",
@@ -175,7 +175,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				// 选中或悬停注释框时（FlowCanvas 给节点外层加类名）：成员描边加光晕，框里的非成员「下沉」到所在底色、
 				// 标题换成次要文字色，和退后的运行状态一样不用不透明度，文字对比度不降。
 				"in-[.annotation-member]:border-accent in-[.annotation-member]:shadow-[0_0_0_2px_var(--sel-glow)]",
-				"in-[.annotation-dim]:border-canvas-run-done-border in-[.annotation-dim]:bg-canvas-run-done-bg in-[.annotation-dim]:bg-[image:linear-gradient(var(--node-ground-tint),var(--node-ground-tint))] in-[.annotation-dim]:border-[length:max(1px,calc(1px/var(--canvas-zoom)))] in-[.annotation-dim]:text-fg-2",
+				"in-[.annotation-dim]:border-canvas-run-done-border in-[.annotation-dim]:bg-canvas-run-done-bg in-[.annotation-dim]:border-[length:max(1px,calc(1px/var(--canvas-zoom)))] in-[.annotation-dim]:text-fg-2",
 				inAnnotation && "in-[.annotation-dim]:[--fg-2:var(--canvas-annotation-fg-2)]",
 				"data-[mark=removed]:border-dashed data-[mark=removed]:border-danger data-[mark=removed]:text-fg-2 data-[mark=removed]:[&_[data-slot=base-node-title]]:line-through",
 			)}
