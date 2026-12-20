@@ -14,10 +14,10 @@
   （停用期间别的请求都拒绝，吊销自己的凭据例外），所以 401 不是因为账号被停用。
   `SFLY_API_TOKEN` 环境变量里的令牌不归它管。
 
-控制面上令牌的范围不超过登录人此刻的角色；这里不限定项目（选项目的 `--project`
-留给之后的多项目命令，不在同一个版本里换意思），要限定项目、范围用控制台的「令牌」页。
-登录之后记下一个项目，之后的命令默认用它（`SFLY_PROJECT` 优先）：怎么选见 `project.py` 的
-`record_at_login`，`sfly project use` 可以换（#499）。
+控制面上令牌的范围不超过登录人此刻的角色；`sfly login` 不限定项目（`--project` 是平台
+命令共有的选项，用在别的平台命令上），要限定项目、范围用控制台的「令牌」页。
+登录之后记下一个项目，之后的命令默认用它（`--project`、`SFLY_PROJECT` 优先）：怎么选见
+`project.py` 的 `record_at_login`，`sfly project use` 可以换（#499）。
 """
 
 from __future__ import annotations

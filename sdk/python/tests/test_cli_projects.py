@@ -196,6 +196,21 @@ class TestWhichProject:
         client = Client.from_options(None)
         assert (client.project, client.project_source) == ("beta", "env")
 
+    def test_the_project_option_does_not_read_a_broken_record(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.save(server, "alpha")
+        path = project_record.record_path(server.url)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{not json")
+        assert Client.from_options(None, project="gamma").project == "gamma"
+        assert run(capsys, monkeypatch, "secret", "list", "--project", "gamma")[0] == 0
+        assert server.secrets_paths() == ["/projects/gamma/secrets"]
+
     def test_the_recorded_project_belongs_to_that_login_not_to_sfly_api_token(
         self, server: FakeServer, home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

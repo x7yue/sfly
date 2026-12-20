@@ -38,7 +38,8 @@ def common_options() -> argparse.ArgumentParser:
     parser.add_argument(
         "--project",
         metavar="项目",
-        help="在哪个项目里操作（默认 $SFLY_PROJECT，其次 sfly login 时记下的，都没有时 default）",
+        help="在哪个项目里操作（空字符串当作没给；默认 $SFLY_PROJECT，其次 sfly login "
+        "时记下的，都没有时 default）",
     )
     parser.add_argument("--json", action="store_true", help="输出 JSON，不输出文本")
     return parser

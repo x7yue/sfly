@@ -42,8 +42,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = sub.add_parser(
         "project",
         help="项目：列出我能进的项目，换命令默认用的项目",
-        description="命令操作哪个项目：环境变量 SFLY_PROJECT，其次 sfly login 时记下的项目，"
-        "都没有时是 default。退出码：成功 0，命令出错 2。",
+        description="命令操作哪个项目：命令行的 --project、环境变量 SFLY_PROJECT，"
+        "其次 sfly login 时记下的项目，都没有时是 default。退出码：成功 0，命令出错 2。",
     )
     group = parser.add_subparsers(dest="project_command", required=True)
 
@@ -64,7 +64,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         parents=[common_options()],
         help="换掉登录时记下的项目（之后的命令默认用它）",
         description="把 <项目> 记成本机登录的这台控制面默认用的项目，之后的命令默认用它"
-        "（SFLY_PROJECT 设了时仍以它为准）。项目要在 sfly project list 里；要先 sfly login。",
+        "（设了 --project 或 SFLY_PROJECT 时仍以它们为准）。项目要在 sfly project list 里；"
+        "要先 sfly login。",
     )
     using.add_argument(
         "target", metavar="项目", help="项目标识（sfly project list 的「项目」一列）"

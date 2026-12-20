@@ -38,6 +38,24 @@ describe("命令行用哪个项目", () => {
 				body: JSON.stringify({ name: `${project} 的场景` }),
 			});
 			expect(res.status).toBe(201);
+			if (project === "alpha") {
+				// 给 alpha 的场景存一个版本，供 scenario edit 的用例改它。
+				const { id } = (await res.json()) as { id: string };
+				const saved = await cp.fetch(`/orchestrations/${id}/versions`, {
+					method: "POST",
+					headers: { ...bearer(await cp.users.token()), "content-type": "application/json" },
+					body: JSON.stringify({
+						base_version: 0,
+						document: {
+							nodes: [{ id: "entry", kind: "entry", params: [] }],
+							edges: [],
+							packages: {},
+							annotations: [],
+						},
+					}),
+				});
+				expect(saved.status, await saved.clone().text()).toBe(201);
+			}
 		}
 	});
 	afterAll(async () => {
@@ -67,6 +85,25 @@ describe("命令行用哪个项目", () => {
 		expect((JSON.parse(result.stdout) as { name: string }[]).map((s) => s.name)).toEqual([
 			"alpha 的场景",
 		]);
+	});
+
+	it("scenario edit 的 --project 写在操作后面也认，按名字在指定的项目里找场景并保存", async () => {
+		const result = await run(
+			[
+				"scenario",
+				"edit",
+				"alpha 的场景",
+				"set",
+				"entry",
+				"display_name",
+				"入口（alpha）",
+				"--project",
+				"alpha",
+			],
+			{ SFLY_PROJECT: "default" },
+		);
+		expect(result.code, result.stderr).toBe(0);
+		expect(result.stdout).toContain("已保存场景「alpha 的场景」");
 	});
 
 	it("SFLY_PROJECT 选项目：场景列表只有那个项目的；不设时是 default", async () => {
