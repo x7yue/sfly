@@ -1,8 +1,9 @@
 """`--project` 改名 `--package-dir`（ADR 0029，#491）：「项目」这个词留给多项目的租户。
 
-`sfly debug`、`sfly skill update` 的 `--package-dir` 指节点包目录；
-旧名 `--project` 这个版本还能用，用到时在 stderr 提示一次；
-`build`、`dev` 的位置参数在帮助里叫「节点包目录」。同一个版本里 `--project` 不表示别的意思。
+`sfly debug`、`sfly skill update` 的 `--package-dir` 指节点包目录；旧名 `--project`
+保留过一个版本（#491），现在 `--project` 在平台命令里选项目（#499），
+这两个本地命令给了 `--project` 就报错，说清楚改成 `--package-dir`；
+`build`、`dev` 的位置参数在帮助里叫「节点包目录」。
 """
 
 from __future__ import annotations
@@ -38,57 +39,42 @@ class TestSkillUpdate:
         assert "--project" not in err
         assert "已改名" not in err
 
-    def test_the_old_name_still_works_and_says_it_was_renamed_once(
+    def test_the_old_name_is_refused_and_says_to_use_package_dir(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        code, _, err = run(capsys, "skill", "update", "--project", str(tmp_path))
-        assert code == 2
-        assert err.count("--project 已改名为 --package-dir") == 1
-        assert "旧名这个版本还能用" in err
-        # 旧名和新名指向同一个目录：找不到 pyproject.toml 的位置是同一个。
-        assert str(tmp_path / "pyproject.toml") in err
-
-    def test_giving_both_uses_the_last_one(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        other = tmp_path / "other"
-        other.mkdir()
-        code, _, err = run(
-            capsys, "skill", "update", "--package-dir", str(other), "--project", str(tmp_path)
-        )
-        assert code == 2
-        assert str(tmp_path / "pyproject.toml") in err
-        assert str(other / "pyproject.toml") not in err
+        with pytest.raises(SystemExit) as caught:
+            main(["skill", "update", "--project", str(tmp_path)])
+        assert caught.value.code == 2
+        err = capsys.readouterr().err
+        assert "--project 现在用来选平台上的项目" in err
+        assert f"--package-dir {tmp_path}" in err
 
 
 class TestDebug:
-    def test_both_names_find_the_package_directory(
+    def test_package_dir_finds_the_directory_and_project_is_refused(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         # 目录里没有节点包：debug 报「扫描节点失败」之类的错误，退出码不是 0；
-        # 要紧的是两个名字都被认得（argparse 不报 unrecognized arguments），并且指向这个目录。
-        for option in ("--package-dir", "--project"):
-            code, _, err = run(capsys, "debug", "ping", option, str(tmp_path), "--params", "{}")
-            assert code != 0
-            assert "unrecognized" not in err
-            if option == "--project":
-                assert err.count("--project 已改名为 --package-dir") == 1
-            else:
-                assert "已改名" not in err
+        # 要紧的是 --package-dir 被认得。
+        code, _, err = run(
+            capsys, "debug", "ping", "--package-dir", str(tmp_path), "--params", "{}"
+        )
+        assert code != 0 and "unrecognized" not in err
+        with pytest.raises(SystemExit) as caught:
+            main(["debug", "ping", "--project", str(tmp_path), "--params", "{}"])
+        assert caught.value.code == 2
+        assert "节点包目录用 --package-dir" in capsys.readouterr().err
 
 
 class TestHelp:
-    def test_debug_and_skill_update_document_the_new_name_and_the_old_one(
+    def test_debug_and_skill_update_document_package_dir_and_not_project(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         for argv in (("debug",), ("skill", "update")):
             text = help_text(capsys, *argv)
             assert "--package-dir" in text
             assert "节点包目录" in text
-            # 旧名还在帮助里，说明是旧名、下个版本起另有用途。
-            assert "--project" in text
-            assert "旧名" in text
-            assert "下个版本起 --project 用来选项目" in text
+            assert "--project" not in text
 
     def test_build_and_dev_call_their_positional_argument_the_package_directory(
         self, capsys: pytest.CaptureFixture[str]
