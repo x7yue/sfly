@@ -5,8 +5,8 @@
   和 `sfly publish` 共用 `home.control_plane_url`；
 - 令牌：`SFLY_API_TOKEN` > 凭据文件里这台控制面的（`sfly login` 写的，见 `credentials.py`），
   放进 `Authorization: Bearer`，身份由令牌决定；没有令牌时照样发请求，控制面返回 401（见下）；
-- 项目（路径 `/projects/<项目>/…` 里的）：`SFLY_PROJECT` > 登录时记下的（只在令牌来自凭据文件时用：
-  `SFLY_API_TOKEN` 的令牌不是那次登录的）> `default`（#499）；
+- 项目（路径 `/projects/<项目>/…` 里的）：`--project` > `SFLY_PROJECT` > 登录时记下的
+  （只在令牌来自凭据文件时用：`SFLY_API_TOKEN` 的令牌不是那次登录的）> `default`（#499）；
 - 每个请求都带 `x-sfly-client: sfly-cli/<版本>`；在 AI 编程助手里运行时再追加 ` agent/<名称>`；
 - 控制面在所有响应上带 `x-sfly-time`（控制面的当前时间，ADR 0018）；
   `Client.control_plane_time` 是最近一次响应带来的，命令里要算「已多久」时用它，不用本机时间；
@@ -233,8 +233,9 @@ class Client:
         self._project = project
         self._project_source = project_source
         self._project_lookup = project_lookup
-        """读登录时记下的项目（读不了时抛 `RecordUnreadable`）；没有环境变量指定项目时才有。
-        用到项目的那一刻才读：不用项目的命令、`sfly project use`（整份替换记录）都不读它。"""
+        """读登录时记下的项目（读不了时抛 `RecordUnreadable`）；没有命令行选项和环境变量
+        指定项目时才有。用到项目的那一刻才读：不用项目的命令、`sfly project use`
+        （整份替换记录）都不读它。"""
         self.sends_password = sends_password
         """要把账号密码发给控制面（`sfly login` 换令牌，不带令牌）：往明文地址发之前也提示。"""
         self.ai_agent = ai_agent
@@ -251,9 +252,11 @@ class Client:
         cls,
         server: str | None,
         *,
+        project: str | None = None,
         environ: Mapping[str, str] = os.environ,
     ) -> Client:
-        """按命令行选项、环境变量、凭据文件和 `agent.env` 创建（取值顺序见模块说明）。"""
+        """按命令行选项、环境变量、凭据文件和 `agent.env` 创建（取值顺序见模块说明）。
+        `project` 是命令行的 `--project`，给了就用它。"""
         url = control_plane_url(server)
         resolved = credentials.resolve_token(url, environ)
         if resolved is not None and resolved.source == "file":
@@ -266,16 +269,24 @@ class Client:
                     "令牌可能已经泄露的话，sfly logout 后重新 sfly login",
                     sys.stderr,
                 )
-        project = environ.get(PROJECT_ENV, "").strip()
+        if project is not None and not project.strip():
+            raise CliError(
+                "invalid_project",
+                "--project 不能是空的：不写就用 SFLY_PROJECT，其次登录时记下的，都没有时是 default",
+            )
+        chosen = (project or "").strip()
+        source = "option"
+        if not chosen:
+            chosen, source = environ.get(PROJECT_ENV, "").strip(), "env"
         lookup: Callable[[], str | None] | None = None
-        if not project and resolved is not None and resolved.stored is not None:
+        if not chosen and resolved is not None and resolved.stored is not None:
             lookup = partial(project_record.recorded, url, resolved.stored)
         client = cls(
             url,
             token=resolved.token if resolved else None,
-            project=project or DEFAULT_PROJECT,
-            project_source="env" if project else "default",
-            project_lookup=None if project else lookup,
+            project=chosen or DEFAULT_PROJECT,
+            project_source=source if chosen else "default",
+            project_lookup=lookup,
             ai_agent=detect_ai_agent(environ),
         )
         return client
@@ -292,7 +303,8 @@ class Client:
 
     @property
     def project(self) -> str:
-        """路径里的项目（`/projects/<项目>/…`）：`SFLY_PROJECT` > 登录时记下的 > `default`。
+        """路径里的项目（`/projects/<项目>/…`）：`--project` > `SFLY_PROJECT` >
+        登录时记下的 > `default`。
         记下的项目读不了时报错（不悄悄换成 `default`，命令会作用到另一个项目上）；
         用不到项目的命令不受影响。"""
         self._resolve_project()
@@ -300,13 +312,14 @@ class Client:
 
     @property
     def project_source(self) -> str:
-        """项目是从哪里来的：`env`（`SFLY_PROJECT`）、`login`（登录时记下的）或 `default`。"""
+        """项目是从哪里来的：`option`（`--project`）、`env`（`SFLY_PROJECT`）、
+        `login`（登录时记下的）或 `default`。"""
         self._resolve_project()
         return self._project_source
 
     @property
     def project_from_env(self) -> bool:
-        """项目是 `SFLY_PROJECT` 指定的（不读登录时记下的）。"""
+        """项目是 `SFLY_PROJECT` 指定的（不读登录时记下的；`--project` 指定时不算）。"""
         return self._project_lookup is None and self._project_source == "env"
 
     def headers(self) -> dict[str, str]:

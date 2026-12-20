@@ -1,4 +1,5 @@
-"""命令用哪个项目（#499）：`SFLY_PROJECT` > 登录时记下的 > `default`；`sfly login` 记下一个项目，
+"""命令用哪个项目（#499）：`--project` > `SFLY_PROJECT` > 登录时记下的 > `default`；
+`sfly login` 记下一个项目，
 `sfly project list` 列出我能进的项目、标出现在用的，`sfly project use` 换掉记下的。
 
 假控制面（http.server）回答换令牌、吊销、`GET /projects` 和 `GET /projects/<项目>/secrets`
@@ -195,6 +196,34 @@ class TestWhichProject:
         client = Client.from_options(None)
         assert (client.project, client.project_source) == ("beta", "env")
 
+    def test_an_empty_project_option_is_an_error_not_a_fallback(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.save(server, "alpha")
+        code, out, err = run(capsys, monkeypatch, "secret", "list", "--project", "  ")
+        assert code == 2 and out == ""
+        assert "--project 不能是空的" in err
+        assert server.secrets_paths() == []
+
+    def test_the_project_option_does_not_read_a_broken_record(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.save(server, "alpha")
+        path = project_record.record_path(server.url)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{not json")
+        assert Client.from_options(None, project="gamma").project == "gamma"
+        assert run(capsys, monkeypatch, "secret", "list", "--project", "gamma")[0] == 0
+        assert server.secrets_paths() == ["/projects/gamma/secrets"]
+
     def test_the_recorded_project_belongs_to_that_login_not_to_sfly_api_token(
         self, server: FakeServer, home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -214,6 +243,23 @@ class TestWhichProject:
         monkeypatch.setenv("SFLY_PROJECT", "beta")
         assert run(capsys, monkeypatch, "secret", "list")[0] == 0
         assert server.secrets_paths() == ["/projects/alpha/secrets", "/projects/beta/secrets"]
+
+    def test_the_project_option_beats_everything_else(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.save(server, "alpha")
+        monkeypatch.setenv("SFLY_PROJECT", "beta")
+        client = Client.from_options(None, project="gamma")
+        assert (client.project, client.project_source) == ("gamma", "option")
+        assert run(capsys, monkeypatch, "secret", "list", "--project", "gamma")[0] == 0
+        assert server.secrets_paths() == ["/projects/gamma/secrets"]
+        server.projects = [project("gamma")]
+        code, out, _ = run(capsys, monkeypatch, "project", "list", "--project", "gamma")
+        assert code == 0 and "命令行的 --project" in out
 
     def test_a_record_for_another_login_is_ignored(
         self, server: FakeServer, home: Path, monkeypatch: pytest.MonkeyPatch

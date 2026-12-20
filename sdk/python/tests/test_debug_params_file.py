@@ -110,7 +110,7 @@ def test_a_file_path_is_relative_to_the_current_directory_not_the_project(
     (elsewhere / "p.json").write_text(json.dumps({"run": failed_case()}), encoding="utf-8")
 
     run = subprocess.run(
-        [SFLY, "debug", "summary", "--project", str(project), "--params", "@p.json"],
+        [SFLY, "debug", "summary", "--package-dir", str(project), "--params", "@p.json"],
         cwd=elsewhere,
         capture_output=True,
         text=True,

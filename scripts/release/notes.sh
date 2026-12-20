@@ -34,6 +34,10 @@ curl -fsSL <控制面地址>/install.sh | sh -s -- --name <名称>
 
 校验下载的文件：\`sha256sum -c SHA256SUMS --ignore-missing\`。
 
+## 升级注意：命令行
+
+- **\`sfly debug\`、\`sfly skill update\` 的 \`--project\` 去掉（#499）**：\`--project\` 现在是平台命令共有的选项，用来选项目（\`--project\` > \`SFLY_PROJECT\` > 登录时记下的 > \`default\`）；这两个本地命令的节点包目录改用 \`--package-dir\`（旧名保留过一个版本，用到时提示改名）。还在用 \`--project <目录>\` 的脚本会报错（退出码 2）并提示改成 \`--package-dir\`，不会把目录当成项目名发给控制面。
+
 ## 升级注意：Agent 凭据
 
 每台 Agent 现在用管理员为它**按台签发的凭据**连接控制面（\`sfly_agt_\` 开头，只对签发时指定的名字有效；\`Hello.token\` 放它，\`agent.env\` 里写作 \`SFLY_TOKEN\`，名字不变），Agent 下载节点包、上传产物也带着它；控制面派发任务时给每次任务尝试一个只在这次尝试有效、只能下载本项目产物的任务凭据（环境变量 \`SFLY_TASK_TOKEN\`）。协议只新增字段（\`AssignTask.task_token\`），旧 Agent 不认识它照常执行任务。

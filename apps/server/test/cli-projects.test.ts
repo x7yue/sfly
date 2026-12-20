@@ -1,4 +1,4 @@
-// 命令行的项目（#499 验收「命令行 SFLY_PROJECT」）：真实控制面和数据库，真实的 sfly 命令。用户是 default 和 alpha 的成员，
+// 命令行的项目（#499 验收「命令行 --project、SFLY_PROJECT」）：真实控制面和数据库，真实的 sfly 命令。用户是 default 和 alpha 的成员，
 // 两个项目各有一个场景：`sfly project list` 列出两个项目和角色；`SFLY_PROJECT` 选项目，`scenario list` 只看到那个项目的；
 // 凭据文件里记下的项目（`sfly login` 写的、`sfly project use` 换的）在没有 `SFLY_PROJECT` 时生效，`SFLY_PROJECT` 优先。
 import { createHash } from "node:crypto";
@@ -14,6 +14,7 @@ describe("命令行用哪个项目", () => {
 	let cp: TestControlPlane;
 	let accounts: TestAccounts;
 	let token: string;
+	let userId: string;
 
 	const run = (args: string[], env: Record<string, string | undefined> = {}) =>
 		sfly([...args, "--server", cp.httpUrl], { env: { SFLY_API_TOKEN: token, ...env } });
@@ -26,7 +27,7 @@ describe("命令行用哪个项目", () => {
 	beforeAll(async () => {
 		cp = await startTestControlPlane();
 		accounts = new TestAccounts(cp.database.url);
-		const userId = await accounts.user("cli_alice");
+		userId = await accounts.user("cli_alice");
 		await accounts.project("alpha");
 		await accounts.member("default", userId, "editor");
 		await accounts.member("alpha", userId, "read_only");
@@ -38,6 +39,24 @@ describe("命令行用哪个项目", () => {
 				body: JSON.stringify({ name: `${project} 的场景` }),
 			});
 			expect(res.status).toBe(201);
+			if (project === "alpha") {
+				// 给 alpha 的场景存一个版本，供 scenario edit 的用例改它。
+				const { id } = (await res.json()) as { id: string };
+				const saved = await cp.fetch(`/orchestrations/${id}/versions`, {
+					method: "POST",
+					headers: { ...bearer(await cp.users.token()), "content-type": "application/json" },
+					body: JSON.stringify({
+						base_version: 0,
+						document: {
+							nodes: [{ id: "entry", kind: "entry", params: [] }],
+							edges: [],
+							packages: {},
+							annotations: [],
+						},
+					}),
+				});
+				expect(saved.status, await saved.clone().text()).toBe(201);
+			}
 		}
 	});
 	afterAll(async () => {
@@ -57,6 +76,41 @@ describe("命令行用哪个项目", () => {
 		const text = await run(["project", "list"]);
 		expect(text.stdout).toMatch(/^\*\s+default/m);
 		expect(text.stdout).toContain("只读");
+	});
+
+	it("--project 选项目，优先于 SFLY_PROJECT", async () => {
+		const result = await run(["scenario", "list", "--json", "--project", "alpha"], {
+			SFLY_PROJECT: "default",
+		});
+		expect(result.code, result.stderr).toBe(0);
+		expect((JSON.parse(result.stdout) as { name: string }[]).map((s) => s.name)).toEqual([
+			"alpha 的场景",
+		]);
+	});
+
+	it("scenario edit 的 --project 写在操作后面也认，按名字在指定的项目里找场景并保存", async () => {
+		// 这个用户平时在 alpha 是只读：局部编辑要编辑者。改完恢复，后面的用例看到的是只读。
+		await accounts.member("alpha", userId, "editor");
+		try {
+			const result = await run(
+				[
+					"scenario",
+					"edit",
+					"alpha 的场景",
+					"set",
+					"entry",
+					"display_name",
+					"入口（alpha）",
+					"--project",
+					"alpha",
+				],
+				{ SFLY_PROJECT: "default" },
+			);
+			expect(result.code, result.stderr).toBe(0);
+			expect(result.stdout).toContain("已保存场景「alpha 的场景」");
+		} finally {
+			await accounts.member("alpha", userId, "read_only");
+		}
 	});
 
 	it("SFLY_PROJECT 选项目：场景列表只有那个项目的；不设时是 default", async () => {
