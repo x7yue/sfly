@@ -98,7 +98,11 @@ describe("带 Agent 凭据的 Agent 发来的内容", () => {
 			}),
 		);
 
-	const run = async (kind: "credential" | "legacy", steps: Step[]): Promise<Seen> => {
+	const run = async (
+		kind: "credential" | "legacy",
+		steps: Step[],
+		expectedInline = 0,
+	): Promise<Seen> => {
 		parses = startParseObserver();
 		probe = startAllocationProbe(1024 * 1024);
 		const seenParses = parses;
@@ -114,7 +118,18 @@ describe("带 Agent 凭据的 Agent 发来的内容", () => {
 				},
 				...steps,
 			]);
-			// 客户端流 close 之后控制面可能还在解析最后几帧（同时跑别的测试文件时更明显）：等观察器不再增加再取数。
+			// 客户端流 close 之后控制面可能还在解析最后几帧（同时跑别的测试文件时更明显）：要数消息时先等它们都解析完。
+			if (expectedInline > 0) {
+				const deadline = Date.now() + 5000;
+				while (
+					Date.now() < deadline &&
+					Math.min(seenParses.lengths("inline").length, seenParses.lengths("library").length) <
+						expectedInline
+				) {
+					await new Promise((resolve) => setTimeout(resolve, 5));
+				}
+			}
+			// 再等观察器安静一小会儿，拿到完整的入站记录。
 			let last = -1;
 			for (let i = 0; i < 100; i += 1) {
 				if (seenParses.records.length === last) break;
@@ -137,9 +152,9 @@ describe("带 Agent 凭据的 Agent 发来的内容", () => {
 		}
 	};
 
-	const both = async (steps: Step[]) => {
-		const credential = await run("credential", steps);
-		const legacy = await run("legacy", steps);
+	const both = async (steps: Step[], expectedInline = 0) => {
+		const credential = await run("credential", steps, expectedInline);
+		const legacy = await run("legacy", steps, expectedInline);
 		// 两条连接都是以 Agent 凭据认证的。
 		expect((await row(names.credential))?.last_auth_kind).toBe("agent");
 		expect((await row(names.legacy))?.last_auth_kind).toBe("agent");
@@ -150,11 +165,14 @@ describe("带 Agent 凭据的 Agent 发来的内容", () => {
 	it("一块里很多条消息：每条按顺序解码一次，连接库只解析到空的标记，结果一致", async () => {
 		const count = 300;
 		const beat = heartbeat();
-		const seen = await both([
-			{ write: Buffer.concat(Array.from({ length: count }, () => beat)) },
-			{ wait: 100 },
-			{ end: true },
-		]);
+		const seen = await both(
+			[
+				{ write: Buffer.concat(Array.from({ length: count }, () => beat)) },
+				{ wait: 100 },
+				{ end: true },
+			],
+			count,
+		);
 		expect(seen.inline).toHaveLength(count);
 		expect(seen.library.every((n) => n === 0)).toBe(true);
 		expect(seen.outcome.closed).toBe(true);
