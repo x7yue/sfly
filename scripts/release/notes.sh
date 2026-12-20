@@ -36,7 +36,7 @@ curl -fsSL <控制面地址>/install.sh | sh -s -- --name <名称>
 
 ## 升级注意：命令行
 
-- **`sfly debug`、`sfly skill update` 的 `--project` 去掉（#499）**：`--project` 现在是平台命令共有的选项，用来选项目（`--project` > `SFLY_PROJECT` > 登录时记下的 > `default`）；这两个本地命令的节点包目录改用 `--package-dir`（旧名保留过一个版本，用到时提示改名）。还在用 `--project <目录>` 的脚本会报错（退出码 2）并提示改成 `--package-dir`，不会把目录当成项目名发给控制面。
+- **\`sfly debug\`、\`sfly skill update\` 的 \`--project\` 去掉（#499）**：\`--project\` 现在是平台命令共有的选项，用来选项目（\`--project\` > \`SFLY_PROJECT\` > 登录时记下的 > \`default\`）；这两个本地命令的节点包目录改用 \`--package-dir\`（旧名保留过一个版本，用到时提示改名）。还在用 \`--project <目录>\` 的脚本会报错（退出码 2）并提示改成 \`--package-dir\`，不会把目录当成项目名发给控制面。
 
 ## 升级注意：Agent 凭据
 
