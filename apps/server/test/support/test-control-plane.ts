@@ -74,13 +74,12 @@ const PROMPT_INSTALL_STATUS: InstallStatusTimers = {
 
 /**
  * 在独立的临时数据库和临时数据目录上启动一个真实的控制面，HTTP 与 gRPC 都监听随机端口。
- * 默认注入 ManualClock，可以传入自己的时钟；agentToken 为共享注册令牌（默认不校验）。
+ * 默认注入 ManualClock，可以传入自己的时钟。
  * 日志上限、产物上限、保留期等（#18）可以按需覆盖。
  */
 export async function startTestControlPlane(
 	options: {
 		clock?: Clock;
-		agentToken?: string;
 		/**
 		 * 从这个模板库（{@link createMigratedTemplate}）复制出测试库，不用每个控制面都把迁移从头跑一遍（#613）。
 		 * 模板是按源码里的迁移目录迁移好的，不能和 `migrationsDir` 一起给（老迁移目录对着新结构的库没有意义）。
@@ -165,7 +164,6 @@ export async function startTestControlPlane(
 			databaseUrl: (await options.databaseUrl?.(database.url)) ?? database.url,
 			dataDir,
 			clock,
-			agentToken: options.agentToken,
 			logLimitBytes: options.logLimitBytes,
 			logScanBytes: options.logScanBytes,
 			metricLimitBytes: options.metricLimitBytes,

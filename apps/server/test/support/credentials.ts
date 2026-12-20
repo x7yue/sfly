@@ -159,8 +159,8 @@ export class TestAccounts {
 	}
 
 	/**
-	 * 把一台 Agent 最近一次连接用的凭据记成这个样子（`agents.last_auth_kind`）：造「用共享令牌连接」「没有凭据」的 Agent
-	 * 不必真的配共享令牌、或让一台已有 Agent 凭据的名字用旧方式连接（控制面不接受）。
+	 * 把一台 Agent 最近一次连接用的凭据记成这个样子（`agents.last_auth_kind`）：造历史数据里「用共享令牌连接」「没有凭据」的
+	 * 离线 Agent（#848 起控制面不再接受这两种连接，只在库里可能还留着升级前的记录）。
 	 */
 	async agentAuthKind(name: string, kind: "agent" | "shared" | "none" | null): Promise<void> {
 		const { rowCount } = await this.#pool.query(
@@ -171,8 +171,8 @@ export class TestAccounts {
 	}
 
 	/**
-	 * 登记一条共享令牌（`kind = 'shared'`，默认项目、不限名字），返回它的原值：让假 Agent 像配置了 `SFLY_AGENT_TOKEN`
-	 * 的控制面那样带共享令牌连上来（#492、ADR 0029）。
+	 * 登记一条共享令牌（`kind = 'shared'`，默认项目、不限名字），返回它的原值：造升级前留在库里的旧记录
+	 * （#848 起控制面启动会删掉它，Hello 和 HTTP 也都不再接受共享令牌）。
 	 */
 	async sharedAgentToken(): Promise<string> {
 		const token = secret("shared-");
@@ -184,7 +184,7 @@ export class TestAccounts {
 		return token;
 	}
 
-	/** 撤掉共享令牌的登记（等价于控制面启动时没有配 `SFLY_AGENT_TOKEN`）：之后不带凭据的连接才被接受。 */
+	/** 删掉库里的共享令牌记录（模拟启动时清理过）。 */
 	async clearSharedAgentTokens(): Promise<void> {
 		await this.#pool.query("delete from agent_credentials where kind = 'shared'");
 	}

@@ -4026,7 +4026,7 @@
                 "type": "null"
               }
             ],
-            "description": "最近一次连接用的凭据（ADR 0029「迁移与过渡」，#492）：`agent` 是这台 Agent 自己的凭据，`shared` 是共享令牌\n（`SFLY_AGENT_TOKEN`，控制台提示换成 Agent 凭据），`none` 没带凭据（只在过渡版本里被接受）；还没有记过（升级之前连接的）为 null。"
+            "description": "最近一次连接用的凭据（ADR 0029「迁移与过渡」，#492）：`agent` 是这台 Agent 自己的凭据；`shared`（共享令牌）和 `none`（没有凭据）\n是升级前留下的历史记录（#848 起都不再接受，控制台提示换成 Agent 凭据）；还没有记过（升级之前连接的）为 null。"
           },
           "disabled_at": {
             "anyOf": [

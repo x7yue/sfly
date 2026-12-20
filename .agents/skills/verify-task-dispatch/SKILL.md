@@ -115,7 +115,7 @@ Agent 一侧「手上的任务」只有一个定义：`Ledger::held`（台账里
 - `apps/server/src/gateway/probe-timing.ts`（#730 的保活探测时机）：保活探测只是又一个 `Disconnect` 来源，不碰任务和租约，改它不用动模型。探测的间隔和超时在 `session-keepalive.ts`（`KEEPALIVE_INTERVAL_MS`、`KEEPALIVE_TIMEOUT_MS`）。
 - 控制面重启（`extendForRecovery`、`foreign-agent-tasks.ts` `failForeignAgentTasks`）、多个控制面连接同一个 Agent。
 - 失败类型的区别与结果拒收：模型里所有失败都按 `retries` 重试；`env_error`、`config_error`（含派发内容准备出错、排队超时写得不合格）不重试，只会让重试更少。结果写不进数据库时按 `node_error` 失败（#207）也没建模。哪些数据库错误算永久、哪些算暂时（`result-rejection.ts` `classifyResultError`、`nack.ts` `sendNack`）不在模型里：`CPNack` 只表达永久那一支的效果（结果被拒、Agent 丢掉它、之后交给 `agent_lost` 重跑），暂时那一支是 `Disconnect` 加 `AgentWelcome` 的 `giveUp`。重发次数也不数（`MAX_RESULT_SENDS = 10` 在 `ledger.rs`），`giveUp` 取「要重发的结果」的任意子集作为上界，`giveUp = {}` 就是这次都没到上限。
-- 认身份（Agent 凭据、共享令牌、停用、任务凭据、连接的项目）、最低支持版本、Hello 不带时钟读数：只决定这次 Hello 连不连得上，不碰任务和租约，等价于一次没发生的 `AgentConnect`。被拒绝后 Agent 不退出、退避重连，台账留在内存里，就是 `Disconnect` 之后的状态。
+- 认身份（Agent 凭据、停用、任务凭据、连接的项目；#848 起不再接受共享令牌和不带凭据的连接）、最低支持版本、Hello 不带时钟读数：只决定这次 Hello 连不连得上，不碰任务和租约，等价于一次没发生的 `AgentConnect`。被拒绝后 Agent 不退出、退避重连，台账留在内存里，就是 `Disconnect` 之后的状态。
 - 能力端口的票据（#504）、`PeerKeys`：只用于 Agent 间调用，不回 Ack、不续租约、不改任务状态。
 - 结果内容的上界（#728）、产物上传失败、上传期间到的取消：只会把成功变成不成功，`AgentFinish` 已经包含。
 - 同名新连接顶掉旧连接时，旧连接上已经读出、在等引擎锁的消息可能在新连接 `onOnline` 之后才处理。模型清空在途消息，没有表达这种跨连接迟到；逐条推过不破坏前五条性质，`ReleasedLeftHand` 由代码里 `hub.connection(name) === conn` 的判断保证。

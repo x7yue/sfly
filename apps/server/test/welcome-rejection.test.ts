@@ -139,6 +139,7 @@ describe("AgentConnection 推送 Welcome", () => {
 				{ agentTimeMs: 0, monotonicMs: 0 },
 				new Date(0),
 			),
+			{ kind: "agent", credentialId: "test-credential" },
 		);
 	const welcome = create(ServerMessageSchema, { body: { case: "welcome", value: {} } });
 	const at = new Date("2026-12-01T00:00:00Z");

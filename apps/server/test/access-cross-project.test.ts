@@ -145,7 +145,7 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 		await accounts.member("alpha", dual, "project_admin");
 		await accounts.member("default", dual, "project_admin");
 		attackers = [
-			// 不带凭据的一律 401（#494）：过渡窗口里给旧式 Agent 的三条放行要求那次任务在旧方式连接的 Agent 上，这里没有。
+			// 不带凭据的一律 401（#494，#848 关上了给旧式 Agent 的三条过渡放行）：这里没有任何放行。
 			{ name: "不带凭据", headers: {}, expected: () => 401 },
 			{ name: "登录 Cookie", headers: loginCookie(cookie), expected: () => 404 },
 			{

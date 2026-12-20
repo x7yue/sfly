@@ -127,8 +127,6 @@ export const SQL_ALLOW: SqlAllowEntry[] = [
 		text: "sql.join( ON_AGENT.map((s) => sql`${s}`), sql`, `, )",
 		count: 1,
 	},
-	// src/agents/legacy-agent-access.ts exists：select exists (…) 只读包装；query 是调用方传入的 sql 片段，调用方的模板各自受文本规则检查。
-	{ file: "src/agents/legacy-agent-access.ts", fn: "exists", text: "query", count: 1 },
 	// src/metrics/metric-retention.ts #sweep：对指标分区表（名字由日期生成）做表级操作、读 run_id、删分区；不碰 tasks / chain_instances。
 	{
 		file: "src/metrics/metric-retention.ts",

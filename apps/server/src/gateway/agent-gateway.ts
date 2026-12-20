@@ -218,7 +218,7 @@ export interface AgentGatewayOptions {
 	port: number;
 	hub: AgentHub;
 	handler?: AgentSessionHandler;
-	/** Hello 里的凭据怎么认（Agent 凭据、共享令牌、没有凭据的过渡规则，src/agents/agent-auth.ts）。 */
+	/** Hello 里的凭据怎么认（只认按台签发的 Agent 凭据，src/agents/agent-auth.ts）。 */
 	authenticator: AgentAuthenticator;
 	onError?: (error: unknown) => void;
 	/**
@@ -502,7 +502,7 @@ async function handshake(args: HandshakeArgs): Promise<Online> {
 	} catch (error) {
 		// 登记期间握手失效：hub 没有发布新连接、没有动同名的旧连接（见 AgentHub.attach 的 stillValid）。
 		if (error instanceof HandshakeNoLongerValid) throw handshakeExpiredError();
-		// 同名的、带 Agent 凭据的连接还活着（以旧方式连接的不能顶掉它，原连接不受影响），或者登记之前再看一遍时已经没有资格。
+		// 同名的连接还活着（#848 起只有带 Agent 凭据的连接，原连接不受影响），或者登记之前再看一遍时已经没有资格。
 		if (error instanceof AgentConnectionRefused) {
 			throw new ConnectError(
 				error.message,

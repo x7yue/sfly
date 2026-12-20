@@ -73,7 +73,11 @@ function controlled() {
 		onOnline,
 		authenticator: { authenticate } as unknown as AgentAuthenticator,
 		allowAuth: () =>
-			releaseAuth({ ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome),
+			releaseAuth({
+				ok: true,
+				auth: { kind: "agent", credentialId: "test-credential" },
+				project: "default",
+			} as AuthOutcome),
 		allowAttach: () => releaseAttach(),
 	};
 }

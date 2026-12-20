@@ -8,7 +8,7 @@ import { startTestControlPlane, type TestControlPlane } from "./support/test-con
 
 const PAGE = "https://dash.example.com";
 const OTHER_PAGE = "https://evil.example.net";
-const REQUEST_HEADERS = "content-type, x-sfly-nickname, x-sfly-client";
+const REQUEST_HEADERS = "content-type, x-sfly-client";
 const NAVIGATE = { accept: "text/html,application/xhtml+xml,*/*;q=0.8" };
 
 const tokens = (res: Response, name: string) =>
@@ -67,15 +67,10 @@ describe("跨域：默认允许所有来源", () => {
 		expect(await res.text()).toBe("");
 		expect(res.headers.get("access-control-allow-origin")).toBe("*");
 		expect(headerNames(res, "access-control-allow-headers")).toEqual(
-			// x-sfly-nickname：上一版的 API 客户端只给昵称时还带它，预检通过才拿得到 401 的说明（#494）。
-			expect.arrayContaining([
-				"content-type",
-				"authorization",
-				"x-sfly-client",
-				"last-event-id",
-				"x-sfly-nickname",
-			]),
+			expect.arrayContaining(["content-type", "authorization", "x-sfly-client", "last-event-id"]),
 		);
+		// x-sfly-nickname 只给 #494 的旧客户端过渡用，过渡结束后不再放行（#848）。
+		expect(headerNames(res, "access-control-allow-headers")).not.toContain("x-sfly-nickname");
 		expect(Number(res.headers.get("access-control-max-age"))).toBeGreaterThan(0);
 		expect(res.headers.get("access-control-allow-credentials")).toBeNull();
 	});
@@ -197,15 +192,10 @@ describe("跨域：来源名单", () => {
 		expect(answered.status).toBe(204);
 		expect(answered.headers.get("access-control-allow-origin")).toBe(PAGE);
 		expect(headerNames(answered, "access-control-allow-headers")).toEqual(
-			// x-sfly-nickname：上一版的 API 客户端只给昵称时还带它，预检通过才拿得到 401 的说明（#494）。
-			expect.arrayContaining([
-				"content-type",
-				"authorization",
-				"x-sfly-client",
-				"last-event-id",
-				"x-sfly-nickname",
-			]),
+			expect.arrayContaining(["content-type", "authorization", "x-sfly-client", "last-event-id"]),
 		);
+		// x-sfly-nickname 只给 #494 的旧客户端过渡用，过渡结束后不再放行（#848）。
+		expect(headerNames(answered, "access-control-allow-headers")).not.toContain("x-sfly-nickname");
 		expect(Number(answered.headers.get("access-control-max-age"))).toBeGreaterThan(0);
 		expect(agents.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
 		expect(stream.headers.get("access-control-allow-origin")).toBe(PAGE);

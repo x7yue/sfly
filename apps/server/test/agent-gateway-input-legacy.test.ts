@@ -1,4 +1,4 @@
-// 以旧方式连接的 Agent 连上之后，发来的内容和带 Agent 凭据的连接一样被管住，结果一致。真实控制面和数据库。
+// 带 Agent 凭据的 Agent 连上之后，发来的内容和另一条凭据的连接一样被管住，结果一致（原先是和以旧方式连接的 Agent 对比，#848）。真实控制面和数据库。
 import { create, toBinary } from "@bufbuild/protobuf";
 import { AgentMessageSchema } from "@sfly/proto";
 import pg from "pg";
@@ -7,8 +7,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
 import { type AllocationProbe, startAllocationProbe } from "./support/allocation-probe.js";
 import { connectTarget, type Outcome, type Step } from "./support/envelope-diff.js";
-import { eventually } from "./support/eventually.js";
-import { agentClock, FakeAgent } from "./support/fake-agent.js";
+import { agentClock } from "./support/fake-agent.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { type ParseObserver, startParseObserver } from "./support/parse-observer.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -44,14 +43,14 @@ interface Seen {
 	held: { bytes: number; count: number };
 }
 
-describe("以旧方式连接的 Agent 发来的内容", () => {
+describe("带 Agent 凭据的 Agent 发来的内容", () => {
 	let cp: TestControlPlane;
 	let db: pg.Client;
 	const clock = new ManualClock();
 	let parses: ParseObserver | undefined;
 	let probe: AllocationProbe | undefined;
 	const targets: Record<"credential" | "legacy", ReturnType<typeof connectTarget>> = {} as never;
-	const names = { credential: "with-credential", legacy: "older-agent" };
+	const names = { credential: "with-credential", legacy: "second-credential" };
 	const tokens = { credential: "", legacy: "" };
 
 	const row = async (name: string) =>
@@ -66,12 +65,7 @@ describe("以旧方式连接的 Agent 发来的内容", () => {
 		tokens.credential = (
 			await cp.current.agentCredentials.issue(DEFAULT_PROJECT, names.credential)
 		).token;
-		// 准备一台以旧方式连接的 Agent。
-		const issued = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, names.legacy);
-		const first = await FakeAgent.connect(cp.grpcUrl, { name: names.legacy, token: issued.token });
-		await first.disconnect();
-		await eventually(async () => expect((await row(names.legacy))?.status).toBe("offline"));
-		await cp.current.agentCredentials.revoke(DEFAULT_PROJECT, names.legacy, issued.credential.id);
+		tokens.legacy = (await cp.current.agentCredentials.issue(DEFAULT_PROJECT, names.legacy)).token;
 		for (const kind of ["credential", "legacy"] as const) {
 			targets[kind] = connectTarget({
 				port: Number(new URL(cp.grpcUrl).port),
@@ -120,6 +114,13 @@ describe("以旧方式连接的 Agent 发来的内容", () => {
 				},
 				...steps,
 			]);
+			// 客户端流 close 之后控制面可能还在解析最后几帧（同时跑别的测试文件时更明显）：等观察器不再增加再取数。
+			let last = -1;
+			for (let i = 0; i < 100; i += 1) {
+				if (seenParses.records.length === last) break;
+				last = seenParses.records.length;
+				await new Promise((resolve) => setTimeout(resolve, 25));
+			}
 			return {
 				outcome,
 				library: seenParses.lengths("library"),
@@ -139,9 +140,9 @@ describe("以旧方式连接的 Agent 发来的内容", () => {
 	const both = async (steps: Step[]) => {
 		const credential = await run("credential", steps);
 		const legacy = await run("legacy", steps);
-		// 两条连接确实分别以两种方式认证。
+		// 两条连接都是以 Agent 凭据认证的。
 		expect((await row(names.credential))?.last_auth_kind).toBe("agent");
-		expect((await row(names.legacy))?.last_auth_kind).toBe("none");
+		expect((await row(names.legacy))?.last_auth_kind).toBe("agent");
 		expect(legacy).toEqual(credential);
 		return legacy;
 	};

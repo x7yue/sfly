@@ -257,7 +257,7 @@ export const TelemetryStreamsSchema: GenMessage<TelemetryStreams> = /*@__PURE__*
  */
 export type Hello = Message<"sfly.agent.v1.Hello"> & {
   /**
-   * Agent 名称，在项目内唯一（项目从凭据来，以旧方式连接的是默认项目）。
+   * Agent 名称，在项目内唯一（项目从 Agent 凭据来）。
    *
    * @generated from field: string name = 1;
    */

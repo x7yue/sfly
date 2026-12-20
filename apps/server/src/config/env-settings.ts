@@ -300,7 +300,6 @@ type PassedSettingKey =
 	| "publicGrpcUrl"
 	| "pypiMirror"
 	| "githubReleaseMirror"
-	| "agentToken"
 	| "agentMaxPrehandshakePerSource"
 	| "agentMaxPrehandshake"
 	| "perfEventLoopPort";
@@ -336,22 +335,17 @@ export class EnvSettingsError extends Error {
 	}
 }
 
-/** 共享令牌（`SFLY_AGENT_TOKEN`）最短几个字符（#494）。 */
-export const AGENT_TOKEN_MIN_LENGTH = 32;
-
 /**
- * 共享令牌（`SFLY_AGENT_TOKEN`）：库里存的是不加盐的 SHA-256，对随机串够用，对人设的弱口令不够（拿到备份就能离线猜）。
- * 短于 {@link AGENT_TOKEN_MIN_LENGTH} 个字符的不启动，写明怎么生成（#494）；不回显填的值。空的是没配。
+ * 共享令牌（`SFLY_AGENT_TOKEN`）不再支持（#848）：设了（非空）就不启动，写明换成按台签发的 Agent 凭据。
+ * 不回显填的值；空串当作没设。
  */
-function agentTokenFromEnv(value: string | undefined): string | undefined {
+function rejectAgentTokenFromEnv(value: string | undefined): undefined {
 	if (value === undefined || value === "") return undefined;
-	if ([...value].length < AGENT_TOKEN_MIN_LENGTH) {
-		throw new Error(
-			`SFLY_AGENT_TOKEN（Agent 共享令牌）太短：至少 ${AGENT_TOKEN_MIN_LENGTH} 个字符（库里存的是不加盐的 SHA-256，短的令牌拿到备份就能猜出来）；` +
-				"用 `openssl rand -hex 32` 生成一个，换掉之后用旧令牌连接的 Agent 要一起换（更好的做法是给每台 Agent 签发自己的 Agent 凭据）",
-		);
-	}
-	return value;
+	throw new Error(
+		"SFLY_AGENT_TOKEN（Agent 共享令牌）不再支持：这个版本起 Agent 必须用按台签发的 Agent 凭据连接；" +
+			"去掉这个环境变量，让项目管理员在控制台的 Agent 页面或运行 `sfly agent credentials issue <名字>` 为每台 Agent 签发 Agent 凭据，" +
+			"写进 agent.env 的 SFLY_TOKEN 后重启 Agent",
+	);
 }
 
 /**
@@ -395,6 +389,11 @@ export function readEnvSettings(env: Readonly<Record<string, string | undefined>
 		(publicHttpUrl !== undefined && grpcPort !== 0
 			? gatewayUrlFrom(publicHttpUrl, grpcPort)
 			: undefined);
+	// 共享令牌（SFLY_AGENT_TOKEN）设了就不启动（#848）；放在这里是为了保持报错的顺序（在镜像之后、两个连接数上限之前）。
+	const checkAgentToken = (): Record<never, never> => {
+		read(() => rejectAgentTokenFromEnv(text("SFLY_AGENT_TOKEN")), undefined);
+		return {};
+	};
 	const settings: EnvSettings = {
 		dataDir: read(() => dataDirFromEnv(text("SFLY_DATA_DIR")), DEFAULT_DATA_DIR),
 		retentionDays: read(
@@ -483,7 +482,7 @@ export function readEnvSettings(env: Readonly<Record<string, string | undefined>
 				),
 			undefined,
 		),
-		agentToken: read(() => agentTokenFromEnv(text("SFLY_AGENT_TOKEN")), undefined),
+		...checkAgentToken(),
 		agentMaxPrehandshakePerSource: readLimit(
 			"SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE",
 			env.SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE,

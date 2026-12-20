@@ -38,7 +38,7 @@ const LEGACY = "fake-acceptance-legacy-a90e55";
 /** 另一个项目（beta）里的密钥的值。 */
 const BETA = "fake-acceptance-beta-6d18c0";
 const RAW = [VALUE, HOOK, LEGACY, BETA];
-/** 旧式 Agent 共享令牌（`SFLY_AGENT_TOKEN`）：带它的 HTTP 请求和不带凭据的一样处理。 */
+/** 旧的共享令牌（`SFLY_AGENT_TOKEN` 不再支持）：带它的 HTTP 请求和不带凭据的一样都是 401。 */
 const SHARED = "fake-acceptance-shared-agent-token";
 const T0 = Date.UTC(2026, 0, 1);
 
@@ -101,16 +101,12 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 	}
 
 	beforeAll(async () => {
-		cp = await startTestControlPlane({ agentToken: SHARED });
+		cp = await startTestControlPlane();
 		api = new ApiClient(cp);
 		accounts = new TestAccounts(cp.database.url);
 		feishu = await startFakeFeishu();
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
-		agent = await FakeAgent.connect(
-			cp.grpcUrl,
-			{ name: "agent-a", token: SHARED },
-			{ clock: cp.clock },
-		);
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" }, { clock: cp.clock });
 		await api.setSecret("db-password", VALUE);
 		await api.createFeishuBot("ops", feishu.webhookUrl(HOOK));
 
@@ -189,7 +185,7 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 			["只读成员的个人令牌", bearer(await accounts.personalToken(reader))],
 			["任务凭据", bearer(await accounts.taskCredential("default", byDefault.taskId))],
 			["Agent 凭据", bearer(await accounts.agentCredential("default", "agent-a"))],
-			["Agent 共享令牌", bearer(SHARED)],
+			["旧的共享令牌（不再登记）", bearer(SHARED)],
 			["没有凭据", {}],
 		];
 	}, 120_000);

@@ -118,7 +118,7 @@ pub struct Config {
     pub server: String,
     /// Agent 名称，在项目内唯一（项目由凭据决定）。
     pub name: String,
-    /// Agent 凭据（`sfly_agt_` 开头，按台签发，管理员在控制台或命令行签发）；过渡期里也可以是共享注册令牌或没有。
+    /// Agent 凭据（`sfly_agt_` 开头，按台签发，管理员在控制台或命令行签发）。
     /// 用 [`secret::Secret`] 包着：配置被 `{:?}` 打印时不会把它写出去。
     pub token: Option<secret::Secret>,
     /// 被控制面拒绝之后的重试等待的起点和封顶（[`REJECTED_RETRY_MIN`]、[`REJECTED_RETRY_MAX`]），

@@ -455,19 +455,22 @@ describe("Agent 注册", () => {
 		await eventually(async () => expect((await listAgents(own))[0]?.status).toBe("offline"));
 	});
 
-	it("配置了共享注册令牌时，令牌不对的 Agent 被拒绝且不会注册", async () => {
-		cp = await startTestControlPlane({ agentToken: "s3cret" });
+	it("令牌不对、没有凭据的 Agent 被拒绝且不会注册；带 Agent 凭据的照常登记（#848）", async () => {
+		cp = await startTestControlPlane();
 
 		await expect(
 			FakeAgent.connect(cp.grpcUrl, { name: "intruder", token: "wrong" }),
-		).rejects.toThrow(/token/i);
+		).rejects.toThrow(/sfly agent credentials issue/);
 		// 没写 token 的假 Agent 默认用 Agent 凭据连接：要测「没有凭据」，Hello 里写空的 token。
 		await expect(FakeAgent.connect(cp.grpcUrl, { name: "anonymous", token: "" })).rejects.toThrow(
-			/token/i,
+			/sfly agent credentials issue/,
 		);
+		await expect(
+			FakeAgent.connect(cp.grpcUrl, { name: "shared", token: "s3cret" }),
+		).rejects.toThrow(/sfly agent credentials issue/);
 		expect(await listAgents(cp)).toEqual([]);
 
-		agents.push(await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", token: "s3cret" }));
+		agents.push(await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" }));
 		expect((await listAgents(cp)).map((a) => a.name)).toEqual(["agent-a"]);
 	});
 

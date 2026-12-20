@@ -14,7 +14,6 @@ import type { TaskActions } from "../actions/task-actions.js";
 import type { AgentBinaries } from "../agent-binaries/agent-binaries.js";
 import type { AgentCredentialService } from "../agents/agent-credentials.js";
 import type { AgentHub } from "../agents/agent-hub.js";
-import { createLegacyAgentAccess } from "../agents/legacy-agent-access.js";
 import type { ArtifactStore } from "../artifacts/artifact-store.js";
 import { AccessGuard } from "../auth/access-guard.js";
 import { DbAccessStore } from "../auth/access-store.js";
@@ -268,12 +267,7 @@ export function buildHttpApi({
 	guardHttpContract(app, httpContract);
 	const accessStore = new DbAccessStore(database.db);
 	// 每个契约路由在进处理函数之前先过访问检查（ADR 0029「一处检查」）；装在注册任何契约路由之前。
-	// 以旧方式连接的 Agent 在过渡窗口里还要用的三条通道（#494）。
-	const legacy = createLegacyAgentAccess({
-		db: database.db,
-		hub,
-	});
-	const guard = new AccessGuard({ store: accessStore, clock, loginIdleMs, origins, legacy });
+	const guard = new AccessGuard({ store: accessStore, clock, loginIdleMs, origins });
 	installAccessGuard(app, guard, { publicHttps });
 	// 每个响应都带控制面时间，页面据此修正浏览器时间（ADR 0018）；SSE 另有心跳事件。
 	// 在发出响应时取时间（不是收到请求时），处理耗时不算进页面的误差里。

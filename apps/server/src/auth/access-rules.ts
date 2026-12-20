@@ -194,22 +194,6 @@ const CREDENTIAL_REQUIRED_MESSAGES: Readonly<Record<string, string>> = {};
 export const credentialRequiredMessage = (def: Pick<RouteDef, "method" | "path">): string =>
 	CREDENTIAL_REQUIRED_MESSAGES[routeKey(def)] ?? CREDENTIAL_REQUIRED;
 
-/**
- * 过渡窗口里，以旧方式连接的 Agent（共享令牌、没有凭据，#492 记在连接上）、升级控制面之后正在做完手上任务的上一版 Agent
- * （版本不一致：它下载归档不带凭据，#719 之前），和它们手上的旧 SDK 还要用的三条 HTTP 通道
- * （ADR 0029「迁移与过渡」，#494）。不带凭据和带共享令牌的请求走同一套判断，只看 URL 里的版本或任务，不当作「某一台 Agent」：
- * - `archive`：下载节点包归档——有一个还没结束的任务派给了一台以旧方式连接的 Agent，节点要的正是这个包的这个版本；
- * - `upload`：上传产物——任务派给了一台以旧方式连接的 Agent，还在上报期内（和产物保存时的判断一样）；
- * - `task_artifacts`：任务里下载产物（旧 SDK 不认识任务凭据）——这次运行里此刻有任务在一台以旧方式连接的 Agent 上执行。
- * 三条都只在有以旧方式连接的 Agent 手上的任务时才放行。
- */
-export const LEGACY_AGENT_ROUTES = {
-	"GET /projects/:project/packages/:name/versions/:version/archive": "archive",
-	"PUT /tasks/:id/artifacts/*": "upload",
-	"GET /tasks/:id/artifacts/*": "task_artifacts",
-} as const satisfies Record<string, "archive" | "upload" | "task_artifacts">;
-export type LegacyAgentRoute = (typeof LEGACY_AGENT_ROUTES)[keyof typeof LEGACY_AGENT_ROUTES];
-
 /** `方法 路径模板`，清单和检查用它认接口。 */
 export const routeKey = (def: Pick<RouteDef, "method" | "path">): string =>
 	`${def.method} ${def.path}`;
@@ -280,7 +264,6 @@ export function checkCredentialRoutes(contract: readonly RouteDef[]): string[] {
 		["TASK_CREDENTIAL_ROUTES", TASK_CREDENTIAL_ROUTES],
 		["ACCOUNT_ROUTES", ACCOUNT_ROUTES],
 		["LOGIN_ONLY_ROUTES", LOGIN_ONLY_ROUTES],
-		["LEGACY_AGENT_ROUTES", LEGACY_AGENT_ROUTES],
 		["REVOKE_OWN_ROUTES", Object.fromEntries([...REVOKE_OWN_ROUTES].map((key) => [key, true]))],
 		["CREDENTIAL_REQUIRED_MESSAGES", CREDENTIAL_REQUIRED_MESSAGES],
 	].flatMap(([name, list]) =>

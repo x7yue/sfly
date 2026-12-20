@@ -66,7 +66,7 @@ describe("注销 Agent", () => {
 			.rowCount ?? 0) > 0;
 
 	beforeEach(async () => {
-		cp = await startTestControlPlane({ agentToken: "s3cret" });
+		cp = await startTestControlPlane();
 		api = new ApiClient(cp);
 		db = new pg.Client({ connectionString: cp.database.url });
 		await db.connect();
@@ -121,7 +121,7 @@ describe("注销 Agent", () => {
 		await expect(connect("agent-a", issued.token)).rejects.toThrow(/已被吊销/);
 	});
 
-	it("名字释放之后可以再登记：新凭据连上来就是一台在线的新 Agent；共享令牌也可以重新登记", async () => {
+	it("名字释放之后可以再登记：新凭据连上来就是一台在线的新 Agent；旧凭据被吊销，要重新签发凭据才能连", async () => {
 		const before = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "agent-a");
 		const first = await connect("agent-a", before.token);
 		expect((await del("/projects/default/agents/agent-a")).status).toBe(204);
@@ -135,10 +135,12 @@ describe("注销 Agent", () => {
 		expect(await hasAgentRow("agent-a")).toBe(true);
 		await second.disconnect();
 
-		// 再注销一次，然后共享令牌重新登记：没有有效凭据、没有登记行，控制面照常接受。
+		// 再注销一次；注销之后没有有效凭据、没有登记行，旧凭据连不上，要重新签发凭据才能连。
 		expect((await del("/projects/default/agents/agent-a")).status).toBe(204);
-		const shared = await connect("agent-a", "s3cret");
-		expect(shared.name).toBe("agent-a");
+		await expect(connect("agent-a", after.token)).rejects.toThrow(/吊销/);
+		const again = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "agent-a");
+		const fresh = await connect("agent-a", again.token);
+		expect(fresh.name).toBe("agent-a");
 		await eventually(async () => expect(await names()).toContain("agent-a"));
 		expect(await hasAgentRow("agent-a")).toBe(true);
 	});

@@ -83,6 +83,8 @@ describe("连接断开时没来得及记录的安装状态", () => {
 			},
 			new AsyncQueue(),
 			{ agentTimeMs: Date.parse(AT), monotonicMs: 1 },
+			new Date(AT),
+			{ kind: "agent", credentialId: "test-credential" },
 		);
 	const installed = async (name: string) => {
 		const [row] = await database.db

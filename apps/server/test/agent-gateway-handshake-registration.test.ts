@@ -220,7 +220,7 @@ describe("AgentHub.attach 的 stillValid：写库期间失效也不发布、不�
 			new AsyncQueue(),
 			clockReading,
 			clock.now(),
-			{ kind: "none" },
+			{ kind: "agent", credentialId: "test-credential" },
 			undefined,
 			stillValid,
 		);
@@ -276,7 +276,7 @@ describe("AgentHub.attach 的 stillValid：写库期间失效也不发布、不�
 			new AsyncQueue(),
 			clockB,
 			new Date(clock.now().getTime() + 1_000),
-			{ kind: "shared" },
+			{ kind: "agent", credentialId: "other-credential" },
 			undefined,
 			stillValid,
 		);
@@ -400,7 +400,7 @@ describe("事务提交之后才失效：不再有第二次写，管理页读到�
 			new AsyncQueue(),
 			reading,
 			clock.now(),
-			{ kind: "none" },
+			{ kind: "agent", credentialId: "test-credential" },
 			undefined,
 			stillValid,
 		);

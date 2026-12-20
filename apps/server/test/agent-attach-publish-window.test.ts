@@ -67,7 +67,11 @@ describe("同名 Agent 替换连接：提交之后、内存发布之前，管理
 		await testDb.drop();
 	});
 
-	const attach = (info: AgentInfo, monotonicMs: number, auth: AgentAuth = { kind: "none" }) =>
+	const attach = (
+		info: AgentInfo,
+		monotonicMs: number,
+		auth: AgentAuth = { kind: "agent", credentialId: "test-credential" },
+	) =>
 		hub.attach(
 			DEFAULT_PROJECT,
 			NAME,

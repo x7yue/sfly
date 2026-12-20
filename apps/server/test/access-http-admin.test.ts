@@ -1,6 +1,6 @@
 // 访问检查经 HTTP 的第二个文件（#1026）：平台管理员写记录的结果、成员角色和请求里的怪值，
 // 以及路径里的 ID 不是 UUID 时每种凭据都得到 404 或 403、不会是 500（真库）。
-// 带凭据的请求本身在同目录的 access-http.test.ts；凭据生命周期与过渡窗口在 access-http-credentials.test.ts。
+// 带凭据的请求本身在同目录的 access-http.test.ts；凭据生命周期和共享令牌、旧过渡通道的关闭在 access-http-credentials.test.ts。
 
 import { httpContract } from "@sfly/schema";
 import pg from "pg";
@@ -143,7 +143,7 @@ describe("路径里的 ID 不是 UUID：每种凭据都得到 404 或 403，不�
 	let credentials: { name: string; headers: Record<string, string> }[];
 
 	beforeAll(async () => {
-		cp = await startTestControlPlane({ defaultCredentials: false, agentToken: "s3cret" });
+		cp = await startTestControlPlane({ defaultCredentials: false });
 		const accounts = new TestAccounts(cp.database.url);
 		try {
 			const editor = await accounts.user("editor1");
@@ -151,7 +151,7 @@ describe("路径里的 ID 不是 UUID：每种凭据都得到 404 或 403，不�
 			const admin = await accounts.user("root", { admin: true });
 			credentials = [
 				{ name: "不带凭据", headers: {} },
-				{ name: "共享令牌", headers: bearer("s3cret") },
+				{ name: "旧的共享令牌（不再登记）", headers: bearer("s3cret") },
 				{ name: "个人令牌（编辑者）", headers: bearer(await accounts.personalToken(editor)) },
 				{ name: "个人令牌（平台管理员）", headers: bearer(await accounts.personalToken(admin)) },
 				{ name: "项目令牌", headers: bearer(await accounts.projectToken("default")) },

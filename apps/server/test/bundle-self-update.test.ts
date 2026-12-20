@@ -4,8 +4,8 @@
 // SFLY_PREVIOUS_AGENT_DIR；它还不支持自更新（第一个带自更新的版本）时跳过并写明原因。
 //
 // 过程：
-// 1. 「旧控制面」：源码里的控制面以上一个版本号启动（只用来让旧 Agent 接到一个任务，版本一致才会派发）；
-//    旧 Agent 装在 $SFLY_HOME/bin（安装脚本的位置，才会自更新），共享 venv 预先装好同版本的 SDK。
+// 1. 「旧控制面」：源码里的控制面以上一个版本号启动（只用来让旧 Agent 接到一个任务，版本一致才会派发），用它为旧 Agent 签发
+//    按台的 Agent 凭据；旧 Agent 装在 $SFLY_HOME/bin（安装脚本的位置，才会自更新），共享 venv 预先装好同版本的 SDK。
 // 2. 闸门任务运行中时，换成当前打包的控制面（同一个数据库和数据目录、同样的端口，相当于升级控制面）：
 //    旧 Agent 重连，版本不一致，下载新二进制后等待任务结束。
 // 3. 放行任务：结果上报并被 Ack 后 Agent 替换自己并 execve（进程号不变），以当前版本握手，然后照常接新任务。
@@ -21,6 +21,7 @@ import type { AgentView } from "@sfly/schema";
 import { afterAll, describe, expect, it } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
 import { type ControlPlane, startControlPlane } from "../src/control-plane.js";
+import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
 import { repoRoot } from "./support/agent-binary.js";
 import { ApiClient } from "./support/api-client.js";
 import { type BundledServer, startBundledServer } from "./support/bundled-server.js";
@@ -35,12 +36,6 @@ const bundleDir = process.env.SFLY_BUNDLE_DIR;
 const previousDir = process.env.SFLY_PREVIOUS_AGENT_DIR;
 const { version } = packageJson;
 const NAME = "previous-agent";
-/**
- * 共享的注册令牌（至少 32 个字符，#494）。上一个 Release 的 Agent 下载节点包归档不带凭据（#719 之前），控制面只对以旧方式连接的
- * Agent 手上的任务放行（`legacy-agent-access.ts`）；「旧控制面」跑的是当前源码，所以这里用共享令牌连接，和升级前的真实部署
- * 拿到任务时一样（真正的旧控制面不检查）。升级之后版本不一致的连接也放行（它在做完手上的任务）。
- */
-const SHARED = "previous-agent-shared-token-0123456789abcdef";
 
 /** 上一个 Release 的 Agent；不能测试时给出跳过原因。 */
 type Previous = { skip: string } | { bin: string; wheel: string; version: string };
@@ -116,13 +111,14 @@ describe.skipIf(!bundleDir)("上一个 Release 的 Agent 在当前控制面上�
 			version: previous.version,
 			http: { host: "127.0.0.1", port: 0 },
 			grpc: { host: "127.0.0.1", port: 0 },
-			agentToken: SHARED,
 		});
 		cleanups.push(async () => old?.close());
 		const ports = {
 			http: Number(new URL(old.httpUrl).port),
 			grpc: Number(new URL(old.grpcUrl).port),
 		};
+		// 上一个 Release 的 Agent 用的按台 Agent 凭据（#492；#848 起只有这种凭据能连）：在旧控制面上签发，升级之后照样有效。
+		const credential = await old.agentCredentials.issue(DEFAULT_PROJECT, NAME);
 		let httpUrl = old.httpUrl;
 		// 不带凭据的请求是 401（#494）：建一个平台管理员，测试的请求都带他的个人令牌（在库里，升级之后照样有效）。
 		const accounts = new TestAccounts(database.url);
@@ -158,7 +154,7 @@ describe.skipIf(!bundleDir)("上一个 Release 的 Agent 在当前控制面上�
 			grpcUrl: old.grpcUrl,
 			name: NAME,
 			// 上一个 Release 的 Agent 认环境变量 SFLY_TOKEN，自更新之后（execve）环境不变。
-			credential: SHARED,
+			credential: credential.token,
 			bin: installed,
 			venv,
 			env: { SFLY_HOME: home, SFLY_VERSION_OVERRIDE: previous.version },
@@ -199,8 +195,6 @@ describe.skipIf(!bundleDir)("上一个 Release 的 Agent 在当前控制面上�
 			databaseUrl: database.url,
 			dataDir: dataDir as string,
 			ports,
-			// 和「旧控制面」同一个共享令牌：重连的 Agent 照样认。
-			env: { SFLY_AGENT_TOKEN: SHARED },
 		});
 		cleanups.push(() => server.stop());
 		httpUrl = server.httpUrl;

@@ -734,7 +734,11 @@ describe("遗留连接的清理（真实的数据库，数据库没有回音）"
 					async (tx, check) => {
 						await check.step();
 						await tx.execute(sql`select 1`);
-						return { ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome;
+						return {
+							ok: true,
+							auth: { kind: "agent", credentialId: "test-credential" },
+							project: "default",
+						} as AuthOutcome;
 					},
 				),
 		});

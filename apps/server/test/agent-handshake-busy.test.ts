@@ -168,7 +168,11 @@ describe("握手遇到繁忙", () => {
 				reservedSmall: 1,
 				authenticate: async (_token, _name, context) => {
 					await withBorrowLimit(500, () => pool.connect(), context?.gate);
-					return { ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome;
+					return {
+						ok: true,
+						auth: { kind: "agent", credentialId: "test-credential" },
+						project: "default",
+					} as AuthOutcome;
 				},
 			}),
 		);
@@ -204,7 +208,11 @@ describe("握手遇到繁忙", () => {
 				authenticate: () =>
 					new Promise<AuthOutcome>((resolve) => {
 						finish = () =>
-							resolve({ ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome);
+							resolve({
+								ok: true,
+								auth: { kind: "agent", credentialId: "test-credential" },
+								project: "default",
+							} as AuthOutcome);
 					}),
 			}),
 		);

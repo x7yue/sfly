@@ -39,6 +39,8 @@ describe("主机快照（#287）：旧连接的上报不写库", () => {
 			},
 			new AsyncQueue(),
 			{ agentTimeMs: Date.parse(AT), monotonicMs: 1 },
+			new Date(AT),
+			{ kind: "agent", credentialId: "test-credential" },
 		);
 
 	const storedHostname = async (name: string): Promise<string | undefined> => {

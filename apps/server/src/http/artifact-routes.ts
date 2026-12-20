@@ -80,7 +80,7 @@ export function registerArtifactRoutes(
 			}
 		});
 		contractRoute(scope, artifactsApi.upload, async ({ params }, reply, request) => {
-			// 谁能上传由访问检查定：Agent 凭据（派给这台 Agent 的任务），或者过渡窗口里以旧方式连接的 Agent 的任务（#494）。
+			// 谁能上传由访问检查定：Agent 凭据（派给这台 Agent 的任务）；#848 起旧的过渡放行已删掉。
 			const taskId = params.id;
 			if (!isUuid(taskId)) {
 				request.raw.resume();

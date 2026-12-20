@@ -359,6 +359,7 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	const none = await connectAgent(helloFor("agent-none"));
 	await connectAgent(helloFor("agent-own"));
 	await connectAgent(helloFor("agent-stopped"));
+	// 共享令牌和没有凭据在 #848 起连不上，只能造升级前留下的离线记录；截图里它们因此是离线状态。
 	await setAuthKind(controlPlane, shared, helloFor("agent-shared"), "shared");
 	await setAuthKind(controlPlane, none, helloFor("agent-none"), "none");
 	clock.advance(90_000);

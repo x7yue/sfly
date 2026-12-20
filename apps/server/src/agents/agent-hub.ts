@@ -133,12 +133,11 @@ export class AgentConnection {
 		/** 这次连接的「单调时钟读数 → 控制面时间」对应关系（ADR 0018）：日志、进度、指标、任务事件共用。 */
 		readonly clock: ConnectionClock,
 		/**
-		 * 这条连接是怎么认的身份（#492）：带 Agent 凭据，还是「以旧方式连接」（共享令牌、没有凭据）。#494 的 HTTP 过渡规则、
-		 * 同名连接的顶掉规则（{@link AgentHub.attach}）和凭据吊销时断开连接都看它。
+		 * 这条连接是怎么认的身份（#492）：按台签发的 Agent 凭据（#848 起只有这一种）。凭据吊销时断开连接看它。
 		 */
-		readonly auth: AgentAuth = { kind: "none" },
+		readonly auth: AgentAuth,
 		/**
-		 * 这条连接所在的项目：Agent 凭据的项目，以旧方式连接的是默认项目。**派发以它为准**（只派发这个项目的运行的任务），
+		 * 这条连接所在的项目：Agent 凭据的项目。**派发以它为准**（只派发这个项目的运行的任务），
 		 * 不看库里登记记录的项目：两个项目的凭据可能同时连同一个还没登记的名字，连接表里活着的是哪一条要和登记一致
 		 * （{@link AgentHub.attach} 在锁里核对），派发前再比较一次连接的项目。
 		 */
@@ -156,9 +155,9 @@ export class AgentConnection {
 	 */
 	telemetryAcks = false;
 
-	/** 这条连接用的 Agent 凭据（`agent_credentials.id`）；以旧方式连接的为 null。 */
-	get credentialId(): string | null {
-		return this.auth.kind === "agent" ? this.auth.credentialId : null;
+	/** 这条连接用的 Agent 凭据（`agent_credentials.id`）。 */
+	get credentialId(): string {
+		return this.auth.credentialId;
 	}
 
 	#phase: ConnectionPhase = { name: "registered" };
@@ -425,20 +424,6 @@ export class AgentHub {
 		return info.agent_version !== this.deps.version;
 	}
 
-	/**
-	 * 此刻还要过渡放行的 Agent（#494）：连接还开着的都算，不管推没推 Welcome。两种：
-	 * - 以旧方式连接的（共享令牌、没有凭据）；
-	 * - 版本和控制面不一致的（ADR 0014：不派新任务，只等手上的任务做完再自更新）。升级控制面之后，上一版的 Agent 即使用
-	 *   Agent 凭据连接，下载归档也不带凭据，它手上的旧 SDK 不认识任务凭据（#719 之前），手上的任务要能照常做完。
-	 */
-	legacyConnected(): AgentRef[] {
-		return [...this.#connections.values()]
-			.filter(
-				(conn) => !conn.closed && (conn.auth.kind !== "agent" || this.versionMismatch(conn.info)),
-			)
-			.map((conn) => conn.ref);
-	}
-
 	/** 已推送 Welcome 的全部连接（推送新的票据公钥用，#504）。 */
 	welcomed(): AgentConnection[] {
 		return [...this.#connections.values()].filter((conn) => !conn.closed && conn.welcomed);
@@ -481,7 +466,7 @@ export class AgentHub {
 		outbox: AsyncQueue<ServerMessage>,
 		helloClock: AgentClockReading,
 		receivedAt: Date = this.deps.clock.now(),
-		auth: AgentAuth = { kind: "none" },
+		auth: AgentAuth,
 		/** 登记之前、在锁里再看一遍这次连接还有没有资格（认身份和登记之间凭据、用户、Agent 可能变了）；返回原因表示拒绝。 */
 		verify?: (
 			tx: Tx,
@@ -516,13 +501,7 @@ export class AgentHub {
 				const refusal = await verify?.(tx);
 				if (refusal !== undefined) throw new AgentConnectionRefused(refusal.message, refusal.code);
 				if (!stillValid()) throw new HandshakeNoLongerValid();
-				// 同名的新连接顶掉旧连接（让断电、断网后重启的 Agent 马上连得上，旧连接要等传输层发现才结束）。例外：
-				// 以旧方式连接（共享令牌、没有凭据）的，不能顶掉还活着的带 Agent 凭据的连接（ADR 0029「迁移与过渡」）。
-				if (old && !old.closed && old.credentialId !== null && auth.kind !== "agent") {
-					throw new AgentConnectionRefused(
-						`Agent「${name}」已经带着 Agent 凭据连着：以旧方式连接（共享令牌或没有凭据）的不能顶掉它`,
-					);
-				}
+				// 同名的新连接顶掉旧连接（让断电、断网后重启的 Agent 马上连得上，旧连接要等传输层发现才结束）。
 				// 新方案（#1215）的 Hello 不带开发包清单：这次写入不能把它从记录上抹掉——清单跨连接存活（ADR 0038），
 				// 断开不改它，重连也不该把它变回「未知」。只把这两个键从上一行接回来；别的键照旧以这次 Hello 为准
 				// （不整份合并：已经删掉的字段会被留下来）。
@@ -821,8 +800,7 @@ export class AgentHub {
 	 */
 	closeByCredentials(credentialIds: readonly string[]): Promise<void> {
 		return this.deps.mutex.run(async () => {
-			const uses = (conn: AgentConnection) =>
-				conn.credentialId !== null && credentialIds.includes(conn.credentialId);
+			const uses = (conn: AgentConnection) => credentialIds.includes(conn.credentialId);
 			// 先全部关掉，再逐台记离线：一台写库失败不挡住别的连接断开。表里已关闭的（上次没记上）一并重试。
 			const targets = [...this.#connections.values()].filter(uses);
 			for (const conn of targets) conn.close();
@@ -888,8 +866,7 @@ export class AgentHub {
 	 * 名字立即释放给新登记的 Agent。历史记录不删：运行记录、事件只记名字；凭据只打吊销标记，保留前缀和哈希供审计、排障。
 	 *
 	 * 和 {@link attach}、{@link closeByCredentials} 串行在同一个锁里：注销的写库在前，带凭据的重连再确认时看到已吊销，
-	 * 共享令牌的连接登记时看到没有这一行（可以重新登记——这是管理员明确的选择）；不带凭据的连接不能在一个空名字上
-	 * 重新登记（`AgentAuthenticator.#standing`），已经在内存里的连接在这里断开。
+	 * 带 Agent 凭据的连接登记时看到没有这一行（可以重新登记——这是管理员明确的选择；没有凭据、共享令牌的连接已经连不上了，#848）；已经在内存里的连接在这里断开。
 	 * 同名替换（#1139）的语义不变：这里只处理这个项目 + 名字的一个 key。没有这台 Agent（已经注销、或从来不属于这个项目）返回 `not_found`。
 	 */
 	deregister(project: ProjectId, name: string): Promise<"deregistered" | "not_found"> {
