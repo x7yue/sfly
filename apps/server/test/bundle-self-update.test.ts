@@ -118,7 +118,7 @@ describe.skipIf(!bundleDir)("上一个 Release 的 Agent 在当前控制面上�
 		const entries = unzipSync(archive);
 		const wheelName = Object.keys(entries).find((name) => name.endsWith(".whl"));
 		if (wheelName === undefined) throw new Error("桩节点包的归档里没有 wheel");
-		const stubWheel = join(tmp, "sfly-stub-0.1.0-py3-none-any.whl");
+		const stubWheel = join(tmp, wheelName);
 		await writeFile(stubWheel, entries[wheelName] as Uint8Array);
 		await run("uv", ["pip", "install", "--quiet", "--python", venv, previous.wheel, stubWheel]);
 
