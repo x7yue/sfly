@@ -2,9 +2,10 @@
 // 不依赖 Fastify：输入是凭据和接口的声明，输出是「谁、哪个项目、允许还是拒绝、拒绝的原因」，读数据走 {@link AccessStore}。
 //
 // 不带凭据的请求一律 401（#494），公开的接口（`system`）和账号类里不看凭据的（登录、初始化、状态、登出）除外；带共享令牌的
-// HTTP 请求和不带凭据的走同一套（共享令牌不对应任何一台 Agent，也不是人）。过渡窗口里只放行以旧方式连接的 Agent 还要用的三条通道
-// （{@link LEGACY_AGENT_ROUTES}，判断在 {@link LegacyAgentAccess}）。带了凭据就一定检查：库里没有的、过期的、吊销的、用户停用的，
-// 一律 401。一处例外：吊销自己的凭据的三个接口，停用的用户的登录和个人令牌也认（{@link REVOKE_OWN_ROUTES}，#578），只能用来吊销自己的凭据。
+// HTTP 请求和不带凭据的走同一套（共享令牌不对应任何一台 Agent，也不是人；#848 起不再登记共享令牌，库里也不会再有）。例外只留给
+// 排空中的上一版 Agent 还要用的三条通道（{@link LEGACY_AGENT_ROUTES}，判断在 {@link LegacyAgentAccess}）。带了凭据就一定检查：
+// 库里没有的、过期的、吊销的、用户停用的，一律 401。一处例外：吊销自己的凭据的三个接口，停用的用户的登录和个人令牌也认
+// （{@link REVOKE_OWN_ROUTES}，#578），只能用来吊销自己的凭据。
 import type { AdminActionDone } from "@sfly/schema";
 import type { Clock } from "../clock.js";
 import { type ProjectId, parseProjectId, readableProjects } from "../projects/project-id.js";
@@ -63,8 +64,9 @@ export {
 export { LOGIN_COOKIE } from "./principal.js";
 
 /**
- * 过渡窗口里以旧方式连接的 Agent 还要用的三条 HTTP 通道（{@link LEGACY_AGENT_ROUTES}，ADR 0029「迁移与过渡」，#494）：
- * 这个请求是不是它们要的。实现在 src/agents/legacy-agent-access.ts。
+ * 版本和控制面不一致、正在排空手上任务的上一版 Agent（带 Agent 凭据连接，ADR 0014）还要用的三条 HTTP 通道
+ * （{@link LEGACY_AGENT_ROUTES}，ADR 0029「迁移与过渡」，#494）：这个请求是不是它们手上的任务要的。实现在
+ * src/agents/legacy-agent-access.ts。
  */
 export interface LegacyAgentAccess {
 	archive(project: ProjectId, name: string, version: string): Promise<boolean>;
@@ -96,7 +98,7 @@ export class AccessGuard {
 			loginIdleMs?: number;
 			/** 哪些来源算同源（./cross-site.ts）；默认没有配置公开地址，用请求的 Host 兜底。 */
 			origins?: OriginRules;
-			/** 以旧方式连接的 Agent 的过渡放行；不给时窗口当作已经关上（三条通道也要凭据）。 */
+			/** 排空中的上一版 Agent 的过渡放行；不给时当作没有（三条通道也要凭据）。 */
 			legacy?: LegacyAgentAccess;
 		},
 	) {}
@@ -110,7 +112,7 @@ export class AccessGuard {
 	 *
 	 * 公共项目只有平台管理员能写（{@link PUBLIC_WRITE_DENIED}），判的范围：项目写在路径里的写接口（对所有身份，
 	 * 不读库），和带凭据的、按 ID 定位的写接口（读库得出项目之后，在 `checkScoped`（./scoped-access.ts）里判）。不带凭据和共享令牌的请求
-	 * 除了过渡放行的三条通道（都不是写公共项目）一律 401，所以每一个写公共项目的请求都带了凭据（#494）。
+	 * 除了排空中的上一版 Agent 还要用的三条通道（都不是写公共项目）一律 401，所以每一个写公共项目的请求都带了凭据（#494）。
 	 */
 	async check(request: AccessRequest): Promise<AccessResult> {
 		const locator = locatorOf(request.route);
@@ -324,9 +326,9 @@ export class AccessGuard {
 	}
 
 	/**
-	 * 不带凭据、只带共享令牌的请求（#494）：过渡窗口里以旧方式连接的 Agent 还要用的三条通道按 {@link LegacyAgentAccess} 放行，
-	 * 没有身份（`access: null`）；别的一律 401，说明写明怎么带上凭据（写公共项目的说「只有平台管理员能写」）。不读库，不透露路径里的
-	 * 项目、资源存不存在。
+	 * 不带凭据、只带共享令牌的请求（#494）：排空中的上一版 Agent 还要用的三条通道按 {@link LegacyAgentAccess} 放行，
+	 * 没有身份（`access: null`）；别的一律 401，说明写明怎么带上凭据（写公共项目的说「只有平台管理员能写」）。不读库，
+	 * 不透露路径里的项目、资源存不存在。
 	 */
 	async #withoutCredential(
 		request: AccessRequest,

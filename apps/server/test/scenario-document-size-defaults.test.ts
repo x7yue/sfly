@@ -114,7 +114,7 @@ describe("真实的上限", () => {
 		expect(ok.status, (await ok.clone().text()).slice(0, 300)).toBe(201);
 		const tooBig = await cp.fetch(`/orchestrations/${id}/versions`, {
 			method: "POST",
-			headers: { "content-type": "application/json", "x-sfly-nickname": "tester" },
+			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ base_version: 1, pad: "x".repeat(REQUEST_BODY_LIMIT_BYTES) }),
 		});
 		expect(tooBig.status).toBe(413);

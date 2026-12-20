@@ -2,7 +2,7 @@
 // 带凭据的请求：失效的凭据 401；通过检查的写请求把用户 ID 和令牌的名称记进 #487 加的列；
 // 平台管理员在自己不是成员的项目里的写操作留记录；HEAD、事件流走同一处检查；不带凭据的请求行为不变。
 // 管理员写记录的结果与怪值、路径里 ID 不是 UUID 在同目录的 access-http-admin.test.ts；
-// 开发 Agent 凭据随用户停用失效、共享令牌、过渡窗口在 access-http-credentials.test.ts（#1026）。
+// 开发 Agent 凭据随用户停用失效、共享令牌不再登记和三条过渡通道只留给排空中的上一版 Agent 在 access-http-credentials.test.ts（#1026、#848）。
 
 import { strToU8 } from "fflate";
 import pg from "pg";

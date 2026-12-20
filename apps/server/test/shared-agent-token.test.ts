@@ -1,13 +1,13 @@
-// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029「迁移与过渡」，规格 #487）：配了 SFLY_AGENT_TOKEN 就登记它的哈希，
-// 没配则不登记；这一步还不改变任何接口的行为，Hello 和上传产物照旧比较环境变量里的值。
-import { createHash } from "node:crypto";
+// 共享令牌（`SFLY_AGENT_TOKEN`）在 #848 里一起被拒绝：启动时控制面删掉库里旧的共享令牌记录（`kind = 'shared'`），
+// 按台签发的 Agent 凭据不受影响；启动环境里设了 `SFLY_AGENT_TOKEN` 由 config/env-settings 报错（见 env-settings-strings.test.ts）。
+import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { registerSharedAgentToken } from "../src/agents/shared-agent-token.js";
+import { removeSharedAgentTokens } from "../src/agents/shared-agent-token.js";
 import { hashCredential } from "../src/auth/credential-hash.js";
 import { type Database, openDatabase } from "../src/db/database.js";
+import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
 import { FakeAgent } from "./support/fake-agent.js";
-import { ManualClock } from "./support/manual-clock.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
 
@@ -21,17 +21,15 @@ describe("凭据哈希", () => {
 	});
 });
 
-describe("控制面启动时登记共享令牌", () => {
+describe("控制面启动时删掉旧的共享令牌记录", () => {
 	let testDb: TestDatabase;
 	let database: Database;
-	const clock = new ManualClock();
 
 	beforeAll(async () => {
 		testDb = await createTestDatabase();
 		database = openDatabase(testDb.url, () => {});
 		await database.migrate();
 	});
-	// 每个用例从空表开始，不依赖前一个用例留下的数据。
 	beforeEach(async () => {
 		await database.pool.query("delete from agent_credentials");
 	});
@@ -47,107 +45,78 @@ describe("控制面启动时登记共享令牌", () => {
 				from agent_credentials order by created_at, token_hash`,
 			)
 		).rows;
+	const insertShared = async (token: string, revoked = false) => {
+		await database.pool.query(
+			`insert into agent_credentials (id, kind, project_id, token_hash, created_at, revoked_at)
+			values ($1, 'shared', 'default', $2, now(), ${revoked ? "now()" : "null"})`,
+			[randomUUID(), sha256(token)],
+		);
+	};
 
-	it("没配共享令牌就不登记", async () => {
-		await registerSharedAgentToken(database.db, clock, undefined);
-		await registerSharedAgentToken(database.db, clock, "");
-		expect(await credentials()).toEqual([]);
-	});
-
-	it("去掉 SFLY_AGENT_TOKEN 之后，库里那条共享令牌随之删除，旧值不再被认出；按台签发的 Agent 凭据不受影响", async () => {
-		await registerSharedAgentToken(database.db, clock, "shared-secret");
+	it("删掉所有 kind = 'shared' 的记录（有效的、吊销过的都删），按台签发的 Agent 凭据不受影响；重复执行没有可删的", async () => {
+		await insertShared("shared-secret");
+		await insertShared("revoked-shared-secret", true);
 		await database.pool.query(
 			`insert into agent_credentials (id, kind, project_id, agent_name, prefix, token_hash, created_at)
 			values (gen_random_uuid(), 'agent', 'default', 'agent-a', 'sfly_agt_ab12', $1, now())`,
 			[sha256("agent-secret")],
 		);
-		expect((await credentials()).map((c) => c.kind).sort()).toEqual(["agent", "shared"]);
+		expect((await credentials()).map((c) => c.kind).sort()).toEqual(["agent", "shared", "shared"]);
 
-		await registerSharedAgentToken(database.db, clock, undefined);
+		expect(await removeSharedAgentTokens(database.db)).toBe(2);
 		expect((await credentials()).map((c) => [c.kind, c.token_hash])).toEqual([
 			["agent", sha256("agent-secret")],
 		]);
-		// 再配回去：当作新登记一条。
-		await registerSharedAgentToken(database.db, clock, "shared-secret");
-		expect((await credentials()).map((c) => c.kind).sort()).toEqual(["agent", "shared"]);
+		expect(await removeSharedAgentTokens(database.db)).toBe(0);
 	});
 
-	it("配了就登记它的哈希：默认项目、旧式、不限名字；重复启动只有一条，原值不在库里", async () => {
-		await registerSharedAgentToken(database.db, clock, "shared-secret");
-		await registerSharedAgentToken(database.db, clock, "shared-secret");
-
-		expect(await credentials()).toEqual([
-			{
-				kind: "shared",
-				project_id: "default",
-				agent_name: null,
-				prefix: null,
-				user_id: null,
-				token_hash: sha256("shared-secret"),
-				revoked: false,
-			},
-		]);
-		const stored = JSON.stringify(
-			(await database.pool.query("select * from agent_credentials")).rows,
-		);
-		expect(stored).not.toContain("shared-secret");
-	});
-
-	it("管理员吊销过的这一条不会因为重启又恢复有效", async () => {
-		await registerSharedAgentToken(database.db, clock, "shared-secret");
-		await database.pool.query("update agent_credentials set revoked_at = now()");
-		await registerSharedAgentToken(database.db, clock, "shared-secret");
-		expect((await credentials()).map((c) => c.revoked)).toEqual([true]);
-	});
-
-	it("共享令牌换成新值：之前登记的那条随之删除，新值登记为有效的；换回旧值又是有效的", async () => {
-		await registerSharedAgentToken(database.db, clock, "shared-secret");
-		await registerSharedAgentToken(database.db, clock, "rotated-secret");
-		expect((await credentials()).map((c) => [c.token_hash, c.revoked])).toEqual([
-			[sha256("rotated-secret"), false],
-		]);
-
-		await registerSharedAgentToken(database.db, clock, "shared-secret");
-		expect((await credentials()).map((c) => [c.token_hash, c.revoked])).toEqual([
-			[sha256("shared-secret"), false],
-		]);
+	it("库里没有共享令牌时什么也不做", async () => {
+		expect(await removeSharedAgentTokens(database.db)).toBe(0);
+		expect(await credentials()).toEqual([]);
 	});
 });
 
-describe("经控制面启动登记", () => {
-	it("配了共享令牌的控制面启动后，库里有这一条；没有共享令牌时没有，Agent 照旧能连", async () => {
+describe("经控制面启动清理", () => {
+	it("启动时删掉库里旧的共享令牌记录；Agent 凭据照常能连，共享令牌和不带凭据的连接被拒", async () => {
 		const started: TestControlPlane[] = [];
 		try {
-			const withToken = await startTestControlPlane({ agentToken: "startup-secret" });
-			started.push(withToken);
-			const without = await startTestControlPlane();
-			started.push(without);
-			const read = async (url: string) => {
-				const client = new pg.Client({ connectionString: url });
-				await client.connect();
-				try {
-					return (await client.query("select kind, project_id, token_hash from agent_credentials"))
-						.rows;
-				} finally {
-					await client.end();
-				}
-			};
-			expect(await read(withToken.database.url)).toEqual([
-				{ kind: "shared", project_id: "default", token_hash: sha256("startup-secret") },
-			]);
-			expect(await read(without.database.url)).toEqual([]);
+			const cp = await startTestControlPlane();
+			started.push(cp);
+			const issued = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "agent-a");
+			const client = new pg.Client({ connectionString: cp.database.url });
+			await client.connect();
+			const insertShared = async (token: string) =>
+				client.query(
+					`insert into agent_credentials (id, kind, project_id, token_hash, created_at)
+					values ($1, 'shared', 'default', $2, now())`,
+					[randomUUID(), sha256(token)],
+				);
+			const kinds = async () =>
+				(await client.query("select kind from agent_credentials order by kind")).rows.map(
+					(row) => row.kind as string,
+				);
+			try {
+				await insertShared("startup-secret");
+				expect(await kinds()).toEqual(["agent", "shared"]);
 
-			// 重启控制面：仍是一条。Agent 用共享令牌连接的行为没有变。
-			await withToken.restart();
-			expect(await read(withToken.database.url)).toHaveLength(1);
-			const agent = await FakeAgent.connect(withToken.grpcUrl, {
+				// 重启控制面：启动时把旧的共享令牌删掉，Agent 凭据留着。
+				await cp.restart();
+				expect(await kinds()).toEqual(["agent"]);
+			} finally {
+				await client.end();
+			}
+
+			const agent = await FakeAgent.connect(cp.grpcUrl, {
 				name: "agent-a",
-				token: "startup-secret",
+				token: issued.token,
 			});
 			await agent.disconnect();
 			await expect(
-				FakeAgent.connect(withToken.grpcUrl, { name: "agent-b", token: "wrong" }),
-			).rejects.toThrow();
+				FakeAgent.connect(cp.grpcUrl, { name: "agent-b", token: "startup-secret" }),
+			).rejects.toThrow(/共享令牌|Agent 凭据/);
+			await expect(FakeAgent.connect(cp.grpcUrl, { name: "agent-b", token: "" })).rejects.toThrow(
+				/sfly agent credentials issue/,
+			);
 		} finally {
 			await Promise.all(started.map((cp) => cp.close()));
 		}

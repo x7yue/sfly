@@ -242,10 +242,18 @@ describe("Agent 上报的各项信息", () => {
 				peer,
 				source_address: "10.0.0.1",
 			};
-			const conn = await hub.attach(DEFAULT_PROJECT, name, hello, new AsyncQueue(), {
-				agentTimeMs: Date.parse(AT),
-				monotonicMs: 1,
-			});
+			const conn = await hub.attach(
+				DEFAULT_PROJECT,
+				name,
+				hello,
+				new AsyncQueue(),
+				{
+					agentTimeMs: Date.parse(AT),
+					monotonicMs: 1,
+				},
+				new Date(AT),
+				{ kind: "agent", credentialId: "test-credential" },
+			);
 			await hub.recordUpdate(
 				conn,
 				create(AgentUpdateSchema, {

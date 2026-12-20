@@ -60,7 +60,7 @@ usage() {
   --name <名称>      Agent 名称，在项目内唯一（必填；--dev 不给 --name 时由控制面生成：dev-<你的登录名>-<主机>）
   --token <凭据>     这台 Agent 的 Agent 凭据（sfly_agt_ 开头，管理员用 sfly agent credentials issue <名称> 签发，
                      只对签发时指定的名字有效）；推荐用环境变量 SFLY_TOKEN 传，不会出现在 shell 历史和进程列表里。
-                     过渡期里控制面还接受共享注册令牌，或不带凭据的已登记的 Agent（下一个版本起拒绝）
+                     控制面只接受 Agent 凭据（这个版本起共享令牌和不带凭据的连接都被拒绝，#848）
   --slots <槽位数>   同时执行的任务上限（默认 4）
   --listen-port <端口>
                      供其它 Agent 连接的端口（默认 50052）；调用要带控制面签的票据，不加密，只应在内网使用
@@ -628,7 +628,7 @@ have_terminal() {
 register_dev_agent() {
 	# 重新运行（升级）：agent.env 里已经有开发 Agent 的名字和凭据就沿用：同一个人在同一个项目里用同一个主机名只能注册一次，
 	# 再注册会撞「已经有一台叫……」。
-	# 只沿用 Agent 凭据：旧版本 --dev 装的开发机里是共享令牌（下一个版本起控制面不再收），不沿用，照常注册新的。
+	# 只沿用 Agent 凭据：旧版本 --dev 装的开发机里是共享令牌（控制面不再收），不沿用，照常注册新的。
 	existing_name=$(env_value SFLY_AGENT_NAME)
 	existing_token=$(env_value SFLY_TOKEN)
 	case $existing_name in

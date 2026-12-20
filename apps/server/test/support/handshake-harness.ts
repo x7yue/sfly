@@ -115,7 +115,11 @@ export function setup(options: {
 		): Promise<AuthOutcome> => {
 			calls.push(token);
 			if (options.authenticate !== undefined) return options.authenticate(token, _name, context);
-			const ok = { ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome;
+			const ok = {
+				ok: true,
+				auth: { kind: "agent", credentialId: "test-credential" },
+				project: "default",
+			} as AuthOutcome;
 			// "reject-" 开头的令牌：认证不通过。
 			if (token.startsWith("reject-")) {
 				return Promise.resolve({

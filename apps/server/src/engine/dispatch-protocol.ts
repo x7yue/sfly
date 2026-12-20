@@ -508,9 +508,7 @@ export class DispatchProtocol {
 				for (const t of held) if (t.started) await this.#started(step, conn.ref, t);
 				return out;
 			});
-			const environment = await this.deps.agentEnvironment(conn.info, {
-				withCredentials: conn.auth.kind === "agent",
-			});
+			const environment = await this.deps.agentEnvironment(conn.info);
 			const welcome = fitWelcome(
 				buildWelcome({
 					dispositions,

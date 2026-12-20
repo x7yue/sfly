@@ -47,7 +47,7 @@ struct Args {
     #[arg(long, env = "SFLY_AGENT_NAME")]
     name: String,
     /// Agent 凭据（`sfly_agt_` 开头，管理员在控制台或用 `sfly agent credentials issue` 为这台 Agent 签发；
-    /// 安装脚本写进 `agent.env` 的 `SFLY_TOKEN`）。过渡期里控制面还接受共享注册令牌，或不带凭据的已登记的 Agent。
+    /// 安装脚本写进 `agent.env` 的 `SFLY_TOKEN`）。控制面只接受按台签发的 Agent 凭据（#848 起共享令牌和不带凭据的连接都被拒绝）。
     /// 用环境变量或 `agent.env` 传，不要写在命令行参数里（进程列表看得到）。
     #[arg(long, env = "SFLY_TOKEN", hide_env_values = true)]
     token: Option<Secret>,

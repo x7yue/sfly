@@ -63,8 +63,6 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	 * 没有哈希、令牌这类不该出现的内容），控制台输出照常。
 	 */
 	logger?: boolean | { stream: NodeJS.WritableStream };
-	/** Agent 共享注册令牌；未设置（或为空串）时不校验。 */
-	agentToken?: string;
 	/**
 	 * HTTP API 对 Agent 可见的地址（Agent 从这里下载节点包），例如 `http://sfly.internal:8080`。
 	 * 默认取实际监听地址；监听在 0.0.0.0 / :: 时用本机主机名。

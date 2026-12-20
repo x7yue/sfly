@@ -1,13 +1,13 @@
 // 连接的项目（ADR 0029「迁移与过渡」，规格 #492，#502）：
 // - Agent 按项目 + 名字认：两个项目的凭据连同一个名字，各自登记在自己的项目里、各是一台，谁也不顶掉谁；连接记下它的项目，
 //   派发以连接的项目为准；
-// - 连接的一方对这个项目里的这个名字没有有效凭据时，「还没有登记」「这个名字有 Agent 凭据」是同一个回应、同一句话；
-//   别的项目里同名的 Agent（在不在线、停没停用）不影响这次连接，也不出现在回应里。
+// - 没有有效凭据（不带凭据、不认识的令牌、旧的共享令牌）一律被拒绝，回应只说明需要 Agent 凭据、怎么换，不透露这个名字在不在、
+//   在哪个项目、有没有停用；别的项目里同名的 Agent（在不在线、停没停用）不影响这次连接，也不出现在回应里。
 // 真实控制面和数据库，假 Agent 走真实的 gRPC。
 import { ConnectError } from "@connectrpc/connect";
 import pg from "pg";
 import { afterEach, describe, expect, it } from "vitest";
-import { notRegisteredHere } from "../src/agents/agent-auth.js";
+import { noCredentialMessage, unknownTokenMessage } from "../src/agents/agent-auth.js";
 import { DEFAULT_PROJECT, type ProjectId } from "../src/projects/project-id.js";
 import { ApiClient } from "./support/api-client.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
@@ -122,10 +122,7 @@ describe("连接的项目", () => {
 		expect((await api.node(runId, "a")).status).toBe("queued");
 	});
 
-	/** 没有有效凭据时统一的回应（说明里的名字换成了 NAME）。 */
-	const SAME = { code: 16, message: notRegisteredHere("NAME") };
-
-	it("三种情况同一个回应：连接的一方对这个名字所在的项目没有有效凭据时，还没有登记、登记在别的项目、在别的项目里被停用、这个名字有 Agent 凭据，说法一样（状态和说明都一样）", async () => {
+	it("没有有效凭据时统一的回应：还没有登记、登记在别的项目、在别的项目里被停用、有 Agent 凭据，说法都一样，不透露名字的状态（#502）", async () => {
 		await start();
 		// 登记在 alpha 的两台（一台停用了）、登记在默认项目并签发过 Agent 凭据的一台。
 		await registerAndLeave("in-alpha", await issue(ALPHA, "in-alpha"));
@@ -134,70 +131,73 @@ describe("连接的项目", () => {
 		await registerAndLeave("has-cred", await issue(DEFAULT_PROJECT, "has-cred"));
 
 		const cells: Record<string, { code: number; message: string }> = {};
-		for (const [how, token] of [
-			["没有凭据", ""],
-			["不认识的旧令牌", "stale-token"],
+		for (const [how, token, expected] of [
+			["没有凭据", "", { code: 16, message: noCredentialMessage() }],
+			["不认识的旧令牌", "stale-token", { code: 16, message: unknownTokenMessage() }],
 		] as const) {
 			for (const name of ["fresh", "in-alpha", "off-alpha", "has-cred"]) {
 				cells[`${how} × ${name}`] = await refusal(name, token);
+				expect(cells[`${how} × ${name}`], `${how} × ${name}`).toEqual(expected);
 			}
-		}
-		for (const [cell, outcome] of Object.entries(cells)) {
-			expect(outcome, cell).toEqual(SAME);
 		}
 		expect(Object.keys(cells).length).toBeGreaterThanOrEqual(8);
 	}, 60_000);
 
 	describe("别的项目里同名的 Agent 是另一台（#502）", () => {
-		it("带着这个项目的有效 Agent 凭据：别的项目里登记过这个名字（在线、离线、停用、共享令牌连的都一样）也照常连上，登记在自己的项目里，别的项目的登记不变", async () => {
-			await start({ agentToken: "s3cret" });
+		it("带着这个项目的有效 Agent 凭据：别的项目里登记过这个名字（在线、离线、停用都算）也照常连上，登记在自己的项目里，别的项目的登记不变", async () => {
+			await start();
 			await registerAndLeave("in-alpha", await issue(ALPHA, "in-alpha"));
 			await registerAndLeave("off-alpha", await issue(ALPHA, "off-alpha"));
 			await db.query("update agents set disabled_at = now() where name = 'off-alpha'");
 			const online = await connect("live-alpha", await issue(ALPHA, "live-alpha"));
-			await connect("by-shared", "s3cret").then((agent) => agent.disconnect());
 			for (const name of ["in-alpha", "off-alpha", "live-alpha"]) {
 				await connect(name, await issue(DEFAULT_PROJECT, name));
 				expect((await row(name, DEFAULT_PROJECT))?.status, name).toBe("online");
 			}
-			await connect("by-shared", await issue(ALPHA, "by-shared"));
-			expect((await row("by-shared", ALPHA))?.status).toBe("online");
 			expect((await row("off-alpha", ALPHA))?.disabled_at).not.toBeNull();
 			expect((await row("off-alpha", DEFAULT_PROJECT))?.disabled_at).toBeNull();
-			expect((await row("by-shared", DEFAULT_PROJECT))?.status).toBe("offline");
 			expect(online.ended).toBe(false);
 		}, 60_000);
 
-		it("共享令牌（默认项目的旧方式）连一个只在别的项目里登记过的名字：登记成默认项目里的一台；凭据的名字和 Hello 的对不上照旧拒绝", async () => {
-			await start({ agentToken: "s3cret" });
+		it("只在别的项目里登记过的名字：没有凭据拒绝，凭据的名字和 Hello 的对不上照旧拒绝；自己项目的凭据照常登记", async () => {
+			await start();
 			await registerAndLeave("taken", await issue(ALPHA, "taken"));
-			// 没有凭据：默认项目里没有登记过这个名字，和还没有登记一样。
-			expect(await refusal("taken", "")).toMatchObject({ code: 16 });
-			await connect("taken", "s3cret");
-			expect((await row("taken", DEFAULT_PROJECT))?.status).toBe("online");
-			expect((await row("taken", ALPHA))?.status).toBe("offline");
+			expect(await refusal("taken", "")).toEqual({ code: 16, message: noCredentialMessage() });
 			const mismatch = await refusal("taken", await issue(ALPHA, "other-name"));
 			expect(mismatch.code).toBe(7);
 			expect(mismatch.message).toContain("other-name");
+			await connect("taken", await issue(DEFAULT_PROJECT, "taken"));
+			expect((await row("taken", DEFAULT_PROJECT))?.status).toBe("online");
+			expect((await row("taken", ALPHA))?.status).toBe("offline");
 		}, 60_000);
 	});
 
-	it("配了共享令牌的部署：共享令牌连默认项目里有 Agent 凭据的名字，是这一句话", async () => {
-		await start({ agentToken: "s3cret" });
+	it("旧令牌（包括看起来像共享令牌的）不管名字有没有 Agent 凭据，都只回应需要 Agent 凭据、怎么换，不透露名字的状态", async () => {
+		await start();
 		await registerAndLeave("has-cred", await issue(DEFAULT_PROJECT, "has-cred"));
-		expect(await refusal("has-cred", "s3cret")).toEqual(SAME);
+		expect(await refusal("has-cred", "s3cret")).toEqual({
+			code: 16,
+			message: unknownTokenMessage(),
+		});
+		expect(await refusal("stranger", "s3cret")).toEqual({
+			code: 16,
+			message: unknownTokenMessage(),
+		});
 	}, 60_000);
 
-	it("只看这个项目里的 Agent 凭据：别的项目为同一个名字签发了凭据，不能让默认项目里用旧方式连着的那台连不上", async () => {
-		await start({ agentToken: "s3cret" });
-		await connect("legacy-1", "s3cret");
-		await alphaCredential("legacy-1");
-		// 默认项目里这个名字没有 Agent 凭据：共享令牌照旧能重连（顶掉旧连接）。
-		await connect("legacy-1", "s3cret");
-		expect((await row("legacy-1"))?.project_id).toBe("default");
-		// 默认项目为它签发了凭据之后才只认凭据。
-		await issue(DEFAULT_PROJECT, "legacy-1");
-		expect((await refusal("legacy-1", "s3cret")).message).toBe(SAME.message);
+	it("别的项目为同一个名字签发了凭据，不影响这个项目的凭据连接；旧方式（不带凭据、共享令牌）仍被拒绝", async () => {
+		await start();
+		await alphaCredential("worker-1");
+		await connect("worker-1", await issue(DEFAULT_PROJECT, "worker-1"));
+		expect((await row("worker-1", DEFAULT_PROJECT))?.project_id).toBe("default");
+		expect(await refusal("worker-1", "")).toEqual({
+			code: 16,
+			message: noCredentialMessage(),
+		});
+		expect(await refusal("worker-1", "s3cret")).toEqual({
+			code: 16,
+			message: unknownTokenMessage(),
+		});
 	}, 60_000);
 
 	it("只看这个项目里的停用：别的项目里被停用的同名 Agent 不影响这个项目的这台；自己项目里被停用的才说已被停用", async () => {

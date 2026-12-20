@@ -268,7 +268,7 @@ export function buildHttpApi({
 	guardHttpContract(app, httpContract);
 	const accessStore = new DbAccessStore(database.db);
 	// 每个契约路由在进处理函数之前先过访问检查（ADR 0029「一处检查」）；装在注册任何契约路由之前。
-	// 以旧方式连接的 Agent 在过渡窗口里还要用的三条通道（#494）。
+	// 排空中的上一版 Agent 还要用的三条通道（#494；#848 起只留给版本不一致、带 Agent 凭据的连接）。
 	const legacy = createLegacyAgentAccess({
 		db: database.db,
 		hub,

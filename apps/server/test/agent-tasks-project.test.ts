@@ -81,10 +81,18 @@ describe("Agent 列表的任务名单只是这台 Agent（项目 + 名字）的�
 			mutex: new Mutex(),
 			version: "1.0.0",
 		});
-		await hub.attach(BETA, "agent-b", INFO, new AsyncQueue(), {
-			agentTimeMs: Date.parse(AT),
-			monotonicMs: 1,
-		});
+		await hub.attach(
+			BETA,
+			"agent-b",
+			INFO,
+			new AsyncQueue(),
+			{
+				agentTimeMs: Date.parse(AT),
+				monotonicMs: 1,
+			},
+			new Date(AT),
+			{ kind: "agent", credentialId: "test-credential" },
+		);
 		const alpha = await runIn(DEFAULT_PROJECT, secret.scenario, secret.run);
 		await task(secret.taskRunning, secret.run, alpha, secret.nodeRunning, "running");
 		await task(secret.taskQueued, secret.run, alpha, secret.nodeQueued, "queued");

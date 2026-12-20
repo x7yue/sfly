@@ -74,7 +74,7 @@ describe("已停用的 Agent（#492）", () => {
 
 describe("最近一次连接用的凭据的提示（#492）", () => {
 	const AT = "2026-01-01T00:00:00.000Z";
-	it("停用的 Agent 不写提示：它带什么凭据都连不上，「本版本内仍可连接」是假的；恢复之后再按最近一次连接写", () => {
+	it("停用的 Agent 不写提示：它带什么凭据都连不上；恢复之后再按最近一次连接写", () => {
 		expect(authNotice({ auth_kind: "none", disabled_at: AT })).toBeNull();
 		expect(authNotice({ auth_kind: "shared", disabled_at: AT })).toBeNull();
 		expect(authNotice({ auth_kind: "agent", disabled_at: AT })).toBeNull();
@@ -82,20 +82,20 @@ describe("最近一次连接用的凭据的提示（#492）", () => {
 		expect(authNotice({ auth_kind: "shared", disabled_at: null })?.kind).toBe("shared");
 	});
 
-	it("共享令牌：提示换成这台 Agent 自己的凭据，不告警", () => {
+	it("共享令牌：提示这个版本起不再接受，换成这台 Agent 自己的凭据", () => {
 		expect(authNotice({ auth_kind: "shared", disabled_at: null })).toEqual({
 			kind: "shared",
 			label: "用共享令牌连接",
-			hint: "请换成这台 Agent 自己的凭据",
+			hint: "这个版本起不再接受，请换成这台 Agent 自己的凭据",
 			severity: "info",
 		});
 	});
 
-	it("没有凭据：告警本版本内仍可连接，下一个版本起拒绝", () => {
+	it("没有凭据：告警这个版本起不再接受，换成这台 Agent 自己的凭据", () => {
 		expect(authNotice({ auth_kind: "none", disabled_at: null })).toEqual({
 			kind: "none",
 			label: "没有凭据",
-			hint: "本版本内仍可连接，下一个版本起拒绝",
+			hint: "这个版本起不再接受，请换成这台 Agent 自己的凭据",
 			severity: "warn",
 		});
 	});

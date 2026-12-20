@@ -1,7 +1,8 @@
-// 过渡窗口里以旧方式连接的 Agent（共享令牌、没有凭据，#492 记在连接上），以及升级控制面之后正在做完手上任务的上一版 Agent
-// （版本不一致，`AgentHub.legacyConnected`）还要用的三条 HTTP 通道（ADR 0029「迁移与过渡」，#494）：
-// 不带凭据和带共享令牌的请求只在这里被放行，判断只看 URL 里的版本或任务和此刻的连接表，不当作「某一台 Agent」的请求。
-// 下一个版本连接本身也被拒绝（#848），到时这里没有连接可认，整个文件删掉。
+// 过渡窗口里，版本和控制面不一致、正在排空手上任务的上一版 Agent（ADR 0014；`AgentHub.legacyConnected`）还要用的三条 HTTP
+// 通道（ADR 0029「迁移与过渡」，#494）：上一版 Agent 下载归档不带凭据（#719 之前），旧 SDK 不认识任务凭据，不带凭据和带共享
+// 令牌的请求只在这里被放行，判断只看 URL 里的版本或任务和此刻的连接表，不当作「某一台 Agent」的请求。
+// #848 起不带凭据、共享令牌的连接本身已经被拒绝，放行只留给带 Agent 凭据连接、版本不一致的 Agent 手上的任务；等所有 Agent
+// 都升到支持任务凭据的版本之后，整个文件删掉。
 //
 // 代价（写进升级说明）：窗口期内，知道某个任务 ID 的人能不带凭据下载那次运行的产物、给这个任务传产物，知道包名和版本的人能下载
 // 正在被这样的任务用的归档。任务 ID 只有项目成员看得到。
@@ -20,8 +21,8 @@ export function createLegacyAgentAccess(deps: {
 		ON_AGENT.map((status) => sql`${status}`),
 		sql`, `,
 	);
-	/** 此刻以旧方式连接着的 Agent（项目 + 名字，#502）；一台都没有时为 undefined（不用查库）。 */
-	const legacyNames = async () => {
+	/** 此刻正在排空手上任务的上一版 Agent（项目 + 名字，#502）；一台都没有时为 undefined（不用查库）。 */
+	const drainingNames = async () => {
 		const agents = deps.hub.legacyConnected();
 		if (agents.length === 0) return undefined;
 		return sql.join(
@@ -35,9 +36,9 @@ export function createLegacyAgentAccess(deps: {
 	};
 	return {
 		async archive(project: ProjectId, name: string, version: string) {
-			const names = await legacyNames();
+			const names = await drainingNames();
 			if (names === undefined) return false;
-			// 还没结束的任务派给了以旧方式连接的 Agent，节点要的就是这个包，运行锁定的版本就是这个版本；
+			// 还没结束的任务派给了正在排空的上一版 Agent，节点要的就是这个包，运行锁定的版本就是这个版本；
 			// 归档所在的项目是运行的项目或者公共项目（和派发时找包的范围一样）。
 			return exists(sql`
 				select 1 from tasks t
@@ -53,7 +54,7 @@ export function createLegacyAgentAccess(deps: {
 					)`);
 		},
 		async upload(taskId: string) {
-			const names = await legacyNames();
+			const names = await drainingNames();
 			if (names === undefined) return false;
 			// 和产物保存时的判断一样（ArtifactStore.save）：派发中、执行中，或者开始以后被取消的。
 			return exists(sql`
@@ -63,9 +64,9 @@ export function createLegacyAgentAccess(deps: {
 					and (t.status in ('dispatched', 'running') or (t.status = 'cancelled' and t.started_at is not null))`);
 		},
 		async taskArtifacts(taskId: string) {
-			const names = await legacyNames();
+			const names = await drainingNames();
 			if (names === undefined) return false;
-			// 这次运行里此刻有任务在以旧方式连接的 Agent 上（派发中或执行中）。
+			// 这次运行里此刻有任务正在排空的上一版 Agent 上（派发中或执行中）。
 			return exists(sql`
 				select 1 from tasks t
 				join tasks other on other.run_id = t.run_id

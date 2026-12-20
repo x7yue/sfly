@@ -20,12 +20,12 @@ const slotCells = (page: Page, name: string) =>
 	rack(page, name).getByRole("list", { name: "槽位" }).locator(":scope > li");
 
 test.describe("凭据种类和停用（#492）", () => {
-	test("最近一次连接用的凭据：Agent 自己的凭据什么都不写；共享令牌写「用共享令牌连接」并提示换成 Agent 凭据；没有凭据告警本版本内仍可连接、下一个版本起拒绝；没记过的不写", async ({
+	test("最近一次连接用的凭据：Agent 自己的凭据什么都不写；共享令牌写「用共享令牌连接」并提示本版本起不再接受、换成 Agent 凭据；没有凭据告警本版本起不再接受（两种都是升级前留下的离线记录）；没记过的不写", async ({
 		page,
 		controlPlane,
 		connectAgent,
 	}) => {
-		// 假 Agent 默认用 Agent 凭据连接（auth_kind 为 agent）。
+		// 假 Agent 默认用 Agent 凭据连接（auth_kind 为 agent）；共享令牌和没有凭据在 #848 起连不上，只能造升级前留下的离线记录。
 		const helloFor = (name: string) => ({ name, agentVersion: "1.2.3" });
 		await connectAgent(helloFor("agent-own"));
 		const shared = await connectAgent(helloFor("agent-shared"));
@@ -38,10 +38,10 @@ test.describe("凭据种类和停用（#492）", () => {
 
 		await page.goto("/agents");
 		await expect(header(page, "agent-shared")).toContainText(
-			"用共享令牌连接 · 请换成这台 Agent 自己的凭据",
+			"用共享令牌连接 · 这个版本起不再接受，请换成这台 Agent 自己的凭据",
 		);
 		await expect(header(page, "agent-none")).toContainText(
-			"没有凭据 · 本版本内仍可连接，下一个版本起拒绝",
+			"没有凭据 · 这个版本起不再接受，请换成这台 Agent 自己的凭据",
 		);
 		// 共享令牌只是提示，没有凭据才是告警（颜色不同）。
 		await expect(header(page, "agent-shared").getByText("用共享令牌连接")).not.toHaveClass(
@@ -67,33 +67,31 @@ test.describe("凭据种类和停用（#492）", () => {
 		const hello = { name: "agent-off", agentVersion: "1.2.3", slots: 2 };
 		const connected = await connectAgent(hello);
 		await connectAgent({ name: "agent-on", agentVersion: "1.2.3", slots: 2 });
-		// 最近一次连接没有带凭据（过渡期里的旧方式）：在线的时候告警，停用之后不写（它带什么都连不上）。
-		const agent = (await setAuthKind(controlPlane, connected, hello, "none")) ?? connected;
+		// 没有凭据是升级前留下的记录（#848 起这种连接不再接受）：断开之后库里记着它，离线时告警这个版本起不再接受。
+		await setAuthKind(controlPlane, connected, hello, "none");
 		clock.advance(60_000);
 
 		await page.goto("/agents");
-		await expect(header(page, "agent-off").locator("[data-status]")).toHaveText("在线");
-		await expect(header(page, "agent-off")).toContainText("没有凭据 · 本版本内仍可连接");
-		await expect(slotCells(page, "agent-off")).toHaveCount(1);
+		await expect(header(page, "agent-off").locator("[data-status]")).toHaveText("离线");
+		await expect(header(page, "agent-off")).toContainText("没有凭据 · 这个版本起不再接受");
 
-		// 管理员停用：控制面立即断开它的连接；页面按轮询更新。
+		// 管理员停用：断开的连接早已结束；页面按轮询更新。
 		await setAgentDisabled(controlPlane, "agent-off", true);
-		await expect.poll(() => agent.ended).toBe(true);
 		await expect(header(page, "agent-off").locator("[data-status]")).toHaveText("已停用", {
 			timeout: 15_000,
 		});
 		await expect(header(page, "agent-off")).toContainText("停用于");
 		await expect(header(page, "agent-off")).not.toContainText("离线");
-		// 停用的 Agent 不写凭据提示：「本版本内仍可连接」是假的。
+		// 停用的 Agent 不写凭据提示：它带什么凭据都连不上。
 		await expect(header(page, "agent-off")).not.toContainText("没有凭据");
-		await expect(header(page, "agent-off")).not.toContainText("本版本内仍可连接");
+		await expect(header(page, "agent-off")).not.toContainText("这个版本起不再接受");
 		await expect(rack(page, "agent-off")).not.toContainText("占用");
 		await expect(slotCells(page, "agent-off")).toHaveCount(0);
 		// 别的 Agent 不受影响。
 		await expect(header(page, "agent-on").locator("[data-status]")).toHaveText("在线");
 		await expect(header(page, "agent-on")).not.toContainText("已停用");
 
-		// 恢复之后它重新连上：回到在线，停用的字样消失。
+		// 恢复之后它用 Agent 凭据重新连上：回到在线，停用的字样和凭据提示都消失。
 		await setAgentDisabled(controlPlane, "agent-off", false);
 		await connectAgent({ name: "agent-off", agentVersion: "1.2.3", slots: 2 });
 		// 页面每 5 秒重新读一次 Agent 列表。
@@ -101,6 +99,7 @@ test.describe("凭据种类和停用（#492）", () => {
 			timeout: 15_000,
 		});
 		await expect(header(page, "agent-off")).not.toContainText("停用于");
+		await expect(header(page, "agent-off")).not.toContainText("没有凭据");
 		await expect(slotCells(page, "agent-off")).toHaveCount(1);
 	});
 });
@@ -135,7 +134,7 @@ test.describe("注销（#1272）", () => {
 			"它现在没有任务在执行。",
 		);
 		await expect(dialog.locator('[data-slot="deregister-reconnect"]')).toContainText(
-			"共享令牌把名字登记回去",
+			"原来的机器连不上，不会把名字登记回来",
 		);
 
 		// 取消：什么都不发生，重新读一次列表它还在。

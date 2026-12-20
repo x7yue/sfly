@@ -1,12 +1,9 @@
 // 镜像地址带用户名和密码时，不用登录就能读的地方不把它们写出去（#755）：`/install.sh`（正文和 `--help` 的输出）、
-// `/sdk/project-settings`（`sfly init` 写进新节点包的 pyproject.toml）。Agent 握手的 Welcome 只给带 Agent 凭据的连接原值；
-// 以旧方式连接的（共享令牌、没有凭据）拿到的也是去掉了用户名和密码的地址（#494）。
+// `/sdk/project-settings`（`sfly init` 写进新节点包的 pyproject.toml）。Agent 握手的 Welcome 下发给带 Agent 凭据的连接原值
+// （#848 起只有这种连接，共享令牌、不带凭据的连接被拒）。
 // 没配凭据的地址原样。凭据只写在本文件的常量里，断言逐个检查用户名和密码都没有出现。
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { toJsonString } from "@bufbuild/protobuf";
-import { WelcomeSchema } from "@sfly/proto";
-import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readEnvSettings } from "../src/config/env-settings.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -41,51 +38,20 @@ describe("公开的地方不带镜像地址里的用户名和密码", () => {
 		return cp;
 	};
 
-	it("Welcome：带 Agent 凭据的连接拿到原值；用共享令牌、不带凭据连接的拿到去掉了用户名和密码的地址（#494）", async () => {
-		const control = await startTestControlPlane({
-			pypiMirror: PYPI_WITH,
-			githubReleaseMirror: GITHUB_WITH,
-			agentToken: "shared-token",
-		});
-		cp = control;
+	it("Welcome：带 Agent 凭据的连接拿到原值；共享令牌、不带凭据的连接被拒绝，拿不到 Welcome", async () => {
+		const control = await start(PYPI_WITH, GITHUB_WITH);
 		const withCredential = await FakeAgent.connect(control.grpcUrl, { name: "agent-credential" });
 		agents.push(withCredential);
 		expect(withCredential.welcome).toMatchObject({
 			pypiMirror: PYPI_WITH,
 			githubReleaseMirror: GITHUB_WITH,
 		});
-		const shared = await FakeAgent.connect(control.grpcUrl, {
-			name: "agent-shared",
-			token: "shared-token",
-		});
-		agents.push(shared);
-		expect(shared.welcome).toMatchObject({
-			pypiMirror: PYPI_PUBLIC,
-			githubReleaseMirror: GITHUB_PUBLIC,
-		});
-		expectNoCredentials(toJsonString(WelcomeSchema, shared.welcome), "共享令牌连接的 Welcome");
-		// 没有凭据的旧方式（没配共享令牌、名字已经登记在默认项目里）：同样拿不到。
-		const plain = await startTestControlPlane({
-			pypiMirror: PYPI_WITH,
-			githubReleaseMirror: GITHUB_WITH,
-		});
-		try {
-			const sql = new pg.Client({ connectionString: plain.database.url });
-			await sql.connect();
-			await sql.query(
-				"insert into agents (name, project_id, info, status, registered_at, last_seen_at) values ('agent-none', 'default', '{}', 'offline', now(), now())",
-			);
-			await sql.end();
-			const none = await FakeAgent.connect(plain.grpcUrl, { name: "agent-none", token: "" });
-			expect(none.welcome).toMatchObject({
-				pypiMirror: PYPI_PUBLIC,
-				githubReleaseMirror: GITHUB_PUBLIC,
-			});
-			expectNoCredentials(toJsonString(WelcomeSchema, none.welcome), "不带凭据连接的 Welcome");
-			await none.disconnect();
-		} finally {
-			await plain.close();
-		}
+		await expect(
+			FakeAgent.connect(control.grpcUrl, { name: "agent-shared", token: "shared-token" }),
+		).rejects.toThrow(/sfly agent credentials issue/);
+		await expect(
+			FakeAgent.connect(control.grpcUrl, { name: "agent-none", token: "" }),
+		).rejects.toThrow(/sfly agent credentials issue/);
 	});
 
 	it("不登录下载的 /install.sh：正文里的两个镜像地址去掉了用户名和密码，主机、端口、路径留着", async () => {

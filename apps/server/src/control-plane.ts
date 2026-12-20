@@ -12,7 +12,7 @@ import { createAgentEnvironment } from "./agents/agent-environment.js";
 import { AgentHub } from "./agents/agent-hub.js";
 import { PeerTickets } from "./agents/peer-tickets.js";
 import { createPeerWelcome, peerKeyPublisher } from "./agents/peer-welcome.js";
-import { registerSharedAgentToken } from "./agents/shared-agent-token.js";
+import { removeSharedAgentTokens } from "./agents/shared-agent-token.js";
 import { TelemetryAcks } from "./agents/telemetry-ack.js";
 import {
 	ArtifactStore,
@@ -226,8 +226,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					"用 rotate-peer-key --revoke-old 恢复",
 			);
 		});
-		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。
-		await registerSharedAgentToken(database.db, clock, options.agentToken);
+		// 旧的共享令牌记录删掉（#848）：SFLY_AGENT_TOKEN 不再支持，过渡窗口已经关上。
+		const sharedTokensRemoved = await removeSharedAgentTokens(database.db);
+		if (sharedTokensRemoved > 0 && logger) {
+			printInfo(
+				`sfly: 删除了 ${sharedTokensRemoved} 条旧的共享令牌记录（SFLY_AGENT_TOKEN 不再支持）`,
+			);
+		}
 	} catch (error) {
 		await database.close();
 		throw error;
@@ -287,12 +292,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	let publicHttpUrl = "";
 	const mirrors: Mirrors = { pypi: options.pypiMirror, githubRelease: options.githubReleaseMirror };
 	// 不用登录就能读的地方（/install.sh、/sdk/project-settings）用去掉用户名和密码的地址（#755）；去不干净的那个当没配，打一条警告
-	// （只写是哪个环境变量，不写地址）。Welcome 只对带 Agent 凭据的连接用上面的原值，以旧方式连接的用去掉的这份（#494）。
+	// （只写是哪个环境变量，不写地址）。Welcome 下发给 Agent 的是上面的原值（连接都带 Agent 凭据，#848）。
 	const published = publicMirrors(mirrors);
 	for (const key of published.withheld) {
 		if (logger) {
 			printWarning(
-				`sfly: ${MIRROR_VARIABLES[key]} 地址里的用户名和密码没能去掉（写法认不出来），/install.sh、/sdk/project-settings 和以旧方式连接的 Agent 握手时都把它当作没配；带 Agent 凭据的 Agent 握手时下发的不受影响`,
+				`sfly: ${MIRROR_VARIABLES[key]} 地址里的用户名和密码没能去掉（写法认不出来），/install.sh 和 /sdk/project-settings 把它当作没配；Agent 握手时下发的不受影响`,
 			);
 		}
 	}
@@ -436,7 +441,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				return wheel && { url: sdkWheelUrl(publicHttpUrl, wheel), sha256: wheel.sha256 };
 			},
 			mirrors,
-			publicMirrors: published.mirrors,
 			packageIndexUrl: () => `${publicHttpUrl}/simple/`,
 			agentBinary: async (arch) => {
 				const binary = await agentBinaries.find(version, arch);

@@ -182,8 +182,8 @@ export const nodePackages = pgTable(
 );
 
 /**
- * Agent 凭据的种类：`agent` 按台签发（项目 + Agent 名字固定，#492）；`shared` 是旧式的共享令牌
- * （`SFLY_AGENT_TOKEN`），登记成默认项目的凭据，不限名字。
+ * Agent 凭据的种类：`agent` 按台签发（项目 + Agent 名字固定，#492）；`shared` 是旧式的共享令牌（`SFLY_AGENT_TOKEN`，
+ * 登记成默认项目的凭据，不限名字；#848 起不再支持，控制面启动时删掉）。
  */
 export type AgentCredentialKind = "agent" | "shared";
 
@@ -192,7 +192,7 @@ export type AgentCredentialKind = "agent" | "shared";
  * - 按台签发的（`agent`）：属于一个项目和一个 Agent 名字（Agent 第一次连上之前还没有 `agents` 的行，所以名字不是外键）；
  *   项目管理员签发的 `user_id` 为空，开发 Agent 的凭据记在签发它的编辑者名下（只有他自己和项目管理员能吊销）。
  *   同一个名字可以有几个有效的凭据（轮换期间新旧并存）。
- * - 共享令牌（`shared`）：控制面启动时配了 `SFLY_AGENT_TOKEN` 就登记一条（默认项目、不限名字、没有展示前缀）。
+ * - 共享令牌（`shared`）：旧版本配了 `SFLY_AGENT_TOKEN` 时登记（默认项目、不限名字、没有展示前缀）；#848 起不再支持，启动时删掉（`removeSharedAgentTokens`）。
  */
 export const agentCredentials = pgTable(
 	"agent_credentials",

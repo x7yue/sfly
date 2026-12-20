@@ -225,14 +225,6 @@ export function registerControlPlaneClock(grpcUrl: string, clock: { now(): Date 
 /** 系统时钟：没有登记时钟的控制面（例如打包的控制面子进程）的假 Agent 用它。 */
 const SYSTEM_CLOCK = { now: () => new Date() };
 
-/**
- * 忘掉这个控制面给这个名字签发过的凭据，之后连接重新签发一次：控制面上的登记被撤掉时，缓存里的旧值已经失效，
- * 再拿它连会被拒（#1139 的 e2e 脚手架要造「没有凭据」「共享令牌」的样子，得先把名字下的 Agent 凭据撤掉）。
- */
-export function forgetIssuedCredential(grpcUrl: string, name: string): void {
-	issuedCredentials.delete(`${grpcUrl}\n${name}`);
-}
-
 /** 这个控制面给这个名字签发的 Agent 凭据（没有登记签发办法的控制面，例如打包的控制面子进程，返回 undefined）。 */
 export function credentialFor(grpcUrl: string, name: string): Promise<string> | undefined {
 	const issue = credentialIssuers.get(grpcUrl);
@@ -306,12 +298,12 @@ export class FakeAgent {
 	#closed: Promise<void>;
 	#error: unknown;
 	#ended = false;
-	/** Hello 里带的凭据（Agent 凭据或共享令牌；旧方式的没有）。 */
+	/** Hello 里带的凭据（Agent 凭据；测被拒绝的情况时可能是旧共享令牌或空串）。 */
 	#token = "";
 
 	/**
 	 * 这台 Agent 发 HTTP 请求时带的请求头（上传产物、下载节点包归档）：和真实的 Agent 一样带 Hello 里的那个凭据。
-	 * 没有凭据（`token: ""` 的旧方式）时是空的。
+	 * 没有凭据（`token: ""`，测被拒绝的情况用）时是空的。
 	 */
 	get auth(): Record<string, string> {
 		return this.#token === "" ? {} : { authorization: `Bearer ${this.#token}` };
@@ -354,7 +346,7 @@ export class FakeAgent {
 	): Promise<FakeAgent> {
 		const now = (options.clock ?? controlPlaneClocks.get(grpcUrl) ?? SYSTEM_CLOCK).now().getTime();
 		// 没写 token 时用 Agent 凭据连接（和真实的部署一样，#492）：向这个控制面按名字签发一个并缓存。
-		// 要测「没有凭据」的旧方式，Hello 里写 `token: ""`。
+		// 要测「没有凭据」被拒绝（#848），Hello 里写 `token: ""`。
 		const issued =
 			hello.token === undefined && hello.name !== undefined
 				? await credentialFor(grpcUrl, hello.name)

@@ -135,13 +135,6 @@ describe("认身份之后、登记之前凭据或 Agent 变了：登记时再确
 		expect(untouched.closed).toBe(false);
 	});
 
-	it("没有凭据的连接（过渡）没有凭据可再确认，停用的 Agent 照样拒绝", async () => {
-		const none: AgentAuth = { kind: "none" };
-		// 没有凭据的只接受已登记过的名字：先用共享令牌（旧方式，可以登记新名字）登记。
-		await attach("legacy-1", { kind: "shared" });
-		await hub.setDisabled(DEFAULT_PROJECT, "legacy-1", true);
-		await expect(attach("legacy-1", none)).rejects.toBeInstanceOf(AgentConnectionRefused);
-	});
 	it("认身份这一步就拒绝被吊销的凭据（不用等到登记前再确认）：说明写吊销，没有登记", async () => {
 		const issued = await service.issue(DEFAULT_PROJECT, "worker-1");
 		await service.revoke(DEFAULT_PROJECT, "worker-1", issued.credential.id);
@@ -172,39 +165,5 @@ describe("认身份之后、登记之前凭据或 Agent 变了：登记时再确
 				)
 			).rows,
 		).toEqual([{ project_id: "alpha" }, { project_id: "default" }]);
-	});
-
-	it("认过身份（旧方式）之后这个名字签发了 Agent 凭据：登记前再确认拒绝（只认凭据），和还没有登记是同一句话", async () => {
-		const none: AgentAuth = { kind: "none" };
-		await attach("legacy-1", { kind: "shared" });
-		const before = await attach("legacy-1", none);
-		expect(before.closed).toBe(false);
-		await service.issue(DEFAULT_PROJECT, "legacy-1");
-		const refused = await attach("legacy-1", none).catch((error: unknown) => error);
-		expect(refused).toBeInstanceOf(AgentConnectionRefused);
-		expect(refused).toMatchObject({
-			code: "unauthenticated",
-			message: expect.stringContaining("不能连接"),
-		});
-	});
-
-	it("连接表里仍然保留的最后一道：以旧方式连接的不能顶掉还活着的带 Agent 凭据的同名连接（登记表自己守着，不靠认身份的前置规则）", async () => {
-		const issued = await service.issue(DEFAULT_PROJECT, "worker-1");
-		const secured = await attach("worker-1", await authenticated(issued.token, "worker-1"));
-		// 不带 verify 直接登记（认身份的前置规则会先挡住，这里测登记表自己的这一条）。
-		await expect(
-			hub.attach(
-				DEFAULT_PROJECT,
-				"worker-1",
-				INFO,
-				new AsyncQueue(),
-				{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
-				clock.now(),
-				{
-					kind: "shared",
-				},
-			),
-		).rejects.toMatchObject({ message: expect.stringContaining("不能顶掉") });
-		expect(secured.closed).toBe(false);
 	});
 });

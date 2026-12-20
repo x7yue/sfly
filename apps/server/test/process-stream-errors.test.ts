@@ -11,6 +11,7 @@ import { logsApi } from "@sfly/schema";
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
+import { TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
@@ -28,21 +29,20 @@ const DOC = {
 	packages: { stub: "1.0.0" },
 };
 
-/** Agent 要带凭据才能连（ADR 0029：没有登记过的名字、没有凭据一律拒绝）：这里用共享令牌，不是这个测试要查的东西。 */
-const AGENT_TOKEN = "process-stream-errors-agent-token";
-
 describe("真实的控制面进程", () => {
 	let database: TestDatabase | undefined;
 	let dataDir: string | undefined;
 	let server: SourceServer | undefined;
 	let agent: FakeAgent | undefined;
+	let accounts: TestAccounts | undefined;
 
 	afterEach(async () => {
 		await agent?.disconnect();
+		await accounts?.close();
 		await server?.stop();
 		await database?.drop();
 		if (dataDir) await rm(dataDir, { recursive: true, force: true });
-		database = dataDir = server = agent = undefined;
+		database = dataDir = server = agent = accounts = undefined;
 	});
 
 	const start = async () => {
@@ -51,7 +51,6 @@ describe("真实的控制面进程", () => {
 		server = await startSourceServer({
 			databaseUrl: database.url,
 			dataDir,
-			env: { SFLY_AGENT_TOKEN: AGENT_TOKEN },
 			// 请求要带凭据（#494）：设初始管理员并登录，`fetch` 带登录 Cookie。
 			admin: true,
 		});
@@ -65,7 +64,9 @@ describe("真实的控制面进程", () => {
 		const cp = await start();
 		const api = new ApiClient(cp);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["text"] });
-		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", token: AGENT_TOKEN });
+		accounts = new TestAccounts((database as TestDatabase).url);
+		const token = await accounts.agentCredential("default", "agent-a");
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", token });
 		const runId = await api.triggerOk(await api.orchestrationWith(DOC));
 		const task = await agent.nextAssign();
 		agent.logs(task, [
@@ -114,7 +115,9 @@ describe("真实的控制面进程", () => {
 		const cp = await start();
 		const api = new ApiClient(cp);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["text"] });
-		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", token: AGENT_TOKEN });
+		accounts = new TestAccounts((database as TestDatabase).url);
+		const token = await accounts.agentCredential("default", "agent-a");
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", token });
 		const runId = await api.triggerOk(await api.orchestrationWith(DOC));
 		const task = await agent.nextAssign();
 		agent.logs(task, [[1, "第一行"]]);

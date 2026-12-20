@@ -71,15 +71,10 @@ describe("产物", () => {
 		await cp.close();
 	});
 
-	const setup = async (
-		options: { artifactLimitBytes?: number; agentToken?: string; document?: unknown } = {},
-	) => {
+	const setup = async (options: { artifactLimitBytes?: number; document?: unknown } = {}) => {
 		cp = await startTestControlPlane(options);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["text"] });
-		const agent = await FakeAgent.connect(cp.grpcUrl, {
-			name: "agent-a",
-			token: options.agentToken,
-		});
+		const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" });
 		agents.push(agent);
 		agentAuth = agent.auth;
 		const api = new ApiClient(cp);
@@ -457,7 +452,7 @@ describe("产物", () => {
 		});
 	});
 
-	it("上传要凭据：不带凭据、错的令牌是 401（共享令牌和过渡窗口的放行见 access-http.test.ts，#494）", async () => {
+	it("上传要凭据：不带凭据、错的令牌、共享令牌都是 401（#848 起共享令牌不再放行）", async () => {
 		const { task } = await setup();
 		expect((await upload(task, "a.txt", "x", "")).status).toBe(401);
 		expect((await upload(task, "a.txt", "x", "wrong")).status).toBe(401);

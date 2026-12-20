@@ -3,7 +3,7 @@ import { publicAddress } from "./userinfo.js";
 /**
  * 控制面配置的镜像（ADR 0012）：在 Welcome 里下发给 Agent，install.sh --dev、sfly init 也用；未配置时 undefined。
  * 配置的地址可以带用户名和密码；Welcome 里原样下发（那里是不是经过认证见 docs/guide/install-agent.md「带用户名和密码的私有索引」：
- * 过渡期没配共享令牌时，连得上 Agent 网关、又知道旧方式登记的名字的连接也拿得到），不用登录就能读的地方用 {@link publicMirrors} 的结果。
+ * 只下发给带 Agent 凭据的连接），不用登录就能读的地方用 {@link publicMirrors} 的结果。
  */
 export interface Mirrors {
 	/** PyPI 镜像（简单索引地址）。 */

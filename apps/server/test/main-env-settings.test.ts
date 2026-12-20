@@ -392,7 +392,7 @@ const SHAPES: Record<EnvName, readonly string[]> = {
 	],
 	SFLY_ADMIN_PASSWORD: [M],
 	SFLY_ADMIN_DISPLAY_NAME: [M],
-	// 共享令牌：短于 32 个字符的不启动（#494），报错不回显。
+	// 共享令牌：不再支持（#848），设了就不启动，报错不回显。
 	SFLY_AGENT_TOKEN: [M, `${U}${M}`, SHORT_MARK, NUMBER_MARK],
 	// 数值类：填成别的变量的值（地址、令牌、带凭据的写法）。
 	SFLY_RETENTION_DAYS: numberShapes(),

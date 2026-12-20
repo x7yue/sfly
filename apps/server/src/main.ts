@@ -11,7 +11,7 @@
 //   SFLY_HTTP_PORT   HTTP API 端口（默认 8080）
 //   SFLY_GRPC_HOST   Agent 网关监听地址（默认 0.0.0.0；写法同上）
 //   SFLY_GRPC_PORT   Agent 网关端口（默认 50051）
-//   SFLY_AGENT_TOKEN Agent 共享注册令牌（可选；设置后令牌不对的 Agent 被拒绝）
+//   SFLY_AGENT_TOKEN 已不再支持（#848）：设了（非空）启动就报错，改用按台签发的 Agent 凭据
 //   SFLY_PUBLIC_URL  HTTP API 对 Agent 可见的地址，Agent 从这里下载节点包；也用来拼运行通知卡片里
 //                    「查看运行」的链接（没有配置时卡片没有按钮）
 //                    （可选；默认取监听地址，监听 0.0.0.0 时用本机主机名）。要写成带协议和主机的 http 或 https 地址

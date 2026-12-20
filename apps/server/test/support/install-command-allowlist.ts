@@ -50,8 +50,18 @@ export const ALLOW: AllowEntry[] = [
 		count: 1,
 	},
 	{
+		file: "apps/server/src/agents/agent-auth.ts",
+		text: "让项目管理员在控制台的 Agent 页面或运行 `sfly agent credentials issue <名字>` 为这台 Agent 签发 Agent 凭据，写进 agent.env 的 SFLY_TOKEN 后重启 Agent",
+		count: 1,
+	},
+	{
+		file: "apps/server/src/config/env-settings.ts",
+		text: "SFLY_AGENT_TOKEN（Agent 共享令牌）不再支持：这个版本起 Agent 必须用按台签发的 Agent 凭据连接；去掉这个环境变量，让项目管理员在控制台的 Agent 页面或运行 `sfly agent credentials issue <名字>` 为每台 Agent 签发 Agent 凭据，写进 agent.env 的 SFLY_TOKEN 后重启 Agent",
+		count: 1,
+	},
+	{
 		file: "apps/server/src/control-plane.ts",
-		text: "sfly: ‹?› 地址里的用户名和密码没能去掉（写法认不出来），/install.sh、/sdk/project-settings 和以旧方式连接的 Agent 握手时都把它当作没配；带 Agent 凭据的 Agent 握手时下发的不受影响",
+		text: "sfly: ‹?› 地址里的用户名和密码没能去掉（写法认不出来），/install.sh 和 /sdk/project-settings 把它当作没配；Agent 握手时下发的不受影响",
 		count: 1,
 	},
 	{ file: "apps/server/src/http/agent-binary-routes.ts", text: "‹?›/install.sh", count: 1 },
@@ -129,6 +139,11 @@ export const ALLOW: AllowEntry[] = [
 	{
 		file: "scripts/release/notes.sh",
 		text: "每台 Agent 现在用管理员为它**按台签发的凭据**连接控制面（\\`sfly_agt_\\` 开头，只对签发时指定的名字有效；\\`Hello.token\\` 放它，\\`agent.env\\` 里写作 \\`SFLY_TOKEN\\`，名字不变），Agent 下载节点包、上传产物也带着它；控制面派发任务时给每次任务尝试一个只在这次尝试有效、只能下载本项目产物的任务凭据（环境变量 \\`SFLY_TASK_TOKEN\\`）。协议只新增字段（\\`AssignTask.task_token\\`），旧 Agent 不认识它照常执行任务。",
+		count: 1,
+	},
+	{
+		file: "scripts/release/notes.sh",
+		text: "- **不再接受不带凭据的 Agent 和共享令牌（#848，先换好凭据、再升级控制面）**：控制面只接受管理员按台签发的 Agent 凭据。还没有凭据的 Agent、配了 \\`SFLY_AGENT_TOKEN\\` 共享令牌的 Agent 连不上，被拒绝的说明里写明怎么签发和换成 Agent 凭据。**顺序是先签发并换好凭据，再升级控制面**：给每台 Agent 签发凭据（\\`sfly agent credentials issue <名称> --token-only\\` 或控制台 Agent 页面），把原值写进那台机器 \\`agent.env\\` 的 \\`SFLY_TOKEN\\`（重启前换好，否则重连被拒绝），再重启 Agent；控制面配了 \\`SFLY_AGENT_TOKEN\\`（非空）启动直接报错失败，升级前删掉这个环境变量（\\`deploy/docker-compose.yml\\` 和 \\`.env.example\\` 已去掉它）；库里旧的共享令牌记录启动时删掉。升级控制面时，上一版的 Agent 即使用 Agent 凭据连接，它正在排空的任务下载归档、上传产物、任务里下载产物仍照常（三条 HTTP 过渡通道只留给版本不一致的排空连接，ADR 0014）；跨域允许的 \\`x-sfly-nickname\\` 已删除。用 \\`install.sh\\` 装的老 Agent 如果不带凭据，先按提示签发并重新运行安装脚本。",
 		count: 1,
 	},
 	{

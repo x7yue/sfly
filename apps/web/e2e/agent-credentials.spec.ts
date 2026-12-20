@@ -762,6 +762,7 @@ test("机架头部：凭据提示排在名称、版本后面（不把名称推�
 	await signInAsAdmin(context, controlPlane);
 	const hello = { name: "agent-shared", agentVersion: "1.2.3" };
 	const connected = await connectAgent(hello);
+	// 共享令牌是升级前留下的离线记录（#848 起这种连接不再接受），头部照样在名称后面写提示。
 	await setAuthKind(controlPlane, connected, hello, "shared");
 	await page.goto("/agents");
 	const header = rack(page, "agent-shared").locator("header");

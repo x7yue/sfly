@@ -35,21 +35,15 @@ describe("任务凭据", () => {
 		await cp?.close();
 	});
 
-	/** `shared`：Agent 用共享令牌连接（旧方式，没有 Agent 凭据）。 */
-	const setup = async (options: { shared?: boolean } = {}) => {
-		cp = await startTestControlPlane({
-			leaseMs: 5_000,
-			...(options.shared ? { agentToken: "s3cret" } : {}),
-		});
+	const setup = async () => {
+		cp = await startTestControlPlane({ leaseMs: 5_000 });
 		db = new pg.Client({ connectionString: cp.database.url });
 		await db.connect();
 		accounts = new TestAccounts(cp.database.url);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["text"] });
 		// Agent 凭据：上传产物要它（任务凭据不能上传）。
-		const issued = options.shared
-			? undefined
-			: await cp.current.agentCredentials.issue("default" as never, "agent-a");
-		const agentToken = issued?.token ?? "s3cret";
+		const issued = await cp.current.agentCredentials.issue("default" as never, "agent-a");
+		const agentToken = issued.token;
 		const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", token: agentToken });
 		agents.push(agent);
 		const api = new ApiClient(cp);
@@ -60,7 +54,7 @@ describe("任务凭据", () => {
 		return {
 			agent,
 			agentToken,
-			credentialId: issued?.credential.id ?? null,
+			credentialId: issued.credential.id,
 			api,
 			runId,
 			task,
@@ -99,14 +93,17 @@ describe("任务凭据", () => {
 		expect(JSON.stringify(rows[0])).not.toContain(task.taskToken);
 	});
 
-	it("任务在 Agent 手上时能下载本项目这个任务的产物（SDK 唯一发的请求）；不带凭据的下载照旧可以", async () => {
+	it("任务在 Agent 手上时能下载本项目这个任务的产物（SDK 唯一发的请求）；不带凭据的下载是 401（#848）", async () => {
 		const { task, agentToken } = await setup();
 		expect((await upload(task.taskId, "report.txt", "你好", agentToken)).status).toBe(201);
 		const res = await download(task.taskId, "report.txt", task.taskToken);
 		expect(res.status).toBe(200);
 		expect(await res.text()).toBe("你好");
-		// 不带凭据（#494 之前照旧放行）。
-		expect((await download(task.taskId, "report.txt")).status).toBe(200);
+		// 不带凭据（`credentials: "omit"`：不自动带上 tester 的令牌）是 401。
+		const anonymous = await cp.fetch(`/tasks/${task.taskId}/artifacts/report.txt`, {
+			credentials: "omit",
+		});
+		expect(anonymous.status).toBe(401);
 	});
 
 	it("任务凭据只能下载产物：上传产物、读场景、取消运行、列 Agent 都是 403", async () => {
@@ -297,16 +294,19 @@ describe("任务凭据", () => {
 			expect((await download(newTask.taskId, "nothing.txt", newTask.taskToken)).status).toBe(404);
 		});
 
-		it("派发时连接用的是旧方式（共享令牌，没有记凭据；这一列加进来之前派发的也一样）：吊销 Agent 凭据和它无关，任务凭据照旧有效；停用才失效", async () => {
-			const { task } = await setup({ shared: true });
+		it("任务凭据没有记 Agent 凭据（agent_credential_id 为空，这一列加进来之前派发的）：吊销 Agent 凭据和它无关，任务凭据照旧有效；停用才失效", async () => {
+			const { task, credentialId } = await setup();
+			// 模拟升级前派发的任务：当时没有记下这条连接用的 Agent 凭据。
+			await db.query("update api_tokens set agent_credential_id = null where task_id = $1", [
+				task.taskId,
+			]);
 			const { rows } = await db.query(
 				"select agent_credential_id from api_tokens where task_id = $1",
 				[task.taskId],
 			);
 			expect(rows[0]).toMatchObject({ agent_credential_id: null });
-			// 这个名字后来有人签发、吊销了 Agent 凭据：和这条旧方式的连接无关。
-			const issued = await cp.current.agentCredentials.issue("default" as never, "agent-a");
-			await cp.current.agentCredentials.revoke("default" as never, "agent-a", issued.credential.id);
+			// 吊销 Agent 凭据：和这条没记凭据的任务凭据无关（下载不存在的产物是 404，不是 401）。
+			await cp.current.agentCredentials.revoke("default" as never, "agent-a", credentialId);
 			expect((await download(task.taskId, "nothing.txt", task.taskToken)).status).toBe(404);
 			await db.query("update agents set disabled_at = now() where name = 'agent-a'");
 			expect((await download(task.taskId, "nothing.txt", task.taskToken)).status).toBe(401);

@@ -1,6 +1,6 @@
-// Agent 连接时的身份（ADR 0029「迁移与过渡」、ADR 0014，规格 #492）：Hello.token 是 Agent 凭据时项目和名字从凭据得出，
-// 名字不一致就拒绝；共享令牌和「没有凭据的已登记 Agent」两种兼容方式；以旧方式连接的不能顶掉带 Agent 凭据的同名连接；
-// 凭据吊销、Agent 停用时断开连接。真实控制面和数据库，假 Agent 走真实的 gRPC。
+// Agent 连接时的身份（ADR 0029「迁移与过渡」、ADR 0014，规格 #492；#848 起只有按台签发的 Agent 凭据）：Hello.token 是
+// Agent 凭据时项目和名字从凭据得出，名字不一致就拒绝；不带凭据、共享令牌（包括库里还留着的旧记录）、不认识的令牌都被拒绝，
+// 说明写明怎么签发和换成 Agent 凭据；凭据吊销、Agent 停用时断开连接。真实控制面和数据库，假 Agent 走真实的 gRPC。
 import pg from "pg";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
@@ -137,34 +137,22 @@ describe("Agent 连接时的身份", () => {
 		});
 	});
 
-	describe("过渡：共享令牌和没有凭据", () => {
-		it("配了共享令牌：不带令牌、令牌不对都被拒绝；带对的令牌连上，记下用的是共享令牌；Agent 凭据照常", async () => {
-			await start({ agentToken: "s3cret" });
-			await expect(connect("anon", "")).rejects.toThrow(/token/i);
-			await expect(connect("intruder", "wrong")).rejects.toThrow(/token/i);
+	describe("只接受按台签发的 Agent 凭据（#848）", () => {
+		it("不带凭据、不认识的令牌、共享令牌（库里还留着旧记录）都被拒绝，说明写明怎么签发和换成 Agent 凭据；Agent 凭据照常", async () => {
+			await start();
+			accounts ??= new TestAccounts(cp.database.url);
+			const shared = await accounts.sharedAgentToken();
+			await expect(connect("anon", "")).rejects.toThrow(/sfly agent credentials issue/);
+			await expect(connect("anon", "")).rejects.toThrow(/Agent 页面/);
+			await expect(connect("intruder", "wrong")).rejects.toThrow(/sfly agent credentials issue/);
+			await expect(connect("legacy", shared)).rejects.toThrow(/共享令牌/);
+			await expect(connect("legacy", shared)).rejects.toThrow(/sfly agent credentials issue/);
 			expect(await registered()).toEqual([]);
-			await connect("legacy", "s3cret");
-			expect((await row("legacy")).last_auth_kind).toBe("shared");
 			await connect("modern", await issue("modern"));
 			expect((await row("modern")).last_auth_kind).toBe("agent");
 		});
 
-		it("没有配共享令牌：没有凭据的 Agent 只接受已登记的名字；没登记过的被拒绝，提示去签发凭据", async () => {
-			await start();
-			// 先用凭据登记一台，管理员把它的凭据全部吊销之后（那是明确的选择），没有凭据才又接受它的名字。
-			const issued = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "known");
-			const first = await connect("known", issued.token);
-			await first.disconnect();
-			agents.splice(agents.indexOf(first), 1);
-			await eventually(async () => expect((await row("known")).status).toBe("offline"));
-			await cp.current.agentCredentials.revoke(DEFAULT_PROJECT, "known", issued.credential.id);
-			await connect("known", "");
-			expect((await row("known")).last_auth_kind).toBe("none");
-			await expect(connect("stranger", "")).rejects.toThrow(/不能连接/);
-			expect(await registered()).toEqual(["known"]);
-		});
-
-		it("没有配共享令牌：带一个不认识的旧令牌，和没有凭据一样（旧版本照旧接受已登记的名字）", async () => {
+		it("已登记过的名字、凭据全部吊销过的名字，不带凭据或旧令牌同样被拒绝", async () => {
 			await start();
 			const issued = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "known");
 			const first = await connect("known", issued.token);
@@ -172,52 +160,40 @@ describe("Agent 连接时的身份", () => {
 			agents.splice(agents.indexOf(first), 1);
 			await eventually(async () => expect((await row("known")).status).toBe("offline"));
 			await cp.current.agentCredentials.revoke(DEFAULT_PROJECT, "known", issued.credential.id);
-			await connect("known", "stale-token-from-before");
-			expect((await row("known")).last_auth_kind).toBe("none");
+			await expect(connect("known", "")).rejects.toThrow(/sfly agent credentials issue/);
+			await expect(connect("known", "stale-token-from-before")).rejects.toThrow(
+				/sfly agent credentials issue/,
+			);
+			expect((await row("known")).status).toBe("offline");
 		});
 	});
 
 	describe("同名连接的顶掉规则（Agent 重启、断电后重连）", () => {
-		it("以旧方式连接的新连接能顶掉同名的以旧方式连接（旧连接已死）", async () => {
-			await start({ agentToken: "s3cret" });
-			const old = await connect("legacy", "s3cret");
-			const fresh = await connect("legacy", "s3cret");
+		it("带 Agent 凭据的新连接能顶掉同名的旧连接（旧连接已死）", async () => {
+			await start();
+			const old = await connect("worker-1", await issue("worker-1"));
+			const fresh = await connect("worker-1", await issue("worker-1"));
 			await eventually(async () => expect(old.ended).toBe(true));
 			expect(fresh.ended).toBe(false);
-			expect((await row("legacy")).status).toBe("online");
+			expect((await row("worker-1")).status).toBe("online");
 		});
 
-		it("以旧方式连接的新连接顶不掉同名的带 Agent 凭据的连接：被拒绝，原连接不受影响", async () => {
-			await start({ agentToken: "s3cret" });
+		it("不带凭据、共享令牌的新连接都被拒绝，顶不掉同名的带 Agent 凭据连接：原连接不受影响", async () => {
+			await start();
+			accounts ??= new TestAccounts(cp.database.url);
+			const shared = await accounts.sharedAgentToken();
 			const secured = await connect("worker-1", await issue("worker-1"));
-			await expect(connect("worker-1", "s3cret")).rejects.toThrow(/不能连接/);
+			await expect(connect("worker-1", shared)).rejects.toThrow(/共享令牌/);
+			await expect(connect("worker-1", "")).rejects.toThrow(/sfly agent credentials issue/);
 			expect(secured.ended).toBe(false);
 			const state = await row("worker-1");
 			expect(state).toMatchObject({ status: "online", last_auth_kind: "agent" });
 		});
-
-		it("没有配共享令牌时，没有凭据的新连接同样顶不掉带 Agent 凭据的连接", async () => {
-			await start();
-			const secured = await connect("worker-1", await issue("worker-1"));
-			await expect(connect("worker-1", "")).rejects.toThrow(/不能连接/);
-			expect(secured.ended).toBe(false);
-		});
-
-		it("带 Agent 凭据的新连接能顶掉同名的任何连接", async () => {
-			await start({ agentToken: "s3cret" });
-			const legacy = await connect("worker-1", "s3cret");
-			const first = await connect("worker-1", await issue("worker-1"));
-			await eventually(async () => expect(legacy.ended).toBe(true));
-			const second = await connect("worker-1", await issue("worker-1"));
-			await eventually(async () => expect(first.ended).toBe(true));
-			expect(second.ended).toBe(false);
-			expect((await row("worker-1")).last_auth_kind).toBe("agent");
-		});
 	});
 
 	describe("停用和恢复", () => {
-		it("停用的 Agent 连不上，不论带 Agent 凭据、共享令牌还是没有凭据；恢复之后照常", async () => {
-			await start({ agentToken: "s3cret" });
+		it("停用的 Agent 带 Agent 凭据也连不上；不带凭据或旧令牌照旧只说需要 Agent 凭据；恢复之后照常", async () => {
+			await start();
 			const token = await issue("worker-1");
 			const first = await connect("worker-1", token);
 			await first.disconnect();
@@ -225,8 +201,9 @@ describe("Agent 连接时的身份", () => {
 			await eventually(async () => expect((await row("worker-1")).status).toBe("offline"));
 			expect(await toggle("worker-1", "disable")).toBe(204);
 			await expect(connect("worker-1", token)).rejects.toThrow(/停用/);
-			// 这个名字有 Agent 凭据：旧方式（共享令牌、没有凭据）直接是「不能连接」，不说停用没停用。
-			await expect(connect("worker-1", "s3cret")).rejects.toThrow(/不能连接/);
+			// 认身份这一步就拒绝了：不说这个名字有没有停用。
+			await expect(connect("worker-1", "")).rejects.toThrow(/sfly agent credentials issue/);
+			await expect(connect("worker-1", "s3cret")).rejects.toThrow(/sfly agent credentials issue/);
 			expect((await row("worker-1")).status).toBe("offline");
 			expect(await toggle("worker-1", "enable")).toBe(204);
 			await connect("worker-1", token);

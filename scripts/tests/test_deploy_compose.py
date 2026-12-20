@@ -71,11 +71,13 @@ def test_the_control_plane_publishes_its_two_ports_only(tmp_path: Path) -> None:
     assert len(services["sfly"]["ports"]) == 2
 
 
-def test_the_shared_agent_token_reaches_the_control_plane(tmp_path: Path) -> None:
+def test_the_old_shared_agent_token_does_not_reach_the_control_plane(tmp_path: Path) -> None:
+    # #848 起 SFLY_AGENT_TOKEN 不再支持，设了非空值控制面启动就报错；compose 也不再传它，
+    # 这样旧 .env 里还留着的值不会让升级后的控制面起不来。
     shared = "shared-agent-token-value-0123456789"
     services = render(tmp_path, {**REQUIRED, "SFLY_AGENT_TOKEN": shared})["services"]
 
-    assert environment(services["sfly"])["SFLY_AGENT_TOKEN"] == shared
+    assert "SFLY_AGENT_TOKEN" not in environment(services["sfly"])
 
 
 def test_each_required_variable_is_required(tmp_path: Path) -> None:

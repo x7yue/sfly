@@ -80,7 +80,7 @@ describe("契约路由的访问检查", () => {
 			}
 		});
 
-		describe("过渡窗口里以旧方式连接的 Agent 还要用的三条通道（ADR 0029「迁移与过渡」）", () => {
+		describe("排空中的上一版 Agent（版本不一致，带 Agent 凭据）还要用的三条通道（ADR 0029「迁移与过渡」，ADR 0014）", () => {
 			const calls: string[] = [];
 			const legacyGuard = (
 				allow: Partial<Record<"archive" | "upload" | "taskArtifacts", boolean>>,
@@ -181,7 +181,7 @@ describe("契约路由的访问检查", () => {
 				expect(calls).toEqual([]);
 			});
 
-			it("没有给放行的判断（窗口当作已经关上）：三条也是 401", async () => {
+			it("没有给放行的判断（没有排空中的上一版 Agent）：三条也是 401", async () => {
 				for (const [def, params] of [
 					[archive, ARCHIVE],
 					[upload, ARTIFACT],

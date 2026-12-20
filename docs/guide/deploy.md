@@ -44,7 +44,7 @@ Agent 连接数的两个限制（`SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE`，默�
 
 ### 镜像地址的写法
 
-`SFLY_PYPI_MIRROR` 和 `SFLY_GITHUB_RELEASE_MIRROR`（#619）认 uv 认的写法：`http://`、`https://` 地址（可以带用户名密码；Agent 的日志和失败原因里写 `***`，#733。凭据写在地址里只在 Agent 握手时下发给带 Agent 凭据的连接（以旧方式——共享令牌、不带凭据——连接的拿到的是去掉用户名和密码的地址，#494）；不用登录就能读的 `/install.sh` 和 `/sdk/project-settings`（`sfly init` 读它）给的是去掉用户名和密码的地址（按单个地址去，去不干净的当没配、启动时警告），#755：开发机上要认证的，凭据放各台机器的 `~/.netrc`，见「安装 Agent」的[「带用户名和密码的私有索引」](install-agent.md#带用户名和密码的私有索引)），PyPI 镜像还认 `file://` 地址和绝对路径（`/mnt/mirror/pypi/simple`），GitHub Release 镜像还认 `file://` 地址（裸的绝对路径 curl 不认，要写成 `file:///mnt/mirror/github-release`）。
+`SFLY_PYPI_MIRROR` 和 `SFLY_GITHUB_RELEASE_MIRROR`（#619）认 uv 认的写法：`http://`、`https://` 地址（可以带用户名密码；Agent 的日志和失败原因里写 `***`，#733。凭据写在地址里只在 Agent 握手时下发给带 Agent 凭据的连接（#848 起只有这种连接）；不用登录就能读的 `/install.sh` 和 `/sdk/project-settings`（`sfly init` 读它）给的是去掉用户名和密码的地址（按单个地址去，去不干净的当没配、启动时警告），#755：开发机上要认证的，凭据放各台机器的 `~/.netrc`，见「安装 Agent」的[「带用户名和密码的私有索引」](install-agent.md#带用户名和密码的私有索引)），PyPI 镜像还认 `file://` 地址和绝对路径（`/mnt/mirror/pypi/simple`），GitHub Release 镜像还认 `file://` 地址（裸的绝对路径 curl 不认，要写成 `file:///mnt/mirror/github-release`）。
 
 ### `DATABASE_URL`
 
@@ -106,7 +106,7 @@ Agent 与控制面之间的每一跳（防火墙、NAT、负载均衡、反向�
 
 ### 所有调用都要凭据
 
-**所有调用都要凭据**（#494）：不带凭据、只带共享令牌的请求一律 401，控制台没有登录就去登录页。升级之前：先建好第一个平台管理员（`SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD`，或启动日志里的初始化码），把用户加进项目；命令行升级（重新运行 `install.sh --dev`）后 `sfly login`，脚本和 CI 设 `SFLY_API_TOKEN`；API 客户端给 `token`；自建页面换成项目令牌。`SFLY_AGENT_TOKEN` 至少 32 个字符，短了控制面起不来（用 `openssl rand -hex 32` 生成，用它的 Agent 的 `agent.env` 一起换）。以旧方式（共享令牌、不带凭据）连接的 Agent 还能用（过渡期，下一版起不再接受，#848）：下载归档、上传和下载产物只对它手上的任务放行（窗口期内知道任务 ID 的人能不带凭据下载那次运行的产物），镜像地址里的用户名和密码不发给它。
+**所有调用都要凭据**（#494）：不带凭据、只带共享令牌的请求一律 401，控制台没有登录就去登录页。升级之前：先建好第一个平台管理员（`SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD`，或启动日志里的初始化码），把用户加进项目；命令行升级（重新运行 `install.sh --dev`）后 `sfly login`，脚本和 CI 设 `SFLY_API_TOKEN`；API 客户端给 `token`；自建页面换成项目令牌。**Agent 共享令牌 `SFLY_AGENT_TOKEN` 不再支持（#848）**：设了非空值控制面启动直接报错退出，删掉这个环境变量；库里旧的共享令牌记录在启动时删掉。每台 Agent 都要有管理员签发的 Agent 凭据（`sfly agent credentials issue <名称>` 或控制台 Agent 页面），写进 `agent.env` 的 `SFLY_TOKEN`；不带凭据、用共享令牌的 Agent 连接都被拒绝，拒绝说明写明怎么换。升级控制面之前先给每台 Agent 签发并换好凭据，升级后 Agent 自动连上。归档、上传和下载产物的三条过渡通道只留给升级时正在排空手上任务的上一版 Agent（版本和控制面不一致、带 Agent 凭据连接，ADR 0014）：它们手上的任务照常做完；别的请求不带凭据、带共享令牌一律 401，版本一致或没有排空任务的连接不放行。
 
 ### 建用户、停用和重置密码
 
