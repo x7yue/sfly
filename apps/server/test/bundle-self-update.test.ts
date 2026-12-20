@@ -5,7 +5,9 @@
 //
 // 过程：
 // 1. 「旧控制面」：源码里的控制面以上一个版本号启动（只用来让旧 Agent 接到一个任务，版本一致才会派发），用它为旧 Agent 签发
-//    按台的 Agent 凭据；旧 Agent 装在 $SFLY_HOME/bin（安装脚本的位置，才会自更新），共享 venv 预先装好同版本的 SDK。
+//    按台的 Agent 凭据；旧 Agent 装在 $SFLY_HOME/bin（安装脚本的位置，才会自更新），共享 venv 预先装好同版本的 SDK 和闸门任务
+//    用的节点包（当前源码扮演的「旧控制面」从 #848 起不再给版本一致、带 Agent 凭据的连接免凭据下载归档，真正的旧控制面会给；
+//    预装后共享 venv 和旧 Agent 在旧控制面上装完包的状态一样，闸门任务直接开始运行）。
 // 2. 闸门任务运行中时，换成当前打包的控制面（同一个数据库和数据目录、同样的端口，相当于升级控制面）：
 //    旧 Agent 重连，版本不一致，下载新二进制后等待任务结束。
 // 3. 放行任务：结果上报并被 Ack 后 Agent 替换自己并 execve（进程号不变），以当前版本握手，然后照常接新任务。
@@ -18,6 +20,7 @@ import { arch } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { AgentView } from "@sfly/schema";
+import { unzipSync } from "fflate";
 import { afterAll, describe, expect, it } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
 import { type ControlPlane, startControlPlane } from "../src/control-plane.js";
@@ -102,7 +105,22 @@ describe.skipIf(!bundleDir)("上一个 Release 的 Agent 在当前控制面上�
 		const venv = join(home, "venv");
 		const pythonVersion = (await readFile(join(repoRoot, ".python-version"), "utf8")).trim();
 		await run("uv", ["venv", "--quiet", "--python", pythonVersion, venv]);
-		await run("uv", ["pip", "install", "--quiet", "--python", venv, previous.wheel]);
+		// 构建桩节点包，并把它归档里的 wheel 预装进共享 venv（见文件开头的说明）。
+		const out = join(tmp, "pkg");
+		await run(
+			"uv",
+			["run", "--locked", "--quiet", "sfly", "build", "testdata/stub-package", "--out", out],
+			{
+				cwd: repoRoot,
+			},
+		);
+		const archive = await readFile(join(out, "sfly-stub-0.1.0.sflypkg"));
+		const entries = unzipSync(archive);
+		const wheelName = Object.keys(entries).find((name) => name.endsWith(".whl"));
+		if (wheelName === undefined) throw new Error("桩节点包的归档里没有 wheel");
+		const stubWheel = join(tmp, "sfly-stub-0.1.0-py3-none-any.whl");
+		await writeFile(stubWheel, entries[wheelName] as Uint8Array);
+		await run("uv", ["pip", "install", "--quiet", "--python", venv, previous.wheel, stubWheel]);
 
 		// 1. 「旧控制面」：当前源码以上一个版本号启动。
 		let old: ControlPlane | undefined = await startControlPlane({
@@ -134,18 +152,10 @@ describe.skipIf(!bundleDir)("上一个 Release 的 Agent 在当前控制面上�
 				}),
 		});
 
-		const out = join(tmp, "pkg");
-		await run(
-			"uv",
-			["run", "--locked", "--quiet", "sfly", "build", "testdata/stub-package", "--out", out],
-			{
-				cwd: repoRoot,
-			},
-		);
 		const res = await fetch(`${httpUrl}/projects/default/packages`, {
 			method: "POST",
 			headers: { "content-type": "application/octet-stream", ...auth },
-			body: await readFile(join(out, "sfly-stub-0.1.0.sflypkg")),
+			body: archive as Uint8Array<ArrayBuffer>,
 		});
 		expect(res.status).toBe(201);
 
