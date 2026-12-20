@@ -196,6 +196,19 @@ class TestWhichProject:
         client = Client.from_options(None)
         assert (client.project, client.project_source) == ("beta", "env")
 
+    def test_an_empty_project_option_is_an_error_not_a_fallback(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.save(server, "alpha")
+        code, out, err = run(capsys, monkeypatch, "secret", "list", "--project", "  ")
+        assert code == 2 and out == ""
+        assert "--project 不能是空的" in err
+        assert server.secrets_paths() == []
+
     def test_the_project_option_does_not_read_a_broken_record(
         self,
         server: FakeServer,

@@ -269,6 +269,11 @@ class Client:
                     "令牌可能已经泄露的话，sfly logout 后重新 sfly login",
                     sys.stderr,
                 )
+        if project is not None and not project.strip():
+            raise CliError(
+                "invalid_project",
+                "--project 不能是空的：不写就用 SFLY_PROJECT，其次登录时记下的，都没有时是 default",
+            )
         chosen = (project or "").strip()
         source = "option"
         if not chosen:
