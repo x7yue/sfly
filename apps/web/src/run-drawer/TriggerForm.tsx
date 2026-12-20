@@ -344,7 +344,7 @@ function ParamsForm({
 			<SectionTitle>触发前检查</SectionTitle>
 			<ul
 				aria-label="触发前检查"
-				className="m-0 mb-3.5 list-none overflow-hidden rounded-lg border border-border-soft p-0"
+				className="m-0 mb-3.5 list-none overflow-hidden rounded-lg border border-border p-0"
 			>
 				{checks.rows.map((row) => (
 					<CheckItem
@@ -402,7 +402,7 @@ function RunningNotice({ orchestrationId }: { orchestrationId: string }) {
 	const first = runs[0];
 	if (!first) return null;
 	return (
-		<output className="mb-3 flex items-center gap-2 rounded-lg border border-signal-line bg-signal-soft px-2.5 py-2 text-sm text-signal-fg">
+		<output className="mb-3 flex items-center gap-2 rounded-lg border border-running bg-running-bg px-2.5 py-2 text-sm text-running">
 			<StatusPill kind="running">
 				<span className="sr-only">运行中</span>
 			</StatusPill>
@@ -425,9 +425,9 @@ const CHECK_ICON: Record<
 	CheckRow["state"],
 	{ icon: React.ReactNode; className: string; label: string }
 > = {
-	ok: { icon: <CheckIcon />, className: "bg-ok-soft text-ok", label: "通过" },
-	warn: { icon: <AlertTriangleIcon />, className: "bg-warn-soft text-warn-fg", label: "提醒" },
-	blocked: { icon: <XIcon />, className: "bg-danger-soft text-danger-fg", label: "不通过" },
+	ok: { icon: <CheckIcon />, className: "bg-ok-bg text-ok", label: "通过" },
+	warn: { icon: <AlertTriangleIcon />, className: "bg-warn-bg text-warn", label: "提醒" },
+	blocked: { icon: <XIcon />, className: "bg-danger-bg text-danger", label: "不通过" },
 };
 
 function CheckItem({
@@ -443,7 +443,7 @@ function CheckItem({
 	return (
 		<li
 			data-state={row.state}
-			className="flex items-start gap-2.5 border-b border-border-soft px-3 py-2 text-sm last:border-b-0"
+			className="flex items-start gap-2.5 border-b border-border px-3 py-2 text-sm last:border-b-0"
 		>
 			<span
 				className={cn(
@@ -564,7 +564,7 @@ function TriggerError({ error, onLocate }: { error: Error; onLocate?: (nodeId: s
 	return (
 		<div
 			role="alert"
-			className="mb-3.5 whitespace-pre-line rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg"
+			className="mb-3.5 whitespace-pre-line rounded-lg border border-danger bg-danger-bg px-3 py-2 text-sm text-danger"
 		>
 			触发失败：{problems ? "预检没有通过（场景刚刚被修改过）" : <ErrorMessage error={error} />}
 			{problems && <ProblemList problems={problems} onLocate={onLocate} />}

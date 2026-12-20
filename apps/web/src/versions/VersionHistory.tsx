@@ -177,7 +177,7 @@ export function VersionHistory({
 			<VersionCanvases comparing={comparing}>
 				{panes.map((pane) => (
 					<Panel key={pane.side} className="flex flex-col">
-						<div className="flex h-10 items-center gap-2 border-b border-border-soft px-3 text-xs text-fg-2">
+						<div className="flex h-10 items-center gap-2 border-b border-border px-3 text-xs text-fg-2">
 							{comparing && <span className="font-mono text-fg-3">{pane.side.toUpperCase()}</span>}
 							<span className="font-mono text-sm text-fg-1">v{pane.number}</span>
 							{pane.query.data && (
@@ -253,7 +253,7 @@ function VersionCanvases({
 					onClick={() => setOpen((v) => !v)}
 				>
 					<ChevronRightIcon
-						className="transition-[rotate] duration-(--motion-base) ease-(--motion-ease-out) motion-reduce:transition-none"
+						className="transition-[rotate] duration-(--dur-base) ease-out motion-reduce:transition-none"
 						style={{ rotate: open ? "90deg" : "0deg" }}
 					/>
 					{comparing ? "对照画布" : "查看画布"}
@@ -291,7 +291,7 @@ function PickButton({
 			onClick={onClick}
 			className={cn(
 				"grid size-6 cursor-pointer place-items-center rounded-sm font-mono text-2xs text-fg-3 hover:bg-raised hover:text-fg-1",
-				pressed && "bg-track text-fg-1 hover:bg-track",
+				pressed && "bg-border-strong text-fg-1 hover:bg-border-strong",
 			)}
 		>
 			{side}
@@ -418,12 +418,12 @@ function RestoreDialog({
 						{(draftExists || restore.error) && (
 							<DialogBody>
 								{draftExists && (
-									<p className="m-0 text-sm text-warn-fg">
+									<p className="m-0 text-sm text-warn">
 										本浏览器中有这个场景未保存的修改，恢复后会被放弃。
 									</p>
 								)}
 								{restore.error && (
-									<p role="alert" className="m-0 text-sm text-danger-fg">
+									<p role="alert" className="m-0 text-sm text-danger">
 										恢复失败：
 										<ErrorMessage error={restore.error} />
 									</p>

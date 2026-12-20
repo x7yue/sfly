@@ -49,10 +49,10 @@ export function OutlinePanel({
 	return (
 		<aside
 			aria-label="大纲"
-			className="absolute top-15.5 bottom-36 left-3 z-10 flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface shadow-float"
+			className="absolute top-15.5 bottom-36 left-3 z-10 flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-glass"
 			style={{ width: OUTLINE_WIDTH }}
 		>
-			<div className="flex flex-none items-center gap-1 border-b border-border-soft py-1.5 pr-1.5 pl-3.5">
+			<div className="flex flex-none items-center gap-1 border-b border-border py-1.5 pr-1.5 pl-3.5">
 				<h2 className="m-0 flex-1 text-base font-semibold text-fg-1">大纲</h2>
 				<Button variant="ghost" size="icon-sm" aria-label="收起大纲" onClick={onCollapse}>
 					<PanelLeftCloseIcon />
@@ -131,7 +131,7 @@ function Group({
 			<div
 				className={cn(
 					"flex items-center gap-0.5 rounded-md hover:bg-raised",
-					selected && "selected-row hover:bg-selected-bg",
+					selected && "selected-row hover:bg-selection",
 				)}
 			>
 				<button
@@ -191,7 +191,7 @@ function NodeList({
 									aria-current={isSelected || undefined}
 									className={cn(
 										"flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm text-fg-2 hover:bg-raised hover:text-fg-1",
-										isSelected && "selected-row text-fg-1 hover:bg-selected-bg",
+										isSelected && "selected-row text-fg-1 hover:bg-selection",
 									)}
 								/>
 							}

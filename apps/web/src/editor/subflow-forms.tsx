@@ -55,7 +55,7 @@ function SubflowNameField({
 			/>
 			{field.shown && (
 				// 重名的提示里带着已有子流程的名称（成员写的）：名称在自己的边界上处理。
-				<p className="m-0 text-xs text-danger-fg">
+				<p className="m-0 text-xs text-danger">
 					<UntrustedParts parts={field.shown} />
 				</p>
 			)}
@@ -66,7 +66,7 @@ function SubflowNameField({
 
 /** 菜单底部的说明行：这次添加的节点接在哪、连什么线。 */
 export function FormFooter({ children }: { children: ReactNode }) {
-	return <p className="m-0 border-t border-border-soft px-3 py-2 text-xs text-fg-3">{children}</p>;
+	return <p className="m-0 border-t border-border px-3 py-2 text-xs text-fg-3">{children}</p>;
 }
 
 /** 新建子流程：填写名称；「返回」回到节点列表。 */

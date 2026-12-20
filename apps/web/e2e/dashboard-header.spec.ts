@@ -105,7 +105,7 @@ test("此刻没有运行：左栏顶部写一行「此刻没有运行」，下�
 		region(page, "最近结束").boundingBox(),
 	]);
 	expect((endedPanel?.y ?? 0) - ((left?.y ?? 0) + (left?.height ?? 0))).toBeLessThan(20);
-	await expect(page.locator('main [data-variant="primary"], main a.bg-primary')).toHaveCount(0);
+	await expect(page.locator('main [data-variant="primary"], main a.bg-accent')).toHaveCount(0);
 });
 
 test("实时更新：运行结束后从正在运行移到最近结束，计数里计入成功", async ({

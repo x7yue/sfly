@@ -21,14 +21,14 @@ import { Button } from "@/components/ui/button";
 const TONE = {
 	danger: {
 		icon: OctagonXIcon,
-		box: "border-danger-line bg-danger-soft",
-		title: "text-danger-fg",
+		box: "border-danger bg-danger-bg",
+		title: "text-danger",
 		role: "alert",
 	},
 	warn: {
 		icon: TriangleAlertIcon,
-		box: "border-warn-line bg-warn-soft",
-		title: "text-warn-fg",
+		box: "border-warn bg-warn-bg",
+		title: "text-warn",
 		role: "status",
 	},
 	info: { icon: InfoIcon, box: "border-border bg-raised", title: "text-fg-1", role: "status" },

@@ -173,7 +173,7 @@ function TokenList({
 				</p>
 			)}
 			{past.length > 0 && (
-				<div className="border-t border-border-soft px-2 py-1.5">
+				<div className="border-t border-border px-2 py-1.5">
 					<Button
 						size="sm"
 						variant="ghost"

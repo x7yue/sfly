@@ -174,7 +174,7 @@ function DisableDialog({
 							{agent.referencing_orchestrations > 0 && (
 								<li>{AGENT_DISABLE.disable.referenced(agent.referencing_orchestrations)}</li>
 							)}
-							<li data-slot="disable-not-stopped" className="text-warn-fg">
+							<li data-slot="disable-not-stopped" className="text-warn">
 								{AGENT_DISABLE.disable.notStopped}
 							</li>
 						</ul>
@@ -258,7 +258,7 @@ function DeregisterDialog({
 								? AGENT_DEREGISTER.differences.running(running)
 								: AGENT_DEREGISTER.differences.idle}
 						</li>
-						<li data-slot="deregister-reconnect" className="text-warn-fg">
+						<li data-slot="deregister-reconnect" className="text-warn">
 							{AGENT_DEREGISTER.reconnect}
 						</li>
 					</ul>

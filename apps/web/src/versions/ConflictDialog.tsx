@@ -121,9 +121,9 @@ export function ConflictDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
-					<div className="rounded-lg border border-border-soft bg-sunk px-3 py-2.5">
+					<div className="rounded-lg border border-border bg-sunk px-3 py-2.5">
 						{latest.error ? (
-							<p role="alert" className="m-0 text-sm text-danger-fg">
+							<p role="alert" className="m-0 text-sm text-danger">
 								读取最新版本失败：
 								<ErrorMessage error={latest.error} />
 							</p>
@@ -160,7 +160,7 @@ export function ConflictDialog({
 					</Button>
 				</form>
 				{saveAsNew.error && (
-					<p role="alert" className="m-0 text-sm text-danger-fg">
+					<p role="alert" className="m-0 text-sm text-danger">
 						另存失败：
 						<ErrorMessage error={saveAsNew.error} />
 					</p>

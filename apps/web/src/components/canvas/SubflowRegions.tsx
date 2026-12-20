@@ -87,12 +87,12 @@ export function SubflowRegions({
 						key={r.entry}
 						aria-label={`子流程 ${untrustedPlain(r.name)}`}
 						data-annotation-color={framed}
-						className="pointer-events-none absolute -z-10 rounded-xl border border-dashed border-canvas-subflow-line bg-canvas-subflow-soft"
+						className="pointer-events-none absolute -z-10 rounded-xl border border-dashed border-border bg-surface"
 						style={{ left: r.box.x, top: r.box.y, width: r.box.w, height: r.box.h }}
 					>
 						<div
 							className={cn(
-								"absolute right-3.5 left-3.5 flex items-center gap-2 whitespace-nowrap text-canvas-subflow-fg",
+								"absolute right-3.5 left-3.5 flex items-center gap-2 whitespace-nowrap text-fg-1",
 								ZOOM_TEXT_12,
 							)}
 							style={{ bottom: r.box.h - HEADER_BOTTOM }}
@@ -136,7 +136,7 @@ function RegionTitle({ name }: { name: string }) {
 	return (
 		<>
 			<span className="flex-none">子流程</span>
-			<span className="min-w-0 truncate font-semibold text-canvas-subflow">
+			<span className="min-w-0 truncate font-semibold text-fg-1">
 				<UntrustedText text={name} />
 			</span>
 		</>

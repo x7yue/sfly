@@ -84,7 +84,7 @@ function CommandInput({
 	return (
 		<div
 			data-slot="command-input-wrapper"
-			className="flex items-center gap-2.5 border-b border-border-soft px-4"
+			className="flex items-center gap-2.5 border-b border-border px-4"
 		>
 			<SearchIcon className="size-4 shrink-0 text-fg-3" aria-hidden />
 			<CommandPrimitive.Input
@@ -157,7 +157,7 @@ function CommandSeparator({
 	return (
 		<CommandPrimitive.Separator
 			data-slot="command-separator"
-			className={cn("-mx-1.5 my-1 h-px bg-border-soft", className)}
+			className={cn("-mx-1.5 my-1 h-px bg-border", className)}
 			{...props}
 		/>
 	);

@@ -36,7 +36,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 		<div
 			className="fixed inset-0 grid"
 			style={{
-				gridTemplateColumns: `${collapsed ? "var(--sidebar-width-collapsed)" : "var(--sidebar-width)"} 1fr`,
+				gridTemplateColumns: `${collapsed ? "var(--shell-sidebar-rail)" : "var(--shell-sidebar)"} 1fr`,
 			}}
 		>
 			<Sidebar collapsed={collapsed} />
@@ -71,10 +71,10 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 		<aside
 			aria-label="侧边栏"
 			data-collapsed={collapsed || undefined}
-			className="flex flex-col gap-0.5 overflow-hidden border-r border-border-soft bg-surface px-2 py-3"
+			className="flex flex-col gap-0.5 overflow-hidden border-r border-border bg-surface px-2 py-3"
 		>
 			<div className="flex items-center gap-2.5 px-1.5 pt-0.5 pb-3.5">
-				<span className="grid size-7 flex-none place-items-center rounded-lg bg-primary font-mono text-xs font-semibold text-primary-foreground">
+				<span className="grid size-7 flex-none place-items-center rounded-lg bg-accent font-mono text-xs font-semibold text-accent-fg">
 					sf
 				</span>
 				{!collapsed && (
@@ -103,7 +103,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 											title={counts[item.to]?.label}
 											className={cn(
 												"col-start-1 row-start-1 font-mono text-2xs group-hover:opacity-0 group-focus-visible:opacity-0",
-												counts[item.to]?.warn ? "text-warn-fg" : "text-fg-3",
+												counts[item.to]?.warn ? "text-warn" : "text-fg-3",
 											)}
 										>
 											{counts[item.to]?.label ? (
@@ -157,7 +157,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 const navItemClass = (collapsed: boolean) =>
 	cn(
 		"relative flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm whitespace-nowrap text-fg-2 no-underline hover:bg-raised hover:text-fg-1 [&_svg]:size-4 [&_svg]:flex-none",
-		"aria-[current=page]:bg-selected-bg aria-[current=page]:text-fg-1 aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:-left-2 aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-sm aria-[current=page]:before:bg-primary",
+		"aria-[current=page]:bg-selection aria-[current=page]:text-fg-1 aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:-left-2 aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-sm aria-[current=page]:before:bg-accent",
 		collapsed && "justify-center px-0",
 	);
 
@@ -186,7 +186,7 @@ function Topbar() {
 	const crumbs = useMatches().flatMap((m) => m.staticData.crumb ?? []);
 
 	return (
-		<header className="flex h-(--topbar-height) flex-none items-center gap-2.5 border-b border-border-soft bg-bg pr-4 pl-5">
+		<header className="flex h-(--shell-topbar) flex-none items-center gap-2.5 border-b border-border bg-bg pr-4 pl-5">
 			{identity.status === "user" && <ProjectSwitcher />}
 			<nav aria-label="面包屑">
 				<ol className="m-0 flex list-none items-center gap-1.5 p-0 text-sm text-fg-3">

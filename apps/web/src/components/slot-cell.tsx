@@ -103,7 +103,7 @@ export function IdleSlots({ count, compact = false }: { count: number; compact?:
 	return (
 		<li
 			className={cn(
-				"min-w-0 border border-border-soft bg-sunk text-xs text-fg-3",
+				"min-w-0 border border-border bg-sunk text-xs text-fg-3",
 				compact ? "rounded-md px-2.5 py-2" : "rounded-lg px-3 py-2.25",
 			)}
 		>

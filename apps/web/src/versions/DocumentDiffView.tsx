@@ -35,7 +35,7 @@ export function DocumentDiffView({
 	return (
 		<div className="flex flex-col gap-3 text-sm">
 			<p className="m-0 text-xs text-fg-3">
-				<span className="text-danger-fg">− {beforeLabel}</span> →{" "}
+				<span className="text-danger">− {beforeLabel}</span> →{" "}
 				<span className="text-ok">+ {afterLabel}</span>
 			</p>
 			{diff.settings.length > 0 && (
@@ -166,7 +166,7 @@ const Ins = ({ children }: { children: React.ReactNode }) => (
 	<ins className="font-mono whitespace-pre-wrap text-ok no-underline">{children}</ins>
 );
 const Del = ({ children }: { children: React.ReactNode }) => (
-	<del className="font-mono whitespace-pre-wrap text-danger-fg">{children}</del>
+	<del className="font-mono whitespace-pre-wrap text-danger">{children}</del>
 );
 
 /** 改动的一项属于哪里：场景设置、节点、注释框（同一个结构键在不同地方的叫法不同）。 */

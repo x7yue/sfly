@@ -90,7 +90,7 @@ export function EditorTopLeft({
 			<GroupDivider />
 			<fieldset
 				aria-label="模式"
-				className="m-0 inline-flex h-7.5 gap-0.5 rounded-lg border border-border-soft bg-sunk p-0.5"
+				className="m-0 inline-flex h-7.5 gap-0.5 rounded-lg border border-border bg-sunk p-0.5"
 			>
 				{(
 					[
@@ -180,12 +180,7 @@ export function EditorTopRight({
 				onClick={onSave}
 			>
 				{save.isPending ? "保存中…" : "保存"}
-				<Kbd
-					className={cn(
-						unsaved &&
-							"border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground",
-					)}
-				>
+				<Kbd className={cn(unsaved && "border-accent-fg/20 bg-accent-fg/10 text-accent-fg")}>
 					{shortcutText("canvas-save")}
 				</Kbd>
 			</Button>

@@ -18,10 +18,10 @@ import { type LogTimeKind, logLineTime } from "./log-time-kind";
 
 /** 日志级别的颜色：INFO 不上色，只有 WARN / ERROR 着色，DEBUG 用辅助文字色（DESIGN-SYSTEM 2.4）。 */
 export const LOG_LEVEL_STYLE: Record<LogLineView["level"], string> = {
-	debug: "text-log-debug",
-	info: "text-log-info",
-	warn: "text-log-warn",
-	error: "text-log-error",
+	debug: "text-fg-3",
+	info: "text-fg-1",
+	warn: "text-warn",
+	error: "text-danger",
 };
 
 /** 离顶部多近时加载更早的一页（像素）。 */

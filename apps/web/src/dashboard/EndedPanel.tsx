@@ -84,7 +84,7 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 		return (
 			<li
 				data-run-status={run.status}
-				className="flex items-center gap-3 border-b border-border-soft px-3.5 py-2 last:border-0"
+				className="flex items-center gap-3 border-b border-border px-3.5 py-2 last:border-0"
 			>
 				<div className="flex min-w-0 flex-1 items-center gap-3">
 					{title}
@@ -97,7 +97,7 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 	return (
 		<li
 			data-run-status={run.status}
-			className="flex items-start gap-3 border-b border-border-soft px-3.5 py-2.5 last:border-0"
+			className="flex items-start gap-3 border-b border-border px-3.5 py-2.5 last:border-0"
 		>
 			<div className="min-w-0 flex-1">
 				{title}
@@ -111,7 +111,7 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 					{ended}
 				</div>
 				{failure?.error?.message && (
-					<p className="m-0 mt-1.5 line-clamp-2 rounded-md bg-inset px-2.5 py-1.5 font-mono text-xs wrap-anywhere whitespace-pre-line text-fg-2">
+					<p className="m-0 mt-1.5 line-clamp-2 rounded-md bg-sunk px-2.5 py-1.5 font-mono text-xs wrap-anywhere whitespace-pre-line text-fg-2">
 						<UntrustedText text={errorHeadline(failure.error.message)} mode="text" />
 					</p>
 				)}
@@ -122,7 +122,7 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 						runEnded
 						// 最多 3 项排一行；4 项排成两行两列，不留空格。
 						columns={run.focus.length > 3 ? 2 : run.focus.length}
-						className="mt-2 rounded-md border border-border-soft"
+						className="mt-2 rounded-md border border-border"
 					/>
 				)}
 			</div>

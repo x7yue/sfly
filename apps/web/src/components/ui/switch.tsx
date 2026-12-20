@@ -20,14 +20,14 @@ function Switch({
 		<SwitchPrimitive.Root
 			data-slot="switch"
 			className={cn(
-				"relative inline-flex h-4.5 w-7.5 shrink-0 cursor-pointer items-center rounded-full border border-border-control bg-track transition-colors data-checked:border-selected data-checked:bg-selected data-disabled:cursor-not-allowed data-disabled:opacity-40 forced-colors:border-[color:CanvasText] forced-colors:bg-[color:Canvas] forced-colors:forced-color-adjust-none forced-colors:data-checked:bg-[color:Highlight]",
+				"relative inline-flex h-4.5 w-7.5 shrink-0 cursor-pointer items-center rounded-full border border-border-field bg-border-strong transition-colors data-checked:border-accent data-checked:bg-accent data-disabled:cursor-not-allowed data-disabled:opacity-40 forced-colors:border-[color:CanvasText] forced-colors:bg-[color:Canvas] forced-colors:forced-color-adjust-none forced-colors:data-checked:bg-[color:Highlight]",
 				className,
 			)}
 			{...props}
 		>
 			<SwitchPrimitive.Thumb
 				data-slot="switch-thumb"
-				className="pointer-events-none ml-px block size-3.5 rounded-full bg-fg-2 transition-[translate,background-color] data-checked:translate-x-3 data-checked:bg-primary-foreground forced-colors:bg-[color:CanvasText] forced-colors:data-checked:bg-[color:HighlightText]"
+				className="pointer-events-none ml-px block size-3.5 rounded-full bg-fg-2 transition-[translate,background-color] data-checked:translate-x-3 data-checked:bg-accent-fg forced-colors:bg-[color:CanvasText] forced-colors:data-checked:bg-[color:HighlightText]"
 			/>
 		</SwitchPrimitive.Root>
 	);

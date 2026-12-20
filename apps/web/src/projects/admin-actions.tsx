@@ -129,7 +129,7 @@ export function AdminActionTable({
 							className={
 								actionOutcome(action.status) === "done"
 									? "whitespace-nowrap text-fg-2"
-									: "whitespace-nowrap text-warn-fg"
+									: "whitespace-nowrap text-warn"
 							}
 						>
 							{outcomeText(action.status)}

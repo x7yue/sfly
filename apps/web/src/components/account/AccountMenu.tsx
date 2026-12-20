@@ -52,7 +52,7 @@ export function AccountMenu({ user }: { user: CurrentUser }) {
 				>
 					<span
 						aria-hidden
-						className="grid size-6.5 flex-none place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
+						className="grid size-6.5 flex-none place-items-center rounded-full bg-accent text-xs font-semibold text-accent-fg"
 					>
 						{[...user.display_name][0]?.toUpperCase()}
 					</span>

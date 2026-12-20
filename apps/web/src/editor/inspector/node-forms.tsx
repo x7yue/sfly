@@ -114,9 +114,7 @@ export function PackageParams({
 				</p>
 			)}
 			{type === null && (
-				<p className="m-0 mb-3 text-xs text-warn-fg">
-					找不到这个节点类型的元信息，不能生成参数表单。
-				</p>
+				<p className="m-0 mb-3 text-xs text-warn">找不到这个节点类型的元信息，不能生成参数表单。</p>
 			)}
 			{formNote && (
 				// 整句里拼着 Agent 名，拆不开：整句按别人写的文字显示。
@@ -158,7 +156,7 @@ export function PackageParams({
 				</div>
 			))}
 			{undeclared.map((name) => (
-				<div key={name} className="mb-3 flex items-center gap-2 text-xs text-warn-fg">
+				<div key={name} className="mb-3 flex items-center gap-2 text-xs text-warn">
 					<span className="min-w-0 flex-1">
 						输入{" "}
 						<code className="font-mono">
@@ -387,7 +385,7 @@ export function AsyncMapping({
 				/>
 			))}
 			{extra.map((name) => (
-				<div key={name} className="mb-3 flex items-center gap-2 text-xs text-warn-fg">
+				<div key={name} className="mb-3 flex items-center gap-2 text-xs text-warn">
 					<span className="min-w-0 flex-1">
 						映射了子流程没有声明的参数{" "}
 						<code className="font-mono">

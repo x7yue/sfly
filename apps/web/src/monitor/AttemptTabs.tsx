@@ -123,7 +123,7 @@ export function AttemptsTab({
 						])}
 						className={cn(
 							"rounded-lg border bg-bg p-2.5 text-xs",
-							a.error ? "border-danger-line" : "border-border-soft",
+							a.error ? "border-danger" : "border-border",
 						)}
 					>
 						<header className="flex items-center gap-2">
@@ -144,7 +144,7 @@ export function AttemptsTab({
 						)}
 						{agentTimes && (
 							// 每一头的说明不在中间断开：换行只落在标点后面，不会剩下一个「天」字。
-							<p className="m-0 mt-1.5 text-xs text-warn-fg">
+							<p className="m-0 mt-1.5 text-xs text-warn">
 								这个任务执行期间 Agent 时间与控制面不一致：
 								{agentTimes.details.map((part, i) => (
 									<span key={part} className="whitespace-nowrap">
@@ -192,7 +192,7 @@ export function AttemptsTab({
 										</code>
 									</Badge>
 								</div>
-								<p className="m-0 mt-1 text-danger-fg">
+								<p className="m-0 mt-1 text-danger">
 									<UntrustedText mode="text" text={error.message || "（没有错误信息）"} />
 								</p>
 								{a.error.location && (
@@ -253,7 +253,7 @@ function JsonBlock({ value }: { value: unknown }) {
 	}
 	parts.push(text.slice(last));
 	return (
-		<pre className="m-0 overflow-auto rounded-md border border-border-soft bg-sunk p-2.5 font-mono text-xs whitespace-pre text-fg-1">
+		<pre className="m-0 overflow-auto rounded-md border border-border bg-sunk p-2.5 font-mono text-xs whitespace-pre text-fg-1">
 			{parts}
 		</pre>
 	);
@@ -294,7 +294,7 @@ function OmittedValue({
 				{loading ? "加载中…" : error ? "重试" : "加载"}
 			</Button>
 			{error && (
-				<span role="alert" className="text-danger-fg">
+				<span role="alert" className="text-danger">
 					无法加载：{error}
 				</span>
 			)}
@@ -492,7 +492,7 @@ export function ArtifactsTab({ attempt }: { attempt: AttemptView }) {
 				{query.data.artifacts.map((a) => (
 					<li
 						key={a.name}
-						className="mb-1.5 flex items-center gap-3 rounded-lg border border-border-soft bg-bg px-3 py-2"
+						className="mb-1.5 flex items-center gap-3 rounded-lg border border-border bg-bg px-3 py-2"
 					>
 						<div className="min-w-0 flex-1">
 							<div className="truncate text-sm">
@@ -550,7 +550,7 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 	return (
 		<section
 			aria-label="产物预览"
-			className="max-h-[60%] shrink-0 overflow-auto border-b border-border-soft bg-bg-subtle px-3 py-2"
+			className="max-h-[60%] shrink-0 overflow-auto border-b border-border bg-bg-subtle px-3 py-2"
 		>
 			<div className="mb-2 flex flex-wrap items-center gap-2">
 				<span className="min-w-0 flex-1 truncate text-sm">
@@ -578,7 +578,7 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 			{view.kind === "unavailable" && <Hint>{view.message}</Hint>}
 			{view.kind === "text" && (
 				<div>
-					<pre className="m-0 max-h-72 overflow-auto rounded-md border border-border-soft bg-bg p-2.5 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-fg-1">
+					<pre className="m-0 max-h-72 overflow-auto rounded-md border border-border bg-bg p-2.5 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-fg-1">
 						<UntrustedText text={view.text} mode="text" />
 					</pre>
 					{view.truncated && (
@@ -592,7 +592,7 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 				<img
 					src={view.url}
 					alt={`${untrustedPlain(view.name)} 的预览`}
-					className="max-h-72 max-w-full rounded-md border border-border-soft bg-bg object-contain"
+					className="max-h-72 max-w-full rounded-md border border-border bg-bg object-contain"
 				/>
 			)}
 			{view.kind === "html" && (
@@ -601,7 +601,7 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 						sandbox="allow-scripts"
 						src={view.url}
 						title={`${untrustedPlain(view.name)} 的预览`}
-						className="h-72 w-full rounded-md border border-border-soft bg-white"
+						className="h-72 w-full rounded-md border border-border bg-white"
 					/>
 					<p className="m-0 mt-1.5 text-xs text-fg-3">
 						页面在隔离的沙箱里打开：读不到平台的登录信息，也不能调用平台接口。

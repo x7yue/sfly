@@ -17,7 +17,7 @@ function NativeSelect({
 		>
 			<select
 				data-slot="native-select"
-				className="h-7.5 w-full min-w-0 cursor-pointer appearance-none rounded-md border border-border-control bg-sunk pr-7 pl-2.25 text-sm text-fg-1 transition-colors outline-none focus:border-signal focus:outline-hidden focus:focus-glow disabled:cursor-not-allowed aria-invalid:border-danger"
+				className="h-7.5 w-full min-w-0 cursor-pointer appearance-none rounded-md border border-border-field bg-sunk pr-7 pl-2.25 text-sm text-fg-1 transition-colors outline-none focus:border-focus focus:outline-hidden focus:focus-glow disabled:cursor-not-allowed aria-invalid:border-danger"
 				{...props}
 			/>
 			<ChevronDownIcon

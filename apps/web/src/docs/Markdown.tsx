@@ -80,9 +80,7 @@ const PROSE = "max-w-[42em] leading-5.5 text-pretty";
 const COMPONENTS: Components = {
 	h1: ({ children }) => <h1 className="m-0 mb-4 text-2xl font-semibold">{children}</h1>,
 	h2: ({ children }) => (
-		<h2 className="mt-8 mb-3 border-b border-border-soft pb-1.5 text-lg font-semibold">
-			{children}
-		</h2>
+		<h2 className="mt-8 mb-3 border-b border-border pb-1.5 text-lg font-semibold">{children}</h2>
 	),
 	h3: ({ children }) => <h3 className="mt-6 mb-2 text-base font-semibold">{children}</h3>,
 	h4: ({ children }) => <h4 className="mt-4 mb-2 text-sm font-semibold text-fg-2">{children}</h4>,
@@ -103,7 +101,7 @@ const COMPONENTS: Components = {
 			{children}
 		</blockquote>
 	),
-	hr: () => <hr className="my-6 border-0 border-t border-border-soft" />,
+	hr: () => <hr className="my-6 border-0 border-t border-border" />,
 	a: ({ href, children }) => <DocLink href={href}>{children}</DocLink>,
 	strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
 	code: ({ children }) => (
@@ -120,7 +118,7 @@ const COMPONENTS: Components = {
 		/>
 	),
 	table: ({ children }) => (
-		<div className="my-3 overflow-hidden rounded-lg border border-border-soft">
+		<div className="my-3 overflow-hidden rounded-lg border border-border">
 			<Table scroll="x">{children}</Table>
 		</div>
 	),

@@ -150,9 +150,9 @@ export function Timeline({
 	return (
 		<section
 			aria-label="链路时间线"
-			className="relative flex-none border-b border-border-soft bg-bg [--label-w:clamp(260px,22cqi,440px)] [container-type:inline-size]"
+			className="relative flex-none border-b border-border bg-bg [--label-w:clamp(260px,22cqi,440px)] [container-type:inline-size]"
 		>
-			<div className="flex min-w-0 items-center gap-2 border-b border-border-soft px-3 py-1.5">
+			<div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-1.5">
 				<h2 className="m-0 flex-none text-sm font-semibold">链路时间线</h2>
 				<span className="flex-none text-xs whitespace-nowrap text-fg-3">
 					{chainCountLabel(run.chains.length, nodeCount)}
@@ -275,7 +275,7 @@ export function Timeline({
 				</fieldset>
 				{live &&
 					(following ? (
-						<span className="inline-flex h-6.5 items-center gap-1.5 rounded-full border border-signal-line px-2.5 text-xs text-signal-fg">
+						<span className="inline-flex h-6.5 items-center gap-1.5 rounded-full border border-running px-2.5 text-xs text-running">
 							<StatusDot kind="running" />
 							实时跟随
 						</span>
@@ -452,7 +452,7 @@ function Axis({
 	const items = ticks(range, { origin });
 	return (
 		<div
-			className="sticky top-0 z-3 grid border-b border-border-soft bg-bg"
+			className="sticky top-0 z-3 grid border-b border-border bg-bg"
 			style={{ height: AXIS_HEIGHT, gridTemplateColumns: `${LABEL_W} 1fr` }}
 		>
 			<div className="px-3 pt-0.75 text-xs text-fg-3">
@@ -595,7 +595,7 @@ function Rows({
 				{live && show(now) && (
 					<div
 						data-now-line
-						className="absolute top-0 bottom-0 z-2 w-px bg-signal-line"
+						className="absolute top-0 bottom-0 z-2 w-px bg-running"
 						style={{ left: at(now) }}
 					/>
 				)}

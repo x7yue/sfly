@@ -76,7 +76,7 @@ export function AgentRack({
 			aria-labelledby={headingId}
 			className="scroll-mt-4 target:border-border-strong"
 		>
-			<header className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-b border-border-soft px-4 py-3">
+			<header className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-b border-border px-4 py-3">
 				<RackStatus agent={agent} />
 				<h2 id={headingId} className="m-0 font-mono text-base font-semibold">
 					<UntrustedText text={agent.name} />
@@ -125,7 +125,7 @@ export function AgentRack({
 			)}
 			<dl
 				className={cn(
-					"m-0 grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1 border-border-soft px-4 py-2.5 text-xs",
+					"m-0 grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1 border-border px-4 py-2.5 text-xs",
 					hasBody && "border-t",
 				)}
 			>
@@ -176,7 +176,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 			)}
 			{online && agent.preparing_since && <PreparingBadge since={agent.preparing_since} />}
 			{update?.detail && (
-				<span className={cn("text-xs", update.kind === "failed" ? "text-danger-fg" : "text-fg-3")}>
+				<span className={cn("text-xs", update.kind === "failed" ? "text-danger" : "text-fg-3")}>
 					<UntrustedText text={update.detail} />
 				</span>
 			)}
@@ -187,7 +187,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 			)}
 			{clockOffset && (
 				<span
-					className="text-xs text-warn-fg"
+					className="text-xs text-warn"
 					title={`Agent 时间与控制面时间不一致，测于 ${formatFullDateTime(clockOffset.measured_at)}`}
 				>
 					时间比控制面{formatClockOffset(clockOffset.offset_ms)}
@@ -195,7 +195,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 			)}
 			{unavailable !== null && (
 				<span className="text-xs">
-					<span className="text-warn-fg">不能被其它 Agent 调用</span>
+					<span className="text-warn">不能被其它 Agent 调用</span>
 					<span className="text-fg-3">
 						{" "}
 						· <UntrustedText text={unavailable} />
@@ -203,7 +203,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 				</span>
 			)}
 			{failed && agent.install && (
-				<span className="text-xs text-danger-fg">
+				<span className="text-xs text-danger">
 					{/* 为别的项目的任务装的没有包名（#500）。 */}
 					{agent.install.package ? (
 						<>
@@ -227,7 +227,7 @@ function AuthNotice({ agent }: { agent: AgentView }) {
 	if (auth === null) return null;
 	return (
 		<span data-slot="auth-notice" className="text-xs">
-			<span className={auth.severity === "warn" ? "text-warn-fg" : "text-fg-2"}>{auth.label}</span>
+			<span className={auth.severity === "warn" ? "text-warn" : "text-fg-2"}>{auth.label}</span>
 			<span className="text-fg-3"> · {auth.hint}</span>
 		</span>
 	);
@@ -284,7 +284,7 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 				{tasks.map((task) => (
 					<li
 						key={task.task_id}
-						className="flex min-w-0 items-center gap-2 rounded-md border border-border-soft bg-bg px-3 py-1.5 text-xs"
+						className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-bg px-3 py-1.5 text-xs"
 					>
 						<StatusDot kind={nodeStatusView("queued").kind} />
 						<NodeName node={task} className="text-sm" />

@@ -48,7 +48,7 @@ export function ScenariosPanel() {
 			) : scenarios.data ? (
 				<ul className="m-0 list-none p-0">
 					{shown.map((scenario) => (
-						<li key={scenario.id} className="border-b border-border-soft last:border-0">
+						<li key={scenario.id} className="border-b border-border last:border-0">
 							<Truncate
 								label={memberPlain("scenario.name", scenario.name)}
 								render={

@@ -165,7 +165,7 @@ export const Inspector = forwardRef<
 						onEscape();
 					}
 				}}
-				className="absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface shadow-float"
+				className="absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-glass"
 				style={{ width }}
 			>
 				{annotation ? (
@@ -216,7 +216,7 @@ function WarningList({
 				return (
 					<li
 						key={`${annotationId ?? ""}:${nodeId ?? ""}:${w.message}`}
-						className="flex items-start gap-2 rounded-md border border-warn-line bg-warn-soft px-2.5 py-1.5 text-xs text-warn-fg"
+						className="flex items-start gap-2 rounded-md border border-warn bg-warn-bg px-2.5 py-1.5 text-xs text-warn"
 					>
 						{/* 共用包给出各段：成员写的名字按字段表、节点包和 Agent 写的值当作别人写的文字（#714）。 */}
 						<span className="min-w-0 flex-1">
@@ -323,7 +323,7 @@ function NodeInspector({
 				}
 			/>
 			{!isRemovedDocNode(node) && (
-				<FieldList className="flex-none border-b border-border-soft px-3.5 pt-3">
+				<FieldList className="flex-none border-b border-border px-3.5 pt-3">
 					{isNamedNode(node) && (
 						<DisplayNameField
 							id={id}
@@ -350,7 +350,7 @@ function NodeInspector({
 					<TabsTrigger value="params">
 						{INSPECTOR_PAGE.params}
 						{paramErrors > 0 && (
-							<span className="font-mono text-2xs text-danger-fg">{paramErrors}</span>
+							<span className="font-mono text-2xs text-danger">{paramErrors}</span>
 						)}
 					</TabsTrigger>
 					{hasExec && <TabsTrigger value="exec">{INSPECTOR_PAGE.exec}</TabsTrigger>}
@@ -432,7 +432,7 @@ function NodeInspector({
 								key={e.field}
 								data-field-key={fieldErrorKey(e)}
 								tabIndex={-1}
-								className="m-0 mt-2 text-xs text-danger-fg outline-offset-2"
+								className="m-0 mt-2 text-xs text-danger outline-offset-2"
 							>
 								{/* 位置里拼着输入键、包名（别人写的），整句按别人写的文字显示。 */}
 								<UntrustedText text={fieldLabel(node, e.field)} />：
@@ -676,7 +676,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 							<li
 								key={`${nodeId}:${annotationId}:${e.field}`}
 								className={cn(
-									"flex items-start gap-2 rounded-md border border-danger-line bg-danger-soft px-2.5 py-1.5 text-xs text-danger-fg",
+									"flex items-start gap-2 rounded-md border border-danger bg-danger-bg px-2.5 py-1.5 text-xs text-danger",
 								)}
 							>
 								<span className="min-w-0 flex-1">

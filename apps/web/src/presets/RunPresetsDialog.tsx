@@ -247,7 +247,7 @@ function PresetList({
 							{list.map((preset) => (
 								<li
 									key={preset.id}
-									className="flex items-start gap-3 rounded-lg border border-border-soft px-3 py-2 text-sm"
+									className="flex items-start gap-3 rounded-lg border border-border px-3 py-2 text-sm"
 								>
 									<div className="min-w-0 flex-1">
 										<div className="font-medium wrap-anywhere text-fg-1">
@@ -276,12 +276,12 @@ function PresetList({
 											))}
 										</div>
 										{preset.warnings && preset.warnings.length > 0 && (
-											<div className="mt-1 text-xs wrap-anywhere whitespace-pre-line text-warn-fg">
+											<div className="mt-1 text-xs wrap-anywhere whitespace-pre-line text-warn">
 												<UntrustedParts parts={warningsParts(preset.warnings)} />
 											</div>
 										)}
 										{preset.status === "invalid" && (
-											<div className="mt-1 text-xs wrap-anywhere text-danger-fg">
+											<div className="mt-1 text-xs wrap-anywhere text-danger">
 												<UntrustedParts parts={problemsParts(preset.problems)} />
 												。失效的预设不能用来触发运行，编辑并改好之后恢复可用。
 											</div>
@@ -451,14 +451,14 @@ export function PresetForm({
 			</DialogHeader>
 			<DialogBody>
 				{preset?.status === "invalid" && (
-					<p role="note" className="m-0 text-xs text-danger-fg">
+					<p role="note" className="m-0 text-xs text-danger">
 						这个运行预设已失效，不能用来触发运行：
 						<UntrustedParts parts={problemsParts(preset.problems)} />。
 						改好下面标出的地方，保存之后恢复可用。
 					</p>
 				)}
 				{preset?.warnings && preset.warnings.length > 0 && (
-					<p role="note" className="m-0 text-xs wrap-anywhere whitespace-pre-line text-warn-fg">
+					<p role="note" className="m-0 text-xs wrap-anywhere whitespace-pre-line text-warn">
 						<UntrustedParts parts={warningsParts(preset.warnings)} />
 					</p>
 				)}
@@ -561,7 +561,7 @@ export function PresetForm({
 					})}
 				</div>
 				{errors.params && (
-					<p role="alert" className="m-0 text-xs text-danger-fg">
+					<p role="alert" className="m-0 text-xs text-danger">
 						{errors.params}
 					</p>
 				)}

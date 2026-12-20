@@ -234,7 +234,7 @@ function ActiveNode({
 		? Math.min(1, Math.max(0, progress.current / progress.total))
 		: null;
 	return (
-		<li className="rounded-lg border border-border-soft bg-raised px-3 py-2.5">
+		<li className="rounded-lg border border-border bg-raised px-3 py-2.5">
 			<div className="flex items-center gap-2 text-sm">
 				<StatusPill kind={s.kind}>{s.label}</StatusPill>
 				<NodeName node={node} />
@@ -274,13 +274,13 @@ function ActiveNode({
 							aria-valuemax={progress.total ?? undefined}
 							aria-valuenow={progress.current}
 							data-viz
-							className="relative h-2 overflow-hidden rounded-[2px] bg-track"
+							className="relative h-2 overflow-hidden rounded-[2px] bg-border-strong"
 						>
 							{/* 进度每次轮询才推进一步：用 clip-path 过渡，不跳变 */}
 							<i
 								aria-hidden
 								className={cn(
-									"absolute inset-0 rounded-[2px] transition-[clip-path] duration-(--motion-progress) motion-reduce:transition-none",
+									"absolute inset-0 rounded-[2px] transition-[clip-path] duration-(--dur-flow) motion-reduce:transition-none",
 									STATUS.running.area.box,
 								)}
 								style={{ clipPath: `inset(0 ${(1 - ratio) * 100}% 0 0)` }}
@@ -303,10 +303,10 @@ function ActiveNode({
 }
 
 const LEVEL: Record<string, { label: string; className: string }> = {
-	debug: { label: LOG_LEVEL_LABEL.debug, className: "text-log-debug" },
-	info: { label: LOG_LEVEL_LABEL.info, className: "text-log-info" },
-	warn: { label: LOG_LEVEL_LABEL.warn, className: "text-log-warn" },
-	error: { label: LOG_LEVEL_LABEL.error, className: "text-log-error" },
+	debug: { label: LOG_LEVEL_LABEL.debug, className: "text-fg-3" },
+	info: { label: LOG_LEVEL_LABEL.info, className: "text-fg-1" },
+	warn: { label: LOG_LEVEL_LABEL.warn, className: "text-warn" },
+	error: { label: LOG_LEVEL_LABEL.error, className: "text-danger" },
 };
 
 const NO_FILTER: never[] = [];
@@ -325,7 +325,7 @@ function LatestLogs({ taskId, day }: { taskId: string; day: string }) {
 		: formatClock;
 	if (logs.error) {
 		return (
-			<p className="m-0 text-xs text-danger-fg">
+			<p className="m-0 text-xs text-danger">
 				{MESSAGE.loadFailed("日志")}：<UntrustedText text={logs.error} mode="text" />
 			</p>
 		);
@@ -335,7 +335,7 @@ function LatestLogs({ taskId, day }: { taskId: string; day: string }) {
 	return (
 		<ol
 			aria-label="最新日志"
-			className="m-0 list-none overflow-hidden rounded-lg border border-border-soft bg-sunk px-2.5 py-2 font-mono text-xs leading-5"
+			className="m-0 list-none overflow-hidden rounded-lg border border-border bg-sunk px-2.5 py-2 font-mono text-xs leading-5"
 		>
 			{lines.map((line) => {
 				const level = LEVEL[line.level] ?? { label: line.level, className: "" };
@@ -344,7 +344,7 @@ function LatestLogs({ taskId, day }: { taskId: string; day: string }) {
 					<li key={line.seq} className="truncate">
 						<span className="text-fg-3">{time ? formatTime(time) : TIME_NOT_RECORDED}</span>{" "}
 						<span className={level.className}>{level.label}</span>{" "}
-						<span className={cn(line.level === "info" ? "text-log-info" : level.className)}>
+						<span className={cn(line.level === "info" ? "text-fg-1" : level.className)}>
 							<UntrustedText text={line.text} />
 						</span>
 					</li>

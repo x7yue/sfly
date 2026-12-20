@@ -324,7 +324,7 @@ function RotateGuide() {
 		<section
 			aria-label="轮换凭据"
 			data-slot="rotate-guide"
-			className="rounded-lg border border-border-soft bg-bg px-3 py-2.5 text-xs text-fg-2"
+			className="rounded-lg border border-border bg-bg px-3 py-2.5 text-xs text-fg-2"
 		>
 			<h3 className="m-0 mb-1 text-xs font-medium text-fg-1">{AGENT_CREDENTIAL.rotate.title}</h3>
 			<ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4">
@@ -548,7 +548,7 @@ function RevokeStep({
 					</span>
 				</p>
 				{onlyActive && (
-					<p data-slot="revoke-only-active" className="m-0 text-sm text-warn-fg">
+					<p data-slot="revoke-only-active" className="m-0 text-sm text-warn">
 						{AGENT_CREDENTIAL.revoke.onlyActive}
 					</p>
 				)}

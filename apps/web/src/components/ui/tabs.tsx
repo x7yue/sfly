@@ -15,7 +15,7 @@ function TabsList({ className, ...props }: TabsPrimitive.List.Props) {
 	return (
 		<TabsPrimitive.List
 			data-slot="tabs-list"
-			className={cn("flex flex-none gap-0.5 border-b border-border-soft px-2.5", className)}
+			className={cn("flex flex-none gap-0.5 border-b border-border px-2.5", className)}
 			{...props}
 		/>
 	);
@@ -26,7 +26,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
 		<TabsPrimitive.Tab
 			data-slot="tabs-trigger"
 			className={cn(
-				"-mb-px inline-flex cursor-pointer items-center gap-1 border-b-2 border-transparent px-2.5 pt-2.25 pb-2 text-sm whitespace-nowrap text-fg-2 hover:text-fg-1 disabled:cursor-not-allowed disabled:opacity-40 data-active:border-primary data-active:text-fg-1",
+				"-mb-px inline-flex cursor-pointer items-center gap-1 border-b-2 border-transparent px-2.5 pt-2.25 pb-2 text-sm whitespace-nowrap text-fg-2 hover:text-fg-1 disabled:cursor-not-allowed disabled:opacity-40 data-active:border-accent data-active:text-fg-1",
 				className,
 			)}
 			{...props}

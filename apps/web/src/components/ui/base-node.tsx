@@ -14,8 +14,8 @@ export function BaseNode({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="base-node"
 			className={cn(
-				"relative border border-canvas-node-border bg-canvas-node-bg text-fg-1 transition-[border-color,box-shadow,opacity] ease-standard hover:border-border-strong",
-				"in-[.selected]:shadow-[0_0_0_3px_var(--canvas-bg),0_0_0_5px_var(--canvas-node-selected)]",
+				"relative border border-border bg-raised-2 text-fg-1 transition-[border-color,box-shadow,opacity] ease-standard hover:border-border-strong",
+				"in-[.selected]:shadow-[0_0_0_3px_var(--sunk),0_0_0_5px_var(--accent)]",
 				className,
 			)}
 			{...props}

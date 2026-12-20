@@ -45,10 +45,10 @@ test.describe("凭据种类和停用（#492）", () => {
 		);
 		// 共享令牌只是提示，没有凭据才是告警（颜色不同）。
 		await expect(header(page, "agent-shared").getByText("用共享令牌连接")).not.toHaveClass(
-			/text-warn-fg/,
+			/text-warn/,
 		);
 		await expect(header(page, "agent-none").getByText("没有凭据", { exact: true })).toHaveClass(
-			/text-warn-fg/,
+			/text-warn/,
 		);
 		// 登录着的管理员在标题栏里还有「凭据」「停用」按钮：只看连接凭据的那几句。
 		for (const name of ["agent-own", "agent-unknown"]) {

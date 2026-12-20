@@ -62,7 +62,7 @@ export function NodeSummary({ group, now }: { group: ChartGroup; now: number }) 
 						<Badge variant="danger">
 							<UntrustedText text={error.kind} />
 						</Badge>
-						<span className="truncate text-danger-fg">
+						<span className="truncate text-danger">
 							<UntrustedText text={errorHeadline(error.message)} />
 						</span>
 					</div>

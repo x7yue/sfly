@@ -46,7 +46,7 @@ const UNREAD_SHORT = "实际分布不知道";
 
 /** 只计数的段：浅斜纹，45°（排队段的灰色斜纹是 135°，在节点行上）。 */
 const HATCH =
-	"border border-border-soft bg-[repeating-linear-gradient(45deg,var(--border-strong)_0_1px,transparent_1px_4px)]";
+	"border border-border bg-[repeating-linear-gradient(45deg,var(--border-strong)_0_1px,transparent_1px_4px)]";
 const BAND_LEVEL: Record<BandRun["level"], string> = {
 	1: "bg-border-strong/45",
 	2: "bg-border-strong/70",
@@ -63,7 +63,7 @@ const BAND_UNREAD =
 const BAND_PART =
 	"bg-[radial-gradient(var(--bg)_0.9px,transparent_0.9px)] [background-size:4px_4px]";
 /**
- * 一条条画出来的动作：已结束的中性灰，进行中、失败的按状态表（执行中是淡底加 signal-line 描边）。高度都一样，
+ * 一条条画出来的动作：已结束的中性灰，进行中、失败的按状态表（执行中是淡底加 running 描边）。高度都一样，
  * 不按状态分高低（docs/DESIGN-SYSTEM.md §6.1「动作轨道」）。
  */
 const BAR_STATE = {

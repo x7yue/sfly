@@ -74,7 +74,7 @@ export function ParamsEditor({
 						// biome-ignore lint/suspicious/noArrayIndexKey: 参数名可以编辑，没有稳定的键
 						key={index}
 						aria-label={`参数 ${memberPlain("param.name", param.name)}`}
-						className="m-0 flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-2.5"
+						className="m-0 flex flex-col gap-2 rounded-lg border border-border bg-surface p-2.5"
 					>
 						<div className="flex gap-1.5">
 							<Input
@@ -117,7 +117,7 @@ export function ParamsEditor({
 							</Button>
 						</div>
 						{nameError && (
-							<p id={`${nameKey}-error`} className="m-0 text-xs text-danger-fg">
+							<p id={`${nameKey}-error`} className="m-0 text-xs text-danger">
 								{nameError}
 							</p>
 						)}
@@ -133,7 +133,7 @@ export function ParamsEditor({
 							}
 						/>
 						{descriptionError && (
-							<p id={`${descriptionKey}-error`} className="m-0 text-xs text-danger-fg">
+							<p id={`${descriptionKey}-error`} className="m-0 text-xs text-danger">
 								{descriptionError}
 							</p>
 						)}
@@ -352,7 +352,7 @@ function DefaultValue({
 				)}
 			</div>
 			{field.error && (
-				<p id={errorId} className="m-0 text-xs text-danger-fg">
+				<p id={errorId} className="m-0 text-xs text-danger">
 					{field.error}
 				</p>
 			)}

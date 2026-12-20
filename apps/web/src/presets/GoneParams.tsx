@@ -21,9 +21,9 @@ export function GoneParams({
 	return (
 		<section
 			aria-label="已不存在的预设参数"
-			className="flex flex-col gap-2 rounded-lg border border-warn-line bg-warn-soft px-3 py-2"
+			className="flex flex-col gap-2 rounded-lg border border-warn bg-warn-bg px-3 py-2"
 		>
-			<p className="m-0 text-xs text-warn-fg">
+			<p className="m-0 text-xs text-warn">
 				这些预设参数在入口参数里已经没有了（参数被删除或改名）。取消勾选，保存之后它们就不再属于这个预设。
 			</p>
 			<ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -48,7 +48,7 @@ export function GoneParams({
 				})}
 			</ul>
 			{error && (
-				<p role="alert" className="m-0 text-xs text-danger-fg">
+				<p role="alert" className="m-0 text-xs text-danger">
 					<UntrustedParts parts={error} />
 				</p>
 			)}

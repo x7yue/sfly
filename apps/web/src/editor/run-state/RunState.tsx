@@ -135,13 +135,13 @@ export function useRunDecorations(
 				const reason = summary.state === "failed" && error ? errorHeadline(error.message) : "";
 				if (summary.state === "failed")
 					decoration.overview = (
-						<span title={reason ? untrustedPlain(reason) : undefined} className="text-danger-fg">
+						<span title={reason ? untrustedPlain(reason) : undefined} className="text-danger">
 							<UntrustedText text={withoutErrorClass(reason) || NODE_STATUS.failed.label} />
 						</span>
 					);
 				if (reason) {
 					decoration.detail = (
-						<span title={untrustedPlain(reason)} className="min-w-0 flex-1 truncate text-danger-fg">
+						<span title={untrustedPlain(reason)} className="min-w-0 flex-1 truncate text-danger">
 							<UntrustedText text={withoutErrorClass(reason)} />
 						</span>
 					);
@@ -283,7 +283,7 @@ export const RunStateInspector = forwardRef<
 					onEscape();
 				}
 			}}
-			className="absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface shadow-float"
+			className="absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-glass"
 			style={{ width }}
 		>
 			{state.status === "ready" && id !== null && node ? (
@@ -314,7 +314,7 @@ function Header({
 	onCollapse(): void;
 }) {
 	return (
-		<div className="flex-none border-b border-border-soft px-3.5 pt-3 pb-2.5">
+		<div className="flex-none border-b border-border px-3.5 pt-3 pb-2.5">
 			<div className="flex items-center gap-1.75 text-xs text-fg-3">
 				{row}
 				<span className="ml-auto flex items-center">
@@ -442,7 +442,7 @@ function NodeRunInspector({
 				{view?.error && (
 					<div
 						role="alert"
-						className="mt-3 rounded-lg border border-danger-line bg-danger-soft px-3 py-2.5"
+						className="mt-3 rounded-lg border border-danger bg-danger-bg px-3 py-2.5"
 					>
 						<Badge variant="danger" className="font-mono">
 							<UntrustedText text={view.error.kind} />
@@ -495,7 +495,7 @@ function NodeRunInspector({
 					/>
 				)}
 				{actions.error && !actionSummary && (
-					<p role="alert" className="m-0 mt-3 text-xs text-danger-fg">
+					<p role="alert" className="m-0 mt-3 text-xs text-danger">
 						{MESSAGE.loadFailed(TERM.action)}：<ErrorMessage error={actions.error} />
 					</p>
 				)}
@@ -574,14 +574,14 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 			break;
 		case "error":
 			body = (
-				<p role="alert" className="m-0 text-xs text-danger-fg">
+				<p role="alert" className="m-0 text-xs text-danger">
 					{MESSAGE.loadFailed(TERM.run)}：<ErrorMessage error={state.error} />
 				</p>
 			);
 			break;
 		case "foreign":
 			body = (
-				<p role="alert" className="m-0 text-xs text-danger-fg">
+				<p role="alert" className="m-0 text-xs text-danger">
 					{`${RUN_NOT_OF_SCENARIO}：地址里带的运行是别的场景的，画布不叠加它的状态。`}
 				</p>
 			);

@@ -73,7 +73,7 @@ function AgentChips({
 				key={a.name}
 				title={`${untrustedPlain(a.name)}${a.default ? "（默认 Agent）" : ""} · ${state}`}
 				className={cn(
-					"inline-flex h-5.5 items-center gap-1.25 rounded-md border border-border-soft bg-raised px-1.75 font-mono text-2xs whitespace-nowrap",
+					"inline-flex h-5.5 items-center gap-1.25 rounded-md border border-border bg-raised px-1.75 font-mono text-2xs whitespace-nowrap",
 					a.default ? "text-fg-1" : "text-fg-2",
 					a.status !== "online" && "border-dashed text-fg-3",
 				)}
@@ -88,7 +88,7 @@ function AgentChips({
 		);
 	});
 	const note = offline > 0 && (
-		<span className="text-xs whitespace-nowrap text-warn-fg">{offline} 个不在线，任务会排队</span>
+		<span className="text-xs whitespace-nowrap text-warn">{offline} 个不在线，任务会排队</span>
 	);
 	if (nowrap) {
 		return (
@@ -342,9 +342,9 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 		<article
 			aria-label={untrustedPlain(scenario.name)}
 			data-list-item
-			className="@container/scenario flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
+			className="@container/scenario flex flex-col overflow-hidden rounded-xl border border-border bg-surface transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
 		>
-			<div className="relative h-37 border-b border-border-soft bg-sunk bg-[radial-gradient(var(--canvas-grid)_1px,transparent_1px)] bg-size-[14px_14px]">
+			<div className="relative h-37 border-b border-border bg-sunk bg-[radial-gradient(var(--dot-grid)_1px,transparent_1px)] bg-size-[14px_14px]">
 				{/* 缩略图只是鼠标的大点击区，与名称链接去同一处：不进 Tab 顺序，读屏不重复读。 */}
 				<Link
 					to="/p/$project/orchestrations/$id"
@@ -386,7 +386,7 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 					最近运行 <LastRunInfo run={run} />
 				</div>
 			</div>
-			<footer className="flex items-center gap-1.5 border-t border-border-soft px-3.5 py-2.5">
+			<footer className="flex items-center gap-1.5 border-t border-border px-3.5 py-2.5">
 				<ScenarioActions scenario={scenario} />
 				<span className="flex-1" />
 				<span className="text-xs text-fg-3">

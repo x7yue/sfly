@@ -4,7 +4,7 @@ import { MENU_SURFACE, POPUP_MOTION } from "@/components/ui/overlay";
 
 /**
  * 下拉菜单（DropdownMenu）与右键菜单（ContextMenu）共用的外观，两者看起来、用起来是同一种菜单：
- * - 当前项 `raised-2` 底；危险项只把文字换成 `danger-fg`，高亮底色不变红。
+ * - 当前项 `raised-2` 底；危险项只把文字换成 `danger`，高亮底色不变红。
  * - 禁用项不降整项的不透明度（「为什么做不了」是要读的说明）：文字退到三级，图标与按键 40%，原因单独一行 12px。
  */
 export const MENU_POPUP_CLASS = cn(
@@ -21,7 +21,7 @@ export type MenuItemVariant = "default" | "danger";
 export const menuItemClass = (
 	variant: MenuItemVariant,
 	className?: Parameters<typeof cn>[number],
-) => cn(MENU_ITEM_CLASS, variant === "danger" && "text-danger-fg", className);
+) => cn(MENU_ITEM_CLASS, variant === "danger" && "text-danger", className);
 
 /** 菜单项的文字；禁用原因写在下面一行，也读给读屏用户。 */
 export function MenuItemText({ children, reason }: { children: ReactNode; reason?: string }) {

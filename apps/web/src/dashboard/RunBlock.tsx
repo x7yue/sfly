@@ -196,7 +196,7 @@ function RunReadout({ run, limit }: { run: DashboardRunningRun; limit: number | 
 					items={shown}
 					generatedAt={data.generated_at}
 					columns={columns}
-					className="rounded-md border border-border-soft"
+					className="rounded-md border border-border"
 					renderItem={(item) => (
 						<Link {...runMonitorLink(run.id, { view: "overview", node: item.node_id })} />
 					)}
@@ -245,7 +245,7 @@ function ReadoutHeading({
 	);
 }
 
-const RuleLine = () => <span aria-hidden className="h-px min-w-4 flex-1 bg-border-soft" />;
+const RuleLine = () => <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />;
 
 /**
  * 进行中的节点那一行：节点、Agent、尝试号、已执行时长；准备中、排队中写状态。
@@ -264,7 +264,7 @@ function ActiveNodes({
 	const ordered = [...nodes].sort((a, b) => activeOrder(a) - activeOrder(b));
 	const shown = limit === null ? ordered : ordered.slice(0, limit);
 	return (
-		<div className="mt-3 flex items-baseline gap-x-4 border-t border-border-soft pt-2.5 text-xs">
+		<div className="mt-3 flex items-baseline gap-x-4 border-t border-border pt-2.5 text-xs">
 			<span className="flex-none text-fg-3">{ACTIVE_LABEL}</span>
 			<ul
 				aria-label={LIST_LABEL.activeNodes}

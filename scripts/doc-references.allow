@@ -32,7 +32,6 @@ docs/guide/platform-cli.md | SFLY_NICKNAME | 说明命令行不读这个变量�
 #   设计文档的章节号（SPEC、REFINED 自己的 0–15 章与 THEMES 的 1–12 章），不是仓库三份编号文档
 #   （SEMANTICS / ARCHITECTURE / DESIGN-SYSTEM），检查器只认那三份，核对不了。
 # · audit/tree-*.json、modal-*.json 是 Figma 只读探针的节点转储，里面的 § 是设计画板上的文案和节点名。
-# · SPEC.md 写的 apps/web/src/styles/iris-themes.css 是 M5 实现（#1395）的目标路径，现在仓库里还没有。
 # · audit/README.md 的 scripts/… 相对它自己所在目录（docs/design/iris/M4-spec/audit/）。
 # · pages-admin.md 的 sfly … 是页面规格里照抄的设计稿界面文案（示例命令），不是真实 CLI 引用。
 docs/design/iris/M3-palettes/themes/THEMES.md | §9 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
@@ -111,7 +110,6 @@ docs/design/iris/M4-spec/SPEC.md | §7.4 | 冻结件 SPEC.md 自身的章节互�
 docs/design/iris/M4-spec/SPEC.md | §3.2 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/SPEC.md | §8.7 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/SPEC.md | §8.8 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
-docs/design/iris/M4-spec/SPEC.md | apps/web/src/styles/iris-themes.css | M5 实现（#1395）的目标路径，冻结时仓库还没有这个文件
 docs/design/iris/M4-spec/SPEC.md | §8.4 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/SPEC.md | §6.3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/SPEC.md | §4.1 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档

@@ -21,7 +21,7 @@ export function AuthPage({
 		<main className="fixed inset-0 grid place-items-center overflow-auto bg-bg px-4 py-10">
 			<div className="flex w-full max-w-90 flex-col gap-5">
 				<div className="flex items-center gap-2.5">
-					<span className="grid size-8 flex-none place-items-center rounded-lg bg-primary font-mono text-sm font-semibold text-primary-foreground">
+					<span className="grid size-8 flex-none place-items-center rounded-lg bg-accent font-mono text-sm font-semibold text-accent-fg">
 						sf
 					</span>
 					<div className="leading-tight">
@@ -32,7 +32,7 @@ export function AuthPage({
 				<OriginNotice />
 				<section
 					aria-labelledby="auth-title"
-					className="flex flex-col gap-4 rounded-xl border border-border-soft bg-surface p-5"
+					className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5"
 				>
 					<div className="flex flex-col gap-1">
 						<h1 id="auth-title" className="m-0 text-lg font-semibold text-fg-1">

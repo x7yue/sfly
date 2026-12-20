@@ -67,7 +67,7 @@ export function NodeFilter({
 		<Popover>
 			<PopoverTrigger
 				data-active={filter ? true : undefined}
-				className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-raised px-2.5 text-sm text-fg-1 hover:bg-raised-2 data-active:border-selected [&_svg]:size-3.5 [&_svg]:text-fg-3"
+				className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-raised px-2.5 text-sm text-fg-1 hover:bg-raised-2 data-active:border-accent [&_svg]:size-3.5 [&_svg]:text-fg-3"
 			>
 				<ListFilterIcon aria-hidden />
 				<span>
@@ -107,7 +107,7 @@ export function NodeFilter({
 						清空
 					</Button>
 				</div>
-				<div className="min-h-0 flex-1 overflow-auto border-y border-border-soft py-1">
+				<div className="min-h-0 flex-1 overflow-auto border-y border-border py-1">
 					{chains.map((chain) => {
 						const members = visible.filter((g) => g.chain.id === chain.id);
 						const keys = members.map((g) => g.key);

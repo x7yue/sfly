@@ -74,7 +74,7 @@ export function PageHeader({
 export function Panel({ className, ...props }: React.ComponentProps<"section">) {
 	return (
 		<section
-			className={cn("overflow-clip rounded-lg border border-border-soft bg-surface", className)}
+			className={cn("overflow-clip rounded-lg border border-border bg-surface", className)}
 			{...props}
 		/>
 	);
@@ -93,7 +93,7 @@ export function SectionHeading({
 	return (
 		<Heading
 			className={cn(
-				"mt-4 mb-2 flex items-center gap-2 text-xs text-fg-3 after:h-px after:flex-1 after:bg-border-soft",
+				"mt-4 mb-2 flex items-center gap-2 text-xs text-fg-3 after:h-px after:flex-1 after:bg-border",
 				className,
 			)}
 			{...props}
@@ -153,7 +153,7 @@ export function CodeBlock({
 	return (
 		<div
 			data-slot="code-block"
-			className={cn("relative rounded-lg border border-border-soft bg-sunk", className)}
+			className={cn("relative rounded-lg border border-border bg-sunk", className)}
 		>
 			<pre
 				className={cn(

@@ -117,7 +117,7 @@ export function FocusReadoutStrip({
 				{items.map((item) => (
 					<li
 						key={`${item.node_id}\n${item.chart}\n${item.position}`}
-						className="min-w-0 border-t border-l border-border-soft"
+						className="min-w-0 border-t border-l border-border"
 					>
 						<FocusReadout
 							item={item}
@@ -128,7 +128,7 @@ export function FocusReadoutStrip({
 						/>
 					</li>
 				))}
-				{trailing && <li className="min-w-0 border-t border-l border-border-soft">{trailing}</li>}
+				{trailing && <li className="min-w-0 border-t border-l border-border">{trailing}</li>}
 			</ul>
 		</div>
 	);

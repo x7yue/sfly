@@ -12,9 +12,9 @@ const badgeVariants = cva(
 		variants: {
 			variant: {
 				default: "border-border bg-raised-2 text-fg-2",
-				ok: "border-ok-line bg-ok-soft text-ok",
-				warn: "border-warn-line bg-warn-soft text-warn-fg",
-				danger: "border-danger-line bg-danger-soft text-danger-fg",
+				ok: "border-ok bg-ok-bg text-ok",
+				warn: "border-warn bg-warn-bg text-warn",
+				danger: "border-danger bg-danger-bg text-danger",
 			},
 		},
 		defaultVariants: {

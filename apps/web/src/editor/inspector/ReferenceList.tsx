@@ -31,7 +31,7 @@ export function ReferenceList({
 			id={id}
 			role="listbox"
 			aria-label="可引用的值"
-			className="absolute inset-x-0 top-full z-20 mt-1 max-h-65 overflow-auto rounded-lg border border-border-strong bg-raised p-1 shadow-pop"
+			className="absolute inset-x-0 top-full z-20 mt-1 max-h-65 overflow-auto rounded-lg border border-border-strong bg-raised p-1 shadow-menu"
 		>
 			{ordered.length === 0 ? (
 				<p className="m-0 px-2 py-1.5 text-xs text-fg-3">

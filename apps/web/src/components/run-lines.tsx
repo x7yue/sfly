@@ -325,7 +325,7 @@ function StationCell({
 						aria-hidden
 						className={cn(
 							"absolute top-1/2 -right-1 left-1 h-px",
-							isRunning(next) ? "bg-signal-line" : "bg-border-strong",
+							isRunning(next) ? "bg-running" : "bg-border-strong",
 						)}
 					/>
 				)}
@@ -334,7 +334,7 @@ function StationCell({
 						aria-hidden
 						style={{ "--branch-up": branchUp } as CSSProperties}
 						className={cn(
-							"absolute left-[3.5px] border-l border-dashed border-signal-line",
+							"absolute left-[3.5px] border-l border-dashed border-running",
 							BRANCH_LINE,
 						)}
 					/>
@@ -349,7 +349,7 @@ function StationCell({
 					station.kind === "fold"
 						? "text-fg-3"
 						: kind === "running"
-							? "font-mono text-signal-fg"
+							? "font-mono text-running"
 							: node?.status === "pending"
 								? "font-mono text-fg-3"
 								: "font-mono text-fg-2",
@@ -397,7 +397,7 @@ export function RunLineThumb({ chain }: { chain: LineChain }) {
 					{k > 0 && (
 						<span
 							aria-hidden
-							className={cn("h-px w-2", isRunning(station) ? "bg-signal-line" : "bg-border-strong")}
+							className={cn("h-px w-2", isRunning(station) ? "bg-running" : "bg-border-strong")}
 						/>
 					)}
 					{station.kind === "node" ? (

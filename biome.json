@@ -16,6 +16,7 @@
 			"!apps/server/drizzle",
 			"!docs/perf",
 			"!docs/design/iris",
+			"!apps/web/src/styles/iris-themes.css",
 			"!biome-plugins/fixtures"
 		]
 	},

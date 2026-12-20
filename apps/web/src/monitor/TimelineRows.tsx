@@ -118,7 +118,7 @@ export function ChainRows({
 					<span className="grid w-3.5 flex-none place-items-center text-fg-3">
 						{chain.nodes.length > 0 && (
 							<ChevronRightIcon
-								className="size-3.5 transition-[rotate] duration-(--motion-base) ease-(--motion-ease-out) motion-reduce:transition-none"
+								className="size-3.5 transition-[rotate] duration-(--dur-base) ease-out motion-reduce:transition-none"
 								style={{ rotate: open ? "90deg" : "0deg" }}
 							/>
 						)}
@@ -385,7 +385,7 @@ function SegmentBar({
 					"absolute inset-x-0 rounded-[2px]",
 					area.tall ? "inset-y-0" : "inset-y-0.75",
 					area.box,
-					selected && "outline-[1.5px] outline-offset-1 outline-selected",
+					selected && "outline-[1.5px] outline-offset-1 outline-accent",
 				)}
 			/>
 			{seg.live && seg.kind === "run" && (
@@ -393,7 +393,7 @@ function SegmentBar({
 					aria-hidden
 					data-pulse-head
 					className={cn(
-						"absolute -top-0.5 -right-0.75 h-4 w-1.5 rounded-[2px] bg-signal",
+						"absolute -top-0.5 -right-0.75 h-4 w-1.5 rounded-[2px] bg-running",
 						STATUS.running.tone,
 						pulse && "pulse-ring",
 					)}
@@ -419,7 +419,7 @@ function DispatchLine({
 		<span
 			data-dispatch-line
 			title={from === null ? undefined : untrustedPartsPlain([fixed`由 `, ...from, fixed` 派发`])}
-			className="absolute top-0.5 bottom-0.5 w-0 border-l border-dashed border-signal-line"
+			className="absolute top-0.5 bottom-0.5 w-0 border-l border-dashed border-running"
 			style={{ left: `${fractionOf(at, range) * 100}%` }}
 		/>
 	);

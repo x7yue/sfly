@@ -754,7 +754,7 @@ function Editor({
 
 	return (
 		<FieldDraftsProvider value={drafts.value}>
-			<div className="fixed inset-0 bg-canvas-bg">
+			<div className="fixed inset-0 bg-sunk">
 				<EditorTopLeft
 					orchestration={orchestration}
 					version={

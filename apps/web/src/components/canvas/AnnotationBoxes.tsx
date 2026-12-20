@@ -171,8 +171,8 @@ export function AnnotationBoxes({
 						data-drop-target={dropTarget === id || undefined}
 						aria-label={`注释框 ${untrustedPlain(annotation.title)}`}
 						className={cn(
-							"pointer-events-none absolute -z-20 rounded-2xl border border-canvas-annotation-line bg-canvas-annotation-panel data-selected:border-canvas-node-selected data-selected:shadow-[0_0_0_0.5px_var(--canvas-node-selected),0_0_0_5px_var(--canvas-node-selected-ring)]",
-							"data-drop-target:bg-canvas-annotation-panel-drop data-drop-target:outline-[1.5px] data-drop-target:outline-offset-4 data-drop-target:outline-canvas-node-selected data-drop-target:outline-dashed",
+							"pointer-events-none absolute -z-20 rounded-2xl border border-canvas-annotation-line bg-canvas-annotation-panel data-selected:border-accent data-selected:shadow-[0_0_0_0.5px_var(--accent),0_0_0_5px_var(--sel-glow)]",
+							"data-drop-target:bg-canvas-annotation-panel-drop data-drop-target:outline-[1.5px] data-drop-target:outline-offset-4 data-drop-target:outline-accent data-drop-target:outline-dashed",
 						)}
 						style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
 					>
@@ -262,7 +262,7 @@ function Heading({
 	const titleClass = cn(
 		"block rounded-full bg-canvas-annotation-chip px-[0.72em] pt-[0.16em] pb-[0.2em] leading-[1.45] font-semibold whitespace-nowrap text-canvas-annotation-chip-fg",
 		ZOOM_TEXT_BAND,
-		"truncate hover:bg-canvas-annotation-chip-hover data-selected:bg-canvas-annotation-chip-hover data-selected:shadow-[0_0_0_1.5px_var(--canvas-node-selected)]",
+		"truncate hover:bg-canvas-annotation-chip-hover data-selected:bg-canvas-annotation-chip-hover data-selected:shadow-[0_0_0_1.5px_var(--accent)]",
 		handle,
 	);
 	return (

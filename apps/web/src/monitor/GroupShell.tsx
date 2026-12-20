@@ -40,7 +40,7 @@ export function GroupShell({
 			aria-label={label}
 			data-group={groupKey}
 			data-selected={selected || undefined}
-			className="mb-2.5 rounded-xl border border-border-soft bg-surface data-selected:border-selected"
+			className="mb-2.5 rounded-xl border border-border bg-surface data-selected:border-accent"
 		>
 			<div className="flex items-center gap-2 py-1 pr-2">
 				<Truncate
@@ -56,7 +56,7 @@ export function GroupShell({
 				>
 					<span className="grid w-3.5 flex-none place-items-center text-fg-3">
 						<ChevronRightIcon
-							className="size-3.5 transition-[rotate] duration-(--motion-base) ease-(--motion-ease-out) motion-reduce:transition-none"
+							className="size-3.5 transition-[rotate] duration-(--dur-base) ease-out motion-reduce:transition-none"
 							style={{ rotate: open ? "90deg" : "0deg" }}
 						/>
 					</span>

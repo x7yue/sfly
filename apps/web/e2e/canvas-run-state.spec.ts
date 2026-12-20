@@ -135,15 +135,15 @@ test("选中节点：卡片外隔开一圈中性描边，执行中节点的青�
 	const unselected = await look();
 	expect(unselected.shadow).toBe("none");
 
-	// 先垫 3px 画布底色，外面再画 2px 中性描边（--selected 是 #d4d4d4）；卡片自己的青色描边没有被选中盖掉。
+	// 先垫 3px 画布底色，外面再画 2px 选中描边（--accent 是 #FAFAFA）；卡片自己的状态描边没有被选中盖掉。
 	await verify.click();
 	await expect(verify).toHaveAttribute("aria-pressed", "true");
 	await page.mouse.move(0, 0);
-	const rings = `${canvas} 0px 0px 0px 3px, rgb(212, 212, 212) 0px 0px 0px 5px`;
+	const rings = `${canvas} 0px 0px 0px 3px, rgb(250, 250, 250) 0px 0px 0px 5px`;
 	await expect.poll(async () => (await look()).shadow.endsWith(rings)).toBe(true);
 	const selected = await look();
 	expect(selected.border).toBe(unselected.border);
-	expect(selected.border).not.toBe("rgb(212, 212, 212)");
+	expect(selected.border).not.toBe("rgb(250, 250, 250)");
 	expect(selected.outline).toEqual(unselected.outline);
 
 	// 强制颜色模式没有 box-shadow：选中的卡片换成隔开一圈的 Highlight 轮廓，画在卡片外面；没选中的没有。

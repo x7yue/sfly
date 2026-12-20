@@ -45,7 +45,7 @@ export function AgentsPanel() {
 					</Link>
 				</div>
 			) : agents.data ? (
-				<div className="divide-y divide-border-soft">
+				<div className="divide-y divide-border">
 					{listed.map((agent) => (
 						<AgentSlots key={agent.name} agent={agent} />
 					))}

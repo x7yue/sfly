@@ -118,7 +118,7 @@ export function UpdateNowButton({
 									{tasks.map((task) => (
 										<li
 											key={`${task.task_id}:${task.attempt}`}
-											className="flex items-baseline gap-2 rounded-md border border-border-soft bg-bg px-3 py-1.5"
+											className="flex items-baseline gap-2 rounded-md border border-border bg-bg px-3 py-1.5"
 										>
 											<NodeName node={task} />
 											<span className="text-xs text-fg-3">

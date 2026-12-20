@@ -5,8 +5,22 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<!-- 只做深色：样式表加载前浏览器就按深色画布绘制，不白闪 -->
 		<meta name="color-scheme" content="dark" />
-		<meta name="theme-color" content="#1a1a1a" />
+		<meta name="theme-color" content="#09090B" />
 		<title>sfly</title>
+		<!--
+			主题防闪烁（docs/design/iris/M4-spec/SPEC.md 的 8.5）：样式生效前按 localStorage 的 sfly.theme 挂 data-theme。
+			只认四个覆盖主题；zinc（默认）与任何非法值都不写属性，落到 :root 的极简白。与 src/lib/theme.ts 同一份白名单。
+		-->
+		<script>
+			try {
+				const theme = localStorage.getItem("sfly.theme");
+				if (theme === "iris" || theme === "aurora" || theme === "ember" || theme === "lime") {
+					document.documentElement.dataset.theme = theme;
+				}
+			} catch {
+				// 存储不可用（隐私模式等）：保持无属性，落到默认 zinc
+			}
+		</script>
 	</head>
 	<body>
 		<div id="app"></div>

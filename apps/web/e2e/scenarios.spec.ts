@@ -491,8 +491,8 @@ test("列表页的键盘：/ 聚焦并选中搜索框，↓ 进入第一张卡�
 	await expectFocusVisible(link(1));
 	await page.keyboard.press("k");
 	await expectFocusVisible(link(0));
-	await expect(cards.nth(0)).toHaveCSS("border-color", "rgb(68, 68, 68)");
-	await expect(cards.nth(1)).not.toHaveCSS("border-color", "rgb(68, 68, 68)");
+	await expect(cards.nth(0)).toHaveCSS("border-color", "rgb(63, 63, 70)");
+	await expect(cards.nth(1)).not.toHaveCSS("border-color", "rgb(63, 63, 70)");
 
 	const href = await link(1).getAttribute("href");
 	await page.keyboard.press("j");

@@ -22,7 +22,7 @@ import { viewportDuration } from "./motion";
 
 /** 悬浮控件组：半透明表面 + 浮起阴影。 */
 export const floatGroupClass =
-	"absolute z-10 flex items-center gap-1.5 rounded-xl border border-border-soft bg-surface p-1.25 shadow-float";
+	"absolute z-10 flex items-center gap-1.5 rounded-xl border border-border bg-surface p-1.25 shadow-glass";
 
 /**
  * 底部工具条占的高度加留白（px）：画布上的右键菜单底边最低到窗口底边上面这么多（工具条 bottom-3.5 = 14px，

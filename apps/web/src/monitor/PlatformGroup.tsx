@@ -124,7 +124,7 @@ export function PlatformGroup({
 				/>
 				<figure
 					aria-label="重试次数"
-					className="relative m-0 min-w-0 rounded-lg border border-border-soft bg-bg px-2.5 pt-2 pb-1.5"
+					className="relative m-0 min-w-0 rounded-lg border border-border bg-bg px-2.5 pt-2 pb-1.5"
 				>
 					<figcaption className="text-xs text-fg-2">重试次数</figcaption>
 					<div className="mt-1.5 mb-0.5 font-mono text-lg font-semibold" data-latest>
@@ -174,7 +174,7 @@ function NodeDurations({ run, data }: { run: RunView; data: PlatformMetrics | un
 	return (
 		<figure
 			aria-label="节点耗时 Top 10"
-			className="m-0 rounded-lg border border-border-soft bg-bg px-2.5 pt-2 pb-2"
+			className="m-0 rounded-lg border border-border bg-bg px-2.5 pt-2 pb-2"
 		>
 			<figcaption className="flex items-baseline gap-2 text-xs">
 				<span className="text-fg-2">节点耗时 Top 10</span>
@@ -200,7 +200,7 @@ function NodeDurations({ run, data }: { run: RunView; data: PlatformMetrics | un
 						return (
 							<li key={`${n.chain_instance_id}:${n.node_id}`} className="contents">
 								<NodeName node={platformNode(run, n)} className="truncate text-fg-2" />
-								<span className="relative h-2.5 overflow-hidden rounded-[2px] bg-track">
+								<span className="relative h-2.5 overflow-hidden rounded-[2px] bg-border-strong">
 									<i
 										className={cn(
 											"absolute left-0 rounded-[2px]",

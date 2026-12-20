@@ -25,12 +25,12 @@ export function BaseHandle({
 		<Handle
 			data-state={state}
 			className={cn(
-				"min-h-0! min-w-0! border-[1.5px] border-canvas-port bg-canvas-bg",
+				"min-h-0! min-w-0! border-[1.5px] border-wire bg-sunk",
 				// 命中范围比圆点大：透明的伪元素向四周各伸出 8px，外观不变。
 				"before:absolute before:-inset-2 before:rounded-full data-[state=connected]:before:hidden",
-				variant === "chain" ? "rounded-full" : "rounded-[2px] border-canvas-edge-dispatch",
-				"data-[state=connected]:border-canvas-edge data-[state=connected]:bg-canvas-edge",
-				variant === "dispatch" && "data-[state=connected]:border-canvas-edge-dispatch",
+				variant === "chain" ? "rounded-full" : "rounded-[2px] border-running",
+				"data-[state=connected]:border-wire data-[state=connected]:bg-wire",
+				variant === "dispatch" && "data-[state=connected]:border-running",
 				"data-[state=open]:border-dashed",
 				className,
 			)}

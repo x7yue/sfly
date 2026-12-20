@@ -78,7 +78,7 @@ function marked(text: string, mark: string) {
 			<mark
 				key={at}
 				data-log-match
-				className="rounded-[2px] bg-warn-fill px-px text-inherit [unicode-bidi:isolate]"
+				className="rounded-[2px] bg-warn-bg px-px text-inherit [unicode-bidi:isolate]"
 			>
 				{text.slice(at, at + needle.length)}
 			</mark>,

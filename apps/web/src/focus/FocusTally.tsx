@@ -17,7 +17,7 @@ export function FocusTally({
 	return (
 		<>
 			{showCount && <span className="font-mono">{items.length}</span>}
-			{attention > 0 && <span className="text-warn-fg">· {FOCUS.attentionCount(attention)}</span>}
+			{attention > 0 && <span className="text-warn">· {FOCUS.attentionCount(attention)}</span>}
 		</>
 	);
 }

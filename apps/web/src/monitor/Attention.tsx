@@ -114,9 +114,9 @@ export function Attention({
 	return (
 		<section
 			aria-labelledby="overview-attention"
-			className="rounded-lg border border-border-soft bg-surface"
+			className="rounded-lg border border-border bg-surface"
 		>
-			<div className="flex items-baseline gap-2.5 border-b border-border-soft px-3.5 py-2.5">
+			<div className="flex items-baseline gap-2.5 border-b border-border px-3.5 py-2.5">
 				<h2 id="overview-attention" className="m-0 text-base font-semibold">
 					{FOCUS.attention}
 				</h2>
@@ -187,7 +187,7 @@ function AttentionRow({
 	return (
 		<li
 			aria-label={label}
-			className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-border-soft px-3.5 py-2.5 first:border-t-0"
+			className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-border px-3.5 py-2.5 first:border-t-0"
 		>
 			<AnomalyMark className="mt-1.5" />
 			<div className="min-w-0 text-sm">{children}</div>
@@ -275,7 +275,7 @@ export function OtherWarnings({
 	return (
 		<section
 			aria-labelledby="overview-warnings"
-			className="rounded-lg border border-border-soft bg-surface px-4 py-3.5"
+			className="rounded-lg border border-border bg-surface px-4 py-3.5"
 		>
 			<div className="mb-2 flex items-baseline gap-2.5">
 				<h2 id="overview-warnings" className="m-0 text-base font-semibold">
@@ -286,7 +286,7 @@ export function OtherWarnings({
 				)}
 			</div>
 			{logs.error ? (
-				<p className="m-0 text-xs text-danger-fg">
+				<p className="m-0 text-xs text-danger">
 					{MESSAGE.loadFailed("日志")}：<UntrustedText text={logs.error} mode="text" />
 				</p>
 			) : !logs.loaded ? (
@@ -300,7 +300,7 @@ export function OtherWarnings({
 					{shown.map((line) => (
 						<li
 							key={`${line.task_id}:${line.seq}`}
-							className="col-span-full grid grid-cols-subgrid border-t border-border-soft first:border-t-0"
+							className="col-span-full grid grid-cols-subgrid border-t border-border first:border-t-0"
 						>
 							<button
 								type="button"

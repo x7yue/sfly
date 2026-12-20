@@ -16,7 +16,7 @@ export function DashboardPanel({
 	const id = useId();
 	return (
 		<Panel aria-labelledby={id}>
-			<div className="flex h-11 items-center gap-2 border-b border-border-soft px-3.5">
+			<div className="flex h-11 items-center gap-2 border-b border-border px-3.5">
 				<h2 id={id} className="m-0 text-base font-semibold">
 					{title}
 				</h2>

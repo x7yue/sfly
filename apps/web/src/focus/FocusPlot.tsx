@@ -152,7 +152,7 @@ export function FocusPlot({
 				{gap && gapText && (
 					<span
 						aria-hidden="true"
-						className="absolute rounded-sm bg-surface px-1 text-xs whitespace-nowrap text-warn-fg"
+						className="absolute rounded-sm bg-surface px-1 text-xs whitespace-nowrap text-warn"
 						style={{
 							bottom: PLOT_MARGIN.bottom + 6,
 							// 斜线在右半边时文字靠在它的左边，否则放进斜线里。

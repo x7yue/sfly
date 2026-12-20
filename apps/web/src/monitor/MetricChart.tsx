@@ -144,7 +144,7 @@ export function MetricChart({
 			aria-label={untrustedPlain(title)}
 			data-chart={title}
 			className={cn(
-				"relative m-0 min-w-0 rounded-lg border border-border-soft bg-bg px-2.5 pt-2 pb-1.5",
+				"relative m-0 min-w-0 rounded-lg border border-border bg-bg px-2.5 pt-2 pb-1.5",
 				className,
 			)}
 		>
@@ -183,7 +183,7 @@ export function MetricChart({
 			{!shown ? (
 				<div
 					className={cn(
-						"mt-1 grid place-items-center rounded-md border border-dashed border-border-soft text-xs text-fg-3",
+						"mt-1 grid place-items-center rounded-md border border-dashed border-border text-xs text-fg-3",
 						dense ? "h-14" : "h-24",
 					)}
 				>
@@ -482,7 +482,7 @@ function HoverValues({
 	return (
 		<span
 			data-hover-values
-			className="pointer-events-none absolute top-1 z-3 flex max-w-60 flex-col rounded-md border border-border-strong bg-raised px-2 py-1 text-xs whitespace-nowrap shadow-pop"
+			className="pointer-events-none absolute top-1 z-3 flex max-w-60 flex-col rounded-md border border-border-strong bg-raised px-2 py-1 text-xs whitespace-nowrap shadow-menu"
 			style={side}
 		>
 			{times && (

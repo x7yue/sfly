@@ -32,7 +32,7 @@ function FloatingToolbar({
 			aria-label={label}
 			// nopan / nodrag：在工具条上按住拖动不平移画布、不拖动节点。
 			className={cn(
-				"nopan nodrag pointer-events-auto flex w-max items-center gap-0.5 rounded-lg border border-border-strong bg-raised p-0.75 shadow-float",
+				"nopan nodrag pointer-events-auto flex w-max items-center gap-0.5 rounded-lg border border-border-strong bg-raised p-0.75 shadow-glass",
 				"[scale:calc(1/var(--canvas-zoom))]",
 				origin === "bottom-left" ? "origin-bottom-left" : "origin-bottom",
 				className,

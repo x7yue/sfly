@@ -71,7 +71,7 @@ test("线路：每条链一行，节点是站，已完成数写在右边；子�
 		});
 	const signal = await page.evaluate(() => {
 		const probe = document.createElement("i");
-		probe.style.color = "var(--signal-line)";
+		probe.style.color = "var(--running)";
 		document.body.append(probe);
 		const color = getComputedStyle(probe).color;
 		probe.remove();

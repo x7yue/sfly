@@ -173,7 +173,7 @@ export function NodeCharts({
 							<article
 								aria-labelledby={titleId}
 								data-node-chart={row.title}
-								className="flex min-w-0 flex-col gap-1 rounded-lg border border-border-soft bg-bg px-2.5 pt-2 pb-1.5"
+								className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-bg px-2.5 pt-2 pb-1.5"
 							>
 								{row.declared ? (
 									<DeclaredChart

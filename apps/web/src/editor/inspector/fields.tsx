@@ -137,7 +137,7 @@ export function Field({
 			{(error || help) && (
 				<div className="col-start-2 col-end-4 flex min-w-0 flex-col gap-1.25">
 					{error && (
-						<p id={errorId} className="m-0 text-xs text-danger-fg">
+						<p id={errorId} className="m-0 text-xs text-danger">
 							{error}
 						</p>
 					)}

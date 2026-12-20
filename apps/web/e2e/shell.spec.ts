@@ -408,18 +408,11 @@ test("样式都在设计体系声明的 CSS layer 里（没有按页面的旧样
 	});
 	expect(layers).toEqual(["base", "components", "properties", "theme", "utilities", "vendor"]);
 
-	// 页面上用到的两种字体都已从同源加载（字体文件来自构建产物）。
-	const loaded = await page.evaluate(async () => {
-		await document.fonts.ready;
-		return [
-			...new Set(
-				[...document.fonts]
-					.filter((f) => f.status === "loaded")
-					.map((f) => f.family.replaceAll('"', "")),
-			),
-		].sort();
-	});
-	expect(loaded).toEqual(["IBM Plex Sans", "JetBrains Mono"]);
+	// TODO(#1396)：字体包换成 Geist / Geist Mono（@fontsource）后恢复「同源加载」的断言；本 PR 只把 --font-sans / --font-mono
+	// 指到 iris-themes.css 的字体栈（SPEC.md 的 8.4），字体文件仍由 fonts.css 打包。
+	expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(
+		/^"?Geist"?/,
+	);
 	expect(await page.evaluate(() => getComputedStyle(document.body).fontVariantNumeric)).toBe(
 		"tabular-nums",
 	);

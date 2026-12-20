@@ -381,7 +381,7 @@ test("检查器：非字符串参数没有模式切换；「插入引用」选�
 	// JSON：同一个编辑器内核，多行、等宽；字符串值里可以内嵌引用并高亮。
 	const options = panel.getByRole("combobox", { name: "输入 options" });
 	await expect(options.locator(".cm-line")).toHaveText(["{", '"retries": 2', "}"]);
-	await expect(options).toHaveCSS("font-family", /JetBrains Mono/);
+	await expect(options).toHaveCSS("font-family", /Geist Mono/);
 	await options.fill('{"date": "');
 	await options.blur();
 	await expect(panel.getByText("不是合法的 JSON")).toBeVisible();

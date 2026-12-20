@@ -176,7 +176,7 @@ export function ActionArea({
 								width="fit"
 								className={cn(
 									"py-0.5 pr-0 pl-3.5 text-right font-mono",
-									n.failed > 0 ? "text-danger-fg" : "text-fg-3",
+									n.failed > 0 ? "text-danger" : "text-fg-3",
 								)}
 							>
 								{formatInteger(n.failed)}
@@ -222,7 +222,7 @@ export function ActionArea({
 function Failure({ failure, otherDay }: { failure: EndedActionView; otherDay: boolean }) {
 	const reason = failure.reason?.trim() || NODE_STATUS.failed.label;
 	return (
-		<li className="border-t border-border-soft py-1.25 text-xs leading-4.5 first:border-t-0">
+		<li className="border-t border-border py-1.25 text-xs leading-4.5 first:border-t-0">
 			<div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-1.5">
 				<span className="font-mono text-fg-3">
 					{otherDay ? formatFullDateTimeMs(failure.started_at) : formatClockMs(failure.started_at)}
@@ -232,7 +232,7 @@ function Failure({ failure, otherDay }: { failure: EndedActionView; otherDay: bo
 			</div>
 			<p
 				data-testid="action-reason"
-				className="m-0 mt-0.5 flex min-w-0 items-start gap-1.5 text-danger-fg"
+				className="m-0 mt-0.5 flex min-w-0 items-start gap-1.5 text-danger"
 			>
 				<StatusDot kind="failed" className="mt-1.25" />
 				<span className="min-w-0 whitespace-pre-wrap wrap-anywhere">

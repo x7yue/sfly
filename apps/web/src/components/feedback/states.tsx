@@ -67,7 +67,7 @@ export function TableSkeleton({ columns, rows = 5 }: { columns: number; rows?: n
 		<output
 			aria-label={MESSAGE.loading}
 			aria-busy="true"
-			className="block transition-opacity delay-200 duration-(--motion-base) starting:opacity-0"
+			className="block transition-opacity delay-200 duration-(--dur-base) starting:opacity-0"
 		>
 			<Table>
 				<TableBody>
@@ -97,12 +97,12 @@ export function RackSkeleton({ count = 2 }: { count?: number }) {
 		<output
 			aria-label={MESSAGE.loading}
 			aria-busy="true"
-			className="flex flex-col gap-3 transition-opacity delay-200 duration-(--motion-base) starting:opacity-0"
+			className="flex flex-col gap-3 transition-opacity delay-200 duration-(--dur-base) starting:opacity-0"
 		>
 			{Array.from({ length: count }, (_, r) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: 骨架面板没有标识
-				<div key={r} className="overflow-clip rounded-lg border border-border-soft bg-surface">
-					<div className="flex items-center gap-3.5 border-b border-border-soft px-4 py-3">
+				<div key={r} className="overflow-clip rounded-lg border border-border bg-surface">
+					<div className="flex items-center gap-3.5 border-b border-border px-4 py-3">
 						<Skeleton className="h-4 w-14" />
 						<Skeleton className="h-4 w-32" />
 						<Skeleton className="h-3 w-48" />
@@ -160,11 +160,11 @@ export function ErrorState({
 		<div
 			role="alert"
 			className={cn(
-				"mx-auto my-10 max-w-[520px] rounded-lg border border-danger-line bg-danger-soft px-4.5 py-4",
+				"mx-auto my-10 max-w-[520px] rounded-lg border border-danger bg-danger-bg px-4.5 py-4",
 				className,
 			)}
 		>
-			<h3 className="m-0 mb-1.5 text-base font-semibold text-danger-fg">{title}</h3>
+			<h3 className="m-0 mb-1.5 text-base font-semibold text-danger">{title}</h3>
 			{/* 错误信息一律经 `UntrustedText`（#699）：里面可能拼着 Agent 报的原文。 */}
 			<p className="m-0 mb-2.5 text-sm text-fg-2">
 				<UntrustedText text={message} mode="text" />

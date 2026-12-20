@@ -25,11 +25,11 @@ export function OriginNotice({ className }: { className?: string }) {
 			role="alert"
 			data-slot="origin-notice"
 			className={cn(
-				"flex items-start gap-2 rounded-lg border border-border-soft bg-sunk px-3 py-2 text-sm text-fg-1",
+				"flex items-start gap-2 rounded-lg border border-border bg-sunk px-3 py-2 text-sm text-fg-1",
 				className,
 			)}
 		>
-			<TriangleAlertIcon aria-hidden className="mt-0.5 size-4 flex-none text-danger-fg" />
+			<TriangleAlertIcon aria-hidden className="mt-0.5 size-4 flex-none text-danger" />
 			<p className="m-0">{originProblemText(problem)}</p>
 		</div>
 	);

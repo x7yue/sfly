@@ -7,7 +7,8 @@ import { createScenario, publishPackage } from "./support";
 import { twoVersions } from "./versions-support";
 import { seedWall } from "./wall-support";
 
-const RING = "rgb(44, 196, 240)";
+// 默认主题 zinc 的 --focus（#FAFAFA）
+const RING = "rgb(250, 250, 250)";
 
 const pulses = (page: Page) =>
 	page.evaluate(
@@ -63,7 +64,7 @@ test("执行中的脉冲只动 scale 与 opacity，后出现的脉冲与已有�
 	const addPulse = () =>
 		page.evaluate(() => {
 			const el = document.createElement("i");
-			el.className = "pulse-ring inline-block size-2 rounded-full text-signal";
+			el.className = "pulse-ring inline-block size-2 rounded-full text-running";
 			el.dataset.testPulse = "";
 			document.body.append(el);
 		});
@@ -79,7 +80,7 @@ test("执行中的脉冲只动 scale 与 opacity，后出现的脉冲与已有�
 				.filter(
 					(a): a is CSSAnimation => a instanceof CSSAnimation && a.animationName === "status-pulse",
 				)
-				.map((a) => Math.round(Number(a.currentTime) % 1600)),
+				.map((a) => Math.round(Number(a.currentTime) % 2000)),
 		);
 	await expect.poll(async () => new Set(await phases()).size).toBe(1);
 	const properties = await page.evaluate(() => {
@@ -126,7 +127,7 @@ test("运行监控：每个执行中的节点只在时间线上的段尾脉冲�
 						dot: !!target && "statusDot" in target.dataset,
 						inRow: !!target?.closest("[data-node-row]"),
 						inTopBar: !!target?.closest("header"),
-						phase: Math.round(Number(a.currentTime) % 1600),
+						phase: Math.round(Number(a.currentTime) % 2000),
 					};
 				}),
 		);
@@ -195,7 +196,9 @@ test("暂停动效是全站的：命令面板里切换，控制台与列表页�
 	expect(await motion()).toEqual({ spin: "1s", skeleton: "pulse" });
 });
 
-test("减少动效：浮层只淡入淡出、加载图标放慢而不停、颜色过渡照常", async ({ page }) => {
+test("减少动效：所有动画与过渡压到 0.01ms（SPEC.md 的 6.3），脉冲、加载与骨架屏都停下", async ({
+	page,
+}) => {
 	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.goto("/agents");
 	await expect(page.getByRole("heading", { name: "Agent 管理" })).toBeVisible();
@@ -215,18 +218,23 @@ test("减少动效：浮层只淡入淡出、加载图标放慢而不停、颜�
 		document.body.append(spin, skeleton);
 		const result = {
 			spin: getComputedStyle(spin).animationDuration,
-			skeleton: getComputedStyle(skeleton).animationName,
+			skeleton: getComputedStyle(skeleton).animationDuration,
+			skeletonIterations: getComputedStyle(skeleton).animationIterationCount,
 		};
 		spin.remove();
 		skeleton.remove();
 		return result;
 	});
-	expect(motion).toEqual({ spin: "3s", skeleton: "none" });
+	expect(motion).toEqual({
+		spin: "1e-05s",
+		skeleton: "1e-05s",
+		skeletonIterations: "1",
+	});
 
 	await page.goto("/orchestrations");
 	await expect(page.getByRole("button", { name: "新建场景" }).first()).toHaveCSS(
 		"transition-duration",
-		"0.15s",
+		"1e-05s",
 	);
 });
 
@@ -252,7 +260,7 @@ test("中文的小标题靠 600 字重而不是 500（雅黑没有 500）：快�
 	).toHaveCSS("font-weight", "600");
 });
 
-test("键盘焦点环一出现就是青色，不随颜色过渡先灰后青", async ({ page }) => {
+test("键盘焦点环一出现就是焦点色，不随颜色过渡先变", async ({ page }) => {
 	await page.goto("/orchestrations");
 	const button = page.getByRole("button", { name: "新建场景" }).first();
 	await expect(button).toBeVisible();
@@ -279,10 +287,10 @@ test("开关打开是中性高亮；输入框在强制颜色模式下聚焦时�
 	await dryRun.click();
 	await expect(dryRun).toBeChecked();
 	const selected = await page.evaluate(() =>
-		getComputedStyle(document.documentElement).getPropertyValue("--selected").trim(),
+		getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
 	);
-	expect(selected).toBe("#d4d4d4");
-	await expect(dryRun).toHaveCSS("background-color", "rgb(212, 212, 212)");
+	expect(selected).toBe("#FAFAFA");
+	await expect(dryRun).toHaveCSS("background-color", "rgb(250, 250, 250)");
 
 	await page.emulateMedia({ forcedColors: "active" });
 	const host = drawer.getByLabel("host");
@@ -303,7 +311,7 @@ test("等宽字的中文回退到黑体、关闭编程连字；字号随浏览�
 			features: style.fontFeatureSettings,
 		};
 	});
-	expect(font.family).toMatch(/JetBrains Mono.*Noto Sans CJK SC.*Microsoft YaHei.*monospace$/);
+	expect(font.family).toMatch(/^"?Geist Mono"?.*Noto Sans SC.*monospace$/);
 	expect(font.ligatures === "none" || /"calt" 0/.test(font.features)).toBe(true);
 
 	expect(await page.evaluate(() => getComputedStyle(document.body).lineHeight)).toBe("20px");

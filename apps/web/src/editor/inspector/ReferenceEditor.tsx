@@ -268,7 +268,7 @@ export function ReferenceEditor({
 					} as CSSProperties
 				}
 				className={cn(
-					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-border-control bg-sunk font-mono text-xs text-fg-1 transition-colors focus-within:border-signal focus-within:focus-glow data-invalid:border-danger",
+					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-border-field bg-sunk font-mono text-xs text-fg-1 transition-colors focus-within:border-focus focus-within:focus-glow data-invalid:border-danger",
 					className,
 				)}
 			/>
@@ -404,7 +404,7 @@ const theme = EditorView.theme(
 		".cm-line": { padding: "0 9px" },
 		".cm-placeholder": { color: "var(--fg-3)" },
 		".cm-reference": {
-			borderRadius: "var(--radius-sm)",
+			borderRadius: "var(--r-xs)",
 			backgroundColor: "var(--raised-2)",
 			boxShadow: "0 0 0 1px var(--border-strong)",
 		},

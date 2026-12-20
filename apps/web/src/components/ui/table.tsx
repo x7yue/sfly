@@ -66,7 +66,7 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
 	return (
 		<tfoot
 			data-slot="table-footer"
-			className={cn("border-t border-border-soft [&>tr]:last:border-b-0", className)}
+			className={cn("border-t border-border [&>tr]:last:border-b-0", className)}
 			{...props}
 		/>
 	);
@@ -77,7 +77,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
 		<tr
 			data-slot="table-row"
 			className={cn(
-				"border-b border-border-soft transition-colors hover:bg-fg-1/3 data-[state=selected]:selected-row",
+				"border-b border-border transition-colors hover:bg-fg-1/3 data-[state=selected]:selected-row",
 				className,
 			)}
 			{...props}
@@ -98,7 +98,7 @@ function TableHead({
 		<th
 			data-slot="table-head"
 			className={cn(
-				"sticky top-0 z-1 bg-surface px-3 py-2.25 text-left align-middle text-xs font-normal whitespace-nowrap text-fg-3 shadow-[inset_0_-1px_0_var(--border-soft)] forced-colors:border-b",
+				"sticky top-0 z-1 bg-surface px-3 py-2.25 text-left align-middle text-xs font-normal whitespace-nowrap text-fg-3 shadow-[inset_0_-1px_0_var(--border)] forced-colors:border-b",
 				width && COLUMN_WIDTH[width],
 				className,
 			)}

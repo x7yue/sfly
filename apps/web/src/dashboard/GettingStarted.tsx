@@ -243,13 +243,13 @@ function StepRow({ step, index, next }: { step: Step; index: number; next: boole
 			data-step={step.id}
 			data-state={step.done ? "done" : next ? "next" : "todo"}
 			aria-current={next ? "step" : undefined}
-			className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-3.5 border-b border-border-soft p-4 last:border-0"
+			className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-3.5 border-b border-border p-4 last:border-0"
 		>
 			<span
 				className={cn(
 					"grid size-6 place-items-center rounded-full border-[1.5px] font-mono text-xs font-semibold",
 					step.done
-						? "border-ok-line bg-ok-soft text-ok"
+						? "border-ok bg-ok-bg text-ok"
 						: next
 							? "border-fg-1 text-fg-1"
 							: "border-border-strong text-fg-2",

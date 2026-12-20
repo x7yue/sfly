@@ -253,7 +253,7 @@ export function IssueTokenDialog({
 									</ul>
 								)}
 								{submitted && problems.scopes && (
-									<p role="alert" className="m-0 text-xs text-danger-fg">
+									<p role="alert" className="m-0 text-xs text-danger">
 										{problems.scopes}
 									</p>
 								)}

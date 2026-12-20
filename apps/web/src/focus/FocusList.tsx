@@ -247,7 +247,7 @@ export function FocusListPage({
 									onDragOver={(e) => dragOver(e, index)}
 									onDrop={drop}
 									className={cn(
-										"relative flex items-start gap-1.5 border-t border-border-soft py-2 first:border-t-0",
+										"relative flex items-start gap-1.5 border-t border-border py-2 first:border-t-0",
 										drag?.from === index && "opacity-50",
 									)}
 								>
@@ -255,7 +255,7 @@ export function FocusListPage({
 										<span
 											aria-hidden="true"
 											className={cn(
-												"pointer-events-none absolute inset-x-0 h-0.5 bg-selected",
+												"pointer-events-none absolute inset-x-0 h-0.5 bg-accent",
 												line === "top" ? "-top-px" : "-bottom-px",
 											)}
 										/>

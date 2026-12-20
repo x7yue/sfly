@@ -359,7 +359,7 @@ export function BottomPanel({
 		<section
 			ref={panel}
 			aria-label="底部面板"
-			className="relative mt-auto flex min-h-0 flex-none flex-col border-t border-border-soft bg-surface"
+			className="relative mt-auto flex min-h-0 flex-none flex-col border-t border-border bg-surface"
 			style={style}
 		>
 			<ResizeHandle
@@ -384,7 +384,7 @@ export function BottomPanel({
 				onValueChange={(value) => actions.report({ type: "tab", tab: value as PanelTab })}
 				className="contents"
 			>
-				<div className="flex h-9 flex-none items-center border-b border-border-soft pl-1.5">
+				<div className="flex h-9 flex-none items-center border-b border-border pl-1.5">
 					<TabsList aria-label="底部面板" className="h-full gap-0 border-b-0 px-0">
 						{TABS.map(([value, label]) => (
 							<PanelTabTrigger
@@ -534,7 +534,7 @@ export function BottomPanel({
 						value={tab}
 						tabIndex={-1}
 						// 各页签的滚动区都预留滚动条的位置：切换页签、内容变长时宽度不跳。
-						className="overflow-hidden shadow-inset-top [&_.overflow-auto]:[scrollbar-gutter:stable]"
+						className="overflow-hidden shadow-[inset_0_8px_8px_-8px_var(--board-inset)] [&_.overflow-auto]:[scrollbar-gutter:stable]"
 					>
 						{tab === "logs" &&
 							(attempt ? (
@@ -899,7 +899,7 @@ function LogsView<L extends LogLineView>({
 	return (
 		<div className="flex h-full flex-col">
 			{truncated && (
-				<p className="m-0 flex-none border-b border-border-soft px-3 py-1 text-xs text-warn-fg">
+				<p className="m-0 flex-none border-b border-border px-3 py-1 text-xs text-warn">
 					{truncated}
 				</p>
 			)}
@@ -907,13 +907,13 @@ function LogsView<L extends LogLineView>({
 				// `<output>` 的隐含角色就是 status：实时流晚到时读屏会念（biome 的 a11y 规则要求用它，不写 role 属性）。
 				<output
 					data-testid="logs-file-problem"
-					className="m-0 block flex-none border-b border-border-soft px-3 py-1 text-xs text-warn-fg"
+					className="m-0 block flex-none border-b border-border px-3 py-1 text-xs text-warn"
 				>
 					{fileProblem}
 				</output>
 			)}
 			{logs.error && (
-				<p role="alert" className="m-0 flex-none px-3 py-1 text-xs text-danger-fg">
+				<p role="alert" className="m-0 flex-none px-3 py-1 text-xs text-danger">
 					读取日志失败：
 					<UntrustedText text={logs.error} mode="text" />
 				</p>

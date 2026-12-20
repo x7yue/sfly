@@ -410,7 +410,7 @@ function ItemRow({
 			<tr ref={measure} data-index={index} data-count-only={row.name}>
 				<td
 					colSpan={COLUMNS}
-					className="border-b border-border-soft bg-[repeating-linear-gradient(135deg,var(--border-soft)_0_6px,transparent_6px_12px)] px-3 py-1.5 text-fg-3"
+					className="border-b border-border bg-[repeating-linear-gradient(135deg,var(--border)_0_6px,transparent_6px_12px)] px-3 py-1.5 text-fg-3"
 				>
 					<UntrustedText text={countOnlyText(row, timeKind, format.periodTime)} />
 					{!row.failedGap && (

@@ -172,7 +172,7 @@ function WaitingNodes({ nodes }: { nodes: QueuedNode[] }) {
 	return (
 		<div
 			data-testid="waiting-nodes"
-			className="rounded-lg border border-dashed border-border-soft px-4 py-4 text-sm text-fg-3"
+			className="rounded-lg border border-dashed border-border px-4 py-4 text-sm text-fg-3"
 		>
 			<p className="m-0">
 				{QUEUE_WAIT.allQueued}
@@ -203,7 +203,7 @@ function ChainSection({ run }: { run: RunView }) {
 	return (
 		<section
 			aria-labelledby="overview-chains"
-			className="rounded-lg border border-border-soft bg-surface px-4 py-3.5"
+			className="rounded-lg border border-border bg-surface px-4 py-3.5"
 		>
 			<div className="mb-3 flex items-baseline gap-2.5">
 				<h2 id="overview-chains" className="m-0 text-base font-semibold">
@@ -226,7 +226,7 @@ function ChainSection({ run }: { run: RunView }) {
 				}))}
 			/>
 			{active.length > 0 && (
-				<div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 border-t border-border-soft pt-3 text-xs text-fg-2">
+				<div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 border-t border-border pt-3 text-xs text-fg-2">
 					<span className="text-fg-3">{ACTIVE_LABEL}</span>
 					<ul
 						aria-label={LIST_LABEL.activeNodes}
@@ -379,7 +379,7 @@ function FocusBody({
 	}
 	if (data.items.length === 0) {
 		return (
-			<p className="m-0 rounded-lg border border-dashed border-border-soft px-4 py-6 text-center text-sm text-fg-3">
+			<p className="m-0 rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-fg-3">
 				{emptyReadingsNote(data.mode, executing)}
 			</p>
 		);
@@ -394,7 +394,7 @@ function FocusBody({
 					items={readouts}
 					generatedAt={data.generated_at}
 					runEnded={runEnded}
-					className="rounded-lg border border-border-soft bg-surface"
+					className="rounded-lg border border-border bg-surface"
 					renderItem={(item) => (
 						<button
 							type="button"

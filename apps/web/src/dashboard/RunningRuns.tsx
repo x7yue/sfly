@@ -38,7 +38,7 @@ export function RunningRuns({ runs }: { runs: readonly DashboardRunningRun[] }) 
 				正在运行
 			</h2>
 			{runs.length === 0 ? (
-				<p className="m-0 rounded-lg border border-border-soft bg-surface px-4 py-3 text-sm text-fg-3">
+				<p className="m-0 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-fg-3">
 					此刻没有运行
 				</p>
 			) : (

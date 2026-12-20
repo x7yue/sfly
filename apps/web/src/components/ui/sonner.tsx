@@ -81,8 +81,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
 			icons={{
 				success: <CircleCheckIcon className="size-4 text-ok" />,
 				info: <InfoIcon className="size-4 text-fg-2" />,
-				warning: <TriangleAlertIcon className="size-4 text-warn-fg" />,
-				error: <OctagonXIcon className="size-4 text-danger-fg" />,
+				warning: <TriangleAlertIcon className="size-4 text-warn" />,
+				error: <OctagonXIcon className="size-4 text-danger" />,
 				loading: <Loader2Icon className="size-4 animate-spin text-fg-2" />,
 			}}
 			style={
@@ -90,7 +90,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
 					"--normal-bg": "var(--raised-2)",
 					"--normal-text": "var(--fg-1)",
 					"--normal-border": "var(--border-strong)",
-					"--border-radius": "var(--radius)",
+					"--border-radius": "var(--r-sm)",
 				} as React.CSSProperties
 			}
 			toastOptions={{
@@ -98,7 +98,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
 				classNames: {
 					// 进出场与其他浮层同一档节奏（sonner 默认 400ms 还过渡高度，堆叠变化时逐帧重排）；高度变化瞬时完成。
 					toast:
-						"font-sans! text-sm! shadow-pop! transition-[transform,opacity,box-shadow]! duration-(--motion-slow)! ease-out!",
+						"font-sans! text-sm! shadow-menu! transition-[transform,opacity,box-shadow]! duration-(--dur-base)! ease-out!",
 					description: "text-xs! text-fg-2!",
 					// 透明底加描边：raised 底的按钮比 raised-2 的通知还暗，看起来像凹进去的。
 					actionButton: "bg-transparent! text-fg-1! border! border-border-strong! hover:bg-fg-1/8!",

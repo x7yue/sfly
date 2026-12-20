@@ -28,14 +28,14 @@ export function ScenarioThumbnail({
 					width={r.w}
 					height={r.h}
 					rx={6}
-					className="fill-canvas-subflow-soft stroke-canvas-subflow-line [stroke-dasharray:3_3]"
+					className="fill-surface stroke-border [stroke-dasharray:3_3]"
 				/>
 			))}
 			{t.dispatches.map((d) => (
 				<path
 					key={d}
 					d={d}
-					className="fill-none stroke-canvas-edge-dispatch opacity-60 [stroke-dasharray:3_3]"
+					className="fill-none stroke-running opacity-60 [stroke-dasharray:3_3]"
 				/>
 			))}
 			{t.links.map((l) => (
@@ -43,7 +43,7 @@ export function ScenarioThumbnail({
 					key={`${l.x1}:${l.y1}:${l.x2}:${l.y2}`}
 					{...l}
 					strokeWidth={1.2}
-					className="stroke-canvas-edge"
+					className="stroke-wire"
 				/>
 			))}
 			{t.nodes.map((n) => {

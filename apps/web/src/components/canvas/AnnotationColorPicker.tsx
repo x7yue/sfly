@@ -33,7 +33,7 @@ export function AnnotationColorPicker({
 				>
 					<span
 						data-annotation-color={color}
-						className="grid size-5.5 place-items-center rounded-full bg-canvas-annotation-swatch text-primary-foreground outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-selected group-aria-pressed:outline-solid [&_svg]:size-3.5"
+						className="grid size-5.5 place-items-center rounded-full bg-canvas-annotation-swatch text-accent-fg outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-accent group-aria-pressed:outline-solid [&_svg]:size-3.5"
 					>
 						{color === value && <CheckIcon aria-hidden />}
 					</span>

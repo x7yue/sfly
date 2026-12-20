@@ -46,7 +46,7 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 				if (event.currentTarget.contains(target) && !target.closest("a, button")) open();
 			}}
 			data-list-item
-			className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border-soft bg-surface px-3.5 py-3 transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
+			className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-3 transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
 		>
 			<div className="flex items-center gap-2 whitespace-nowrap">
 				<StatusPill kind={status.kind} pulse>
@@ -71,7 +71,7 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 				{failedSubflows.length > 0 && (
 					<>
 						{" · "}
-						<span className="text-danger-fg">
+						<span className="text-danger">
 							<UntrustedParts parts={joinParts(failedSubflows.map(listChainLabel), fixed`、`)} />{" "}
 							失败
 						</span>
@@ -92,7 +92,7 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 					))}
 			</div>
 			{run.active_nodes.length > 0 && (
-				<ul className="m-0 flex list-none flex-col gap-1 border-t border-border-soft p-0 pt-2">
+				<ul className="m-0 flex list-none flex-col gap-1 border-t border-border p-0 pt-2">
 					{shown.map((node) => (
 						<li
 							key={`${node.chain_instance_id}/${node.node_id}`}

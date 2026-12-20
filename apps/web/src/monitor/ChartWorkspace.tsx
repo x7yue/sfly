@@ -327,7 +327,7 @@ export function ChartWorkspace({
 						ref={toolbar}
 						role="toolbar"
 						aria-label="图表工具栏"
-						className="sticky top-0 z-4 -mx-3 mb-2.5 flex flex-wrap items-center gap-2 border-b border-border-soft bg-bg px-3 pt-2.5 pb-2"
+						className="sticky top-0 z-4 -mx-3 mb-2.5 flex flex-wrap items-center gap-2 border-b border-border bg-bg px-3 pt-2.5 pb-2"
 					>
 						<NodeFilter
 							label={filterLabel}
@@ -479,7 +479,7 @@ function Notice({ children, compact }: { children: React.ReactNode; compact?: bo
 		<div
 			className={cn(
 				"flex items-center gap-2 text-sm text-fg-3",
-				compact ? "mb-2 px-1" : "mb-2.5 rounded-xl border border-border-soft bg-surface px-4 py-6",
+				compact ? "mb-2 px-1" : "mb-2.5 rounded-xl border border-border bg-surface px-4 py-6",
 			)}
 		>
 			<BarChart3Icon aria-hidden className="size-4 flex-none" />
@@ -709,7 +709,7 @@ function LossNotes({ loss }: { loss: MetricDataLoss }) {
 	return (
 		<ul
 			aria-label="指标数据缺失说明"
-			className="col-span-full m-0 flex list-none flex-col gap-0.5 p-0 text-xs text-warn-fg"
+			className="col-span-full m-0 flex list-none flex-col gap-0.5 p-0 text-xs text-warn"
 		>
 			{notes.map((note) => (
 				<li key={note}>{note}</li>

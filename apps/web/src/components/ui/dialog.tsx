@@ -101,7 +101,7 @@ function DialogContent({
 				// 只包一行字段的 form 照常排版。
 				// 水平居中用 inset-x-0 + mx-auto 而不是 translate：减少动效时进出场的 translate 会被清掉。
 				className={cn(
-					"fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border-strong bg-surface p-4.5 text-sm text-fg-1 shadow-pop outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
+					"fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border-strong bg-surface p-4.5 text-sm text-fg-1 shadow-menu outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
 					POPUP_MOTION,
 					className,
 				)}

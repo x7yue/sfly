@@ -135,7 +135,7 @@ export function ActionsTab({
 			/>
 			<output className="sr-only">{announcement.text}</output>
 			{loaded && actions.error && (
-				<p role="alert" className="m-0 flex-none px-3 py-1 text-xs text-danger-fg">
+				<p role="alert" className="m-0 flex-none px-3 py-1 text-xs text-danger">
 					{MESSAGE.loadFailed(TERM.action)}：<ErrorMessage error={actions.error} />
 				</p>
 			)}

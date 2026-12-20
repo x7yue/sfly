@@ -63,7 +63,7 @@ export function FormField({
 				</p>
 			)}
 			{error && (
-				<p id={errorId} className="m-0 text-xs text-danger-fg">
+				<p id={errorId} className="m-0 text-xs text-danger">
 					{error}
 				</p>
 			)}
@@ -83,7 +83,7 @@ export function FormAlert({
 	className?: string;
 }) {
 	return (
-		<p role="alert" data-slot="form-alert" className={cn("m-0 text-sm text-danger-fg", className)}>
+		<p role="alert" data-slot="form-alert" className={cn("m-0 text-sm text-danger", className)}>
 			{Children.map(children, (child) =>
 				typeof child === "string" ? <UntrustedText text={child} mode="text" /> : child,
 			)}

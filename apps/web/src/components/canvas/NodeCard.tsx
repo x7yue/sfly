@@ -54,10 +54,10 @@ function Lamp({
 				"[&>svg]:size-4 in-data-[lod-far=true]:size-[max(34px,calc(16px/var(--canvas-zoom)))] in-data-[lod-far=true]:[&>svg]:size-1/2",
 				// 要盯的状态。看全图时失败的灯是实心红：只给 --lamp-solid 赋值，不和这里的淡底写同一个属性——
 				// 两条规则特异性相同，谁赢取决于样式表里的先后，实心红曾被淡底盖掉。
-				"data-[lamp=watch]:bg-[color:var(--lamp-solid,color-mix(in_srgb,currentColor_15%,var(--canvas-node-bg)))] data-[lamp=watch]:shadow-[inset_0_0_0_1.5px_var(--lamp-line)]",
+				"data-[lamp=watch]:bg-[color:var(--lamp-solid,color-mix(in_srgb,currentColor_15%,var(--raised-2)))] data-[lamp=watch]:shadow-[inset_0_0_0_1.5px_var(--lamp-line)]",
 				"data-[lamp=watch]:[&>i]:size-3",
 				"in-data-[lod-far=true]:data-[lamp=watch]:size-[max(34px,calc(18px/var(--canvas-zoom)))] in-data-[lod-far=true]:data-[lamp=watch]:shadow-[inset_0_0_0_max(1.5px,calc(2px/var(--canvas-zoom)))_currentColor] in-data-[lod-far=true]:data-[lamp=watch]:[&>i]:size-[42%]",
-				"in-data-[lod-far=true]:data-[lamp-status=failed]:[--lamp-solid:currentColor] in-data-[lod-far=true]:data-[lamp-status=failed]:[&>i]:text-canvas-bg",
+				"in-data-[lod-far=true]:data-[lamp-status=failed]:[--lamp-solid:currentColor] in-data-[lod-far=true]:data-[lamp-status=failed]:[&>i]:text-sunk",
 				// 走完了的、还没轮到的
 				"data-[lamp=passed]:bg-transparent data-[lamp=passed]:shadow-[inset_0_0_0_1px_var(--canvas-run-done-border)]",
 				"data-[lamp=ahead]:bg-transparent",
@@ -148,7 +148,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				} as CSSProperties
 			}
 			className={cn(
-				"flex items-center gap-3 pr-4 pl-3.25 hover:border-canvas-node-hover",
+				"flex items-center gap-3 pr-4 pl-3.25 hover:border-border-field",
 				"in-data-[lod=true]:gap-2.5 in-data-[lod-far=true]:pl-3",
 				// 长高时灯和前两行留在原来的位置（端口按原高度放）：灯的中心仍在 30px。
 				grows && "items-start py-[13px] in-data-[lod=true]:items-center in-data-[lod=true]:py-0",
@@ -166,15 +166,15 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				inAnnotation && sunk && "[--fg-2:var(--canvas-annotation-fg-2)]",
 				"data-[run=skipped]:text-fg-2 data-[run=stopped]:text-fg-2",
 				"data-[run=pending]:text-fg-2",
-				"data-[run=cancelled]:border-dashed data-[run=cancelled]:border-border-control data-[run=cancelled]:text-fg-2",
+				"data-[run=cancelled]:border-dashed data-[run=cancelled]:border-border-field data-[run=cancelled]:text-fg-2",
 				// 版本对比的差异（#813）：描边在任何缩放比例下屏幕上都是 2px，卡片铺一层状态色的淡底，上边线外是差异标记，
 				// 看全图时也一眼看得出哪些节点改了。
 				"data-[mark]:border-[length:max(2px,calc(2px/var(--canvas-zoom)))]",
 				"data-[mark=added]:border-ok data-[mark=changed]:border-warn",
-				"data-[mark=added]:bg-[image:linear-gradient(var(--ok-soft),var(--ok-soft))] data-[mark=changed]:bg-[image:linear-gradient(var(--warn-soft),var(--warn-soft))] data-[mark=removed]:bg-[image:linear-gradient(var(--danger-soft),var(--danger-soft))]",
+				"data-[mark=added]:bg-[image:linear-gradient(var(--ok-bg),var(--ok-bg))] data-[mark=changed]:bg-[image:linear-gradient(var(--warn-bg),var(--warn-bg))] data-[mark=removed]:bg-[image:linear-gradient(var(--danger-bg),var(--danger-bg))]",
 				// 选中或悬停注释框时（FlowCanvas 给节点外层加类名）：成员描边加光晕，框里的非成员「下沉」到所在底色、
 				// 标题换成次要文字色，和退后的运行状态一样不用不透明度，文字对比度不降。
-				"in-[.annotation-member]:border-canvas-node-selected in-[.annotation-member]:shadow-[0_0_0_2px_var(--canvas-node-selected-ring)]",
+				"in-[.annotation-member]:border-accent in-[.annotation-member]:shadow-[0_0_0_2px_var(--sel-glow)]",
 				"in-[.annotation-dim]:border-canvas-run-done-border in-[.annotation-dim]:bg-canvas-run-done-bg in-[.annotation-dim]:bg-[image:linear-gradient(var(--node-ground-tint),var(--node-ground-tint))] in-[.annotation-dim]:border-[length:max(1px,calc(1px/var(--canvas-zoom)))] in-[.annotation-dim]:text-fg-2",
 				inAnnotation && "in-[.annotation-dim]:[--fg-2:var(--canvas-annotation-fg-2)]",
 				"data-[mark=removed]:border-dashed data-[mark=removed]:border-danger data-[mark=removed]:text-fg-2 data-[mark=removed]:[&_[data-slot=base-node-title]]:line-through",
@@ -309,7 +309,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				<span
 					aria-hidden
 					data-node-progress
-					className="absolute right-4.5 bottom-[3px] left-14.75 h-[max(2px,calc(2px/var(--canvas-zoom)))] overflow-hidden rounded-full bg-track in-data-[lod-far=true]:hidden"
+					className="absolute right-4.5 bottom-[3px] left-14.75 h-[max(2px,calc(2px/var(--canvas-zoom)))] overflow-hidden rounded-full bg-border-strong in-data-[lod-far=true]:hidden"
 				>
 					<span
 						className="block h-full rounded-full bg-(--lamp-progress)"
@@ -334,7 +334,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					aria-hidden
 					data-node-overview
 					className={cn(
-						"absolute top-full left-[calc(57px_-_0.6em)] hidden max-w-[16.5em] truncate rounded-b-xl border border-t-0 bg-canvas-node-bg px-[0.6em] pt-[0.1em] pb-[0.2em] leading-[1.45] text-fg-1",
+						"absolute top-full left-[calc(57px_-_0.6em)] hidden max-w-[16.5em] truncate rounded-b-xl border border-t-0 bg-raised-2 px-[0.6em] pt-[0.1em] pb-[0.2em] leading-[1.45] text-fg-1",
 						ZOOM_TEXT_12,
 						"in-data-[lod=true]:block",
 						// 描边和卡片同色（卡片上的 --status-stroke）。

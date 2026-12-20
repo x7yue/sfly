@@ -53,7 +53,7 @@ export interface StatusLook {
 	 * 画布上的样子（节点卡片与连线，docs/DESIGN-SYSTEM.md §2.3「站点胶囊」）。
 	 * - `lamp`：站点灯的三种样子，要盯的（`watch`，和满高的面积色块是同一组）是状态色淡底加描边，看全图时放大；
 	 *   走完了的（`passed`）贴着所在底色，看全图时缩成小点；还没轮到的（`ahead`）只有一圈描边。
-	 * - `line`：要盯的状态的细线，站点灯的灯圈和卡片底边的进度线用它（执行中是 `signal-line`，不是实心青色）。
+	 * - `line`：要盯的状态的细线，站点灯的灯圈和卡片底边的进度线用它（执行中是 `running`，不是实心色块）。
 	 * - `stroke`：要盯的状态画在卡片描边、站外一行和进入它的连线上的颜色。
 	 */
 	canvas:
@@ -66,59 +66,59 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 		tone: "text-ok",
 		text: "text-ok",
 		mark: "disc",
-		area: { tall: false, box: "bg-ok-fill", svg: "fill-ok-fill" },
+		area: { tall: false, box: "bg-ok-bg", svg: "fill-ok-bg" },
 		pulse: false,
 		canvas: { lamp: "passed" },
 	},
 	running: {
-		tone: "text-signal",
-		text: "text-signal-fg",
+		tone: "text-running",
+		text: "text-running",
 		mark: "ring-dot",
 		area: {
 			tall: true,
-			box: "border border-signal-line bg-signal-fill",
-			svg: "fill-signal-fill stroke-signal-line",
+			box: "border border-running bg-running-bg",
+			svg: "fill-running-bg stroke-running",
 		},
 		pulse: true,
-		canvas: { lamp: "watch", line: "var(--signal-line)", stroke: "var(--signal)" },
+		canvas: { lamp: "watch", line: "var(--running)", stroke: "var(--running)" },
 	},
 	failed: {
 		tone: "text-danger",
-		text: "text-danger-fg",
+		text: "text-danger",
 		mark: "diamond",
-		area: { tall: true, box: "bg-danger-fill", svg: "fill-danger-fill" },
+		area: { tall: true, box: "bg-danger-bg", svg: "fill-danger-bg" },
 		pulse: false,
-		canvas: { lamp: "watch", line: "var(--danger-line)", stroke: "var(--danger)" },
+		canvas: { lamp: "watch", line: "var(--danger)", stroke: "var(--danger)" },
 	},
 	warn: {
 		tone: "text-warn",
-		text: "text-warn-fg",
+		text: "text-warn",
 		mark: "triangle",
 		area: {
 			tall: true,
-			box: "border border-warn-line bg-warn-fill",
-			svg: "fill-warn-fill stroke-warn-line",
+			box: "border border-warn bg-warn-bg",
+			svg: "fill-warn-bg stroke-warn",
 		},
 		pulse: false,
-		canvas: { lamp: "watch", line: "var(--warn-line)", stroke: "var(--warn-line)" },
+		canvas: { lamp: "watch", line: "var(--warn)", stroke: "var(--warn)" },
 	},
 	pending: {
-		tone: "text-pending",
+		tone: "text-queued",
 		text: "text-fg-3",
 		mark: "ring",
-		area: { tall: false, box: "bg-pending-fill", svg: "fill-pending-fill" },
+		area: { tall: false, box: "bg-queued-bg", svg: "fill-queued-bg" },
 		pulse: false,
 		canvas: { lamp: "ahead" },
 	},
 	// 排队是「轮到了，在等 Agent 的槽位」，不是要人处理的等待，所以是中性灰；斜纹（缩略图里是描边）与待执行的空槽区分。
 	queued: {
-		tone: "text-pending",
+		tone: "text-queued",
 		text: "text-fg-3",
 		mark: "half",
 		area: {
 			tall: false,
-			box: "bg-pending-fill bg-[repeating-linear-gradient(135deg,var(--pending)_0_1.5px,transparent_1.5px_4px)]",
-			svg: "fill-pending-fill stroke-pending",
+			box: "bg-queued-bg bg-[repeating-linear-gradient(135deg,var(--queued)_0_1.5px,transparent_1.5px_4px)]",
+			svg: "fill-queued-bg stroke-queued",
 		},
 		pulse: false,
 		canvas: { lamp: "ahead" },
@@ -136,26 +136,26 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 		canvas: { lamp: "passed" },
 	},
 	cancelled: {
-		tone: "text-cancelled",
-		text: "text-cancelled",
+		tone: "text-skipped",
+		text: "text-skipped",
 		mark: "dashed",
 		area: {
 			tall: false,
-			box: "border border-dashed border-cancelled",
-			svg: "fill-none stroke-cancelled [stroke-dasharray:2_2]",
+			box: "border border-dashed border-skipped",
+			svg: "fill-none stroke-skipped [stroke-dasharray:2_2]",
 		},
 		pulse: false,
 		canvas: { lamp: "ahead" },
 	},
 	// 停止是场景的正常流程（子流程被停止子流程节点停止），不用警示色；与成功同为矮段，靠描边区分。
 	stopped: {
-		tone: "text-stopped",
-		text: "text-stopped",
+		tone: "text-skipped",
+		text: "text-skipped",
 		mark: "square",
 		area: {
 			tall: false,
-			box: "border border-stopped bg-stopped-fill",
-			svg: "fill-stopped-fill stroke-stopped",
+			box: "border border-skipped bg-skipped-bg",
+			svg: "fill-skipped-bg stroke-skipped",
 		},
 		pulse: false,
 		canvas: { lamp: "passed" },

@@ -107,14 +107,14 @@ function PackagesView({ packages }: { packages: PackageSummary[] }) {
 			<Panel className="sticky top-5">
 				<nav
 					aria-label="节点包"
-					className="max-h-[calc(100dvh-var(--topbar-height)-2.5rem)] overflow-y-auto overscroll-contain"
+					className="max-h-[calc(100dvh-var(--shell-topbar)-2.5rem)] overflow-y-auto overscroll-contain"
 				>
 					{groups.map((group) => (
 						<section key={group.label} aria-label={group.label}>
 							{/* 公共项目的包总写出这一组的标题（#815）：只有公共项目的包时也看得出它们不是本项目的。 */}
 							{(groups.length > 1 || group.label === "公共项目") && (
 								<h3
-									className="m-0 border-b border-border-soft px-3 pt-2.5 pb-1.5 text-xs font-medium text-fg-3"
+									className="m-0 border-b border-border px-3 pt-2.5 pb-1.5 text-xs font-medium text-fg-3"
 									title={group.label === "公共项目" ? PUBLIC_HINT : undefined}
 								>
 									{group.label}
@@ -149,8 +149,8 @@ function PackageListItem({ pkg, selected }: { pkg: PackageSummary; selected: boo
 			aria-current={selected ? "true" : undefined}
 			data-list-primary
 			className={cn(
-				"block border-b border-border-soft px-3 py-2.5 text-fg-1 no-underline -outline-offset-2",
-				selected ? "selected-row hover:bg-selected-bg" : "hover:bg-raised",
+				"block border-b border-border px-3 py-2.5 text-fg-1 no-underline -outline-offset-2",
+				selected ? "selected-row hover:bg-selection" : "hover:bg-raised",
 			)}
 		>
 			<span className="flex items-center gap-2">

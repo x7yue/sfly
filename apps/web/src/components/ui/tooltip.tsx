@@ -36,7 +36,7 @@ function TooltipContent({
 				<TooltipPrimitive.Popup
 					data-slot="tooltip-content"
 					className={cn(
-						"z-50 inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md border border-border-strong bg-raised-2 px-2 py-1 text-xs text-fg-1 shadow-float has-data-[slot=kbd]:pr-1.5 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm",
+						"z-50 inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md border border-border-strong bg-raised-2 px-2 py-1 text-xs text-fg-1 shadow-glass has-data-[slot=kbd]:pr-1.5 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm",
 						POPUP_MOTION,
 						// 在相邻的触发器之间移动时（Base UI 标 data-instant）新提示直接出现、旧提示直接消失，不叠在一起淡入淡出
 						"data-instant:transition-none",

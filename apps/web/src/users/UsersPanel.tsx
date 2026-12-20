@@ -74,7 +74,7 @@ function CreatedNotice({ user, onDismiss }: { user: UserView; onDismiss: () => v
 	return (
 		<output
 			data-slot="user-created"
-			className="mb-3 flex items-center gap-3 rounded-lg border border-ok-line bg-ok-soft px-3 py-2 text-sm text-fg-1"
+			className="mb-3 flex items-center gap-3 rounded-lg border border-ok bg-ok-bg px-3 py-2 text-sm text-fg-1"
 		>
 			<span className="flex-1">
 				已建用户 <MemberText field="account.name" text={user.display_name} />（

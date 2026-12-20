@@ -122,7 +122,7 @@ export function ParamField({
 		"aria-required": (!locked && param.required) || undefined,
 	};
 	// 锁定的值只看不改：去掉输入框的底色，和能填写的字段区分开。
-	const lockedLook = locked ? "border-border-soft bg-transparent text-fg-2" : undefined;
+	const lockedLook = locked ? "border-border bg-transparent text-fg-2" : undefined;
 	const change = (next: FieldValue) => onChange?.(next);
 	const blur = () => onBlur?.();
 	const hidden = param.secret && !revealed;
@@ -247,7 +247,7 @@ export function ParamField({
 				{control}
 				{extra}
 				{error && (
-					<p id={errorId} className="m-0 text-xs text-danger-fg">
+					<p id={errorId} className="m-0 text-xs text-danger">
 						{typeof error === "string" ? error : <UntrustedParts parts={error} />}
 					</p>
 				)}

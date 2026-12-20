@@ -6,9 +6,9 @@ import { ZOOM_TEXT_12 } from "./zoom-text";
 type Mark = NonNullable<NodeDecoration["mark"]>;
 
 const MARK_LINE: Record<Mark, string> = {
-	added: "border-ok-line",
-	changed: "border-warn-line",
-	removed: "border-danger-line",
+	added: "border-ok",
+	changed: "border-warn",
+	removed: "border-danger",
 };
 
 /**

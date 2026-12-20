@@ -1,10 +1,10 @@
 /*
- * 样式入口（docs/DESIGN-SYSTEM.md §4「CSS layer」）。所有样式都在下面声明的层里，没有未分层的规则：
+ * 样式入口（docs/design/iris/M4-spec/SPEC.md 的 8）。所有样式都在下面声明的层里，没有未分层的规则：
  *
- *   theme      Tailwind 主题变量 + 设计 token（./tokens.css）
- *   base       Tailwind preflight + 本文件的元素基础样式（body、选区、滚动条、等宽字、减少动效）
+ *   theme      Tailwind 主题变量 + Iris 主题 token（./iris-themes.css）+ 补充 token（./tokens.css）
+ *   base       Tailwind preflight + 本文件的元素基础样式（body、选区、滚动条、等宽字）
  *   vendor     第三方库自带的样式（xyflow、sonner）
- *   components 全局焦点环、强制颜色模式的降级；自己写的组件级 CSS（尽量不用；组件样式写在 TSX 的 Tailwind 类里）
+ *   components 全局焦点环、降级规则（./degrade.css）、强制颜色模式的降级；自己写的组件级 CSS（尽量不用；组件样式写在 TSX 的 Tailwind 类里）
  *   utilities  Tailwind 工具类——组件的样式都在这一层，所以低层的全局规则覆盖不了组件
  *
  * 后声明的层优先级更高，与选择器权重无关。
@@ -13,112 +13,84 @@
 
 @import "tailwindcss";
 @import "./shadcn-variants.css";
+@import "./iris-themes.css" layer(theme);
 @import "./tokens.css" layer(theme);
 @import "./fonts.css" layer(base);
+@import "./degrade.css" layer(components);
 
 @import "@xyflow/react/dist/style.css" layer(vendor);
 
 /*
- * 把语义层与画布层暴露为 Tailwind 工具类。默认色板、字号、圆角全部清空，只留设计体系里的值：
- * 写出 bg-red-500、text-xl 这类默认色板与字号不会生成样式，评审时一眼可见；圆角只留设计体系里的档位（含画布注释框的 rounded-2xl），不在这几档上的同样不生成。
+ * 把 Iris token 暴露为 Tailwind 工具类（docs/design/iris/M4-spec/SPEC.md 的 8.4）。默认色板、字号、圆角、阴影全部清空，只留设计体系里的值：
+ * 写出 bg-red-500、text-xl 这类默认色板与字号不会生成样式，评审时一眼可见。
+ * 颜色工具类直接用 token 名（bg-surface、text-fg-1、border-border）；不再建第二套语义名。
  */
 @theme inline {
 	--color-*: initial;
 	--color-transparent: transparent;
 	--color-current: currentColor;
-	--color-white: var(--primary);
-	--color-black: var(--base-black);
+	/* 非 token 的两个色：预览 iframe 的白底、滚动区上沿的黑色渐隐 */
+	--color-white: #ffffff;
+	--color-black: #000000;
 
-	--color-sunk: var(--sunk);
-	--color-inset: var(--inset);
+	/* 46 个配色 token（docs/design/iris/M4-spec/SPEC.md 的 1.4；值随 data-theme 变） */
 	--color-bg: var(--bg);
 	--color-surface: var(--surface);
 	--color-raised: var(--raised);
 	--color-raised-2: var(--raised-2);
-	--color-track: var(--track);
-	--color-scrim: var(--scrim);
+	--color-sunk: var(--sunk);
+	--color-glass: var(--glass);
 	--color-border: var(--border);
-	--color-border-soft: var(--border-soft);
 	--color-border-strong: var(--border-strong);
-	--color-border-control: var(--border-control);
+	--color-border-field: var(--border-field);
 	--color-fg-1: var(--fg-1);
 	--color-fg-2: var(--fg-2);
 	--color-fg-3: var(--fg-3);
-	--color-primary: var(--primary);
-	--color-primary-hover: var(--primary-hover);
-	--color-primary-foreground: var(--primary-foreground);
-	--color-signal: var(--signal);
-	--color-signal-fg: var(--signal-fg);
-	--color-signal-line: var(--signal-line);
-	--color-signal-soft: var(--signal-soft);
-	--color-selected: var(--selected);
-	--color-selected-bg: var(--selected-bg);
-	--color-selected-ring: var(--selected-ring);
+	--color-accent: var(--accent);
+	--color-accent-hover: var(--accent-hover);
+	--color-accent-fg: var(--accent-fg);
+	--color-selection: var(--selection);
+	--color-hover: var(--hover);
+	--color-focus: var(--focus);
 	--color-ok: var(--ok);
-	--color-ok-soft: var(--ok-soft);
-	--color-ok-line: var(--ok-line);
+	--color-ok-bg: var(--ok-bg);
 	--color-warn: var(--warn);
-	--color-warn-fg: var(--warn-fg);
-	--color-warn-soft: var(--warn-soft);
-	--color-warn-line: var(--warn-line);
+	--color-warn-bg: var(--warn-bg);
 	--color-danger: var(--danger);
-	--color-danger-fg: var(--danger-fg);
-	--color-danger-soft: var(--danger-soft);
-	--color-danger-line: var(--danger-line);
-	--color-pending: var(--pending);
+	--color-danger-bg: var(--danger-bg);
+	--color-running: var(--running);
+	--color-running-bg: var(--running-bg);
+	--color-queued: var(--queued);
+	--color-queued-bg: var(--queued-bg);
 	--color-skipped: var(--skipped);
-	--color-cancelled: var(--cancelled);
-	--color-stopped: var(--stopped);
-	--color-ok-fill: var(--ok-fill);
-	--color-warn-fill: var(--warn-fill);
-	--color-danger-fill: var(--danger-fill);
-	--color-signal-fill: var(--signal-fill);
-	--color-stopped-fill: var(--stopped-fill);
-	--color-pending-fill: var(--pending-fill);
-	--color-log-debug: var(--log-debug);
-	--color-log-info: var(--log-info);
-	--color-log-warn: var(--log-warn);
-	--color-log-error: var(--log-error);
+	--color-skipped-bg: var(--skipped-bg);
+	--color-wire: var(--wire);
+	--color-glass-72: var(--glass-72);
+	--color-glass-60: var(--glass-60);
+	--color-glass-border: var(--glass-border);
+	--color-glass-line: var(--glass-line);
+	--color-hairline: var(--hairline);
+	--color-dot-grid: var(--dot-grid);
+	--color-glow: var(--glow);
+	--color-sel-glow: var(--sel-glow);
+	--color-run-glow: var(--run-glow);
+	--color-scrim: var(--scrim);
+	--color-focus-halo: var(--focus-halo);
+	--color-disabled-bg: var(--disabled-bg);
+	--color-disabled-fg: var(--disabled-fg);
+	--color-disabled-border: var(--disabled-border);
+	--color-hover-glass: var(--hover-glass);
+
+	/* D-07 保留（按 REVIEW 建议默认，待设计确认）：旧值，不随主题变 */
 	--color-chart-1: var(--chart-1);
 	--color-chart-2: var(--chart-2);
 	--color-chart-3: var(--chart-3);
 	--color-chart-4: var(--chart-4);
 	--color-chart-grid: var(--chart-grid);
-
-	/* shadcn/ui 组件用到的颜色名 */
-	--color-background: var(--background);
-	--color-foreground: var(--foreground);
-	--color-card: var(--card);
-	--color-card-foreground: var(--card-foreground);
-	--color-popover: var(--popover);
-	--color-popover-foreground: var(--popover-foreground);
-	--color-secondary: var(--secondary);
-	--color-secondary-foreground: var(--secondary-foreground);
-	--color-muted: var(--muted);
-	--color-muted-foreground: var(--muted-foreground);
-	--color-accent: var(--accent);
-	--color-accent-foreground: var(--accent-foreground);
-	--color-destructive: var(--destructive);
-	--color-input: var(--input);
-	--color-ring: var(--ring);
-
-	/* 画布专用 */
-	--color-canvas-bg: var(--canvas-bg);
-	--color-canvas-grid: var(--canvas-grid);
-	--color-canvas-node-bg: var(--canvas-node-bg);
-	--color-canvas-node-border: var(--canvas-node-border);
-	--color-canvas-node-hover: var(--canvas-node-hover);
-	--color-canvas-node-selected: var(--canvas-node-selected);
-	--color-canvas-port: var(--canvas-port);
-	--color-canvas-edge: var(--canvas-edge);
-	--color-canvas-edge-selected: var(--canvas-edge-selected);
 	--color-canvas-edge-travelled: var(--canvas-edge-travelled);
 	--color-canvas-edge-ahead: var(--canvas-edge-ahead);
-	--color-canvas-edge-dispatch: var(--canvas-edge-dispatch);
-	--color-canvas-subflow: var(--canvas-subflow);
-	--color-canvas-subflow-fg: var(--canvas-subflow-fg);
-	--color-canvas-subflow-line: var(--canvas-subflow-line);
-	--color-canvas-subflow-soft: var(--canvas-subflow-soft);
+	--color-canvas-run-done-bg: var(--canvas-run-done-bg);
+	--color-canvas-run-done-border: var(--canvas-run-done-border);
 	--color-canvas-annotation-panel: var(--canvas-annotation-panel);
 	--color-canvas-annotation-panel-drop: var(--canvas-annotation-panel-drop);
 	--color-canvas-annotation-line: var(--canvas-annotation-line);
@@ -130,25 +102,54 @@
 	--color-canvas-annotation-note-fg: var(--canvas-annotation-note-fg);
 	--color-canvas-annotation-fg-2: var(--canvas-annotation-fg-2);
 	--color-canvas-annotation-swatch: var(--canvas-annotation-swatch);
-	--color-canvas-run-done-bg: var(--canvas-run-done-bg);
-	--color-canvas-run-done-border: var(--canvas-run-done-border);
+
+	/* shadcn/ui 兼容别名（暂留到 #1415 清理）。accent / accent-foreground 不再指向 shadcn 语义：--accent 是 Iris 主操作色 */
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-ui-accent: var(--ui-accent);
+	--color-ui-accent-foreground: var(--ui-accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+
+	/* 圆角（docs/design/iris/M4-spec/SPEC.md 的 3.3 / 8.4）：rounded-xs … rounded-pill；rounded-full 是 Tailwind 自带的 */
+	--radius-*: initial;
+	--radius-xs: var(--r-xs);
+	--radius-sm: var(--r-sm);
+	--radius-md: var(--r-md);
+	--radius-lg: var(--r-lg);
+	--radius-xl: var(--r-xl);
+	--radius-2xl: var(--r-2xl);
+	--radius-3xl: var(--r-3xl);
+	--radius-pill: var(--r-pill);
+
+	/* 阴影（docs/design/iris/M4-spec/SPEC.md 的 3.4）：6 档，值来自 iris-themes.css（主题墨色） */
+	--shadow-*: initial;
+	--shadow-card: var(--shadow-card);
+	--shadow-menu: var(--shadow-menu);
+	--shadow-glass: var(--shadow-glass);
+	--shadow-modal: var(--shadow-modal);
+	--shadow-sel: var(--shadow-sel);
+	--shadow-run: var(--shadow-run);
 
 	/*
-	 * 字体：界面无衬线，数值、ID、命令用等宽。两套都写明中文黑体：中文是全角，不需要等宽中文，
-	 * 等宽栈落到通用族 monospace 时，Windows 会挑新宋体。等宽字关掉编程连字（>= != -> 照原样显示）。
+	 * 字体：界面无衬线，数值、ID、命令用等宽（值见 iris-themes.css 的 :root，与主题包一致）。
+	 * 等宽字关掉编程连字（>= != -> 照原样显示）。
 	 */
 	--font-*: initial;
-	--font-sans:
-		"IBM Plex Sans", "PingFang SC", "HarmonyOS Sans SC", "Noto Sans CJK SC", "Source Han Sans SC",
-		"Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
-	--font-mono:
-		"JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", "PingFang SC",
-		"HarmonyOS Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC",
-		"Microsoft YaHei UI", "Microsoft YaHei", monospace;
+	--font-sans: var(--font-sans);
+	--font-mono: var(--font-mono);
 	--font-mono--font-feature-settings: "liga" 0, "calt" 0;
 
-	/* 字号：正文 13、辅助 12、最小 11；标题 14 / 16；统计数字 22（默认根字号 16px 下的像素值）。
-	   用 rem：用户调大浏览器默认字号时，文字与按 rem 计的间距一起放大 */
+	/* 字号：TODO(#1396) 按 docs/design/iris/M4-spec/SPEC.md 的 3.2 重建 10 级阶梯并删除 --text-2xs；在此之前保留旧字号名 */
 	--text-*: initial;
 	--text-2xs: 0.6875rem;
 	--text-2xs--line-height: 1rem;
@@ -163,24 +164,10 @@
 	--text-2xl: 1.375rem;
 	--text-2xl--line-height: 1.75rem;
 
-	/* 圆角：4 / 6 / 8 / 12，注释框 20 */
-	--radius-*: initial;
-	--radius-sm: 4px;
-	--radius-md: 6px;
-	--radius-lg: 8px;
-	--radius-xl: 12px;
-	--radius-2xl: 20px; /* 画布上框住一组节点的注释框 */
-
-	--shadow-*: initial;
-	--shadow-float: var(--elevation-float);
-	--shadow-pop: var(--elevation-pop);
-	--shadow-inset-top: var(--elevation-inset-top);
-
-	--ease-standard: var(--motion-ease-out);
-	--ease-out: var(--motion-ease-out);
-	--ease-in: var(--motion-ease-in);
-	--default-transition-duration: var(--motion-base);
-	--default-transition-timing-function: var(--motion-ease-out);
+	/* 动效（docs/design/iris/M4-spec/SPEC.md 的 6.2）：时长与缓动来自 iris-themes.css */
+	--ease-pop: var(--ease-pop);
+	--default-transition-duration: var(--dur-base);
+	--default-transition-timing-function: ease-out;
 
 	@keyframes edge-flow {
 		to {
@@ -223,7 +210,7 @@
 		scale: 1;
 		pointer-events: none;
 		@media (prefers-reduced-motion: no-preference) {
-			animation: status-pulse var(--pulse-period) var(--motion-ease-out) infinite;
+			animation: status-pulse var(--dur-breathe) ease-out infinite;
 		}
 	}
 	:root[data-motion="paused"] &::after {
@@ -237,33 +224,30 @@
 }
 
 @utility selected-row {
-	background-color: var(--selected-bg);
-	box-shadow: inset 2px 0 0 var(--primary);
+	background-color: var(--selection);
+	box-shadow: inset 2px 0 0 var(--accent);
 }
 
-/* 输入框聚焦的青色光晕：No-Glow 规则（docs/DESIGN-SYSTEM.md §2.4「不用零偏移的彩色发光」）唯一的静态例外，只给可输入的控件 */
+/* 输入框聚焦的柔光环（docs/design/iris/M4-spec/SPEC.md 的 5.3 / 7.3：3px focus-halo），只给可输入的控件 */
 @utility focus-glow {
-	box-shadow: 0 0 0 3px var(--signal-soft);
+	box-shadow: 0 0 0 3px var(--focus-halo);
 }
 
 @layer base {
 	* {
 		border-color: var(--border);
-		/* 平时就是焦点色：聚焦时只切换 outline-style，transition-colors 不会让焦点环先灰后青 */
-		outline-color: var(--ring);
+		/* 平时就是焦点色：聚焦时只切换 outline-style，transition-colors 不会让焦点环先灰后变色 */
+		outline-color: var(--focus);
 	}
 	:root {
-		scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-		/* 加载图标一直转（减少动效时放慢，不停下来，免得看起来像卡死） */
+		scrollbar-color: var(--raised-2) transparent;
+		/* 加载图标一直转（减少动效时由 degrade.css 统一把 animation / transition 压到 0.01ms） */
 		--animate-spin: spin 1s linear infinite;
 		--animate-pulse: none;
-		@media (prefers-reduced-motion: reduce) {
-			--animate-spin: spin 3s linear infinite;
-		}
 		@media (prefers-reduced-motion: no-preference) {
 			--animate-pulse: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 		}
-		/* 用户暂停了动效（lib/motion-pause.ts）：持续循环的停下，加载图标同样放慢 */
+		/* 用户暂停了动效（lib/motion-pause.ts）：持续循环的停下，加载图标放慢 */
 		&[data-motion="paused"] {
 			--animate-spin: spin 3s linear infinite;
 			--animate-pulse: none;
@@ -287,7 +271,7 @@
 		-webkit-font-smoothing: antialiased;
 	}
 	::selection {
-		background: var(--selection-bg);
+		background: var(--text-selection);
 		color: var(--fg-1);
 	}
 	code,
@@ -296,36 +280,22 @@
 	samp {
 		font-variant-ligatures: none;
 	}
-	/*
-	 * 减少动效：去掉位移、缩放和持续循环，保留淡入淡出与颜色变化（docs/DESIGN-SYSTEM.md §11「动效」）。
-	 * 循环动画（脉冲、骨架屏）在各自的定义里只在不减少动效时启用（用户暂停动效时也停，见上面的 :root）；
-	 * 画布连线的流动只有两个周期（FlowEdge）；这里只处理浮层：
-	 * Base UI 的 starting / ending style 过渡只剩透明度。
-	 */
-	@media (prefers-reduced-motion: reduce) {
-		/* biome-ignore-start lint/complexity/noImportantStyles: base 层的 !important 才压得过工具类给的位移与缩放 */
-		[data-starting-style],
-		[data-ending-style] {
-			translate: none !important;
-		}
-		/* biome-ignore-end lint/complexity/noImportantStyles: 同上 */
-	}
 }
 
 /* 第三方样式会去掉自己元素的焦点轮廓（xyflow 的节点、sonner 的通知都写了 outline: none），焦点环放在 vendor 之上；
    组件的工具类仍能调整它（画布的内侧焦点环、输入框的描边加光晕）。 */
 @layer components {
 	:focus-visible {
-		outline: 2px solid var(--ring);
-		outline-offset: 1px;
+		outline: var(--sw-focus) solid var(--focus);
+		outline-offset: 2px;
 	}
 
 	/*
-	 * 强制颜色模式（Windows 高对比度）：浏览器换掉作者的颜色、去掉 box-shadow 与渐变。
+	 * 强制颜色模式（Windows 高对比度；D-06 按 REVIEW 建议默认，待设计确认）：浏览器换掉作者的颜色、去掉 box-shadow 与渐变。
 	 * 状态形状是 currentColor 画的 SVG，形状语法照样可读，不需要处理；这里只补靠底色或阴影表达的东西。
 	 */
 	@media (forced-colors: active) {
-		/* 当前项、选中项从底色与左侧白条换成描边（:where 不加权重，键盘焦点环仍然优先） */
+		/* 当前项、选中项从底色与左侧条换成描边（:where 不加权重，键盘焦点环仍然优先） */
 		:where(
 				[aria-current="page"],
 				[aria-current="location"],
@@ -397,12 +367,12 @@
 		}
 	}
 	html:active-view-transition-type(to-monitor, to-canvas)::view-transition-group(root) {
-		animation-duration: var(--motion-base);
-		animation-timing-function: var(--motion-ease-out);
+		animation-duration: var(--dur-base);
+		animation-timing-function: ease-out;
 	}
 	html:active-view-transition-type(to-monitor, to-canvas)::view-transition-group(run-state) {
-		animation-duration: var(--motion-slow);
-		animation-timing-function: var(--motion-ease-out);
+		animation-duration: var(--dur-base);
+		animation-timing-function: ease-out;
 	}
 	html:active-view-transition-type(to-monitor)::view-transition-old(root) {
 		animation-name: view-leave-left;

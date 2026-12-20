@@ -117,7 +117,7 @@ export function ZoomEditor({
 							</div>
 							{choices && <InsertReferenceButton name={name} editor={editor} />}
 						</div>
-						{error && <div className="text-xs text-danger-fg">{error}</div>}
+						{error && <div className="text-xs text-danger">{error}</div>}
 					</DialogBody>
 					<DialogFooter>
 						<Button onClick={() => setOpen(false)}>完成</Button>

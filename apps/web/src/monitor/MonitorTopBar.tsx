@@ -128,7 +128,7 @@ export function MonitorTopBar({
 		<header
 			ref={bar}
 			style={{ height: MONITOR_TOPBAR_HEIGHT }}
-			className="flex flex-none items-center gap-2.5 border-b border-border-soft bg-surface px-3"
+			className="flex flex-none items-center gap-2.5 border-b border-border bg-surface px-3"
 		>
 			<Link
 				to="/p/$project/runs"
@@ -303,7 +303,7 @@ function FailureSummary({ failure }: { failure: RunFailure }) {
 			</span>
 			{failureAttempt(failure)}
 			{failure.message && (
-				<span className="text-danger-fg">
+				<span className="text-danger">
 					{failureMessageSeparator(failure)}
 					<UntrustedText text={failure.message} />
 				</span>
@@ -338,7 +338,7 @@ function RunSwitcher({ run }: { run: RunView }) {
 					<DropdownMenuLabel>本场景的运行</DropdownMenuLabel>
 					{runs.isPending && <p className="m-0 px-1.5 py-1 text-xs text-fg-3">{MESSAGE.loading}</p>}
 					{runs.error && (
-						<p className="m-0 px-1.5 py-1 text-xs text-danger-fg">
+						<p className="m-0 px-1.5 py-1 text-xs text-danger">
 							无法加载：
 							<ErrorMessage error={runs.error} />
 						</p>

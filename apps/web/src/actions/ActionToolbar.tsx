@@ -43,7 +43,7 @@ export function ActionToolbar({
 	const failed = filter.failed === true;
 	const failures = failedTotal(summary);
 	return (
-		<div className="flex-none border-b border-border-soft">
+		<div className="flex-none border-b border-border">
 			<fieldset
 				aria-label={ACTION_PAGE.toolbar}
 				className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 px-3 py-1.5"
@@ -147,7 +147,7 @@ function CountButton({
 					onClick={onClick}
 					className={cn(
 						"inline-flex h-6 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-xs whitespace-nowrap transition-colors hover:bg-raised aria-pressed:border-border-strong aria-pressed:bg-raised-2",
-						danger ? "text-danger-fg" : "text-fg-2",
+						danger ? "text-danger" : "text-fg-2",
 					)}
 				/>
 			}

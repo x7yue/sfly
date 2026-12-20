@@ -22,7 +22,7 @@ export function HostReadings({ agent }: { agent: AgentView }) {
 			data-slot="host-readings"
 			data-state={view.state}
 			data-stale={view.snapshot?.stale || undefined}
-			className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-border-soft px-4 py-2 text-xs"
+			className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-border px-4 py-2 text-xs"
 		>
 			{view.readings.map((reading) => (
 				<ReadingItem key={reading.key} reading={reading} />
@@ -36,7 +36,7 @@ export function HostReadings({ agent }: { agent: AgentView }) {
 const TONE_CLASS: Record<Tone, string> = {
 	normal: "text-fg-2",
 	muted: "text-fg-3",
-	warn: "text-warn-fg",
+	warn: "text-warn",
 };
 
 function ReadingItem({ reading }: { reading: Reading }) {
@@ -55,7 +55,7 @@ function SnapshotTime({ note }: { note: SnapshotNote }) {
 	return (
 		<span className="ml-auto flex-none text-fg-3" title={note.title ?? undefined}>
 			快照 <Elapsed since={note.measuredAt} className="font-mono text-fg-2" /> 前
-			{note.stale && <span className="text-warn-fg"> · 已过期</span>}
+			{note.stale && <span className="text-warn"> · 已过期</span>}
 		</span>
 	);
 }

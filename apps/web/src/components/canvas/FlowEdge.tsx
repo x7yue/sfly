@@ -51,10 +51,10 @@ function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 						: undefined
 				}
 				className={cn(
-					"fill-none stroke-canvas-edge stroke-[length:max(1.5px,calc(1.5px/var(--canvas-zoom)))]",
-					kind === "dispatch" && "stroke-signal-line [stroke-dasharray:4_4]",
+					"fill-none stroke-wire stroke-[length:max(1.5px,calc(1.5px/var(--canvas-zoom)))]",
+					kind === "dispatch" && "stroke-running [stroke-dasharray:4_4]",
 					// 调度连线：子流程结束后变灰，青色只留给正在发生的调度。
-					kind === "dispatch" && run === "ended" && "stroke-canvas-edge",
+					kind === "dispatch" && run === "ended" && "stroke-wire",
 					// 线路图（链连线）
 					kind === "chain" && run && "stroke-[length:max(2px,calc(2px/var(--canvas-zoom)))]",
 					kind === "chain" && run === "travelled" && "stroke-canvas-edge-travelled",
@@ -63,10 +63,10 @@ function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 					kind === "chain" &&
 						run === "live" &&
 						enteringEdges?.has(id) &&
-						"motion-safe:[animation:edge-enter_0.9s_linear_2]",
+						"edge-anim motion-safe:[animation:edge-enter_0.9s_linear_2]",
 					highlighted &&
 						!run &&
-						"stroke-canvas-edge-selected [stroke-dasharray:6_5] motion-safe:[animation:edge-flow_1s_linear_2]",
+						"edge-anim stroke-accent [stroke-dasharray:6_5] motion-safe:[animation:edge-flow_1s_linear_2]",
 					highlighted && run && "stroke-[length:max(2.5px,calc(2.5px/var(--canvas-zoom)))]",
 				)}
 			/>
@@ -82,7 +82,7 @@ function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 				<EdgeLabelRenderer>
 					<div
 						className={cn(
-							"absolute rounded-md border border-signal-line bg-canvas-bg px-1.75 font-mono leading-4 whitespace-nowrap text-signal-fg",
+							"absolute rounded-md border border-running bg-sunk px-1.75 font-mono leading-4 whitespace-nowrap text-running",
 							// 子流程结束后标签和虚线一起变灰。
 							run === "ended" && "border-border-strong text-fg-3",
 							ZOOM_TEXT_12,

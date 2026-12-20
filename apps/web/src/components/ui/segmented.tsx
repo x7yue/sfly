@@ -32,7 +32,7 @@ export function Segmented<V extends string>({
 		<fieldset
 			aria-label={label}
 			className={cn(
-				"inline-flex h-7.5 items-center gap-0.5 rounded-md border border-border-control bg-sunk p-0.5",
+				"inline-flex h-7.5 items-center gap-0.5 rounded-md border border-border-field bg-sunk p-0.5",
 				className,
 			)}
 		>

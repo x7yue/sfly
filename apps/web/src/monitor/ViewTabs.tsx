@@ -22,7 +22,7 @@ export function ViewTabs({
 		<div
 			role="tablist"
 			aria-label={`${PAGE.monitor}视图`}
-			className="inline-flex h-7.5 flex-none items-stretch gap-px rounded-md border border-border-control bg-sunk p-0.5"
+			className="inline-flex h-7.5 flex-none items-stretch gap-px rounded-md border border-border-field bg-sunk p-0.5"
 		>
 			{MONITOR_VIEWS.map((value) => (
 				<button

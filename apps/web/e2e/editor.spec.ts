@@ -93,11 +93,11 @@ test("选中是中性高亮，只有相连的连线流动；端口常显：已�
 
 	await nodeCard(page, "fetch").click();
 	await expect(nodeCard(page, "fetch")).toHaveAttribute("aria-pressed", "true");
-	// --selected，中性灰白，不是青色：卡片外隔开一圈 2px 描边（先垫 3px 画布底色），卡片自己的描边不变；
+	// --accent（选中描边）：卡片外隔开一圈 2px 描边（先垫 3px 画布底色），卡片自己的描边不变；
 	// 有 150ms 过渡，用会重试的断言等过渡结束。
 	await expect(nodeCard(page, "fetch")).toHaveCSS(
 		"box-shadow",
-		/ 0px 0px 0px 3px, rgb\(212, 212, 212\) 0px 0px 0px 5px$/,
+		/ 0px 0px 0px 3px, rgb\(250, 250, 250\) 0px 0px 0px 5px$/,
 	);
 
 	const highlighted = page.locator('[data-edge][data-highlighted="true"]');
@@ -376,7 +376,7 @@ test("放大编辑：等宽的大弹窗里有补全和高亮，锁定焦点，Es
 	// 打开时焦点在弹窗的输入框里，内容与检查器里的相同；等宽字体，比检查器里的输入框大得多。
 	await expect(big).toBeFocused();
 	await expect(big).toHaveText("https://example.test/snap");
-	await expect(big).toHaveCSS("font-family", /JetBrains Mono/);
+	await expect(big).toHaveCSS("font-family", /Geist Mono/);
 	expect((await box(big)).width).toBeGreaterThan(3 * small.width);
 	expect((await box(big)).height).toBeGreaterThan(300);
 

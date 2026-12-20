@@ -478,7 +478,7 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 		return <p className="m-0 text-xs text-fg-3">正在查找引用这个机器人的场景…</p>;
 	if (references.isError) {
 		return (
-			<p role="alert" className="m-0 text-xs text-danger-fg">
+			<p role="alert" className="m-0 text-xs text-danger">
 				无法查找引用这个机器人的场景：
 				<ErrorMessage error={references.error} />
 			</p>

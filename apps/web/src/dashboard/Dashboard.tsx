@@ -98,7 +98,7 @@ function RunCounts({ runs }: { runs: DashboardView["runs"] }) {
 					label={RUN_STATUS_LABEL.failed}
 					value={runs.failed}
 					inline
-					className={runs.failed > 0 ? "text-danger-fg" : undefined}
+					className={runs.failed > 0 ? "text-danger" : undefined}
 				/>
 				{" · "}
 				{/* 按规格 #346 故事 17 写「取消」；`RUN_STATUS_LABEL.cancelled` 是状态词「已取消」。 */}
