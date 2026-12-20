@@ -38,8 +38,9 @@ export function connectTarget(target: DriveTarget) {
 		async drive(
 			hello: (name: string) => Buffer,
 			steps: Step[],
-			options: { closeWaitMs?: number } = {},
+			options: { closeWaitMs?: number; untilWaitMs?: number } = {},
 		): Promise<Outcome> {
+			const untilWaitMs = options.untilWaitMs ?? 3000;
 			const handledBefore = target.handled().length;
 			const errorsBefore = target.errors().length;
 			const stream = session.request({
@@ -70,7 +71,7 @@ export function connectTarget(target: DriveTarget) {
 			});
 			counter += 1;
 			stream.write(hello(`diff-${counter}`));
-			const deadline = Date.now() + 3000;
+			const deadline = Date.now() + untilWaitMs;
 			while (!welcomed && !closed && Date.now() < deadline) await sleep(2);
 			if (!welcomed) throw new Error("没有收到 Welcome");
 			for (const step of steps) {
@@ -79,7 +80,7 @@ export function connectTarget(target: DriveTarget) {
 				else if ("cancel" in step) stream.close(http2Constants.NGHTTP2_CANCEL);
 				else if ("wait" in step) await sleep(step.wait);
 				else {
-					const until = Date.now() + 3000;
+					const until = Date.now() + untilWaitMs;
 					while (!step.until() && Date.now() < until) await sleep(2);
 				}
 			}

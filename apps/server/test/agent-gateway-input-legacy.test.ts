@@ -108,16 +108,35 @@ describe("带 Agent 凭据的 Agent 发来的内容", () => {
 		const seenParses = parses;
 		const seenProbe = probe;
 		try {
-			const outcome = await targets[kind].drive(helloOf(kind), [
-				{
-					until: () => {
-						seenParses.reset();
-						seenProbe.records.length = 0;
-						return true;
+			// 要数消息时，在客户端结束请求之前等观察器数满：结束之后其余帧可能被丢弃（同时跑别的测试文件时更明显）。
+			const driveSteps: Step[] = steps.flatMap((step) =>
+				"end" in step && expectedInline > 0
+					? [
+							{
+								until: () =>
+									Math.min(
+										seenParses.lengths("inline").length,
+										seenParses.lengths("library").length,
+									) >= expectedInline,
+							},
+							step,
+						]
+					: [step],
+			);
+			const outcome = await targets[kind].drive(
+				helloOf(kind),
+				[
+					{
+						until: () => {
+							seenParses.reset();
+							seenProbe.records.length = 0;
+							return true;
+						},
 					},
-				},
-				...steps,
-			]);
+					...driveSteps,
+				],
+				{ untilWaitMs: 15_000 },
+			);
 			// 客户端流 close 之后控制面可能还在解析最后几帧（同时跑别的测试文件时更明显）：要数消息时先等它们都解析完。
 			if (expectedInline > 0) {
 				const deadline = Date.now() + 5000;
