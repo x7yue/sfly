@@ -1,7 +1,7 @@
 import type { RunFocusItem } from "@sfly/schema";
-import { cn } from "cn";
 import { StatusDot } from "#/components/status";
 import { UntrustedParts } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import type { TextPart } from "#/lib/untrusted-text";
 import { anomalyText } from "./focus-format";
 
@@ -33,7 +33,7 @@ export function AnomalyNote({
 	return (
 		<span
 			data-anomaly={item.anomaly?.kind}
-			className={cn("flex items-start gap-1.5 text-xs text-warn", className)}
+			className={cn("flex items-start gap-1.5 text-meta text-warn", className)}
 		>
 			<AnomalyMark className="mt-1.25" />
 			<span className="min-w-0 wrap-anywhere">

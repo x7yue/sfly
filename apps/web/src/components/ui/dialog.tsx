@@ -1,8 +1,8 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { cn } from "cn";
 import { XIcon } from "lucide-react";
 import type * as React from "react";
 import { createContext, useContext, useEffect, useState } from "react";
+import { cn } from "#/lib/cn";
 import { INLINE_LINK_CHILDREN } from "#/lib/inline-link";
 import { Button } from "@/components/ui/button";
 import { BACKDROP_MOTION, POPUP_MOTION } from "@/components/ui/overlay";
@@ -101,7 +101,7 @@ function DialogContent({
 				// 只包一行字段的 form 照常排版。
 				// 水平居中用 inset-x-0 + mx-auto 而不是 translate：减少动效时进出场的 translate 会被清掉。
 				className={cn(
-					"fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border-strong bg-surface p-4.5 text-sm text-fg-1 shadow-menu outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
+					"fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border-strong bg-surface p-4.5 text-body text-fg-1 shadow-menu outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
 					POPUP_MOTION,
 					className,
 				)}
@@ -187,7 +187,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
 	return (
 		<DialogPrimitive.Title
 			data-slot="dialog-title"
-			className={cn("pr-8 text-base font-semibold", className)}
+			className={cn("pr-8 text-lead", className)}
 			{...props}
 		/>
 	);
@@ -198,7 +198,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
 	return (
 		<DialogPrimitive.Description
 			data-slot="dialog-description"
-			className={cn("text-sm text-pretty text-fg-2", INLINE_LINK_CHILDREN, className)}
+			className={cn("text-meta text-pretty text-fg-2", INLINE_LINK_CHILDREN, className)}
 			{...props}
 		/>
 	);

@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import type { ComponentProps } from "react";
+import { cn } from "#/lib/cn";
 
 /**
  * React Flow UI 的 BaseNode（https://reactflow.dev/ui/components/base-node，拉取后按设计体系改写）：
@@ -39,7 +39,7 @@ export function BaseNodeHeaderTitle({ className, ...props }: ComponentProps<"div
 	return (
 		<div
 			data-slot="base-node-title"
-			className={cn("truncate font-semibold select-none", className)}
+			className={cn("truncate font-medium select-none", className)}
 			{...props}
 		/>
 	);

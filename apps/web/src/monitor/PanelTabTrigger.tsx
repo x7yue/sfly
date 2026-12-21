@@ -36,7 +36,7 @@ export function PanelTabTrigger({
 		>
 			{label}
 			{count !== undefined && (
-				<span aria-hidden className="ml-1 font-mono text-2xs text-fg-3">
+				<span aria-hidden className="ml-1 font-mono text-mono-sm text-fg-3">
 					{count}
 				</span>
 			)}

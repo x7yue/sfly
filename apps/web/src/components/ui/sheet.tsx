@@ -1,7 +1,7 @@
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
-import { cn } from "cn";
 import { XIcon } from "lucide-react";
 import type * as React from "react";
+import { cn } from "#/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, useMarkEdited } from "@/components/ui/dialog";
 import { BACKDROP_MOTION } from "@/components/ui/overlay";
@@ -52,7 +52,7 @@ function SheetContent({
 				data-slot="sheet-content"
 				data-side={side}
 				className={cn(
-					"fixed z-50 flex flex-col border-border-strong bg-surface text-sm text-fg-1 shadow-menu transition-[opacity,translate] duration-(--dur-base) ease-out data-ending-style:opacity-0 data-ending-style:ease-in data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:w-[460px] data-[side=left]:max-w-screen data-[side=right]:w-[460px] data-[side=right]:max-w-screen",
+					"fixed z-50 flex flex-col border-border-strong bg-surface text-body text-fg-1 shadow-menu transition-[opacity,translate] duration-(--dur-base) ease-out data-ending-style:opacity-0 data-ending-style:ease-in data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:w-[460px] data-[side=left]:max-w-screen data-[side=right]:w-[460px] data-[side=right]:max-w-screen",
 					className,
 				)}
 				onInput={(event) => {
@@ -106,7 +106,7 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
 	return (
 		<SheetPrimitive.Title
 			data-slot="sheet-title"
-			className={cn("text-base font-semibold text-fg-1", className)}
+			className={cn("text-lead text-fg-1", className)}
 			{...props}
 		/>
 	);
@@ -116,7 +116,7 @@ function SheetDescription({ className, ...props }: SheetPrimitive.Description.Pr
 	return (
 		<SheetPrimitive.Description
 			data-slot="sheet-description"
-			className={cn("text-xs text-fg-2", className)}
+			className={cn("text-meta text-fg-2", className)}
 			{...props}
 		/>
 	);

@@ -1,7 +1,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { cn } from "cn";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import type * as React from "react";
+import { cn } from "#/lib/cn";
 import {
 	MENU_POPUP_CLASS,
 	MenuItemText,
@@ -61,7 +61,7 @@ function DropdownMenuLabel({ className, ...props }: MenuPrimitive.GroupLabel.Pro
 	return (
 		<MenuPrimitive.GroupLabel
 			data-slot="dropdown-menu-label"
-			className={cn("px-2 py-1 text-xs text-fg-3", className)}
+			className={cn("px-2 py-1 text-caption text-fg-3", className)}
 			{...props}
 		/>
 	);

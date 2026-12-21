@@ -11,12 +11,12 @@ import {
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { notify } from "#/components/feedback/notify";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { FEISHU_BOT_SETUP, INSPECTOR_PAGE, TERM } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { member } from "#/lib/member-fields";
@@ -475,10 +475,10 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 		enabled,
 	});
 	if (references.isPending)
-		return <p className="m-0 text-xs text-fg-3">正在查找引用这个机器人的场景…</p>;
+		return <p className="m-0 text-meta text-fg-3">正在查找引用这个机器人的场景…</p>;
 	if (references.isError) {
 		return (
-			<p role="alert" className="m-0 text-xs text-danger">
+			<p role="alert" className="m-0 text-meta text-danger">
 				无法查找引用这个机器人的场景：
 				<ErrorMessage error={references.error} />
 			</p>
@@ -491,11 +491,11 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 	const byNodes = used("feishu_bot_input");
 	const notified = used("run_notification");
 	if (scenarios.length === 0) {
-		return <p className="m-0 text-xs text-fg-2">没有场景引用这个机器人。</p>;
+		return <p className="m-0 text-meta text-fg-2">没有场景引用这个机器人。</p>;
 	}
 	return (
 		<div className="flex flex-col gap-1.5">
-			<p className="m-0 text-xs text-fg-2">
+			<p className="m-0 text-meta text-fg-2">
 				下面 {scenarios.length} 个场景的最新版本引用了这个机器人。
 				{byNodes && "删除后这些节点的输入选的机器人不存在，保存时会有警告，触发时会被拦下。"}
 				{notified &&
@@ -503,7 +503,7 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 			</p>
 			<ul aria-label="引用这个机器人的场景" className="m-0 flex list-none flex-col gap-1 p-0">
 				{scenarios.map((s) => (
-					<li key={s.orchestration_id} className="flex flex-col text-xs">
+					<li key={s.orchestration_id} className="flex flex-col text-meta">
 						<Link
 							to="/p/$project/orchestrations/$id"
 							params={{ project, id: s.orchestration_id }}

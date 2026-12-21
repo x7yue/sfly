@@ -11,7 +11,6 @@ import {
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Banner } from "#/components/feedback/banner";
@@ -21,6 +20,7 @@ import { ErrorState } from "#/components/feedback/states";
 import { StatusPill } from "#/components/status";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ApiError, apiQuery, callApi } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { shortId } from "#/lib/format";
 import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
@@ -291,7 +291,7 @@ function ParamsForm({
 			)}
 			{preset && locked.size > 0 && (
 				// 预设固定了哪几个参数写一次（#1086）；每个参数只在标签旁带锁，读屏另读「由预设 X 固定」。
-				<p data-testid="preset-fixed" className="m-0 -mt-1 mb-3 text-xs text-fg-3">
+				<p data-testid="preset-fixed" className="m-0 -mt-1 mb-3 text-meta text-fg-3">
 					<UntrustedParts
 						parts={[
 							fixed`固定了 `,
@@ -312,7 +312,7 @@ function ParamsForm({
 				)}
 			</SectionTitle>
 			{/* 没有入口参数时只写一句（#1086），小标题不写「0 个」。 */}
-			{decls.length === 0 && <p className="m-0 mb-3 text-xs text-fg-3">这个场景没有入口参数。</p>}
+			{decls.length === 0 && <p className="m-0 mb-3 text-meta text-fg-3">这个场景没有入口参数。</p>}
 			{/* 标签列的宽度在这里定一次，所有参数共用：输入框的左右沿对齐 */}
 			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
 				{shown.map((p) =>
@@ -356,7 +356,7 @@ function ParamsForm({
 				))}
 			</ul>
 			{trigger.error && <TriggerError error={trigger.error} onLocate={options.onLocate} />}
-			<p className="m-0 text-xs text-fg-3">
+			<p className="m-0 text-meta text-fg-3">
 				{/* 还没有保存过版本时没有版本号可写（不写「v0」，#1087），检查那一行写了原因。 */}
 				{preflight.version > 0 && (
 					<>
@@ -402,7 +402,7 @@ function RunningNotice({ orchestrationId }: { orchestrationId: string }) {
 	const first = runs[0];
 	if (!first) return null;
 	return (
-		<output className="mb-3 flex items-center gap-2 rounded-lg border border-running bg-running-bg px-2.5 py-2 text-sm text-running">
+		<output className="mb-3 flex items-center gap-2 rounded-lg border border-running bg-running-bg px-2.5 py-2 text-body text-running">
 			<StatusPill kind="running">
 				<span className="sr-only">运行中</span>
 			</StatusPill>
@@ -443,7 +443,7 @@ function CheckItem({
 	return (
 		<li
 			data-state={row.state}
-			className="flex items-start gap-2.5 border-b border-border px-3 py-2 text-sm last:border-b-0"
+			className="flex items-start gap-2.5 border-b border-border px-3 py-2 text-body last:border-b-0"
 		>
 			<span
 				className={cn(
@@ -459,7 +459,7 @@ function CheckItem({
 					<UntrustedParts parts={row.title} />
 				</div>
 				{row.detail && (
-					<div className="text-xs text-fg-3">
+					<div className="text-meta text-fg-3">
 						<UntrustedParts parts={row.detail} />
 					</div>
 				)}
@@ -483,7 +483,7 @@ function OpenEditorLink({ orchestrationId }: { orchestrationId: string }) {
 		<Link
 			to="/p/$project/orchestrations/$id"
 			params={{ project, id: orchestrationId }}
-			className={cn("text-xs", INLINE_LINK)}
+			className={cn("text-meta", INLINE_LINK)}
 		>
 			打开编排画布，保存后再运行
 		</Link>
@@ -528,7 +528,7 @@ function ProblemList({
 	onLocate?: (nodeId: string) => void;
 }) {
 	return (
-		<ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-xs text-fg-2">
+		<ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-meta text-fg-2">
 			{problems.map((p) => (
 				<li key={`${p.code}:${p.node_id ?? ""}:${p.message}`} className="flex items-baseline gap-2">
 					<span className="min-w-0 flex-1 whitespace-pre-line">
@@ -538,7 +538,7 @@ function ProblemList({
 						<Button
 							variant="link"
 							size="sm"
-							className="flex-none text-xs"
+							className="flex-none text-meta"
 							onClick={() => onLocate(p.node_id as string)}
 						>
 							{/* 显示用转写后的节点 ID，定位用原值（onLocate 的参数）。 */}
@@ -564,7 +564,7 @@ function TriggerError({ error, onLocate }: { error: Error; onLocate?: (nodeId: s
 	return (
 		<div
 			role="alert"
-			className="mb-3.5 whitespace-pre-line rounded-lg border border-danger bg-danger-bg px-3 py-2 text-sm text-danger"
+			className="mb-3.5 whitespace-pre-line rounded-lg border border-danger bg-danger-bg px-3 py-2 text-body text-danger"
 		>
 			触发失败：{problems ? "预检没有通过（场景刚刚被修改过）" : <ErrorMessage error={error} />}
 			{problems && <ProblemList problems={problems} onLocate={onLocate} />}

@@ -67,7 +67,7 @@ const columns = dataColumns<RunListItem & { now: number }>((col) =>
 						</StatusPill>
 						{reason && (
 							<div data-failure-reason className="flex w-full min-w-0">
-								<Truncate className="text-xs text-fg-3" parts={[untrusted(reason)]} />
+								<Truncate className="text-caption text-fg-3" parts={[untrusted(reason)]} />
 							</div>
 						)}
 					</div>
@@ -100,7 +100,7 @@ const columns = dataColumns<RunListItem & { now: number }>((col) =>
 		col.display({
 			id: "started_at",
 			header: "开始",
-			meta: { width: "fit", className: "font-mono text-xs text-fg-2" },
+			meta: { width: "fit", className: "font-mono text-mono text-fg-2" },
 			cell: ({ row }) => formatDateTime(row.original.started_at),
 		}),
 		col.display({

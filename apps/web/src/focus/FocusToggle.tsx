@@ -57,13 +57,13 @@ export function QuotaCount({ focus }: { focus: FocusItems }) {
 export function FocusQuota({ focus, saved }: { focus: FocusItems; saved: boolean }) {
 	return (
 		<>
-			<output className="m-0 mb-2 block text-xs text-fg-3">
+			<output className="m-0 mb-2 block text-meta text-fg-3">
 				<QuotaCount focus={focus} />
 				{focus.full &&
 					`，已满${focus.invalid > 0 ? FOCUS.invalidNote(focus.invalid) : ""}：先在${INSPECTOR_PAGE.sceneSettings}的「${INSPECTOR_PAGE.focus}」页移除一项`}
 			</output>
 			{!saved && (
-				<p className="m-0 mb-2 text-xs text-fg-3">
+				<p className="m-0 mb-2 text-meta text-fg-3">
 					保存成场景版本以后，才能把这个节点的{TERM.chart}设为{TERM.focusItem}。
 				</p>
 			)}

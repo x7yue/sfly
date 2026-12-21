@@ -238,7 +238,7 @@ test("减少动效：所有动画与过渡压到 0.01ms（SPEC.md 的 6.3），�
 	);
 });
 
-test("中文的小标题靠 600 字重而不是 500（雅黑没有 500）：快捷键分组、画布子流程名、版本差异小标题", async ({
+test("小标题用 caption 档的 500 字重（Noto Sans SC Medium）：快捷键分组、画布子流程名、版本差异小标题", async ({
 	page,
 	controlPlane,
 	clock,
@@ -248,16 +248,16 @@ test("中文的小标题靠 600 字重而不是 500（雅黑没有 500）：快�
 	await expect(page.getByRole("region", { name: "差异" })).toBeVisible();
 	await expect(
 		page.getByRole("region", { name: "差异" }).getByRole("heading", { level: 4 }).first(),
-	).toHaveCSS("font-weight", "600");
+	).toHaveCSS("font-weight", "500");
 
 	await openEditor(page, id, "report");
 	const region = page.getByRole("region", { name: "子流程 sub_entry" });
-	await expect(region.getByText("sub_entry", { exact: true })).toHaveCSS("font-weight", "600");
+	await expect(region.getByText("sub_entry", { exact: true })).toHaveCSS("font-weight", "500");
 
 	await page.keyboard.press("?");
 	await expect(
 		page.getByRole("dialog", { name: "快捷键" }).getByRole("heading", { level: 4 }).first(),
-	).toHaveCSS("font-weight", "600");
+	).toHaveCSS("font-weight", "500");
 });
 
 test("键盘焦点环一出现就是焦点色，不随颜色过渡先变", async ({ page }) => {
@@ -315,9 +315,9 @@ test("等宽字的中文回退到黑体、关闭编程连字；字号随浏览�
 	expect(font.family).toMatch(/^"?Geist Mono"?.*Noto Sans SC.*monospace$/);
 	expect(font.ligatures === "none" || /"calt" 0/.test(font.features)).toBe(true);
 
-	expect(await page.evaluate(() => getComputedStyle(document.body).lineHeight)).toBe("20px");
+	expect(await page.evaluate(() => getComputedStyle(document.body).lineHeight)).toBe("22px");
 	await page.evaluate(() => {
 		document.documentElement.style.fontSize = "20px";
 	});
-	expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe("16.25px");
+	expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe("17.5px");
 });

@@ -100,7 +100,7 @@ test.describe("排版", () => {
 		},
 	});
 
-	test("标题 22 / 16 / 14 / 13 拉开层级，标题里的代码按标题缩一档、没有底色块；正文最宽 42em、行高 22px，代码块和表格用满宽", async ({
+	test("标题 20 / 16 / 14 / 13 拉开层级，标题里的代码按标题缩一档、没有底色块；正文最宽 42em、行高 22px，代码块和表格用满宽", async ({
 		page,
 	}) => {
 		await page.goto("/docs/typography");
@@ -112,28 +112,35 @@ test.describe("排版", () => {
 				.locator(selector)
 				.first()
 				.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
-		expect(await style("h1", "font-size")).toBe("22px");
+		// 文档正文（docs/design/iris/M4-spec/pages-admin.md 的 14「开发文档」）：h1 section 20/28 600 · h2 lead 16/24 500 · h3 body-strong 14/22 500 · h4 meta 13/18 500
+		expect(await style("h1", "font-size")).toBe("20px");
 		expect(await style("h2", "font-size")).toBe("16px");
 		expect(await style("h3", "font-size")).toBe("14px");
 		expect(await style("h4", "font-size")).toBe("13px");
-		for (const heading of ["h1", "h2", "h3", "h4"]) {
-			expect(await style(heading, "font-weight")).toBe("600");
+		for (const [heading, weight] of [
+			["h1", "600"],
+			["h2", "500"],
+			["h3", "500"],
+			["h4", "500"],
+		]) {
+			expect(await style(heading as string, "font-weight"), heading).toBe(weight);
 		}
 
 		expect(await style("h2 code", "font-size")).toBe("14px");
 		expect(await style("h2 code", "background-color")).toBe("rgba(0, 0, 0, 0)");
-		expect(await style("p code", "font-size")).toBe("12px");
+		expect(await style("p code", "font-size")).toBe("13px");
 		expect(await style("p code", "background-color")).not.toBe("rgba(0, 0, 0, 0)");
 
 		const paragraph = doc.locator("p").first();
 		expect(await style("p", "line-height")).toBe("22px");
 		expect(await style("p", "text-wrap-style")).toBe("pretty");
 		expect(await style("li", "line-height")).toBe("22px");
+		// 42em @ 14px 正文 = 588px
 		const text = Math.round((await paragraph.boundingBox())?.width ?? 0);
-		expect(text).toBeLessThanOrEqual(546);
+		expect(text).toBeLessThanOrEqual(588);
 		expect(
 			Math.round((await doc.locator("blockquote").boundingBox())?.width ?? 0),
-		).toBeLessThanOrEqual(546);
+		).toBeLessThanOrEqual(588);
 		const code = Math.round(
 			(await doc.locator('[data-slot="code-block"]').boundingBox())?.width ?? 0,
 		);

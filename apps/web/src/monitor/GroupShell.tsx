@@ -50,7 +50,7 @@ export function GroupShell({
 							type="button"
 							aria-expanded={open}
 							onClick={() => onToggle(!open)}
-							className="flex h-8 min-w-0 items-center gap-2 pl-3 text-left text-sm whitespace-nowrap"
+							className="flex h-8 min-w-0 items-center gap-2 pl-3 text-left text-body whitespace-nowrap"
 						/>
 					}
 				>
@@ -67,7 +67,7 @@ export function GroupShell({
 				{/* biome-ignore lint/a11y/useKeyWithClickEvents: 同上 */}
 				<div
 					onClick={() => onToggle(!open)}
-					className="flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden text-sm whitespace-nowrap"
+					className="flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden text-body whitespace-nowrap"
 				>
 					{header}
 				</div>
@@ -83,5 +83,5 @@ export function GroupShell({
 }
 
 /** 组标题右侧两栏的宽度固定：几张图表、在哪台 Agent 上，各组竖着对齐。 */
-export const GROUP_COUNT = "w-16 flex-none text-right text-xs text-fg-3";
-export const GROUP_AGENT = "w-28 flex-none truncate text-right font-mono text-2xs text-fg-3";
+export const GROUP_COUNT = "w-16 flex-none text-right text-meta text-fg-3";
+export const GROUP_AGENT = "w-28 flex-none truncate text-right font-mono text-mono-sm text-fg-3";

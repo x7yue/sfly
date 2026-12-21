@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import type * as React from "react";
+import { cn } from "#/lib/cn";
 
 /**
  * 表格。表头吸在最近的滚动区顶端（列表页是外壳的主区域），往下翻也看得到列名。
@@ -21,7 +21,7 @@ function Table({
 	const table = (
 		<table
 			data-slot="table"
-			className={cn("w-full border-collapse text-sm", className)}
+			className={cn("w-full border-collapse text-body", className)}
 			{...props}
 		/>
 	);
@@ -98,7 +98,7 @@ function TableHead({
 		<th
 			data-slot="table-head"
 			className={cn(
-				"sticky top-0 z-1 bg-surface px-3 py-2.25 text-left align-middle text-xs font-normal whitespace-nowrap text-fg-3 shadow-[inset_0_-1px_0_var(--border)] forced-colors:border-b",
+				"sticky top-0 z-1 bg-surface px-3 py-2.25 text-left align-middle text-meta font-normal whitespace-nowrap text-fg-3 shadow-[inset_0_-1px_0_var(--border)] forced-colors:border-b",
 				width && COLUMN_WIDTH[width],
 				className,
 			)}
@@ -125,7 +125,7 @@ function TableCaption({ className, ...props }: React.ComponentProps<"caption">) 
 	return (
 		<caption
 			data-slot="table-caption"
-			className={cn("mt-3 text-xs text-fg-3", className)}
+			className={cn("mt-3 text-caption text-fg-3", className)}
 			{...props}
 		/>
 	);

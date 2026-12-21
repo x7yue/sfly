@@ -102,7 +102,7 @@ function HiddenCharacter({ label, name }: { label: string; name: string }) {
 			title={name}
 			role="img"
 			aria-label={name}
-			className="mx-px inline-block rounded-sm border border-border-strong bg-raised px-1 align-baseline font-mono text-[0.85em] leading-none whitespace-nowrap text-fg-2 not-italic [unicode-bidi:isolate]"
+			className="mx-px inline-block rounded-sm border border-border-strong bg-raised px-1 align-baseline font-mono text-mono-sm whitespace-nowrap text-fg-2 not-italic [unicode-bidi:isolate]"
 		>
 			<span className="sr-only">⟨</span>
 			{label}

@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { viaLabel } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 

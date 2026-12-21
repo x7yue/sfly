@@ -1,11 +1,11 @@
 import { nodeCardText, nodeDisplayName } from "@sfly/orchestration";
 import { REMOVED_NODE_KIND_NAMES, type RemovedNodeKind } from "@sfly/schema";
 import { type NodeProps, Position } from "@xyflow/react";
-import { cn } from "cn";
 import { type CSSProperties, useId } from "react";
 import { NoteIcon } from "#/components/note-icon";
 import { STATUS, StatusDot } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { BaseHandle } from "@/components/ui/base-handle";
 import { BaseNode, BaseNodeHeaderTitle } from "@/components/ui/base-node";
@@ -215,7 +215,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 						// 显示名称放不下时截断：悬停给出全文（读屏用的全文在 aria-label 里）。
 						title={named ? untrustedPlain(title) : undefined}
 						className={cn(
-							"min-w-0 flex-1 leading-[1.45] tracking-[0.01em]",
+							"min-w-0 flex-1 leading-[1.45]",
 							// 运行时右边有数字：名称按自身宽度占位，放不下时先收数字。
 							figure && "basis-auto",
 							ZOOM_TEXT_TITLE,

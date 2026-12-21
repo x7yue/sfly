@@ -98,8 +98,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
 				classNames: {
 					// 进出场与其他浮层同一档节奏（sonner 默认 400ms 还过渡高度，堆叠变化时逐帧重排）；高度变化瞬时完成。
 					toast:
-						"font-sans! text-sm! shadow-menu! transition-[transform,opacity,box-shadow]! duration-(--dur-base)! ease-out!",
-					description: "text-xs! text-fg-2!",
+						"font-sans! text-meta! shadow-menu! transition-[transform,opacity,box-shadow]! duration-(--dur-base)! ease-out!",
+					description: "text-caption! text-fg-2!",
 					// 透明底加描边：raised 底的按钮比 raised-2 的通知还暗，看起来像凹进去的。
 					actionButton: "bg-transparent! text-fg-1! border! border-border-strong! hover:bg-fg-1/8!",
 					// 第二个按钮（「保留」这类不改东西的选择）：不描边，退后一档。

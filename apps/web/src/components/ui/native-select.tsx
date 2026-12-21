@@ -1,6 +1,6 @@
-import { cn } from "cn";
 import { ChevronDownIcon } from "lucide-react";
 import type * as React from "react";
+import { cn } from "#/lib/cn";
 
 /**
  * 原生下拉（shadcn/ui base-nova 拉取后按设计体系改写，外观同 Input）。原生 select 不是模态浮层：
@@ -17,7 +17,7 @@ function NativeSelect({
 		>
 			<select
 				data-slot="native-select"
-				className="h-7.5 w-full min-w-0 cursor-pointer appearance-none rounded-md border border-border-field bg-sunk pr-7 pl-2.25 text-sm text-fg-1 transition-colors outline-none focus:border-focus focus:outline-hidden focus:focus-glow disabled:cursor-not-allowed aria-invalid:border-danger"
+				className="h-7.5 w-full min-w-0 cursor-pointer appearance-none rounded-md border border-border-field bg-sunk pr-7 pl-2.25 text-body text-fg-1 transition-colors outline-none focus:border-focus focus:outline-hidden focus:focus-glow disabled:cursor-not-allowed aria-invalid:border-danger"
 				{...props}
 			/>
 			<ChevronDownIcon

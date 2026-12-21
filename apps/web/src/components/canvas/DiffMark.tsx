@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import { STATUS, type StatusKind } from "#/components/status";
+import { cn } from "#/lib/cn";
 import type { NodeDecoration } from "./context";
 import { ZOOM_TEXT_12 } from "./zoom-text";
 

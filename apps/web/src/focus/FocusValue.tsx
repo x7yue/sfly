@@ -1,6 +1,6 @@
 import { focusLatestSeriesName, focusValueText, type RunFocusItem } from "@sfly/schema";
-import { cn } from "cn";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 
 /** 这一项的值已经不新了：控制面给了 `stale_since`（没有新数据，和报哪一种异常无关）。值退成次要文字色都按它判断。 */
 const isStaleValue = (item: { stale_since?: RunFocusItem["stale_since"] | undefined }) =>
@@ -24,19 +24,19 @@ export function FocusValue({
 	return (
 		<span
 			className={cn(
-				"font-mono text-lg font-semibold whitespace-nowrap",
+				"font-mono text-section whitespace-nowrap",
 				isStaleValue(item) ? "text-fg-2" : "text-fg-1",
 				className,
 			)}
 		>
 			{series && (
-				<span className="mr-1 text-xs font-normal text-fg-3">
+				<span className="mr-1 text-meta font-normal text-fg-3">
 					<UntrustedText text={series} />
 				</span>
 			)}
 			{focusValueText(item)}
 			{item.unit && (
-				<small className="ml-0.75 text-xs font-normal text-fg-3">
+				<small className="ml-0.75 text-meta font-normal text-fg-3">
 					<UntrustedText text={item.unit} />
 				</small>
 			)}

@@ -1,6 +1,6 @@
 import { ANNOTATION_COLORS, type AnnotationColor } from "@sfly/schema";
-import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
+import { cn } from "#/lib/cn";
 import { ANNOTATION_COLOR_LABEL } from "#/lib/copy";
 
 /**
@@ -29,7 +29,7 @@ export function AnnotationColorPicker({
 					type="button"
 					aria-pressed={color === value}
 					onClick={() => onChange(color)}
-					className="group flex w-8 cursor-pointer flex-col items-center gap-1 rounded-md py-1 text-xs text-fg-3 hover:text-fg-1 aria-pressed:text-fg-1"
+					className="group flex w-8 cursor-pointer flex-col items-center gap-1 rounded-md py-1 text-meta text-fg-3 hover:text-fg-1 aria-pressed:text-fg-1"
 				>
 					<span
 						data-annotation-color={color}

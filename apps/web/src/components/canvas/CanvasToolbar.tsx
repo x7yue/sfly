@@ -1,8 +1,8 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type Annotation, type AnnotationColor, annotationColor } from "@sfly/schema";
-import { cn } from "cn";
 import { ChevronDownIcon, GroupIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { cn } from "#/lib/cn";
 import { ANNOTATION_COLOR_LABEL } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";

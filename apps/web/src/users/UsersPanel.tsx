@@ -74,7 +74,7 @@ function CreatedNotice({ user, onDismiss }: { user: UserView; onDismiss: () => v
 	return (
 		<output
 			data-slot="user-created"
-			className="mb-3 flex items-center gap-3 rounded-lg border border-ok bg-ok-bg px-3 py-2 text-sm text-fg-1"
+			className="mb-3 flex items-center gap-3 rounded-lg border border-ok bg-ok-bg px-3 py-2 text-body text-fg-1"
 		>
 			<span className="flex-1">
 				已建用户 <MemberText field="account.name" text={user.display_name} />（
@@ -130,7 +130,7 @@ function UserRow({ user }: { user: UserView }) {
 					<span className="truncate text-fg-1">
 						<MemberText field="account.name" text={user.display_name} />
 					</span>
-					<span className="font-mono text-xs text-fg-3">
+					<span className="font-mono text-mono text-fg-3">
 						<MemberText field="account.name" text={user.login_name} />
 					</span>
 					{isMe && <Badge>你</Badge>}

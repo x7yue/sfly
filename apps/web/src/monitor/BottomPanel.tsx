@@ -459,13 +459,13 @@ export function BottomPanel({
 												placeholder="搜索日志"
 												spellCheck={false}
 												autoComplete="off"
-												className="h-6 w-36 py-0 pl-6 text-xs"
+												className="h-6 w-36 py-0 pl-6 text-meta"
 											/>
 										</span>
 										{countText !== null && (
 											<output
 												data-testid="log-search-count"
-												className="whitespace-nowrap text-xs text-fg-3"
+												className="whitespace-nowrap text-meta text-fg-3"
 											>
 												{countText}
 											</output>
@@ -622,7 +622,7 @@ function ScopeLabel({
 }) {
 	if (node === undefined) {
 		return (
-			<span className="text-xs text-fg-3" data-testid="bp-scope">
+			<span className="text-meta text-fg-3" data-testid="bp-scope">
 				{children}
 				{suffix}
 			</span>
@@ -630,7 +630,7 @@ function ScopeLabel({
 	}
 	const name = nameBeforeId(node.node_id, node.display_name);
 	return (
-		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-raised pl-2 text-xs text-fg-1">
+		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-raised pl-2 text-meta text-fg-1">
 			<span data-testid="bp-scope" className="flex min-w-0 whitespace-nowrap">
 				{/* 「已选中」和图表工具栏上同一个说法（#810）：底部面板看的是选中的节点，不是图表的节点筛选。 */}
 				{"范围：已选中\u00a0"}
@@ -674,7 +674,7 @@ function Segmented({
 					type="button"
 					aria-pressed={value === v}
 					onClick={() => onChange(v)}
-					className="h-5.5 rounded-sm px-2 text-xs text-fg-2 aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
+					className="h-5.5 rounded-sm px-2 text-meta text-fg-2 aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
 				>
 					{text}
 				</button>
@@ -899,7 +899,7 @@ function LogsView<L extends LogLineView>({
 	return (
 		<div className="flex h-full flex-col">
 			{truncated && (
-				<p className="m-0 flex-none border-b border-border px-3 py-1 text-xs text-warn">
+				<p className="m-0 flex-none border-b border-border px-3 py-1 text-meta text-warn">
 					{truncated}
 				</p>
 			)}
@@ -907,13 +907,13 @@ function LogsView<L extends LogLineView>({
 				// `<output>` 的隐含角色就是 status：实时流晚到时读屏会念（biome 的 a11y 规则要求用它，不写 role 属性）。
 				<output
 					data-testid="logs-file-problem"
-					className="m-0 block flex-none border-b border-border px-3 py-1 text-xs text-warn"
+					className="m-0 block flex-none border-b border-border px-3 py-1 text-meta text-warn"
 				>
 					{fileProblem}
 				</output>
 			)}
 			{logs.error && (
-				<p role="alert" className="m-0 flex-none px-3 py-1 text-xs text-danger">
+				<p role="alert" className="m-0 flex-none px-3 py-1 text-meta text-danger">
 					读取日志失败：
 					<UntrustedText text={logs.error} mode="text" />
 				</p>

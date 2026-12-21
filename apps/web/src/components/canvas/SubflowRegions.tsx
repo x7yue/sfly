@@ -1,8 +1,8 @@
 import { type LayoutDocument, type SubflowRegion, subflowRegions } from "@sfly/orchestration";
 import { useStore, ViewportPortal } from "@xyflow/react";
-import { cn } from "cn";
 import { useMemo } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { subflowLabel } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useFlowCanvas } from "./context";
@@ -136,7 +136,7 @@ function RegionTitle({ name }: { name: string }) {
 	return (
 		<>
 			<span className="flex-none">子流程</span>
-			<span className="min-w-0 truncate font-semibold text-fg-1">
+			<span className="min-w-0 truncate font-medium text-fg-1">
 				<UntrustedText text={name} />
 			</span>
 		</>

@@ -1,5 +1,5 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
-import { cn } from "cn";
+import { cn } from "#/lib/cn";
 
 /**
  * 开关（shadcn/ui base-nova 拉取后按设计体系改写）：30 × 18。关闭时 track 底色、灰色圆点；
@@ -37,7 +37,7 @@ function Switch({
 		<label
 			data-slot="switch-label"
 			data-disabled={props.disabled || undefined}
-			className="inline-flex cursor-pointer items-center gap-2 text-sm text-fg-2 select-none data-disabled:cursor-not-allowed data-disabled:text-fg-3"
+			className="inline-flex cursor-pointer items-center gap-2 text-body text-fg-2 select-none data-disabled:cursor-not-allowed data-disabled:text-fg-3"
 		>
 			{control}
 			{label}

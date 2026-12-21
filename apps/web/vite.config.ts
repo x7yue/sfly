@@ -28,6 +28,20 @@ const sonnerStylesInLayer = (): Plugin => ({
 	},
 });
 
+/**
+ * 字体只带 woff2：@fontsource 的字重样式里每个 @font-face 都写了 woff2 + woff 两个来源。
+ * 现在所有目标浏览器都支持 woff2，woff 只会让 dist 多出几 MB 用不到的文件，构建前从 CSS 里去掉。
+ */
+const fontsWoff2Only = (): Plugin => ({
+	name: "sfly:fonts-woff2-only",
+	enforce: "pre",
+	transform(code, id) {
+		if (!id.endsWith(".css")) return;
+		if (!code.includes("format('woff')") && !code.includes('format("woff")')) return;
+		return code.replace(/,url\([^)]*\.woff\)format\(['"]woff['"]\)/g, "");
+	},
+});
+
 export default defineConfig(({ command }) => ({
 	resolve: { tsconfigPaths: true },
 	server: { proxy: apiProxy },
@@ -40,6 +54,7 @@ export default defineConfig(({ command }) => ({
 		tanstackRouter({ target: "react", autoCodeSplitting: true }),
 		sonnerStylesInLayer(),
 		tailwindcss(),
+		fontsWoff2Only(),
 		viteReact(),
 	],
 }));

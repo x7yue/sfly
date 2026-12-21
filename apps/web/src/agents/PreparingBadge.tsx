@@ -8,7 +8,7 @@ import { useNow } from "#/lib/use-now";
 export function PreparingBadge({ since }: { since: string }) {
 	const now = useNow(true);
 	return (
-		<span className="text-xs text-fg-2">
+		<span className="text-meta text-fg-2">
 			准备环境中 · {formatElapsed(now - new Date(since).getTime())}
 		</span>
 	);

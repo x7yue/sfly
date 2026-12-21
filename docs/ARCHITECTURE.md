@@ -607,7 +607,7 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
 
 - 纯 SPA：TanStack Router + TanStack Query，vite 构建，不用 SSR，生产包不含开发工具。构建产物由控制面在 HTTP 端口上托管，与 API、SSE 同源同端口，不需要额外的 Web 服务器或代理。
 - 路径区分：浏览器经 `/api/*` 调用 API 与 SSE（控制面去掉前缀后按原路由处理，`/api` 下未知路由返回 JSON 404）；根路径上的 API 保留给 Agent、CLI 等非浏览器客户端；其余 GET 请求命中构建产物文件就返回文件，浏览器导航（`Accept` 含 `text/html`）回退到入口页 `index.html`，因此前端路由可以与根路径 API 同名。例外是契约里标了 `raw` 的原文路由（用户文档原文 `/docs/<页>.md` 与 skill 文件、`/llms.txt`、`/install.sh`、Agent 下载 `/agent/binaries`、sfly 简单索引 `/simple/`）：浏览器导航时也直接返回原文，不回退到入口页。开发时 vite 开发服务器把 `/api/*` 原样代理到控制面。
-- 字体（IBM Plex Sans、JetBrains Mono）打包进前端，离线内网也能正确显示；数字一律等宽。
+- 字体（Geist、Geist Mono、Noto Sans SC）经 `@fontsource` 打包进前端（只保留 woff2，按 `unicode-range` 分片），离线内网也能正确显示；数字一律等宽。字号和字重只用十档阶梯（`src/styles/app.css` 的 `--text-*`，见 `docs/design/iris/M4-spec/SPEC.md` 的 3.2）。
 
 ### 7.2 页面
 

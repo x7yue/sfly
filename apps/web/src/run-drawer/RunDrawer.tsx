@@ -132,7 +132,7 @@ function DrawerBody({
 						form.version > 0 && <Badge className="font-mono">v{form.version}</Badge>
 					)}
 				</div>
-				<SheetDescription className="text-sm">
+				<SheetDescription>
 					{description ? (
 						<MemberText field="scenario.description" text={description} />
 					) : runId ? (

@@ -29,12 +29,12 @@ export function DocumentDiffView({
 	afterLabel: string;
 }) {
 	if (isEmptyDiff(diff)) {
-		return <p className="m-0 text-sm text-fg-3">两边内容相同。</p>;
+		return <p className="m-0 text-body text-fg-3">两边内容相同。</p>;
 	}
 	const { nodes, annotations } = diff;
 	return (
-		<div className="flex flex-col gap-3 text-sm">
-			<p className="m-0 text-xs text-fg-3">
+		<div className="flex flex-col gap-3 text-body">
+			<p className="m-0 text-meta text-fg-3">
 				<span className="text-danger">− {beforeLabel}</span> →{" "}
 				<span className="text-ok">+ {afterLabel}</span>
 			</p>
@@ -148,7 +148,7 @@ export function DocumentDiffView({
 function DiffSection({ title, children }: { title: string; children: React.ReactNode }) {
 	return (
 		<section aria-label={title}>
-			<h4 className="m-0 mb-1 text-xs font-semibold text-fg-3">{title}</h4>
+			<h4 className="m-0 mb-1 text-caption font-medium text-fg-3">{title}</h4>
 			{children}
 		</section>
 	);

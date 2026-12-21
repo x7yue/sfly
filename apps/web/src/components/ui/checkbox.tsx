@@ -1,6 +1,6 @@
-import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
 import type * as React from "react";
+import { cn } from "#/lib/cn";
 
 /**
  * 勾选框：原生 `<input type="checkbox">`（label、表单提交、键盘操作都是浏览器自带的）换上设计体系的外观——

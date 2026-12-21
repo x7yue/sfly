@@ -6,7 +6,6 @@ import {
 	type NodeRunView,
 	type RunNotificationState,
 } from "@sfly/schema";
-import { cn } from "cn";
 import { useMemo } from "react";
 import { ChainBar, ChainProgressCount } from "#/components/chain-progress";
 import { ErrorState } from "#/components/feedback/states";
@@ -14,6 +13,7 @@ import { NodeName } from "#/components/node-name";
 import { nodeStatusView, runNotificationView, STATUS, StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ViaTag } from "#/components/via-tag";
+import { cn } from "#/lib/cn";
 import {
 	ACTIVE_LABEL,
 	LIST_LABEL,
@@ -98,15 +98,13 @@ export function RunSummary({ runId }: { runId: string }) {
 		<section aria-label="运行摘要">
 			<div className="mb-3 flex items-center gap-2.5">
 				<span data-testid="summary-status">
-					<StatusPill kind={status.kind} className="text-sm">
-						{status.label}
-					</StatusPill>
+					<StatusPill kind={status.kind}>{status.label}</StatusPill>
 				</span>
 				<span className="font-mono" data-slot="run-id">
 					{shortId(run.id)}
 				</span>
 				<span className="font-mono text-fg-3">{formatSpan(elapsed, !run.ended_at)}</span>
-				<span className="ml-auto text-xs text-fg-3">
+				<span className="ml-auto text-meta text-fg-3">
 					{run.triggered_by}
 					<ViaTag via={run.triggered_via} /> 触发 ·{" "}
 					<span className="font-mono">{formatDateTime(run.started_at)}</span>
@@ -114,12 +112,12 @@ export function RunSummary({ runId }: { runId: string }) {
 			</div>
 			{run.run_notification && <RunNotificationLine state={run.run_notification} />}
 			{run.secrets_oversize && (
-				<p role="note" className="m-0 mb-3 text-xs text-fg-2" data-testid="secrets-oversize">
+				<p role="note" className="m-0 mb-3 text-meta text-fg-2" data-testid="secrets-oversize">
 					{MESSAGE.secretsOversize}
 				</p>
 			)}
 			{(run.late_reports_dropped ?? 0) > 0 && (
-				<p role="note" className="m-0 mb-3 text-xs text-fg-2" data-testid="late-reports-dropped">
+				<p role="note" className="m-0 mb-3 text-meta text-fg-2" data-testid="late-reports-dropped">
 					{MESSAGE.lateReportsDropped(run.late_reports_dropped ?? 0)}
 				</p>
 			)}
@@ -128,11 +126,9 @@ export function RunSummary({ runId }: { runId: string }) {
 					<ChainRow key={chain.id} chain={chain} />
 				))}
 			</ul>
-			<h3 className="mt-4.5 mb-2.5 text-xs font-semibold tracking-wide text-fg-2">
-				{ACTIVE_LABEL}
-			</h3>
+			<h3 className="mt-4.5 mb-2.5 text-caption font-medium text-fg-2">{ACTIVE_LABEL}</h3>
 			{active.length === 0 ? (
-				<p className="m-0 text-xs text-fg-3">
+				<p className="m-0 text-meta text-fg-3">
 					{run.status === "running" ? MESSAGE.noActiveNodes : `运行已结束：${status.label}。`}
 				</p>
 			) : (
@@ -149,14 +145,14 @@ export function RunSummary({ runId }: { runId: string }) {
 					))}
 				</ul>
 			)}
-			<h3 className="mt-4.5 mb-2.5 flex items-center text-xs font-semibold tracking-wide text-fg-2">
+			<h3 className="mt-4.5 mb-2.5 flex items-center text-caption font-medium text-fg-2">
 				最新日志
 				{focus && <NodeName node={focus} className="ml-auto font-normal text-fg-3" />}
 			</h3>
 			{taskId ? (
 				<LatestLogs taskId={taskId} day={run.started_at} />
 			) : (
-				<p className="m-0 text-xs text-fg-3">还没有日志。</p>
+				<p className="m-0 text-meta text-fg-3">还没有日志。</p>
 			)}
 		</section>
 	);
@@ -179,7 +175,7 @@ function RunNotificationLine({ state }: { state: RunNotificationState }) {
 	return (
 		<fieldset
 			aria-label={TERM.runNotification}
-			className="m-0 mb-3 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 border-0 p-0 text-xs"
+			className="m-0 mb-3 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 border-0 p-0 text-meta"
 		>
 			<span className="shrink-0 text-fg-3">{TERM.runNotification}</span>
 			<StatusPill kind={view.kind} className="shrink-0">
@@ -195,7 +191,7 @@ function RunNotificationLine({ state }: { state: RunNotificationState }) {
 function ChainRow({ chain }: { chain: ChainRunView }) {
 	const label = chainLabelParts(chain);
 	return (
-		<li className="flex items-center gap-2.5 text-xs">
+		<li className="flex items-center gap-2.5 text-meta">
 			<span className="w-36 truncate text-fg-2" title={untrustedPartsPlain(chainParts(chain))}>
 				<UntrustedParts parts={label.name} />
 				{label.id && (
@@ -235,15 +231,15 @@ function ActiveNode({
 		: null;
 	return (
 		<li className="rounded-lg border border-border bg-raised px-3 py-2.5">
-			<div className="flex items-center gap-2 text-sm">
+			<div className="flex items-center gap-2 text-body">
 				<StatusPill kind={s.kind}>{s.label}</StatusPill>
 				<NodeName node={node} />
 				{chain.depth > 0 && (
-					<span className="truncate text-xs text-fg-3">
+					<span className="truncate text-caption text-fg-3">
 						<UntrustedParts parts={chainParts(chain)} />
 					</span>
 				)}
-				<span className="ml-auto font-mono text-2xs text-fg-3">
+				<span className="ml-auto font-mono text-mono-sm text-fg-3">
 					<UntrustedText
 						text={[node.agent, since ? formatElapsed(now - Date.parse(since)) : null]
 							.filter(Boolean)
@@ -287,7 +283,7 @@ function ActiveNode({
 							/>
 						</div>
 					)}
-					<div className="mt-1 truncate font-mono text-xs text-fg-3">
+					<div className="mt-1 truncate font-mono text-mono text-fg-3">
 						{formatProgress(progress.current, progress.total, " / ")}
 						{progress.message && (
 							<>
@@ -325,17 +321,17 @@ function LatestLogs({ taskId, day }: { taskId: string; day: string }) {
 		: formatClock;
 	if (logs.error) {
 		return (
-			<p className="m-0 text-xs text-danger">
+			<p className="m-0 text-meta text-danger">
 				{MESSAGE.loadFailed("日志")}：<UntrustedText text={logs.error} mode="text" />
 			</p>
 		);
 	}
 	if (!logs.loaded) return <Skeleton className="h-16 w-full" />;
-	if (lines.length === 0) return <p className="m-0 text-xs text-fg-3">还没有日志。</p>;
+	if (lines.length === 0) return <p className="m-0 text-meta text-fg-3">还没有日志。</p>;
 	return (
 		<ol
 			aria-label="最新日志"
-			className="m-0 list-none overflow-hidden rounded-lg border border-border bg-sunk px-2.5 py-2 font-mono text-xs leading-5"
+			className="m-0 list-none overflow-hidden rounded-lg border border-border bg-sunk px-2.5 py-2 font-mono text-mono"
 		>
 			{lines.map((line) => {
 				const level = LEVEL[line.level] ?? { label: line.level, className: "" };

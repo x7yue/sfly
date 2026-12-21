@@ -8,7 +8,6 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { useQueries } from "@tanstack/react-query";
-import { cn } from "cn";
 import { BarChart3Icon, SearchIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ErrorState } from "#/components/feedback/states";
@@ -16,6 +15,7 @@ import { NodeName, runNodeName } from "#/components/node-name";
 import { NoteIcon } from "#/components/note-icon";
 import { StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { attemptLabel, MESSAGE, noDataLabel } from "#/lib/copy";
 import { nodeNameParts, packageNodeParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
@@ -348,7 +348,7 @@ export function ChartWorkspace({
 								onClear={() => actions.report({ type: "select", node: null })}
 							/>
 						)}
-						<span className="text-xs text-fg-3" data-testid="chart-count">
+						<span className="text-meta text-fg-3" data-testid="chart-count">
 							{chartCountText(shown.length, chartCount, showPlatform)}
 						</span>
 						<div className="relative w-55">
@@ -364,7 +364,7 @@ export function ChartWorkspace({
 									setSearch(e.target.value);
 									setOpened({});
 								}}
-								className="h-6.5 pl-7 text-xs"
+								className="h-6.5 pl-7 text-meta"
 							/>
 						</div>
 						<span className="flex-1" />
@@ -478,7 +478,7 @@ function Notice({ children, compact }: { children: React.ReactNode; compact?: bo
 	return (
 		<div
 			className={cn(
-				"flex items-center gap-2 text-sm text-fg-3",
+				"flex items-center gap-2 text-body text-fg-3",
 				compact ? "mb-2 px-1" : "mb-2.5 rounded-xl border border-border bg-surface px-4 py-6",
 			)}
 		>
@@ -557,7 +557,7 @@ function NodeGroup({
 				</>
 			}
 			titleText={name}
-			note={note && <NoteIcon note={note} className="flex-none text-sm" />}
+			note={note && <NoteIcon note={note} className="flex-none size-4" />}
 			header={
 				<>
 					<span className="min-w-0 truncate font-mono text-fg-2">
@@ -565,7 +565,7 @@ function NodeGroup({
 					</span>
 					{group.chainName && (
 						<span
-							className="flex-none text-xs text-fg-3"
+							className="flex-none text-meta text-fg-3"
 							title={untrustedPartsPlain(chainParts(chain))}
 						>
 							<UntrustedParts parts={group.chainName} />
@@ -590,7 +590,7 @@ function NodeGroup({
 					<NativeSelect
 						aria-label={`${name} 的尝试`}
 						title="切换查看这个节点的每次尝试"
-						className="w-full [&_select]:h-6.5 [&_select]:text-xs"
+						className="w-full [&_select]:h-6.5 [&_select]:text-meta"
 						value={String(attempt.attempt)}
 						onChange={(e) => onAttempt(Number(e.target.value))}
 					>
@@ -709,7 +709,7 @@ function LossNotes({ loss }: { loss: MetricDataLoss }) {
 	return (
 		<ul
 			aria-label="指标数据缺失说明"
-			className="col-span-full m-0 flex list-none flex-col gap-0.5 p-0 text-xs text-warn"
+			className="col-span-full m-0 flex list-none flex-col gap-0.5 p-0 text-meta text-warn"
 		>
 			{notes.map((note) => (
 				<li key={note}>{note}</li>

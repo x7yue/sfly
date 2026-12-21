@@ -58,7 +58,7 @@ function ProjectSecretsRoute() {
 					)
 				}
 			/>
-			<p className="m-0 mb-4 text-sm text-fg-2">{intro}</p>
+			<p className="m-0 mb-4 text-body text-fg-2">{intro}</p>
 			<Panel>
 				{access === "denied" ? (
 					<ManageRequired project={project} what={PAGE.projectSecrets} />

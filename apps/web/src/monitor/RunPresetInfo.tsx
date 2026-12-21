@@ -15,7 +15,7 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 			<PopoverTrigger
 				openOnHover
 				delay={150}
-				className="h-6.5 min-w-28 shrink-[2] cursor-pointer truncate rounded-md px-1.5 text-xs text-fg-2 hover:bg-raised hover:text-fg-1"
+				className="h-6.5 min-w-28 shrink-[2] cursor-pointer truncate rounded-md px-1.5 text-meta text-fg-2 hover:bg-raised hover:text-fg-1"
 			>
 				<UntrustedParts parts={presetLabelParts(preset.name)} />
 			</PopoverTrigger>
@@ -24,7 +24,7 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 				align="start"
 				className="flex w-72 flex-col gap-2 p-3"
 			>
-				<p className="m-0 text-xs text-fg-2 wrap-anywhere">
+				<p className="m-0 text-meta text-fg-2 wrap-anywhere">
 					这些参数的值来自预设「
 					<MemberText field="preset.name" text={preset.name} />
 					」，触发时已固定：

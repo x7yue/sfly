@@ -123,7 +123,7 @@ export function ConflictDialog({
 				<DialogBody>
 					<div className="rounded-lg border border-border bg-sunk px-3 py-2.5">
 						{latest.error ? (
-							<p role="alert" className="m-0 text-sm text-danger">
+							<p role="alert" className="m-0 text-body text-danger">
 								读取最新版本失败：
 								<ErrorMessage error={latest.error} />
 							</p>
@@ -134,7 +134,7 @@ export function ConflictDialog({
 								afterLabel={`最新版本 ${fresh.number}`}
 							/>
 						) : (
-							<p className="m-0 text-sm text-fg-3">正在读取最新版本…</p>
+							<p className="m-0 text-body text-fg-3">正在读取最新版本…</p>
 						)}
 					</div>
 				</DialogBody>
@@ -145,7 +145,7 @@ export function ConflictDialog({
 						if (copyName.trim()) saveAsNew.mutate(copyName.trim());
 					}}
 				>
-					<label htmlFor={nameId} className="flex-none text-xs text-fg-2">
+					<label htmlFor={nameId} className="flex-none text-meta text-fg-2">
 						新场景名称
 					</label>
 					<Input
@@ -160,7 +160,7 @@ export function ConflictDialog({
 					</Button>
 				</form>
 				{saveAsNew.error && (
-					<p role="alert" className="m-0 text-sm text-danger">
+					<p role="alert" className="m-0 text-body text-danger">
 						另存失败：
 						<ErrorMessage error={saveAsNew.error} />
 					</p>

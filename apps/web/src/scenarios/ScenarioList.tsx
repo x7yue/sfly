@@ -1,6 +1,5 @@
 import type { LastRun, OrchestrationSummary } from "@sfly/schema";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { cn } from "cn";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
@@ -17,6 +16,7 @@ import { createContext, type ReactNode, useContext, useRef, useState } from "rea
 import { DataTable, dataColumns } from "#/components/data-table";
 import { runStatusView, StatusDot, StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { controlPlaneNow } from "#/lib/control-plane-time";
 import { ACTION, AGENT_STATUS_LABEL, MESSAGE, TERM } from "#/lib/copy";
 import { formatDateTime, formatSpan } from "#/lib/format";
@@ -57,7 +57,7 @@ function AgentChips({
 	nowrap?: boolean;
 }) {
 	if (scenario.agents.length === 0) {
-		return <span className="text-xs text-fg-3">未选择 Agent</span>;
+		return <span className="text-meta text-fg-3">未选择 Agent</span>;
 	}
 	const offline = scenario.agents.filter((a) => a.status !== "online").length;
 	const chips = scenario.agents.map((a) => {
@@ -73,7 +73,7 @@ function AgentChips({
 				key={a.name}
 				title={`${untrustedPlain(a.name)}${a.default ? "（默认 Agent）" : ""} · ${state}`}
 				className={cn(
-					"inline-flex h-5.5 items-center gap-1.25 rounded-md border border-border bg-raised px-1.75 font-mono text-2xs whitespace-nowrap",
+					"inline-flex h-5.5 items-center gap-1.25 rounded-md border border-border bg-raised px-1.75 font-mono text-mono-sm whitespace-nowrap",
 					a.default ? "text-fg-1" : "text-fg-2",
 					a.status !== "online" && "border-dashed text-fg-3",
 				)}
@@ -88,7 +88,7 @@ function AgentChips({
 		);
 	});
 	const note = offline > 0 && (
-		<span className="text-xs whitespace-nowrap text-warn">{offline} 个不在线，任务会排队</span>
+		<span className="text-caption whitespace-nowrap text-warn">{offline} 个不在线，任务会排队</span>
 	);
 	if (nowrap) {
 		return (
@@ -365,7 +365,7 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 				</div>
 			</div>
 			<div className="flex flex-1 flex-col gap-2 px-3.5 pt-3 pb-2.5">
-				<h2 className="-m-1 line-clamp-2 p-1 text-base font-semibold">
+				<h2 className="-m-1 line-clamp-2 p-1 text-lead">
 					<Link
 						to="/p/$project/orchestrations/$id"
 						params={{ project, id: scenario.id }}
@@ -376,20 +376,20 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 					</Link>
 				</h2>
 				{scenario.description && (
-					<p className="m-0 line-clamp-2 text-sm text-fg-2">
+					<p className="m-0 line-clamp-2 text-body text-fg-2">
 						{/* 说明是多行的正文：换行、制表符是排版，不写成异常的字符。 */}
 						<UntrustedText text={scenario.description} mode="text" />
 					</p>
 				)}
 				<AgentChips scenario={scenario} />
-				<div className="mt-auto flex flex-nowrap items-center gap-2 text-xs whitespace-nowrap text-fg-3">
+				<div className="mt-auto flex flex-nowrap items-center gap-2 text-caption whitespace-nowrap text-fg-3">
 					最近运行 <LastRunInfo run={run} />
 				</div>
 			</div>
 			<footer className="flex items-center gap-1.5 border-t border-border px-3.5 py-2.5">
 				<ScenarioActions scenario={scenario} />
 				<span className="flex-1" />
-				<span className="text-xs text-fg-3">
+				<span className="text-caption text-fg-3">
 					{scenario.archived_at
 						? `归档于 ${formatDateTime(scenario.archived_at)}`
 						: `更新于 ${formatDateTime(scenario.updated_at)}`}
@@ -437,14 +437,14 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 						<Truncate
 							untrusted
 							render={<ScenarioTableLink id={s.id} />}
-							className="font-semibold hover:underline"
+							className="text-body-strong hover:underline"
 						>
 							{s.name}
 						</Truncate>
 					</span>
 					{/* 说明是多行的正文，这里只有一行：排版的字符折成空格再截断（和卡片同一个正文规则）。没有说明时和卡片一样不写（#1088）。 */}
 					{s.description && (
-						<Truncate untrusted className="text-xs text-fg-3">
+						<Truncate untrusted className="text-meta text-fg-3">
 							{foldTextLayout(s.description)}
 						</Truncate>
 					)}
@@ -454,7 +454,7 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 		col.display({
 			id: "last_run",
 			header: "最近运行",
-			meta: { width: "fit", className: "text-xs text-fg-2" },
+			meta: { width: "fit", className: "text-meta text-fg-2" },
 			cell: ({ row }) => <LastRunInfo run={row.original.last_run} />,
 		}),
 		col.display({
@@ -472,14 +472,14 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 		col.display({
 			id: "nodes",
 			header: "节点",
-			meta: { width: "fit", className: "text-xs text-fg-2" },
+			meta: { width: "fit", className: "text-meta text-fg-2" },
 			cell: ({ row: { original: s } }) =>
 				`${s.node_count}${s.subflow_count > 0 ? ` · ${s.subflow_count} 子流程` : ""}`,
 		}),
 		col.display({
 			id: "updated",
 			header: "更新",
-			meta: { width: "fit", className: "font-mono text-xs text-fg-3" },
+			meta: { width: "fit", className: "font-mono text-mono text-fg-3" },
 			cell: ({ row: { original: s } }) => formatDateTime(s.archived_at ?? s.updated_at),
 		}),
 		col.display({

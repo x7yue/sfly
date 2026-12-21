@@ -1,9 +1,9 @@
 import { isOnAgentStatus, type PlatformMetrics, type RunView } from "@sfly/schema";
-import { cn } from "cn";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { NodeName } from "#/components/node-name";
 import { STATUS } from "#/components/status";
 import { UntrustedParts } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { MESSAGE } from "#/lib/copy";
 import { formatDuration } from "#/lib/format";
 import { nodeNameParts } from "#/lib/run-names";
@@ -83,7 +83,7 @@ export function PlatformGroup({
 			titleText="平台自带图表"
 			header={
 				<>
-					<span className="min-w-0 truncate text-xs text-fg-3">
+					<span className="min-w-0 truncate text-meta text-fg-3">
 						节点耗时 · 槽位 · 并发 · 重试，不需要节点注册
 					</span>
 					<span className="flex-1" />
@@ -126,12 +126,12 @@ export function PlatformGroup({
 					aria-label="重试次数"
 					className="relative m-0 min-w-0 rounded-lg border border-border bg-bg px-2.5 pt-2 pb-1.5"
 				>
-					<figcaption className="text-xs text-fg-2">重试次数</figcaption>
-					<div className="mt-1.5 mb-0.5 font-mono text-lg font-semibold" data-latest>
+					<figcaption className="text-meta text-fg-2">重试次数</figcaption>
+					<div className="mt-1.5 mb-0.5 font-mono text-section" data-latest>
 						{data ? data.retries : "—"}
-						<small className="ml-1 text-xs font-normal text-fg-3">次</small>
+						<small className="ml-1 text-meta font-normal text-fg-3">次</small>
 					</div>
-					<div className="truncate text-xs text-fg-3">
+					<div className="truncate text-meta text-fg-3">
 						{!data ? (
 							empty
 						) : data.nodes.some((n) => n.retries > 0) ? (
@@ -176,20 +176,20 @@ function NodeDurations({ run, data }: { run: RunView; data: PlatformMetrics | un
 			aria-label="节点耗时 Top 10"
 			className="m-0 rounded-lg border border-border bg-bg px-2.5 pt-2 pb-2"
 		>
-			<figcaption className="flex items-baseline gap-2 text-xs">
+			<figcaption className="flex items-baseline gap-2 text-meta">
 				<span className="text-fg-2">节点耗时 Top 10</span>
-				<span className="text-xs text-fg-3" title={NODE_TOTAL_HINT}>
+				<span className="text-meta text-fg-3" title={NODE_TOTAL_HINT}>
 					含排队与等待
 				</span>
 			</figcaption>
 			{nodes.length === 0 ? (
-				<p className="m-0 mt-1.5 text-xs text-fg-3">
+				<p className="m-0 mt-1.5 text-meta text-fg-3">
 					{data ? "还没有节点开始执行。" : MESSAGE.loading}
 				</p>
 			) : (
 				<ol
 					data-viz
-					className="m-0 mt-1.5 grid list-none grid-cols-[140px_1fr_64px] items-center gap-x-2.5 gap-y-1 p-0 text-xs"
+					className="m-0 mt-1.5 grid list-none grid-cols-[140px_1fr_64px] items-center gap-x-2.5 gap-y-1 p-0 text-meta"
 				>
 					{nodes.map((n) => {
 						const status = statusOf.get(`${n.chain_instance_id}:${n.node_id}`) ?? "";

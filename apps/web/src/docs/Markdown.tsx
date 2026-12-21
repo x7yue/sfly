@@ -1,9 +1,9 @@
 import { useRouter } from "@tanstack/react-router";
-import { cn } from "cn";
 import { isValidElement } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "#/components/page";
+import { cn } from "#/lib/cn";
 import { INLINE_LINK } from "#/lib/inline-link";
 import {
 	Table,
@@ -74,16 +74,16 @@ function codeText(children: React.ReactNode): string {
 	return String(code ?? "").replace(/\n$/, "");
 }
 
-const PROSE = "max-w-[42em] leading-5.5 text-pretty";
+const PROSE = "max-w-[42em] text-pretty";
 
-// 雅黑没有 500 字重，标题层级靠字号和 font-semibold 拉开，不用 font-medium。
+// 字号按 docs/design/iris/M4-spec/SPEC.md 的 3.2 与 pages-admin.md 的 14「开发文档」：h1 section 20/28 600 · h2 lead 16/24 500 · h3 body-strong 14/22 500 · h4 meta 13/18 500。
 const COMPONENTS: Components = {
-	h1: ({ children }) => <h1 className="m-0 mb-4 text-2xl font-semibold">{children}</h1>,
+	h1: ({ children }) => <h1 className="m-0 mb-4 text-section">{children}</h1>,
 	h2: ({ children }) => (
-		<h2 className="mt-8 mb-3 border-b border-border pb-1.5 text-lg font-semibold">{children}</h2>
+		<h2 className="mt-8 mb-3 border-b border-border pb-1.5 text-lead">{children}</h2>
 	),
-	h3: ({ children }) => <h3 className="mt-6 mb-2 text-base font-semibold">{children}</h3>,
-	h4: ({ children }) => <h4 className="mt-4 mb-2 text-sm font-semibold text-fg-2">{children}</h4>,
+	h3: ({ children }) => <h3 className="mt-6 mb-2 text-body-strong">{children}</h3>,
+	h4: ({ children }) => <h4 className="mt-4 mb-2 text-meta font-medium text-fg-2">{children}</h4>,
 	p: ({ children }) => <p className={cn("my-3", PROSE)}>{children}</p>,
 	ul: ({ children }) => (
 		<ul className="my-3 list-disc space-y-1 pl-5 marker:text-fg-3 [&_ol]:my-1 [&_ul]:my-1">
@@ -105,7 +105,7 @@ const COMPONENTS: Components = {
 	a: ({ href, children }) => <DocLink href={href}>{children}</DocLink>,
 	strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
 	code: ({ children }) => (
-		<code className="rounded-sm bg-raised px-1 py-px font-mono text-xs text-fg-1 in-[h1]:bg-transparent in-[h1]:px-0 in-[h1]:text-lg in-[h2]:bg-transparent in-[h2]:px-0 in-[h2]:text-base in-[h3]:bg-transparent in-[h3]:px-0 in-[h3]:text-sm in-[h4]:bg-transparent in-[h4]:px-0">
+		<code className="rounded-sm bg-raised px-1 py-px font-mono text-mono text-fg-1 in-[h1]:bg-transparent in-[h1]:px-0 in-[h1]:text-lead in-[h2]:bg-transparent in-[h2]:px-0 in-[h2]:text-body in-[h3]:bg-transparent in-[h3]:px-0 in-[h3]:text-mono-sm in-[h4]:bg-transparent in-[h4]:px-0 in-[h4]:text-mono-sm">
 			{children}
 		</code>
 	),

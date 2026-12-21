@@ -72,7 +72,7 @@ export function SetDisabledDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
-					<p className="m-0 text-sm text-fg-2">
+					<p className="m-0 text-body text-fg-2">
 						<MemberText field="account.name" text={user.display_name} />{" "}
 						<span className="font-mono text-fg-3">
 							<MemberText field="account.name" text={user.login_name} />

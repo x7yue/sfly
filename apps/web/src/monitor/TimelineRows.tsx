@@ -1,10 +1,10 @@
 import { type NodeDisplayLookup, nodeOutsideCardText } from "@sfly/orchestration";
 import type { ChainRunView, NodeRunView } from "@sfly/schema";
-import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
 import { NodeName, type RunNodeName } from "#/components/node-name";
 import { nodeStatusView, STATUS, StatusDot, type StatusKind } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { attemptLabel, PROGRESS_LABEL } from "#/lib/copy";
 import { formatDuration, formatSpan } from "#/lib/format";
 import { NODE_STATUS } from "#/lib/node-status";
@@ -112,7 +112,7 @@ export function ChainRows({
 							? untrustedPartsPlain([fixed`由 `, ...nodeNameParts(dispatcher), fixed` 派发`])
 							: undefined
 					}
-					className="flex h-full min-w-0 items-center gap-1.5 pr-2.5 text-left text-xs whitespace-nowrap"
+					className="flex h-full min-w-0 items-center gap-1.5 pr-2.5 text-left text-meta whitespace-nowrap"
 					style={{ paddingLeft: 12 + indent }}
 				>
 					<span className="grid w-3.5 flex-none place-items-center text-fg-3">
@@ -129,11 +129,11 @@ export function ChainRows({
 						<UntrustedParts parts={monitorChainName(chain)} />
 					</b>
 					{dispatcher && (
-						<span className="min-w-0 truncate font-mono text-2xs text-fg-3 @max-[1100px]:hidden">
+						<span className="min-w-0 truncate font-mono text-mono-sm text-fg-3 @max-[1100px]:hidden">
 							← <UntrustedParts parts={nodeNameParts(dispatcher)} />
 						</span>
 					)}
-					<span className="ml-auto min-w-13 flex-none text-right font-mono text-2xs text-fg-3">
+					<span className="ml-auto min-w-13 flex-none text-right font-mono text-mono-sm text-fg-3">
 						{formatSpan(end - Date.parse(chain.started_at), !chain.ended_at)}
 					</span>
 				</button>
@@ -263,7 +263,7 @@ function NodeRow({
 									.join("；") || undefined
 							}
 							onClick={() => actions.report({ type: "select", node: selected ? null : ref })}
-							className="flex h-full min-w-0 items-center gap-1.5 pr-2.5 text-left text-xs whitespace-nowrap"
+							className="flex h-full min-w-0 items-center gap-1.5 pr-2.5 text-left text-meta whitespace-nowrap"
 							style={{ paddingLeft: 30 + indent }}
 						/>
 					}
@@ -278,7 +278,7 @@ function NodeRow({
 					<span
 						data-truncate-wrap=""
 						className={cn(
-							"flex h-[1lh] min-w-0 flex-1 flex-wrap overflow-hidden text-xs text-fg-3",
+							"flex h-[1lh] min-w-0 flex-1 flex-wrap overflow-hidden text-meta text-fg-3",
 							packageNode && "font-mono",
 						)}
 					>
@@ -298,7 +298,7 @@ function NodeRow({
 						// 放不下时先收进度，节点名留着。
 						<span
 							data-progress
-							className="ml-auto min-w-0 shrink-[1000] truncate font-mono text-2xs text-fg-3"
+							className="ml-auto min-w-0 shrink-[1000] truncate font-mono text-mono-sm text-fg-3"
 						>
 							{progress}
 						</span>
@@ -308,7 +308,7 @@ function NodeRow({
 						// 这一格是总耗时（和轨道上的条一样长），不是执行时长：悬停写明，构成在选中节点的摘要里。
 						title={timingText}
 						className={cn(
-							"min-w-13 flex-none text-right font-mono text-2xs text-fg-3",
+							"min-w-13 flex-none text-right font-mono text-mono-sm text-fg-3",
 							!progress && "ml-auto",
 						)}
 					>

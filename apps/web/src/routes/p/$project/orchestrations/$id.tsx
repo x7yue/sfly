@@ -49,7 +49,7 @@ function Loading() {
 	return (
 		<output
 			aria-label={MESSAGE.loading}
-			className="fixed inset-0 grid place-items-center bg-sunk text-sm text-fg-3"
+			className="fixed inset-0 grid place-items-center bg-sunk text-body text-fg-3"
 		>
 			加载场景…
 		</output>

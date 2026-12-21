@@ -6,7 +6,6 @@ import {
 } from "@sfly/orchestration";
 import { type Annotation, annotationColor } from "@sfly/schema";
 import { type NodeChange, ViewportPortal } from "@xyflow/react";
-import { cn } from "cn";
 import {
 	type CSSProperties,
 	type ReactNode,
@@ -20,6 +19,7 @@ import {
 } from "react";
 import { NoteGlyph } from "#/components/note-icon";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import {
 	type BandRect,

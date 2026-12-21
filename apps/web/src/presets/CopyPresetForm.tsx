@@ -76,7 +76,7 @@ export function CopyPresetForm({
 			</DialogHeader>
 			<DialogBody>
 				{preset.warnings && preset.warnings.length > 0 && (
-					<p role="note" className="m-0 text-xs wrap-anywhere whitespace-pre-line text-warn">
+					<p role="note" className="m-0 text-meta wrap-anywhere whitespace-pre-line text-warn">
 						复制的预设参数和这个预设相同：
 						<UntrustedParts parts={warningsParts(preset.warnings)} />
 					</p>

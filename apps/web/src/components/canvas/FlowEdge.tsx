@@ -1,7 +1,7 @@
 import { EdgeLabelRenderer, type EdgeProps, useInternalNode } from "@xyflow/react";
-import { cn } from "cn";
 import type { CSSProperties } from "react";
 import { STATUS, type StatusKind } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { type EdgeDecoration, useFlowCanvas } from "./context";
 import { edgePath, type Point } from "./edge-path";
 import type { SfEdge } from "./flow";

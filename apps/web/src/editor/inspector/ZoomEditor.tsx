@@ -110,14 +110,14 @@ export function ZoomEditor({
 									invalid={invalid}
 									minLines={18}
 									maxLines={26}
-									className="text-sm"
+									className="text-body"
 									onChange={onChange}
 									onBlur={onTouch}
 								/>
 							</div>
 							{choices && <InsertReferenceButton name={name} editor={editor} />}
 						</div>
-						{error && <div className="text-xs text-danger">{error}</div>}
+						{error && <div className="text-meta text-danger">{error}</div>}
 					</DialogBody>
 					<DialogFooter>
 						<Button onClick={() => setOpen(false)}>完成</Button>

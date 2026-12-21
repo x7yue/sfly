@@ -408,13 +408,39 @@ test("样式都在设计体系声明的 CSS layer 里（没有按页面的旧样
 	});
 	expect(layers).toEqual(["base", "components", "properties", "theme", "utilities", "vendor"]);
 
-	// TODO(#1396)：字体包换成 Geist / Geist Mono（@fontsource）后恢复「同源加载」的断言；本 PR 只把 --font-sans / --font-mono
-	// 指到 iris-themes.css 的字体栈（SPEC.md 的 8.4），字体文件仍由 fonts.css 打包。
+	// 字体随前端打包（#1396）：Geist / Geist Mono / Noto Sans SC 由 @fontsource 复制进 dist，和页面同源加载，不请求外部资源。
 	expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(
 		/^"?Geist"?/,
 	);
 	expect(await page.evaluate(() => getComputedStyle(document.body).fontVariantNumeric)).toBe(
 		"tabular-nums",
 	);
+
+	// 等三套字体都真正解码出来（document.fonts.ready 只保证加载结束；status=loaded 才算可用），再核对每一套都有从本站加载的字重。
+	const loaded = await page.evaluate(async () => {
+		for (const spec of [
+			"400 12px Geist",
+			"500 16px Geist",
+			"600 24px Geist",
+			"400 12px 'Geist Mono'",
+			"400 12px 'Noto Sans SC'",
+			"500 12px 'Noto Sans SC'",
+			"700 12px 'Noto Sans SC'",
+		]) {
+			await document.fonts.load(spec, "测试 Abc 123");
+		}
+		await document.fonts.ready;
+		const faces = [...document.fonts].filter((face) => face.status === "loaded");
+		const byFamily = (family: string, weight: string) =>
+			faces.some(
+				(face) => face.family.replace(/^["']|["']$/g, "") === family && face.weight === weight,
+			);
+		return {
+			geist: ["400", "500", "600"].filter((w) => !byFamily("Geist", w)),
+			geistMono: ["400", "500", "600"].filter((w) => !byFamily("Geist Mono", w)),
+			notoSansSc: ["400", "500", "700"].filter((w) => !byFamily("Noto Sans SC", w)),
+		};
+	});
+	expect(loaded).toEqual({ geist: [], geistMono: [], notoSansSc: [] });
 	expect(external).toEqual([]);
 });

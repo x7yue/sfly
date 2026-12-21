@@ -147,24 +147,24 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 			<TableCell width="fit" className="font-mono font-semibold">
 				<MemberText field="feishu_bot.name" text={bot.name} />
 			</TableCell>
-			<TableCell width="fit" className="font-mono text-xs text-fg-2">
+			<TableCell width="fit" className="font-mono text-mono text-fg-2">
 				{bot.webhook_url}
 			</TableCell>
-			<TableCell width="fit" className="text-xs">
+			<TableCell width="fit" className="text-meta">
 				<SignatureState configured={bot.signature} />
 			</TableCell>
-			<TableCell className="text-xs">
+			<TableCell className="text-meta">
 				<LastDelivery delivery={bot.last_delivery} />
 			</TableCell>
 			<TableCell width="fit">
 				<Backlog count={bot.backlog} />
 			</TableCell>
-			<TableCell width="fit" className="font-mono text-xs text-fg-3">
+			<TableCell width="fit" className="font-mono text-mono text-fg-3">
 				{formatDateTime(bot.created_at)}
 			</TableCell>
 			{manage && (
 				<>
-					<TableCell className="text-xs">
+					<TableCell className="text-meta">
 						<div aria-live="polite">
 							{test.isPending ? (
 								<StatusPill kind="running">发送中</StatusPill>
@@ -227,7 +227,7 @@ function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
 				<StatusPill kind={delivery.ok ? "ok" : "failed"}>
 					{delivery.ok ? DELIVERY.delivered : DELIVERY.failed}
 				</StatusPill>
-				<span className="font-mono text-2xs text-fg-3">{formatDateTime(delivery.at)}</span>
+				<span className="font-mono text-mono-sm text-fg-3">{formatDateTime(delivery.at)}</span>
 			</div>
 			{delivery.message && (
 				<div className="text-fg-1">
@@ -252,7 +252,7 @@ function SignatureState({ configured }: { configured: boolean }) {
 
 /** 积压：还在排队、没有结果的消息条数（包括等着重试的）；有积压时用警告色。 */
 function Backlog({ count }: { count: number }) {
-	if (count === 0) return <span className="font-mono text-xs text-fg-3">0</span>;
+	if (count === 0) return <span className="font-mono text-mono text-fg-3">0</span>;
 	return <StatusPill kind="warn">{count} 条</StatusPill>;
 }
 
@@ -278,7 +278,9 @@ function TestResult({ result }: { result: FeishuTestResult }) {
 					<UntrustedText text={result.next_step} />
 				</div>
 			)}
-			{codes.length > 0 && <div className="font-mono text-2xs text-fg-3">{codes.join(" · ")}</div>}
+			{codes.length > 0 && (
+				<div className="font-mono text-mono-sm text-fg-3">{codes.join(" · ")}</div>
+			)}
 		</div>
 	);
 }

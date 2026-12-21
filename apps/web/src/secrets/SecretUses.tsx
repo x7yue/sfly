@@ -37,7 +37,7 @@ function SecretUseText({ use }: { use: SecretUse }) {
 					<span className="text-fg-3"> · </span>
 					<MemberText field="preset.name" text={use.preset} />
 					<span className="text-fg-3"> · </span>
-					<span className="font-mono text-xs">
+					<span className="font-mono text-mono">
 						<MemberText field="param.name" text={use.param} />
 					</span>
 				</>

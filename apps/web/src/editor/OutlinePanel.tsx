@@ -1,8 +1,8 @@
 import { type Annotation, annotationColor } from "@sfly/schema";
-import { cn } from "cn";
 import { ChevronRightIcon, PanelLeftCloseIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import { idParts, KIND_META } from "#/components/canvas/node-display";
+import { cn } from "#/lib/cn";
 import { MESSAGE, TERM } from "#/lib/copy";
 import { memberPlain } from "#/lib/member-fields";
 import { untrustedPlain } from "#/lib/untrusted-text";
@@ -53,7 +53,7 @@ export function OutlinePanel({
 			style={{ width: OUTLINE_WIDTH }}
 		>
 			<div className="flex flex-none items-center gap-1 border-b border-border py-1.5 pr-1.5 pl-3.5">
-				<h2 className="m-0 flex-1 text-base font-semibold text-fg-1">大纲</h2>
+				<h2 className="m-0 flex-1 text-lead text-fg-1">大纲</h2>
 				<Button variant="ghost" size="icon-sm" aria-label="收起大纲" onClick={onCollapse}>
 					<PanelLeftCloseIcon />
 				</Button>
@@ -74,7 +74,7 @@ export function OutlinePanel({
 			</div>
 			<div className="min-h-0 flex-1 overflow-auto px-1.5 pb-2">
 				{empty ? (
-					<p className="m-0 px-2 py-3 text-xs text-fg-3">
+					<p className="m-0 px-2 py-3 text-meta text-fg-3">
 						{query.trim()
 							? MESSAGE.noMatch(`${TERM.node}或${TERM.annotation}`)
 							: "画布上还没有节点"}
@@ -84,7 +84,9 @@ export function OutlinePanel({
 						{outline.loose.length > 0 && (
 							<section aria-label="不在注释框里的节点">
 								{outline.groups.length > 0 && (
-									<h3 className="m-0 px-2 pt-2 pb-1 text-xs font-normal text-fg-3">不在注释框里</h3>
+									<h3 className="m-0 px-2 pt-2 pb-1 text-meta font-normal text-fg-3">
+										不在注释框里
+									</h3>
 								)}
 								<NodeList nodes={outline.loose} selected={selected.nodes} onLocate={onLocateNode} />
 							</section>
@@ -147,7 +149,7 @@ function Group({
 					type="button"
 					onClick={onLocate}
 					aria-current={selected || undefined}
-					className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 pr-2 text-left text-sm font-semibold text-fg-1"
+					className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 pr-2 text-left text-body-strong text-fg-1"
 				>
 					<span
 						data-annotation-color={annotationColor(annotation)}
@@ -157,7 +159,7 @@ function Group({
 					<Truncate untrusted className="flex-1">
 						{annotation.title}
 					</Truncate>
-					<span className="flex-none font-mono text-xs font-normal text-fg-3">{count}</span>
+					<span className="flex-none font-mono text-mono font-normal text-fg-3">{count}</span>
 				</button>
 			</div>
 			{open && <div className="pl-4">{children}</div>}
@@ -190,7 +192,7 @@ function NodeList({
 									onClick={() => onLocate(n.id)}
 									aria-current={isSelected || undefined}
 									className={cn(
-										"flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm text-fg-2 hover:bg-raised hover:text-fg-1",
+										"flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-body text-fg-2 hover:bg-raised hover:text-fg-1",
 										isSelected && "selected-row text-fg-1 hover:bg-selection",
 									)}
 								/>
@@ -206,7 +208,7 @@ function NodeList({
 								<Truncate
 									untrusted
 									keepEnd={idParts(n.id).tail.length}
-									className="max-w-[40%] flex-none font-mono text-xs text-fg-3"
+									className="max-w-[40%] flex-none font-mono text-mono text-fg-3"
 								>
 									{n.id}
 								</Truncate>

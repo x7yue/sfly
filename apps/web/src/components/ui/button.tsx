@@ -1,6 +1,6 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
-import { cn } from "cn";
+import { cn } from "#/lib/cn";
 
 /**
  * 按钮（shadcn/ui base-nova 拉取后按设计体系改写）。
@@ -28,8 +28,8 @@ const buttonVariants = cva(
 				link: "h-auto! border-transparent p-0! text-fg-1 underline underline-offset-2 hover:text-accent-hover active:not-disabled:text-fg-2",
 			},
 			size: {
-				default: "h-7.5 px-3 text-sm",
-				sm: "h-6.5 px-2.25 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+				default: "h-7.5 px-3 text-body-strong",
+				sm: "h-6.5 px-2.25 text-caption font-medium [&_svg:not([class*='size-'])]:size-3.5",
 				icon: "size-7.5",
 				"icon-sm": "size-6.5 [&_svg:not([class*='size-'])]:size-3.5",
 			},

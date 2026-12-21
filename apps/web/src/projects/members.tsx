@@ -59,11 +59,11 @@ export function MembersPanel({ project, manage }: { project: string; manage: boo
 	return (
 		<section aria-labelledby="members-heading" className="mb-6">
 			<div className="mb-2 flex min-h-7.5 items-center gap-2.5">
-				<h2 id="members-heading" className="m-0 text-base font-semibold">
+				<h2 id="members-heading" className="m-0 text-lead">
 					{PROJECTS.members}
 				</h2>
 				{members.data && (
-					<span className="font-mono text-xs text-fg-3">{members.data.members.length}</span>
+					<span className="font-mono text-mono text-fg-3">{members.data.members.length}</span>
 				)}
 				<span className="flex-1" />
 				{manage && <Button onClick={() => setAdding(true)}>{PROJECTS.addMember}</Button>}
@@ -155,7 +155,7 @@ function MemberRow({
 					<span className="truncate text-fg-1">
 						<MemberText field="account.name" text={member.display_name} />
 					</span>
-					<span className="font-mono text-xs text-fg-3">{member.login_name}</span>
+					<span className="font-mono text-mono text-fg-3">{member.login_name}</span>
 					{member.disabled && <Badge variant="warn">{PROJECTS.disabled}</Badge>}
 				</span>
 			</TableCell>

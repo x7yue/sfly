@@ -30,8 +30,8 @@ test("运行块：场景、版本、运行编号、触发人和开始时间，�
 	const elapsed = run.getByTestId("run-elapsed");
 	await expect(elapsed).toHaveText("15s");
 	await expect(run).toContainText("已运行");
-	// 全站唯一的大字号（22px）。
-	expect(await elapsed.evaluate((el) => getComputedStyle(el).fontSize)).toBe("22px");
+	// 全站唯一的大字号：hero 28/34 600。
+	expect(await elapsed.evaluate((el) => getComputedStyle(el).fontSize)).toBe("28px");
 });
 
 test("线路：每条链一行，节点是站，已完成数写在右边；子流程从触发它的异步任务节点那一列分出", async ({

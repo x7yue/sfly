@@ -23,13 +23,13 @@ export function RemovedNodePanel({ node }: { node: RemovedDocNode }) {
 	const referenced = removedOutputsAdvice(node.kind);
 	return (
 		<>
-			<p className="m-0 text-xs text-fg-2">
+			<p className="m-0 text-meta text-fg-2">
 				{`这个节点的类型（${removedKindLabel(node.kind)}，原来的「${label}」）已不再支持，不能运行，也不能保存。替换办法：${replacement}。删掉这个节点之后才能保存，它前后的节点会自动接上；${referenced}历史版本和历史运行里它照常显示。`}
 			</p>
 			{config !== undefined && (
 				<>
 					<SectionTitle>当时的配置</SectionTitle>
-					<pre className="m-0 max-h-80 overflow-auto rounded-md bg-sunk p-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-fg-2">
+					<pre className="m-0 max-h-80 overflow-auto rounded-md bg-sunk p-2 font-mono text-mono wrap-anywhere whitespace-pre-wrap text-fg-2">
 						{config}
 					</pre>
 				</>

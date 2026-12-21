@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
+import { cn } from "#/lib/cn";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { titleTracking } from "#/lib/typography";
 import { OriginNotice } from "./OriginNotice";
 
 /**
@@ -21,12 +23,12 @@ export function AuthPage({
 		<main className="fixed inset-0 grid place-items-center overflow-auto bg-bg px-4 py-10">
 			<div className="flex w-full max-w-90 flex-col gap-5">
 				<div className="flex items-center gap-2.5">
-					<span className="grid size-8 flex-none place-items-center rounded-lg bg-accent font-mono text-sm font-semibold text-accent-fg">
+					<span className="grid size-8 flex-none place-items-center rounded-lg bg-accent font-mono text-lead text-accent-fg">
 						sf
 					</span>
 					<div className="leading-tight">
-						<span className="block text-base font-semibold">sfly</span>
-						<span className="block text-xs text-fg-3">测试编排平台</span>
+						<span className="block text-body font-semibold">sfly</span>
+						<span className="block text-caption text-fg-3">测试编排平台</span>
 					</div>
 				</div>
 				<OriginNotice />
@@ -35,14 +37,14 @@ export function AuthPage({
 					className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5"
 				>
 					<div className="flex flex-col gap-1">
-						<h1 id="auth-title" className="m-0 text-lg font-semibold text-fg-1">
+						<h1 id="auth-title" className={cn("m-0 text-title text-fg-1", titleTracking(title))}>
 							{title}
 						</h1>
-						{description && <p className="m-0 text-sm text-fg-2">{description}</p>}
+						{description && <p className="m-0 text-body text-fg-2">{description}</p>}
 					</div>
 					{children}
 				</section>
-				{footer && <p className="m-0 text-sm text-fg-3">{footer}</p>}
+				{footer && <p className="m-0 text-body text-fg-3">{footer}</p>}
 			</div>
 		</main>
 	);

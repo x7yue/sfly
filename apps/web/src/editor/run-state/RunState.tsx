@@ -7,7 +7,6 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { ActivityIcon, PanelRightCloseIcon } from "lucide-react";
 import { forwardRef, type ReactNode, useMemo } from "react";
 import { currentActivity } from "#/actions/current-activity";
@@ -25,6 +24,7 @@ import { nodeStatusView, StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
+import { cn } from "#/lib/cn";
 import {
 	ACTION,
 	attemptLabel,
@@ -191,7 +191,7 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 	let body: ReactNode;
 	switch (state.status) {
 		case "loading":
-			body = <span className="text-xs text-fg-3">{MESSAGE.loading}</span>;
+			body = <span className="text-meta text-fg-3">{MESSAGE.loading}</span>;
 			break;
 		case "none":
 			body = <StatusPill kind="pending">还没有运行</StatusPill>;
@@ -211,8 +211,8 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 					<StatusPill kind={s.kind} className="vt-run-state">
 						{s.label}
 					</StatusPill>
-					<span className="font-mono text-xs">{shortId(run.id)}</span>
-					<span className="font-mono text-xs text-fg-3">
+					<span className="font-mono text-mono">{shortId(run.id)}</span>
+					<span className="font-mono text-mono text-fg-3">
 						{formatSpan(end - Date.parse(run.started_at), !run.ended_at)}
 					</span>
 				</>
@@ -315,7 +315,7 @@ function Header({
 }) {
 	return (
 		<div className="flex-none border-b border-border px-3.5 pt-3 pb-2.5">
-			<div className="flex items-center gap-1.75 text-xs text-fg-3">
+			<div className="flex items-center gap-1.75 text-meta text-fg-3">
 				{row}
 				<span className="ml-auto flex items-center">
 					<Button variant="ghost" size="icon-sm" aria-label="收起检查器" onClick={onCollapse}>
@@ -323,7 +323,7 @@ function Header({
 					</Button>
 				</span>
 			</div>
-			<h2 className="mt-1.5 mb-0.5 truncate text-base font-semibold">{title}</h2>
+			<h2 className="mt-1.5 mb-0.5 truncate text-lead">{title}</h2>
 		</div>
 	);
 }
@@ -412,11 +412,11 @@ function NodeRunInspector({
 			/>
 			<div
 				data-testid="run-inspector-body"
-				className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-sm"
+				className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-body"
 			>
 				<dl
 					data-testid="run-summary"
-					className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-xs"
+					className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-meta"
 				>
 					<Row label="运行">
 						{shortId(run.id)} · v{run.orchestration_version}
@@ -447,13 +447,13 @@ function NodeRunInspector({
 						<Badge variant="danger" className="font-mono">
 							<UntrustedText text={view.error.kind} />
 						</Badge>
-						<p className="m-0 mt-1.5 break-words text-xs">
+						<p className="m-0 mt-1.5 break-words text-meta">
 							<UntrustedText text={errorHeadline(view.error.message)} />
 						</p>
 						{view.error.location && (
 							<p
 								data-testid="run-error-location"
-								className="m-0 mt-1 break-words font-mono text-xs text-fg-2"
+								className="m-0 mt-1 break-words font-mono text-mono text-fg-2"
 							>
 								{ERROR_LOCATION_LABEL}：<UntrustedText text={view.error.location} />
 							</p>
@@ -461,7 +461,7 @@ function NodeRunInspector({
 					</div>
 				)}
 				{!view && (
-					<p className="m-0 mt-3 text-xs text-fg-2">
+					<p className="m-0 mt-3 text-meta text-fg-2">
 						{NOT_RUN_IN_ENDED_RUN.subflowNote(run.status !== "running")}
 					</p>
 				)}
@@ -495,11 +495,11 @@ function NodeRunInspector({
 					/>
 				)}
 				{actions.error && !actionSummary && (
-					<p role="alert" className="m-0 mt-3 text-xs text-danger">
+					<p role="alert" className="m-0 mt-3 text-meta text-danger">
 						{MESSAGE.loadFailed(TERM.action)}：<ErrorMessage error={actions.error} />
 					</p>
 				)}
-				<p className="m-0 mt-3.5 mb-2.5 text-xs text-fg-3">{HINT}</p>
+				<p className="m-0 mt-3.5 mb-2.5 text-meta text-fg-3">{HINT}</p>
 				{view && (
 					<div className="flex flex-wrap gap-1.5">
 						<Link
@@ -553,7 +553,7 @@ function NoCharts({
 				: ""
 		}`;
 	}
-	return <p className="m-0 mt-3 text-xs text-fg-3">{text}</p>;
+	return <p className="m-0 mt-3 text-meta text-fg-3">{text}</p>;
 }
 
 function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): void }) {
@@ -562,26 +562,26 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 	let body: ReactNode;
 	switch (state.status) {
 		case "loading":
-			body = <p className="m-0 text-xs text-fg-3">{MESSAGE.loading}</p>;
+			body = <p className="m-0 text-meta text-fg-3">{MESSAGE.loading}</p>;
 			break;
 		case "none":
 			body = (
 				<>
-					<p className="m-0 text-sm">这个场景还没有运行过。</p>
-					<p className="m-0 mt-1 text-xs text-fg-3">触发一次运行后，这里会显示各节点的状态。</p>
+					<p className="m-0 text-body">这个场景还没有运行过。</p>
+					<p className="m-0 mt-1 text-meta text-fg-3">触发一次运行后，这里会显示各节点的状态。</p>
 				</>
 			);
 			break;
 		case "error":
 			body = (
-				<p role="alert" className="m-0 text-xs text-danger">
+				<p role="alert" className="m-0 text-meta text-danger">
 					{MESSAGE.loadFailed(TERM.run)}：<ErrorMessage error={state.error} />
 				</p>
 			);
 			break;
 		case "foreign":
 			body = (
-				<p role="alert" className="m-0 text-xs text-danger">
+				<p role="alert" className="m-0 text-meta text-danger">
 					{`${RUN_NOT_OF_SCENARIO}：地址里带的运行是别的场景的，画布不叠加它的状态。`}
 				</p>
 			);
@@ -592,7 +592,7 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 			const end = run.ended_at ? Date.parse(run.ended_at) : now;
 			body = (
 				<>
-					<dl className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-xs">
+					<dl className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-meta">
 						<Row label="运行">
 							{shortId(run.id)} · v{run.orchestration_version}
 						</Row>
@@ -613,7 +613,7 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 					>
 						{FOCUS.inMonitor}
 					</Link>
-					<p className="m-0 mt-3.5 text-xs text-fg-3">选中节点查看它在这次运行里的摘要。{HINT}</p>
+					<p className="m-0 mt-3.5 text-meta text-fg-3">选中节点查看它在这次运行里的摘要。{HINT}</p>
 				</>
 			);
 		}
@@ -621,7 +621,7 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 	return (
 		<>
 			<Header row={<span>运行状态</span>} title="这次运行" onCollapse={onCollapse} />
-			<div className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-sm">{body}</div>
+			<div className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-body">{body}</div>
 		</>
 	);
 }

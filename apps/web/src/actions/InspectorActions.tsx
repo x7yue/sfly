@@ -5,12 +5,12 @@ import {
 	type RunningActionView,
 	sdkCountOnlyPeriods,
 } from "@sfly/schema";
-import { cn } from "cn";
 import { DocPageLink } from "#/components/doc-page-link";
 import { Elapsed } from "#/components/elapsed";
 import { SectionHeading } from "#/components/page";
 import { StatusDot } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { ACTION_PAGE, attemptLabel, moreLabel, NODE_ACTIONS, TERM } from "#/lib/copy";
 import {
 	formatClock,
@@ -99,7 +99,7 @@ export function CurrentActions({
 					<li
 						key={action.id}
 						style={{ paddingInlineStart: level * INDENT_PX }}
-						className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-1.5 text-xs leading-5"
+						className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-1.5 text-meta"
 					>
 						<StatusDot kind="running" />
 						<NameAndFields
@@ -113,7 +113,7 @@ export function CurrentActions({
 				))}
 			</ul>
 			{!complete && (
-				<p className="m-0 mt-1.5 text-xs text-fg-3">
+				<p className="m-0 mt-1.5 text-meta text-fg-3">
 					{NODE_ACTIONS.runningIncomplete(running.length)}
 				</p>
 			)}
@@ -152,7 +152,7 @@ export function ActionArea({
 				{TERM.action}
 				{attempts > 1 && <span>{attemptLabel(attempt)}</span>}
 			</SectionHeading>
-			<Table aria-label="每种名称的总数和失败数" className="text-xs leading-5">
+			<Table aria-label="每种名称的总数和失败数" className="text-meta">
 				<TableHeader>
 					<TableRow>
 						<TableHead className="px-0 py-1">名称</TableHead>
@@ -187,7 +187,7 @@ export function ActionArea({
 			</Table>
 			{/* 名称太多或太长，表里只列了一部分：没列出的名称合在一起的个数写在表的末尾，失败数用的是合计的。 */}
 			{!summary.names_complete && summary.unlisted && (
-				<p data-testid="unlisted-names" className="m-0 mt-1 text-xs text-fg-3">
+				<p data-testid="unlisted-names" className="m-0 mt-1 text-meta text-fg-3">
 					{ACTION_PAGE.unlistedNames(
 						formatInteger(summary.unlisted.total),
 						formatInteger(summary.unlisted.failed),
@@ -202,7 +202,7 @@ export function ActionArea({
 				<>
 					<SectionHeading>
 						{FAILURES_LABEL}
-						<span className="font-mono text-2xs">{formatInteger(failed)}</span>
+						<span className="font-mono text-mono-sm">{formatInteger(failed)}</span>
 					</SectionHeading>
 					<ul aria-label={FAILURES_LABEL} className="m-0 list-none p-0">
 						{failures.map((f) => (
@@ -210,7 +210,7 @@ export function ActionArea({
 						))}
 					</ul>
 					{failed > failures.length && (
-						<p className="m-0 mt-1 text-xs text-fg-3">{moreLabel(failed - failures.length)}</p>
+						<p className="m-0 mt-1 text-meta text-fg-3">{moreLabel(failed - failures.length)}</p>
 					)}
 				</>
 			)}
@@ -222,7 +222,7 @@ export function ActionArea({
 function Failure({ failure, otherDay }: { failure: EndedActionView; otherDay: boolean }) {
 	const reason = failure.reason?.trim() || NODE_STATUS.failed.label;
 	return (
-		<li className="border-t border-border py-1.25 text-xs leading-4.5 first:border-t-0">
+		<li className="border-t border-border py-1.25 text-meta first:border-t-0">
 			<div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-1.5">
 				<span className="font-mono text-fg-3">
 					{otherDay ? formatFullDateTimeMs(failure.started_at) : formatClockMs(failure.started_at)}
@@ -267,7 +267,7 @@ function CapNote({
 	const hasNameLimit = countOnly.some((c) => c.reason === "name_limit");
 	const hasTotalLimit = countOnly.some((c) => c.reason === "total_limit");
 	return (
-		<div data-testid="action-cap-note" className="mt-1.5 text-xs leading-4.5 text-fg-2">
+		<div data-testid="action-cap-note" className="mt-1.5 text-meta text-fg-2">
 			{countOnly.length > 0 && (
 				<>
 					<p className="m-0">

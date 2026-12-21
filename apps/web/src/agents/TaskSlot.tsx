@@ -30,7 +30,7 @@ function UsageRow({ usage }: { usage: { text: string; ariaLabel: string } }) {
 			data-testid="slot-usage"
 			role="note"
 			aria-label={usage.ariaLabel}
-			className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-sunk px-2 py-0.75 text-xs"
+			className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-sunk px-2 py-0.75 text-meta"
 		>
 			<Truncate className="font-mono text-fg-2">{usage.text}</Truncate>
 		</div>
@@ -45,7 +45,7 @@ function ActivityRow({ activity }: { activity: CurrentActivity }) {
 	return (
 		<div
 			data-testid="slot-activity"
-			className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-sunk px-2 py-0.75 text-xs"
+			className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-sunk px-2 py-0.75 text-meta"
 		>
 			{activity.kind === "action" ? (
 				<>

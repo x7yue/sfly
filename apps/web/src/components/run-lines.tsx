@@ -1,5 +1,4 @@
 import { isActiveStatus } from "@sfly/schema";
-import { cn } from "cn";
 import type { CSSProperties } from "react";
 import {
 	chainProgressName,
@@ -7,6 +6,7 @@ import {
 	chainSkippedText,
 } from "#/components/chain-progress";
 import { nodeStatusView, StatusDot } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { FOLDED_LABEL, LIST_LABEL, moreLabel } from "#/lib/copy";
 import { nodeStatusDisplay } from "#/lib/node-status";
 import { nodeNameParts } from "#/lib/run-names";
@@ -183,7 +183,7 @@ const LABEL_ESTIMATE_MARGIN = "0.375rem";
  */
 const COUNT_COLUMN = "1.75rem";
 
-/** 链名在 `text-xs`（0.75rem）里大概有多宽（rem）：全角字一个字宽，其余按 0.6 个字宽估。 */
+/** 链名在 `text-caption`（0.75rem）里大概有多宽（rem）：全角字一个字宽，其余按 0.6 个字宽估。 */
 const labelRem = (text: string) =>
 	[...text].reduce((width, ch) => width + (ch.charCodeAt(0) > 0x2e7f ? 0.75 : 0.75 * 0.6), 0);
 
@@ -246,7 +246,7 @@ export function RunLines({
 				{rows.map((row, r) => (
 					<li key={row.chain.id} className="col-span-full grid grid-cols-subgrid">
 						{/* 第一列取链名的全宽（最宽 10rem）：站名那几列分余量时不和它抢。 */}
-						<span className="flex min-w-0 max-w-40 pr-3 text-xs text-fg-3">
+						<span className="flex min-w-0 max-w-40 pr-3 text-caption text-fg-3">
 							<Truncate parts={row.chain.label} />
 						</span>
 						<ol className="col-[2/-2] m-0 grid list-none grid-cols-subgrid p-0">
@@ -276,7 +276,7 @@ export function RunLines({
 function ChainCount({ nodes }: { nodes: readonly LineNode[] }) {
 	const skipped = chainSkippedText(nodes);
 	return (
-		<span className="col-[-2/-1] flex flex-col items-end pl-2 text-xs whitespace-nowrap text-fg-3">
+		<span className="col-[-2/-1] flex flex-col items-end pl-2 text-caption whitespace-nowrap text-fg-3">
 			<span className="font-mono">{chainProgressText(nodes)}</span>
 			{skipped && <span data-skipped-count>{skipped}</span>}
 		</span>
@@ -345,7 +345,7 @@ function StationCell({
 			<span
 				// 站名最宽 18rem（列取站名的宽度，不被一个很长的节点 ID 撑开）；列被拉伸之后站点的格子比站名宽，连着下一站的线画满整格。
 				className={cn(
-					"flex min-w-0 max-w-72 pr-1 pl-2.5 text-xs",
+					"flex min-w-0 max-w-72 pr-1 pl-2.5 text-caption",
 					station.kind === "fold"
 						? "text-fg-3"
 						: kind === "running"

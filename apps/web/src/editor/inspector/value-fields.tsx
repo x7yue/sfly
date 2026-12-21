@@ -446,7 +446,7 @@ function NumberValue({
 			{...control}
 			aria-label={label}
 			inputMode="decimal"
-			className="font-mono text-xs"
+			className="font-mono text-mono"
 			placeholder={placeholder}
 			value={field.text}
 			onChange={(e) => field.change(e.target.value)}

@@ -1,11 +1,11 @@
 import type { TokenView } from "@sfly/schema";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { cn } from "cn";
 import { KeyRoundIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { StatusPill } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { SCOPE_SEPARATOR, scopeLabels, scopesText, TOKEN_STATE_LABEL } from "#/lib/copy";
 import { formatDateTimeWithYear } from "#/lib/format";
 import { useNow } from "#/lib/use-now";
@@ -69,7 +69,7 @@ export function TokensPage({
 				description={description}
 				actions={!blocked && list && list.length > 0 && issueButton}
 			/>
-			<p className="mt-0 mb-3 max-w-[72ch] text-sm text-fg-2">{intro}</p>
+			<p className="mt-0 mb-3 max-w-[72ch] text-body text-fg-2">{intro}</p>
 			<Panel className="@container">
 				{blocked || (pending && <TableSkeleton columns={8} />) || (
 					<QueryView
@@ -119,7 +119,7 @@ const NAME_COLUMN = "min-w-44";
  * 取最小内容宽度。**只允许在日期和时间之间的空格处断开**：日期（`2026-01-01`）和时间（`08:00`）各包一个不换行的元素（{@link DateTime}）；
  * 不包的话浏览器在连字符后面也能断行，三列被收到 72px，一格折成「2026-」「01-01」「08:00」三行，年份后面就断开了。
  */
-const DATE_CELL = "font-mono text-xs text-fg-3 @max-[1060px]:whitespace-normal";
+const DATE_CELL = "font-mono text-mono-sm text-fg-3 @max-[1060px]:whitespace-normal";
 
 /** 「2026-01-01 08:00」：日期和时间各不换行，中间是普通的空格（窄的时候只在这里折成两行，见 {@link DATE_CELL}）。 */
 function DateTime({ value }: { value: string }) {
@@ -168,7 +168,7 @@ function TokenList({
 					label={personal ? "个人令牌列表" : "项目令牌列表"}
 				/>
 			) : (
-				<p className="m-0 px-4 py-6 text-center text-sm text-fg-3">
+				<p className="m-0 px-4 py-6 text-center text-body text-fg-3">
 					{personal ? "没有有效的个人令牌。" : "没有有效的项目令牌。"}
 				</p>
 			)}
@@ -250,13 +250,13 @@ function TokenRow({
 				{/* 项目令牌按项目列出，别的管理员也看得到：名称经字段表。 */}
 				<Truncate untrusted>{token.name}</Truncate>
 			</TableCell>
-			<TableCell width="fit" data-slot="token-prefix" className="font-mono text-xs text-fg-2">
+			<TableCell width="fit" data-slot="token-prefix" className="font-mono text-mono-sm text-fg-2">
 				{token.prefix}…
 			</TableCell>
-			<TableCell width="fit" className={cn("text-xs", live ? "text-fg-1" : "text-fg-3")}>
+			<TableCell width="fit" className={cn("text-caption", live ? "text-fg-1" : "text-fg-3")}>
 				{/* 范围最宽 7.5rem：写得长（四个范围，五个都有时写「全部范围」）时也不挤名称（1280 宽下名称列
 				    原来只剩七八十像素）；换行只在顿号处：每个范围连着它后面的顿号是一个不拆开的单位（不在词中间断开）。7.5rem 是
-				    四个范围排成「读、运行、编辑、发布」一行的宽度（等宽 12px 的 10 个字），再窄就折行。 */}
+				    四个范围排成「读、运行、编辑、发布」一行的宽度（12px 的 10 个字，与设计里作用域标签 12/16 同一级），再窄就折行。 */}
 				{hasAllScopes(owner.kind, token.scopes) ? (
 					// 五个范围写全看不出是「全部」（#1077）。展开的范围给悬停和读屏。
 					<span title={`${scopesText(token.scopes)}；${ALL_SCOPES_NOTE[owner.kind]}`}>
@@ -276,13 +276,13 @@ function TokenRow({
 				)}
 			</TableCell>
 			{owner.kind === "personal" && (
-				<TableCell width="fit" className="font-mono text-xs text-fg-2">
+				<TableCell width="fit" className="font-mono text-mono text-fg-2">
 					{token.project ?? <span className="font-sans text-fg-3">不限定</span>}
 				</TableCell>
 			)}
 			{owner.kind === "project" && (
 				// 项目令牌属于项目，不随签发人失效（他被停用、移出项目之后照样有效）：这一列记着是谁签发的。
-				<TableCell width="fit" data-slot="token-issuer" className="text-xs text-fg-2">
+				<TableCell width="fit" data-slot="token-issuer" className="text-meta text-fg-2">
 					{token.issued_by ?? <span className="text-fg-3">未记录</span>}
 				</TableCell>
 			)}

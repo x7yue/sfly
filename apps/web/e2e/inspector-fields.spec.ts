@@ -172,7 +172,7 @@ test("开关旁边的文字也是开关的一部分：点文字就能切换", as
 	await expect(secret).toBeChecked();
 });
 
-test("检查器的标题最多两行、不截成一行；工具条里的场景名太长时截断并在悬停时给出全文；小节标题不靠 500 字重", async ({
+test("检查器的标题最多两行、不截成一行；工具条里的场景名太长时截断并在悬停时给出全文；小节标题用 caption 档 500 字重、不靠 600 加重", async ({
 	page,
 	controlPlane,
 }) => {
@@ -195,7 +195,7 @@ test("检查器的标题最多两行、不截成一行；工具条里的场景�
 	expect(height).toBeGreaterThan(lineHeight * 1.5);
 	expect(height).toBeLessThanOrEqual(lineHeight * 2 + 1);
 	expect(overflowing).toBe(false);
-	await expect(panel.getByRole("heading", { level: 3 }).first()).toHaveCSS("font-weight", "600");
+	await expect(panel.getByRole("heading", { level: 3 }).first()).toHaveCSS("font-weight", "500");
 
 	const name = page.getByRole("heading", { level: 1 }).locator('[data-slot="truncate"]');
 	await expect(name).toHaveAttribute("data-truncated", "true");

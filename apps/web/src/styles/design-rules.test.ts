@@ -112,8 +112,9 @@ describe("设计规范", () => {
 		expect(low).toEqual([]);
 	});
 
-	it("11px 只给数字、拉丁字母与 kbd：写中文的地方至少 12px", () => {
-		expect(offending(/\btext-2xs\b.*\p{Script=Han}|\p{Script=Han}.*\btext-2xs\b/u)).toEqual([]);
+	it("不得出现 < 12px 的字号（docs/design/iris/M4-spec/SPEC.md 的 3.2：最小 caption / mono-sm 12px，没有 11px 的 text-2xs）", () => {
+		// 旧字号名已不在主题里；任意值与行内字号的数值检查在 styles/typography.test.ts（font-size / text-[…]）。
+		expect(offending(/\btext-2xs\b/)).toEqual([]);
 	});
 
 	it("圆角只用规定的档位（任意值只允许 2px）", () => {
