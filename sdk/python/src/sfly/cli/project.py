@@ -5,7 +5,7 @@
 - `sfly project use <项目>`：换掉登录时记下的项目（记在 `project_record.py` 的文件里，
 不改凭据文件）。
 
-命令用哪个项目：`SFLY_PROJECT` > 登录时记下的 > `default`（`Client.from_options`）。
+命令用哪个项目：`--project` > `SFLY_PROJECT` > 登录时记下的 > `default`（`Client.from_options`）。
 `sfly login` 登录时记下一个项目（{@link record_at_login}）：上次记的还能进就留着它，
 只能进一个就是它，
 几个时在终端里问，不在终端里（脚本）时取 `default`（能进的话）或第一个。
@@ -30,15 +30,20 @@ from sfly.cli.session import Session, command, common_options
 
 ROLE_LABELS = {"read_only": "只读", "editor": "编辑者", "project_admin": "项目管理员"}
 NO_PROJECT = "你还没有加入任何项目：请平台管理员或项目管理员把你加进项目"
-_SOURCES = {"env": f"环境变量 {PROJECT_ENV}", "login": "登录时记下的", "default": "默认"}
+_SOURCES = {
+    "option": "命令行的 --project",
+    "env": f"环境变量 {PROJECT_ENV}",
+    "login": "登录时记下的",
+    "default": "默认",
+}
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = sub.add_parser(
         "project",
         help="项目：列出我能进的项目，换命令默认用的项目",
-        description="命令操作哪个项目：环境变量 SFLY_PROJECT，其次 sfly login 时记下的项目，"
-        "都没有时是 default。退出码：成功 0，命令出错 2。",
+        description="命令操作哪个项目：命令行的 --project、环境变量 SFLY_PROJECT，"
+        "其次 sfly login 时记下的项目，都没有时是 default。退出码：成功 0，命令出错 2。",
     )
     group = parser.add_subparsers(dest="project_command", required=True)
 
@@ -59,7 +64,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         parents=[common_options()],
         help="换掉登录时记下的项目（之后的命令默认用它）",
         description="把 <项目> 记成本机登录的这台控制面默认用的项目，之后的命令默认用它"
-        "（SFLY_PROJECT 设了时仍以它为准）。项目要在 sfly project list 里；要先 sfly login。",
+        "（设了 --project 或 SFLY_PROJECT 时仍以它们为准）。项目要在 sfly project list 里；"
+        "要先 sfly login。",
     )
     using.add_argument(
         "target", metavar="项目", help="项目标识（sfly project list 的「项目」一列）"

@@ -195,6 +195,11 @@ export const ALLOW: AllowEntry[] = [
 		count: 1,
 	},
 	{
+		file: "sdk/python/src/sfly/cli/session.py",
+		text: "在哪个项目里操作（默认 $SFLY_PROJECT，其次 sfly login 时记下的，都没有时 default）",
+		count: 1,
+	},
+	{
 		file: "sdk/python/src/sfly/cli/login.py",
 		text:
 			"问控制面地址、登录名和密码（密码在终端里不回" +
