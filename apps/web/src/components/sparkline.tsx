@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import { useMemo } from "react";
+import { cn } from "#/lib/cn";
 
 /**
  * 迷你趋势：折线（可选面积），各处主指标共用。

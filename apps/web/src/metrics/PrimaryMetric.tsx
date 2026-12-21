@@ -1,8 +1,8 @@
 import { bucketStartMs, type CatalogNode, isOnAgentStatus, type MetricBucket } from "@sfly/schema";
-import { cn } from "cn";
 import { useMemo } from "react";
 import { Sparkline } from "#/components/sparkline";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { formatMetric } from "#/lib/format";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { usePrimaryMetric } from "./use-primary-metric";
@@ -94,7 +94,7 @@ export function PrimaryMetric({
 				title={`主指标：${untrustedPlain(name)}`}
 				data-primary-metric={name}
 				className={cn(
-					"ml-2 inline-flex h-5.5 flex-none items-center gap-1.5 rounded-md bg-sunk px-2 text-xs",
+					"ml-2 inline-flex h-5.5 flex-none items-center gap-1.5 rounded-md bg-sunk px-2 text-caption",
 					className,
 				)}
 			>
@@ -138,14 +138,14 @@ export function PrimaryMetric({
 	return (
 		<div data-primary-metric={name} className={cn("flex items-end gap-3", className)}>
 			<div className="min-w-0 flex-none">
-				<div className="text-xs text-fg-3">
+				<div className="text-meta text-fg-3">
 					<UntrustedText text={name} />
 					（主指标）
 				</div>
-				<div className="font-mono text-lg font-semibold">
+				<div className="font-mono text-section">
 					{valueText(last)}
 					{unit && (
-						<small className="ml-1 text-xs font-normal text-fg-3">
+						<small className="ml-1 text-meta font-normal text-fg-3">
 							<UntrustedText text={unit} />
 						</small>
 					)}

@@ -1,8 +1,8 @@
 import type { ParamDeclView } from "@sfly/schema";
-import { cn } from "cn";
 import { EyeIcon, EyeOffIcon, LockIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { MemberText, UntrustedParts } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { TERM } from "#/lib/copy";
 import { MEMBER_FIELD, member, memberPlain } from "#/lib/member-fields";
 import { fixed, isPlainText, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
@@ -174,7 +174,7 @@ export function ParamField({
 					onCheckedChange={(checked) => change(checked)}
 					onBlur={blur}
 				/>
-				<span className="font-mono text-xs text-fg-2">{value === true ? "true" : "false"}</span>
+				<span className="font-mono text-mono text-fg-2">{value === true ? "true" : "false"}</span>
 			</div>
 		);
 	} else if (param.type === "json" && !masked) {
@@ -183,7 +183,7 @@ export function ParamField({
 				{...aria}
 				rows={3}
 				spellCheck={false}
-				className={cn("font-mono text-xs", lockedLook)}
+				className={cn("font-mono text-mono", lockedLook)}
 				placeholder={keptDefault}
 				value={String(value ?? "")}
 				readOnly={locked}
@@ -230,7 +230,7 @@ export function ParamField({
 	return (
 		<div className="col-span-full grid grid-cols-subgrid items-start">
 			{leading}
-			<label id={labelId} htmlFor={id} className="min-w-0 pt-1.5 text-sm wrap-anywhere text-fg-2">
+			<label id={labelId} htmlFor={id} className="min-w-0 pt-1.5 text-body wrap-anywhere text-fg-2">
 				<span className="font-mono">{breakableName(param.name)}</span>
 				{param.required && !locked && (
 					<span aria-hidden className="ml-0.5 text-fg-2">
@@ -238,7 +238,7 @@ export function ParamField({
 					</span>
 				)}
 				{locked && <LockIcon aria-hidden className="ml-1 inline size-3 align-baseline text-fg-3" />}
-				<span className="block font-mono text-xs text-fg-3">
+				<span className="block font-mono text-mono text-fg-3">
 					{param.type}
 					{param.secret && ` · ${TERM.secret}`}
 				</span>
@@ -247,17 +247,17 @@ export function ParamField({
 				{control}
 				{extra}
 				{error && (
-					<p id={errorId} className="m-0 text-xs text-danger">
+					<p id={errorId} className="m-0 text-meta text-danger">
 						{typeof error === "string" ? error : <UntrustedParts parts={error} />}
 					</p>
 				)}
 				{description && (
-					<p id={descriptionId} className="m-0 text-xs text-fg-3">
+					<p id={descriptionId} className="m-0 text-meta text-fg-3">
 						<MemberText field="param.description" text={description} />
 					</p>
 				)}
 				{helpText && (
-					<p id={helpId} className={cn("m-0 text-xs text-fg-3", locked && "sr-only")}>
+					<p id={helpId} className={cn("m-0 text-meta text-fg-3", locked && "sr-only")}>
 						{typeof helpText === "string" ? helpText : <UntrustedParts parts={helpText} />}
 					</p>
 				)}

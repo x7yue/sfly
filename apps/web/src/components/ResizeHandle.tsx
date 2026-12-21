@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { cn } from "#/lib/cn";
 
 type Edge = "top" | "bottom" | "left";
 

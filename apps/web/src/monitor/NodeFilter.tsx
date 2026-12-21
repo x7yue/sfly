@@ -67,7 +67,7 @@ export function NodeFilter({
 		<Popover>
 			<PopoverTrigger
 				data-active={filter ? true : undefined}
-				className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-raised px-2.5 text-sm text-fg-1 hover:bg-raised-2 data-active:border-accent [&_svg]:size-3.5 [&_svg]:text-fg-3"
+				className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-raised px-2.5 text-meta text-fg-1 hover:bg-raised-2 data-active:border-accent [&_svg]:size-3.5 [&_svg]:text-fg-3"
 			>
 				<ListFilterIcon aria-hidden />
 				<span>
@@ -89,7 +89,7 @@ export function NodeFilter({
 					value={search}
 					onChange={(e) => setSearch(e.target.value)}
 				/>
-				<div className="flex flex-wrap items-center gap-1 text-xs">
+				<div className="flex flex-wrap items-center gap-1 text-caption">
 					<span className="mr-1 text-fg-3">快速选择</span>
 					<Button size="sm" onClick={() => pick(isActive)}>
 						执行中
@@ -122,7 +122,7 @@ export function NodeFilter({
 									<b className="font-semibold">
 										<UntrustedParts parts={label} />
 									</b>
-									<span className="ml-auto text-xs text-fg-3">{members.length} 个节点</span>
+									<span className="ml-auto text-caption text-fg-3">{members.length} 个节点</span>
 								</Row>
 								{members.map((g) => (
 									<Row
@@ -143,7 +143,7 @@ export function NodeFilter({
 												]}
 											/>
 										</span>
-										<span className="ml-auto font-mono text-2xs text-fg-3">
+										<span className="ml-auto font-mono text-mono-sm text-fg-3">
 											{g.entry.charts.length}
 										</span>
 									</Row>
@@ -152,7 +152,7 @@ export function NodeFilter({
 						);
 					})}
 					{chains.length === 0 && q && (
-						<p className="m-0 px-1.5 py-2 text-xs text-fg-3">没有匹配的节点。</p>
+						<p className="m-0 px-1.5 py-2 text-meta text-fg-3">没有匹配的节点。</p>
 					)}
 					<Row
 						name={[fixed`平台自带图表`]}
@@ -160,10 +160,10 @@ export function NodeFilter({
 						onChange={(on) => toggle([PLATFORM_KEY], on)}
 					>
 						<b className="font-semibold">平台自带图表</b>
-						<span className="ml-auto text-xs text-fg-3">4 张</span>
+						<span className="ml-auto text-caption text-fg-3">4 张</span>
 					</Row>
 				</div>
-				<div className="flex items-center gap-2 text-xs">
+				<div className="flex items-center gap-2 text-meta">
 					<span className="text-fg-3">
 						{filter ? `已选 ${selectedNodes} 个节点` : "显示全部节点"}
 					</span>
@@ -197,7 +197,7 @@ function Row({
 				// biome-ignore lint/a11y/noLabelWithoutControl: 控件是 Truncate 的 children 里的 Checkbox（htmlFor 连着），biome 认不出
 				<label
 					htmlFor={id}
-					className="flex cursor-pointer items-center gap-2 rounded-sm py-1.25 pr-1.5 text-sm hover:bg-raised-2"
+					className="flex cursor-pointer items-center gap-2 rounded-sm py-1.25 pr-1.5 text-meta hover:bg-raised-2"
 					style={{ paddingLeft: indent ? 22 : 6 }}
 				/>
 			}
@@ -237,7 +237,7 @@ export function SelectedNodeChip({
 		<span
 			data-testid="chart-selected-node"
 			aria-describedby={hintId}
-			className="inline-flex h-6.5 max-w-80 min-w-0 items-center gap-1 rounded-md border border-border bg-raised pl-2.5 text-sm text-fg-1"
+			className="inline-flex h-6.5 max-w-80 min-w-0 items-center gap-1 rounded-md border border-border bg-raised pl-2.5 text-meta text-fg-1"
 		>
 			<span
 				data-testid="chart-selected-hint"

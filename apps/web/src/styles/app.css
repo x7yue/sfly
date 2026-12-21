@@ -149,20 +149,40 @@
 	--font-mono: var(--font-mono);
 	--font-mono--font-feature-settings: "liga" 0, "calt" 0;
 
-	/* 字号：TODO(#1396) 按 docs/design/iris/M4-spec/SPEC.md 的 3.2 重建 10 级阶梯并删除 --text-2xs；在此之前保留旧字号名 */
+	/*
+	 * 字号：10 级阶梯（docs/design/iris/M4-spec/SPEC.md 的 3.2）。默认字号名全部清空，只留这 10 级；
+	 * 带字重的级别（body-strong / lead / section / title / hero）由工具类一并给出字重，不再叠 font-medium / font-semibold。
+	 * 最小 12px（caption / mono-sm），没有 11px。字距只给 title：纯拉丁 / 数字才加 tracking-title（lib/typography.ts）。
+	 */
 	--text-*: initial;
-	--text-2xs: 0.6875rem;
-	--text-2xs--line-height: 1rem;
-	--text-xs: 0.75rem;
-	--text-xs--line-height: 1.125rem;
-	--text-sm: 0.8125rem;
-	--text-sm--line-height: 1.25rem;
-	--text-base: 0.875rem;
-	--text-base--line-height: 1.25rem;
-	--text-lg: 1rem;
-	--text-lg--line-height: 1.5rem;
-	--text-2xl: 1.375rem;
-	--text-2xl--line-height: 1.75rem;
+	--text-caption: 0.75rem;
+	--text-caption--line-height: 1rem;
+	--text-meta: 0.8125rem;
+	--text-meta--line-height: 1.125rem;
+	--text-mono: 0.8125rem;
+	--text-mono--line-height: 1.3125rem;
+	--text-mono-sm: 0.75rem;
+	--text-mono-sm--line-height: 1rem;
+	--text-body: 0.875rem;
+	--text-body--line-height: 1.375rem;
+	--text-body-strong: 0.875rem;
+	--text-body-strong--line-height: 1.375rem;
+	--text-body-strong--font-weight: 500;
+	--text-lead: 1rem;
+	--text-lead--line-height: 1.5rem;
+	--text-lead--font-weight: 500;
+	--text-section: 1.25rem;
+	--text-section--line-height: 1.75rem;
+	--text-section--font-weight: 600;
+	--text-title: 1.5rem;
+	--text-title--line-height: 2rem;
+	--text-title--font-weight: 600;
+	--text-hero: 1.75rem;
+	--text-hero--line-height: 2.125rem;
+	--text-hero--font-weight: 600;
+
+	/* 标题字距：-0.04em 只用于纯拉丁 / 数字的 title，含汉字时为 0（lib/typography.ts 的 titleTracking） */
+	--tracking-title: -0.04em;
 
 	/* 动效（docs/design/iris/M4-spec/SPEC.md 的 6.2）：时长与缓动来自 iris-themes.css */
 	--ease-pop: var(--ease-pop);
@@ -263,9 +283,9 @@
 		background: var(--bg);
 		color: var(--fg-1);
 		font-family: var(--font-sans);
-		font-size: var(--text-sm);
-		/* 13px 时正好是 token 的 20px；无单位，子元素继承比例 */
-		line-height: calc(20 / 13);
+		font-size: var(--text-body);
+		/* 14px 时正好是 token 的 22px；无单位，子元素继承比例 */
+		line-height: calc(22 / 14);
 		/* 数字一律等宽 */
 		font-variant-numeric: tabular-nums;
 		-webkit-font-smoothing: antialiased;

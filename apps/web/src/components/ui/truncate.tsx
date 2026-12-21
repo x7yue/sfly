@@ -1,4 +1,3 @@
-import { cn } from "cn";
 import {
 	createContext,
 	type ReactElement,
@@ -10,6 +9,7 @@ import {
 	useState,
 } from "react";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { type TextPart, untrustedPartsPlain, untrustedPlain } from "#/lib/untrusted-text";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 

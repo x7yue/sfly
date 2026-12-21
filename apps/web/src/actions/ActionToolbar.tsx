@@ -1,7 +1,7 @@
 import type { ActionSummaryView } from "@sfly/schema";
-import { cn } from "cn";
 import type { Ref } from "react";
 import { StatusDot } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { ACTION_PAGE } from "#/lib/copy";
 import { formatInteger } from "#/lib/format";
 import { untrustedPlain } from "#/lib/untrusted-text";
@@ -80,7 +80,7 @@ export function ActionToolbar({
 					className="ml-auto"
 				/>
 			</fieldset>
-			<div className="flex items-start gap-x-3 px-3 pb-1.5 text-xs text-fg-2">
+			<div className="flex items-start gap-x-3 px-3 pb-1.5 text-meta text-fg-2">
 				<p className="m-0 flex-none py-0.75">
 					{ACTION_PAGE.total(
 						formatInteger(actionCount(summary)),
@@ -146,7 +146,7 @@ function CountButton({
 					aria-label={count === undefined ? undefined : full}
 					onClick={onClick}
 					className={cn(
-						"inline-flex h-6 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-xs whitespace-nowrap transition-colors hover:bg-raised aria-pressed:border-border-strong aria-pressed:bg-raised-2",
+						"inline-flex h-6 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-meta whitespace-nowrap transition-colors hover:bg-raised aria-pressed:border-border-strong aria-pressed:bg-raised-2",
 						danger ? "text-danger" : "text-fg-2",
 					)}
 				/>

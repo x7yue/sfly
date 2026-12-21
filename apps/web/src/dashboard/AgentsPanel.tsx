@@ -1,7 +1,6 @@
 import { type AgentView, agentsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { useId } from "react";
 import { acceptsTasks, agentStatusView, queuedCount, usedSlots } from "#/agents/agent-status";
 import { PreparingBadge } from "#/agents/PreparingBadge";
@@ -10,6 +9,7 @@ import { IdleSlots, idleSlotCount, SlotCell } from "#/components/slot-cell";
 import { STATUS, StatusDot } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { MESSAGE, queuedLabel, slotUsageLabel, TERM } from "#/lib/copy";
 import { STATUS_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
@@ -38,7 +38,7 @@ export function AgentsPanel() {
 			aside={<PanelLink to="/p/$project/agents">管理</PanelLink>}
 		>
 			{agents.data && list.length === 0 ? (
-				<div className="flex flex-col gap-1 px-3.5 py-3 text-xs">
+				<div className="flex flex-col gap-1 px-3.5 py-3 text-meta">
 					<p className="m-0 text-fg-2">{MESSAGE.noAgents}</p>
 					<Link to="/p/$project/agents" params={{ project }} className="text-fg-1">
 						{MESSAGE.agentInstallLink}
@@ -49,7 +49,7 @@ export function AgentsPanel() {
 					{listed.map((agent) => (
 						<AgentSlots key={agent.name} agent={agent} />
 					))}
-					{idle > 0 && <p className="m-0 px-3.5 py-2.5 text-xs text-fg-3">{idle} 台空闲</p>}
+					{idle > 0 && <p className="m-0 px-3.5 py-2.5 text-meta text-fg-3">{idle} 台空闲</p>}
 				</div>
 			) : agents.isError ? (
 				<div className="p-3.5">
@@ -84,23 +84,23 @@ function AgentSlots({ agent }: { agent: AgentView }) {
 		<section aria-labelledby={headingId} className="px-3.5 pt-2.5 pb-3">
 			<div className="flex items-center gap-2">
 				<StatusDot kind={status.kind} />
-				<h3 id={headingId} className="m-0 font-mono text-sm font-medium">
+				<h3 id={headingId} className="m-0 font-mono text-body">
 					<UntrustedText text={agent.name} />
 				</h3>
-				<span className="font-mono text-xs text-fg-3">
+				<span className="font-mono text-mono text-fg-3">
 					<UntrustedText text={agent.info.agent_version || "—"} />
 				</span>
 				{status.kind === "ok" ? (
 					<span className="sr-only">{status.label}</span>
 				) : (
-					<span className={cn("text-xs", STATUS[status.kind].text)}>{status.label}</span>
+					<span className={cn("text-meta", STATUS[status.kind].text)}>{status.label}</span>
 				)}
 				{agent.status === "online" && agent.preparing_since && (
 					<PreparingBadge since={agent.preparing_since} />
 				)}
 				<span className="flex-1" />
 				{accepts && (
-					<span className="font-mono text-xs text-fg-2">
+					<span className="font-mono text-mono text-fg-2">
 						{slotUsageLabel(used, agent.info.slots)}
 					</span>
 				)}
@@ -113,7 +113,7 @@ function AgentSlots({ agent }: { agent: AgentView }) {
 					{accepts && idle > 0 && <IdleSlots count={idle} compact />}
 				</ul>
 			)}
-			{queued > 0 && <p className="m-0 mt-2 text-xs text-fg-3">{queuedLabel(queued)}</p>}
+			{queued > 0 && <p className="m-0 mt-2 text-meta text-fg-3">{queuedLabel(queued)}</p>}
 		</section>
 	);
 }

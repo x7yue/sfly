@@ -1,7 +1,7 @@
-import { cn } from "cn";
 import { activityParts, type CurrentActivity } from "#/actions/current-activity";
 import { Elapsed } from "#/components/elapsed";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { untrustedPartsPlain } from "#/lib/untrusted-text";
 import { LOD_HIDDEN, ZOOM_TEXT_12 } from "./zoom-text";
 

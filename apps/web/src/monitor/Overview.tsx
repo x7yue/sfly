@@ -172,7 +172,7 @@ function WaitingNodes({ nodes }: { nodes: QueuedNode[] }) {
 	return (
 		<div
 			data-testid="waiting-nodes"
-			className="rounded-lg border border-dashed border-border px-4 py-4 text-sm text-fg-3"
+			className="rounded-lg border border-dashed border-border px-4 py-4 text-body text-fg-3"
 		>
 			<p className="m-0">
 				{QUEUE_WAIT.allQueued}
@@ -206,10 +206,10 @@ function ChainSection({ run }: { run: RunView }) {
 			className="rounded-lg border border-border bg-surface px-4 py-3.5"
 		>
 			<div className="mb-3 flex items-baseline gap-2.5">
-				<h2 id="overview-chains" className="m-0 text-base font-semibold">
+				<h2 id="overview-chains" className="m-0 text-lead">
 					链路
 				</h2>
-				<span className="flex-none text-xs text-fg-3">
+				<span className="flex-none text-meta text-fg-3">
 					{chainCountLabel(chains.length, nodeCount)}
 				</span>
 				<StatusLegend
@@ -226,7 +226,7 @@ function ChainSection({ run }: { run: RunView }) {
 				}))}
 			/>
 			{active.length > 0 && (
-				<div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 border-t border-border pt-3 text-xs text-fg-2">
+				<div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 border-t border-border pt-3 text-meta text-fg-2">
 					<span className="text-fg-3">{ACTIVE_LABEL}</span>
 					<ul
 						aria-label={LIST_LABEL.activeNodes}
@@ -315,15 +315,15 @@ function FocusSection({
 	return (
 		<section aria-labelledby="overview-focus" className="flex flex-col gap-3">
 			<div className="flex items-baseline gap-2.5">
-				<h2 id="overview-focus" className="m-0 text-base font-semibold">
+				<h2 id="overview-focus" className="m-0 text-lead">
 					{primary && !emptyEnded ? RUNNING_PRIMARY_LABEL : TERM.focusItem}
 				</h2>
 				{data && !primary && (
-					<span className="font-mono text-xs text-fg-3" data-testid="focus-count">
+					<span className="font-mono text-mono text-fg-3" data-testid="focus-count">
 						{data.items.length}
 					</span>
 				)}
-				<span className="text-xs text-fg-3">
+				<span className="text-meta text-fg-3">
 					{primary ? FOCUS.noneSet : `由场景设置，按设定的顺序排，${FOCUS.anomalyFirst}`}
 				</span>
 				<span className="flex-1" />
@@ -375,11 +375,11 @@ function FocusBody({
 	// 运行已经结束、没设关注项：主指标是执行中节点的，不会再有读数；不画一个只写「没有执行中的节点」的空框，
 	// 一句说明写清为什么这里没有读数、怎么才会有（标题也不再写「执行中节点的主指标」，见 FocusSection）。
 	if (data.items.length === 0 && data.mode === "primary" && runEnded) {
-		return <p className="m-0 text-sm text-fg-3">{FOCUS.endedNoneSet}</p>;
+		return <p className="m-0 text-body text-fg-3">{FOCUS.endedNoneSet}</p>;
 	}
 	if (data.items.length === 0) {
 		return (
-			<p className="m-0 rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-fg-3">
+			<p className="m-0 rounded-lg border border-dashed border-border px-4 py-6 text-center text-body text-fg-3">
 				{emptyReadingsNote(data.mode, executing)}
 			</p>
 		);
@@ -388,7 +388,7 @@ function FocusBody({
 	const charts = data.items.filter((item) => !isReadout(item));
 	return (
 		<>
-			{data.expired && <p className="m-0 text-xs text-fg-3">{MESSAGE.metricsExpired}</p>}
+			{data.expired && <p className="m-0 text-meta text-fg-3">{MESSAGE.metricsExpired}</p>}
 			{readouts.length > 0 && (
 				<FocusReadoutStrip
 					items={readouts}

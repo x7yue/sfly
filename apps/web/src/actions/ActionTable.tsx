@@ -1,10 +1,10 @@
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
-import { cn } from "cn";
 import { FlagIcon } from "lucide-react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Elapsed } from "#/components/elapsed";
 import { STATUS, StatusDot } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { ACTION_PAGE, DURATION_LABEL, MESSAGE, NODE_ACTIONS } from "#/lib/copy";
 import {
 	formatClock,
@@ -250,7 +250,7 @@ export function ActionTable({
 				loadOlderNearBottom();
 			}}
 		>
-			<Table className="table-fixed text-xs">
+			<Table className="table-fixed text-meta">
 				<caption className="sr-only">{caption}</caption>
 				<colgroup>
 					<col className={startWidth} />
@@ -313,7 +313,7 @@ export function ActionTable({
 						type="button"
 						disabled={loadingOlder}
 						onClick={loadOlder}
-						className="text-xs text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
+						className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
 					>
 						{loadingOlder ? MESSAGE.loading : "向下滚动或点击加载更早的明细"}
 					</button>
@@ -396,9 +396,9 @@ function ItemRow({
 				<th
 					scope="rowgroup"
 					colSpan={COLUMNS}
-					className="px-3 pt-2.5 pb-1 text-left text-xs font-normal text-fg-3"
+					className="px-3 pt-2.5 pb-1 text-left text-meta font-normal text-fg-3"
 				>
-					<span className="mr-2 font-semibold text-fg-2">{groupLabel(item.group, failedOnly)}</span>
+					<span className="mr-2 font-medium text-fg-2">{groupLabel(item.group, failedOnly)}</span>
 					{item.note}
 				</th>
 			</tr>
@@ -420,7 +420,7 @@ function ItemRow({
 								variant="link"
 								size="sm"
 								onClick={onFailedOnly}
-								className="inline align-baseline text-xs text-fg-2"
+								className="inline align-baseline text-meta text-fg-2"
 							>
 								{ACTION_PAGE.failedOnly}
 							</Button>

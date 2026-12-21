@@ -6,11 +6,11 @@ import {
 	type StoredOrchestrationDocument,
 	sameFocusList,
 } from "@sfly/schema";
-import { cn } from "cn";
 import { ChevronDownIcon, ChevronUpIcon, GripVerticalIcon, XIcon } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { NodeName } from "#/components/node-name";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import {
 	ACTION,
 	CHART_TYPE_LABEL,
@@ -186,7 +186,7 @@ export function FocusListPage({
 
 	return (
 		<div ref={page} className="flex flex-col gap-2.5">
-			<div className="flex flex-col gap-1 text-xs text-fg-3">
+			<div className="flex flex-col gap-1 text-meta text-fg-3">
 				<p className="m-0">
 					<QuotaCount focus={focus} />
 					{focus.invalid > 0 && FOCUS.invalidNote(focus.invalid)}
@@ -204,7 +204,7 @@ export function FocusListPage({
 				)}
 			</div>
 			{undoable && (
-				<div className="flex items-center gap-2 rounded-md border border-border bg-raised px-2.5 py-2 text-xs text-fg-2">
+				<div className="flex items-center gap-2 rounded-md border border-border bg-raised px-2.5 py-2 text-meta text-fg-2">
 					<span className="min-w-0 flex-1">
 						已移除「
 						<MemberText field="focus_item.title" text={removed.name} />
@@ -217,7 +217,7 @@ export function FocusListPage({
 			)}
 			{items.length > 0 ? (
 				<>
-					<p className="m-0 text-xs text-fg-2">
+					<p className="m-0 text-meta text-fg-2">
 						运行时按这个顺序显示；{FOCUS.anomalyFirst}，但不改这里的顺序。拖动左侧手柄，或用
 						{ACTION.moveUp}、{ACTION.moveDown}调整顺序。
 					</p>
@@ -277,13 +277,13 @@ export function FocusListPage({
 											focusId={`${key}/name`}
 											onRename={(typed) => rename(index, typed)}
 										/>
-										<div className="flex px-2.25 text-xs text-fg-3">
+										<div className="flex px-2.25 text-meta text-fg-3">
 											<NodeName node={node} className="min-w-0" />
 											<span className="flex-none whitespace-pre"> · </span>
 											<Truncate untrusted>{`${TERM.chart} ${item.chart}`}</Truncate>
 										</div>
 										{reason && (
-											<div className="px-2.25 text-xs text-fg-3">
+											<div className="px-2.25 text-meta text-fg-3">
 												<UntrustedParts parts={reason} />
 											</div>
 										)}
@@ -323,9 +323,9 @@ export function FocusListPage({
 					</ul>
 				</>
 			) : (
-				<p className="m-0 text-xs text-fg-3">还没有{TERM.focusItem}。</p>
+				<p className="m-0 text-meta text-fg-3">还没有{TERM.focusItem}。</p>
 			)}
-			<p className="m-0 text-xs text-fg-3">
+			<p className="m-0 text-meta text-fg-3">
 				{FOCUS.notVersioned}正在跑的运行也会跟着变。要添加：选中节点，在「
 				{INSPECTOR_PAGE.docWithMetrics}」里对
 				{TERM.chart}点「{ACTION.focus}」。

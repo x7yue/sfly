@@ -1,8 +1,8 @@
 import { Command as CommandPrimitive } from "cmdk";
-import { cn } from "cn";
 import { SearchIcon } from "lucide-react";
 import type * as React from "react";
 import { useCallback, useRef } from "react";
+import { cn } from "#/lib/cn";
 import { MORE_BELOW_FADE, trackMoreBelow } from "#/lib/scroll-more";
 import {
 	Dialog,
@@ -90,7 +90,7 @@ function CommandInput({
 			<CommandPrimitive.Input
 				data-slot="command-input"
 				className={cn(
-					"h-12 w-full bg-transparent text-base text-fg-1 outline-none placeholder:text-fg-3 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-40",
+					"h-12 w-full bg-transparent text-lead text-fg-1 outline-none placeholder:text-fg-3 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-40",
 					className,
 				)}
 				{...props}
@@ -128,7 +128,7 @@ function CommandEmpty({
 	return (
 		<CommandPrimitive.Empty
 			data-slot="command-empty"
-			className={cn("py-8 text-center text-sm text-fg-2", className)}
+			className={cn("py-8 text-center text-body text-fg-2", className)}
 			{...props}
 		/>
 	);
@@ -142,7 +142,7 @@ function CommandGroup({
 		<CommandPrimitive.Group
 			data-slot="command-group"
 			className={cn(
-				"overflow-hidden text-fg-1 **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:text-fg-3",
+				"overflow-hidden text-fg-1 **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-caption **:[[cmdk-group-heading]]:text-fg-3",
 				className,
 			)}
 			{...props}
@@ -172,7 +172,7 @@ function CommandItem({
 		<CommandPrimitive.Item
 			data-slot="command-item"
 			className={cn(
-				"group/command-item relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40 data-selected:bg-raised-2 data-selected:text-fg-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-fg-3 [&_svg:not([class*='size-'])]:size-4",
+				"group/command-item relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-body outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40 data-selected:bg-raised-2 data-selected:text-fg-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-fg-3 [&_svg:not([class*='size-'])]:size-4",
 				className,
 			)}
 			{...props}
@@ -186,7 +186,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<"span">) 
 	return (
 		<span
 			data-slot="command-shortcut"
-			className={cn("ml-auto flex gap-1 text-2xs text-fg-3", className)}
+			className={cn("ml-auto flex gap-1 font-mono text-mono-sm text-fg-3", className)}
 			{...props}
 		/>
 	);

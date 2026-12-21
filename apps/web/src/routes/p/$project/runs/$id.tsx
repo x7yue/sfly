@@ -31,7 +31,7 @@ function MonitorRoute() {
 			pending={
 				<output
 					aria-label={MESSAGE.loading}
-					className="fixed inset-0 grid place-items-center bg-bg text-sm text-fg-3"
+					className="fixed inset-0 grid place-items-center bg-bg text-body text-fg-3"
 				>
 					{MESSAGE.loading}
 				</output>

@@ -61,7 +61,7 @@ export function ParamsEditor({
 
 	return (
 		<div className="flex flex-col gap-2">
-			{params.length === 0 && <p className="m-0 text-xs text-fg-3">还没有参数。</p>}
+			{params.length === 0 && <p className="m-0 text-meta text-fg-3">还没有参数。</p>}
 			{params.map((param, index) => {
 				const nameKey = draftKey(nodeId, `params.${index}.name`);
 				const nameError = errors.find((e) => e.field === `params.${index}.name`)?.message;
@@ -82,7 +82,7 @@ export function ParamsEditor({
 								aria-invalid={nameError ? true : undefined}
 								aria-describedby={nameError ? `${nameKey}-error` : undefined}
 								data-field-key={nameKey}
-								className="font-mono text-xs"
+								className="font-mono text-mono"
 								value={param.name}
 								placeholder="名称"
 								spellCheck={false}
@@ -117,7 +117,7 @@ export function ParamsEditor({
 							</Button>
 						</div>
 						{nameError && (
-							<p id={`${nameKey}-error`} className="m-0 text-xs text-danger">
+							<p id={`${nameKey}-error`} className="m-0 text-meta text-danger">
 								{nameError}
 							</p>
 						)}
@@ -133,7 +133,7 @@ export function ParamsEditor({
 							}
 						/>
 						{descriptionError && (
-							<p id={`${descriptionKey}-error`} className="m-0 text-xs text-danger">
+							<p id={`${descriptionKey}-error`} className="m-0 text-meta text-danger">
 								{descriptionError}
 							</p>
 						)}
@@ -352,7 +352,7 @@ function DefaultValue({
 				)}
 			</div>
 			{field.error && (
-				<p id={errorId} className="m-0 text-xs text-danger">
+				<p id={errorId} className="m-0 text-meta text-danger">
 					{field.error}
 				</p>
 			)}
@@ -388,7 +388,7 @@ function SecretRefField({
 				canList={canList}
 				onChange={(name) => onChange(name === "" ? undefined : name)}
 			/>
-			<p id={helpId} className="m-0 text-xs text-fg-3">
+			<p id={helpId} className="m-0 text-meta text-fg-3">
 				{SECRET_NAME_HELP[canList ? "manage" : "other"]}
 			</p>
 		</div>

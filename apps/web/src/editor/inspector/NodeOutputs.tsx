@@ -15,7 +15,7 @@ import {
  */
 export function NodeOutputs({ outputs }: { outputs: NodeTypeIo["outputs"] }) {
 	return (
-		<Table aria-label="输出" className="mt-3 text-xs">
+		<Table aria-label="输出" className="mt-3 text-meta">
 			<TableHeader>
 				<TableRow>
 					<TableHead width="fit" className="px-0 pr-3">

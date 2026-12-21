@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "#/lib/cn";
 
 /**
  * 分段选择：一组互斥的按钮（fieldset，role=group），当前项为中性高亮，用 aria-pressed 表示。
@@ -44,7 +44,7 @@ export function Segmented<V extends string>({
 					aria-label={o.icon ? o.label : undefined}
 					title={o.icon ? o.label : undefined}
 					onClick={() => onChange(o.value)}
-					className="inline-flex h-full cursor-pointer items-center gap-1 rounded-sm px-2.25 text-xs text-fg-2 transition-colors hover:text-fg-1 aria-pressed:bg-raised-2 aria-pressed:text-fg-1 aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)] [&_svg]:size-3.5"
+					className="inline-flex h-full cursor-pointer items-center gap-1 rounded-sm px-2.25 text-caption text-fg-2 transition-colors hover:text-fg-1 aria-pressed:bg-raised-2 aria-pressed:font-medium aria-pressed:text-fg-1 aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)] [&_svg]:size-3.5"
 				>
 					{o.icon ?? o.label}
 				</button>

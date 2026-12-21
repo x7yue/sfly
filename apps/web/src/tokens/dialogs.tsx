@@ -204,7 +204,7 @@ export function IssueTokenDialog({
 								)}
 							</FormField>
 							<fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
-								<legend className="mb-1 p-0 text-xs text-fg-2">
+								<legend className="mb-1 p-0 text-meta text-fg-2">
 									范围
 									{project && (
 										<span aria-hidden className="ml-0.5 text-fg-3">
@@ -225,12 +225,14 @@ export function IssueTokenDialog({
 									/>
 								)}
 								{!chooseScopes && (
-									<p className="m-0 text-xs text-fg-3">
+									<p className="m-0 text-meta text-fg-3">
 										你此刻能有的全部范围；使用时还会和你当时的角色取交集。
 									</p>
 								)}
 								{!project && chooseScopes && (
-									<p className="m-0 text-xs text-fg-3">只有勾上的范围；令牌不能做勾选之外的事。</p>
+									<p className="m-0 text-meta text-fg-3">
+										只有勾上的范围；令牌不能做勾选之外的事。
+									</p>
 								)}
 								{chooseScopes && (
 									<ul
@@ -245,7 +247,7 @@ export function IssueTokenDialog({
 												>
 													<span className="flex flex-col">
 														<span>{SCOPE_LABELS[scope]}</span>
-														<span className="text-xs text-fg-3">{TOKEN_SCOPE_HELP[scope]}</span>
+														<span className="text-meta text-fg-3">{TOKEN_SCOPE_HELP[scope]}</span>
 													</span>
 												</CheckRow>
 											</li>
@@ -253,12 +255,12 @@ export function IssueTokenDialog({
 									</ul>
 								)}
 								{submitted && problems.scopes && (
-									<p role="alert" className="m-0 text-xs text-danger">
+									<p role="alert" className="m-0 text-meta text-danger">
 										{problems.scopes}
 									</p>
 								)}
 								{project && (
-									<p className="m-0 text-xs text-fg-3">
+									<p className="m-0 text-meta text-fg-3">
 										项目令牌不能带「{SCOPE_LABELS.manage}」范围：成员和角色的管理只能由人做。
 									</p>
 								)}
@@ -334,7 +336,7 @@ function CheckRow({
 }) {
 	const id = useId();
 	return (
-		<label htmlFor={id} className="flex cursor-pointer items-start gap-2 text-sm">
+		<label htmlFor={id} className="flex cursor-pointer items-start gap-2 text-body">
 			<Checkbox
 				id={id}
 				className="mt-0.5"
@@ -366,7 +368,7 @@ function IssuedView({ issued, onDone }: { issued: IssuedToken; onDone: () => voi
 						readOnly
 						aria-label="令牌原值"
 						value={issued.token}
-						className="font-mono text-xs"
+						className="font-mono text-mono"
 						data-issued-token=""
 						onFocus={(e) => e.currentTarget.select()}
 						autoFocus
@@ -435,7 +437,7 @@ export function RevokeTokenDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
-					<p className="m-0 text-xs text-fg-3">
+					<p className="m-0 text-meta text-fg-3">
 						前缀{" "}
 						<span data-slot="token-prefix" className="font-mono text-fg-2">
 							{token.prefix}…

@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import type { ReactNode } from "react";
+import { cn } from "#/lib/cn";
 import { MENU_SURFACE, POPUP_MOTION } from "@/components/ui/overlay";
 
 /**
@@ -14,7 +14,7 @@ export const MENU_POPUP_CLASS = cn(
 );
 
 const MENU_ITEM_CLASS =
-	"flex cursor-default items-center gap-2 rounded-md px-2 py-1 text-sm outline-hidden select-none data-highlighted:bg-raised-2 data-popup-open:bg-raised-2 data-disabled:cursor-not-allowed data-disabled:text-fg-3 data-disabled:[&_svg]:opacity-40 data-disabled:**:data-[slot=kbd]:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+	"flex cursor-default items-center gap-2 rounded-md px-2 py-1 text-body outline-hidden select-none data-highlighted:bg-raised-2 data-popup-open:bg-raised-2 data-disabled:cursor-not-allowed data-disabled:text-fg-3 data-disabled:[&_svg]:opacity-40 data-disabled:**:data-[slot=kbd]:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 export type MenuItemVariant = "default" | "danger";
 
@@ -28,7 +28,7 @@ export function MenuItemText({ children, reason }: { children: ReactNode; reason
 	return (
 		<span className="flex min-w-0 flex-1 flex-col">
 			<span className="flex items-center gap-2">{children}</span>
-			{reason && <span className="text-xs">{reason}</span>}
+			{reason && <span className="text-caption">{reason}</span>}
 		</span>
 	);
 }

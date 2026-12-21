@@ -607,7 +607,7 @@ describe("旧 token 清理与 @theme inline 映射", () => {
 				}
 			});
 		}
-		// 注：字号阶梯（--text-2xs / text-2xs，11px）归 #1396 处理（docs/design/iris/M4-spec/SPEC.md 的 3.2 的 10 级阶梯），这里暂不检查。
+		// 注：字号阶梯（10 级 --text-*）由 styles/typography.test.ts 检查（#1396，docs/design/iris/M4-spec/SPEC.md 的 3.2）。
 		expect(hits).toEqual([]);
 	});
 

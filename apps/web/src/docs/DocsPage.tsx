@@ -1,11 +1,11 @@
 import { type DocPageView, docsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { BookOpenIcon } from "lucide-react";
 import { EmptyState, ErrorState, QueryView } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { apiQuery, apiTextQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -62,8 +62,8 @@ function DocsNav({ pages, current }: { pages: readonly DocPageView[]; current: s
 					params={{ page: p.slug }}
 					aria-current={p.slug === current ? "page" : undefined}
 					className={cn(
-						"rounded-md px-2.5 py-1.5 text-sm text-fg-2 hover:bg-raised hover:text-fg-1",
-						"aria-[current=page]:selected-row aria-[current=page]:text-fg-1 aria-[current=page]:hover:bg-selection",
+						"rounded-md px-2.5 py-1.5 text-meta text-fg-2 hover:bg-raised hover:text-fg-1",
+						"aria-[current=page]:selected-row aria-[current=page]:font-medium aria-[current=page]:text-fg-1 aria-[current=page]:hover:bg-selection",
 					)}
 				>
 					{p.title}
@@ -85,7 +85,7 @@ function DocArticle({ slug, title }: { slug: string; title: string }) {
 		<Panel className="overflow-visible">
 			<article aria-label={title} className="max-w-[820px] px-7 py-6">
 				<Markdown source={doc.data} />
-				<p className="mt-8 mb-0 border-t border-border pt-3 text-xs text-fg-3">
+				<p className="mt-8 mb-0 border-t border-border pt-3 text-caption text-fg-3">
 					Markdown 原文：
 					<a href={`/docs/${slug}.md`} className={cn("font-mono", INLINE_LINK)}>
 						/docs/{slug}.md

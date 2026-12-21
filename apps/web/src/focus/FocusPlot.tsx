@@ -112,7 +112,7 @@ export function FocusPlot({
 									x={PLOT_MARGIN.left - 6}
 									y={tick.y + 4}
 									textAnchor="end"
-									className="fill-fg-3 font-mono text-2xs"
+									className="fill-fg-3 font-mono text-mono-sm"
 								>
 									{tick.label}
 								</text>
@@ -124,7 +124,7 @@ export function FocusPlot({
 								x={tick.x}
 								y={height - 4}
 								textAnchor={i === 0 ? "start" : i === plot.xTicks.length - 1 ? "end" : "middle"}
-								className="fill-fg-3 font-mono text-2xs"
+								className="fill-fg-3 font-mono text-mono-sm"
 							>
 								{tick.label}
 							</text>
@@ -145,14 +145,14 @@ export function FocusPlot({
 					</svg>
 				)}
 				{empty != null && (
-					<span className="absolute inset-0 grid place-items-center pb-5 pl-11 text-xs text-fg-3">
+					<span className="absolute inset-0 grid place-items-center pb-5 pl-11 text-meta text-fg-3">
 						{empty}
 					</span>
 				)}
 				{gap && gapText && (
 					<span
 						aria-hidden="true"
-						className="absolute rounded-sm bg-surface px-1 text-xs whitespace-nowrap text-warn"
+						className="absolute rounded-sm bg-surface px-1 text-meta whitespace-nowrap text-warn"
 						style={{
 							bottom: PLOT_MARGIN.bottom + 6,
 							// 斜线在右半边时文字靠在它的左边，否则放进斜线里。
@@ -166,7 +166,7 @@ export function FocusPlot({
 			{series.length > 1 && (
 				<ul
 					aria-label={LIST_LABEL.legend}
-					className="m-0 flex list-none flex-wrap gap-x-3 gap-y-0.5 p-0 text-xs text-fg-3"
+					className="m-0 flex list-none flex-wrap gap-x-3 gap-y-0.5 p-0 text-meta text-fg-3"
 				>
 					{series.map((s) => (
 						<li key={s.key} className="inline-flex items-center gap-1">

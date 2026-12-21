@@ -44,7 +44,7 @@ export function ScenariosPanel() {
 			aside={<PanelLink to="/p/$project/orchestrations">{PAGE.scenarios}</PanelLink>}
 		>
 			{scenarios.data && shown.length === 0 ? (
-				<p className="m-0 px-3.5 py-3 text-xs text-fg-2">{MESSAGE.noScenariosListed}</p>
+				<p className="m-0 px-3.5 py-3 text-meta text-fg-2">{MESSAGE.noScenariosListed}</p>
 			) : scenarios.data ? (
 				<ul className="m-0 list-none p-0">
 					{shown.map((scenario) => (

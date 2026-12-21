@@ -91,23 +91,23 @@ export function RunBlock({
 						<StatusPill kind={status.kind} pulse>
 							{status.label}
 						</StatusPill>
-						<h3 id={headingId} className="m-0 min-w-0 truncate text-base font-semibold">
+						<h3 id={headingId} className="m-0 min-w-0 truncate text-lead">
 							<MemberText field="scenario.name" text={run.orchestration_name} />
 						</h3>
 						<Badge className="font-mono">v{run.orchestration_version}</Badge>
-						<span data-slot="run-id" className="font-mono text-xs text-fg-3">
+						<span data-slot="run-id" className="font-mono text-mono text-fg-3">
 							{shortId(run.id)}
 						</span>
 					</div>
-					<div className="mt-0.5 text-xs text-fg-3">
+					<div className="mt-0.5 text-caption text-fg-3">
 						<TriggeredAt by={run.triggered_by} via={run.triggered_via} at={run.started_at} />
 					</div>
 				</div>
 				<div className="flex-none text-right">
-					<span data-testid="run-elapsed" className="block font-mono text-2xl font-semibold">
+					<span data-testid="run-elapsed" className="block font-mono text-hero">
 						{formatElapsed(now - Date.parse(run.started_at))}
 					</span>
-					<span className="text-xs text-fg-3">{ELAPSED_LABEL}</span>
+					<span className="text-caption text-fg-3">{ELAPSED_LABEL}</span>
 				</div>
 				{onCollapse && (
 					<Button
@@ -174,7 +174,7 @@ function RunReadout({ run, limit }: { run: DashboardRunningRun; limit: number | 
 				>
 					<RuleLine />
 				</ReadoutHeading>
-				<p className="m-0 text-xs text-fg-3">{MESSAGE.loadFailed(TERM.focusItem)}</p>
+				<p className="m-0 text-meta text-fg-3">{MESSAGE.loadFailed(TERM.focusItem)}</p>
 			</section>
 		);
 	}
@@ -190,7 +190,7 @@ function RunReadout({ run, limit }: { run: DashboardRunningRun; limit: number | 
 				{primary && <span>{FOCUS.noneSet} ·</span>}
 			</ReadoutHeading>
 			{data.items.length === 0 ? (
-				<p className="m-0 text-xs text-fg-3">{emptyReadingsNote(data.mode, executing)}</p>
+				<p className="m-0 text-meta text-fg-3">{emptyReadingsNote(data.mode, executing)}</p>
 			) : (
 				<FocusReadoutStrip
 					items={shown}
@@ -204,7 +204,7 @@ function RunReadout({ run, limit }: { run: DashboardRunningRun; limit: number | 
 						more > 0 && (
 							<Link
 								{...runMonitorLink(run.id, { view: "overview" })}
-								className="flex h-full min-w-0 items-center px-3 py-2 text-xs text-fg-2 no-underline hover:bg-fg-1/3 hover:text-fg-1"
+								className="flex h-full min-w-0 items-center px-3 py-2 text-meta text-fg-2 no-underline hover:bg-fg-1/3 hover:text-fg-1"
 							>
 								<span>
 									<span className="whitespace-nowrap">
@@ -237,8 +237,8 @@ function ReadoutHeading({
 	children: ReactNode;
 }) {
 	return (
-		<div className="mb-1.5 flex items-center gap-2 text-xs text-fg-3">
-			<h4 className="m-0 text-xs font-normal">{title}</h4>
+		<div className="mb-1.5 flex items-center gap-2 text-meta text-fg-3">
+			<h4 className="m-0 text-meta font-normal">{title}</h4>
 			{children}
 			<FocusSettingsLink orchestrationId={orchestrationId} configured={configured} />
 		</div>
@@ -264,7 +264,7 @@ function ActiveNodes({
 	const ordered = [...nodes].sort((a, b) => activeOrder(a) - activeOrder(b));
 	const shown = limit === null ? ordered : ordered.slice(0, limit);
 	return (
-		<div className="mt-3 flex items-baseline gap-x-4 border-t border-border pt-2.5 text-xs">
+		<div className="mt-3 flex items-baseline gap-x-4 border-t border-border pt-2.5 text-meta">
 			<span className="flex-none text-fg-3">{ACTIVE_LABEL}</span>
 			<ul
 				aria-label={LIST_LABEL.activeNodes}
@@ -355,12 +355,12 @@ export function CompactRunRow({
 						className="font-semibold"
 						parts={[member("scenario.name", run.orchestration_name)]}
 					/>
-					<span data-slot="run-id" className="flex-none font-mono text-xs text-fg-3">
+					<span data-slot="run-id" className="flex-none font-mono text-mono text-fg-3">
 						{shortId(run.id)}
 					</span>
 				</span>
 				{main && <RunLineThumb chain={main} />}
-				<span className="flex w-40 min-w-0 flex-none items-center gap-1.5 text-xs">
+				<span className="flex w-40 min-w-0 flex-none items-center gap-1.5 text-meta">
 					{current && (
 						<>
 							<StatusDot kind={nodeStatusView(current.status).kind} />
@@ -373,7 +373,7 @@ export function CompactRunRow({
 						</>
 					)}
 				</span>
-				<span className="w-16 flex-none text-right font-mono text-sm">
+				<span className="w-16 flex-none text-right font-mono text-mono">
 					<span className="sr-only">{ELAPSED_LABEL} </span>
 					{formatElapsed(now - Date.parse(run.started_at))}
 				</span>

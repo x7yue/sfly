@@ -1,11 +1,19 @@
 /*
- * 字体随前端打包（@fontsource，构建时复制进 dist），离线的内网环境也能用。按字重整包导入：每个子集都带
- * unicode-range，浏览器只下载页面上真正用到的子集（界面是中文加 ASCII，实际只有 latin）；中文字符不在
- * 任何子集的范围里，直接回退到 app.css 字体栈里的中文黑体。只用 400 / 500 / 600 三个字重。
+ * 字体随前端打包（@fontsource，构建时复制进 dist），离线的内网环境也能用，截图与跨平台一致
+ * （docs/design/iris/M4-spec/SPEC.md 的 3.1，D-10 默认：Geist / Geist Mono 走 @fontsource，Noto Sans SC 随包子集化）。
+ *
+ * - 界面与等宽：Geist / Geist Mono，400 / 500 / 600 三个字重。每个字重按子集切分并带 unicode-range，
+ *   浏览器只下载页面上真正用到的子集。
+ * - 中文：Noto Sans SC 用 400 / 500 / 700 三档（101 个带 unicode-range 的分片，按需下载）。Noto Sans SC
+ *   没有 SemiBold，规格要求 600 映射到 Bold：按字重匹配规则，600 落到 700 这一档（Bold），所以不引入 600.css。
+ * - 中文标题与正文一律不加负字距；-0.04em 只给纯拉丁 / 数字的 title（见 lib/typography.ts 的 titleTracking）。
  */
-@import "@fontsource/ibm-plex-sans/400.css";
-@import "@fontsource/ibm-plex-sans/500.css";
-@import "@fontsource/ibm-plex-sans/600.css";
-@import "@fontsource/jetbrains-mono/400.css";
-@import "@fontsource/jetbrains-mono/500.css";
-@import "@fontsource/jetbrains-mono/600.css";
+@import "@fontsource/geist/400.css";
+@import "@fontsource/geist/500.css";
+@import "@fontsource/geist/600.css";
+@import "@fontsource/geist-mono/400.css";
+@import "@fontsource/geist-mono/500.css";
+@import "@fontsource/geist-mono/600.css";
+@import "@fontsource/noto-sans-sc/400.css";
+@import "@fontsource/noto-sans-sc/500.css";
+@import "@fontsource/noto-sans-sc/700.css";

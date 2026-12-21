@@ -7,7 +7,6 @@ import {
 } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { BoxIcon } from "lucide-react";
 import { Fragment } from "react";
 import { z } from "zod";
@@ -17,6 +16,7 @@ import { useListNavigation } from "#/components/list-navigation";
 import { CodeBlock, Page, PageHeader, Panel, SectionHeading } from "#/components/page";
 import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { MESSAGE, PAGE } from "#/lib/copy";
 import { formatBytes, formatDateTime } from "#/lib/format";
 import { firstParagraph } from "#/lib/node-description";
@@ -75,7 +75,7 @@ function PackagesPage() {
 							description="用 sfly init 创建节点包目录、写好节点后，在节点包目录里发布。"
 						>
 							<CodeBlock code="uv run sfly publish" className="mx-auto w-fit" />
-							<p className="m-0 mt-4 text-sm">
+							<p className="m-0 mt-4 text-body">
 								<DocPageLink page="quickstart" />
 								<span className="mx-2 text-fg-3">·</span>
 								<DocPageLink page="publish" />
@@ -114,7 +114,7 @@ function PackagesView({ packages }: { packages: PackageSummary[] }) {
 							{/* 公共项目的包总写出这一组的标题（#815）：只有公共项目的包时也看得出它们不是本项目的。 */}
 							{(groups.length > 1 || group.label === "公共项目") && (
 								<h3
-									className="m-0 border-b border-border px-3 pt-2.5 pb-1.5 text-xs font-medium text-fg-3"
+									className="m-0 border-b border-border px-3 pt-2.5 pb-1.5 text-caption font-medium text-fg-3"
 									title={group.label === "公共项目" ? PUBLIC_HINT : undefined}
 								>
 									{group.label}
@@ -163,7 +163,7 @@ function PackageListItem({ pkg, selected }: { pkg: PackageSummary; selected: boo
 					</Badge>
 				)}
 			</span>
-			<span className="block text-xs text-fg-3">
+			<span className="block text-meta text-fg-3">
 				{latest?.nodes.length ?? 0} 个节点类型
 				{locked > 0 && ` · ${locked} 个场景锁定`}
 			</span>
@@ -190,7 +190,7 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 	return (
 		<Panel aria-label={`${untrustedPlain(pkg.name)} 详情`} className="px-4.5 py-4">
 			<div className="flex flex-wrap items-center gap-2.5">
-				<h2 className="m-0 font-mono text-base font-semibold">
+				<h2 className="m-0 font-mono text-lead">
 					<UntrustedText text={pkg.name} />
 				</h2>
 				<Badge className="font-mono">
@@ -204,7 +204,7 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 					</Tooltip>
 				)}
 			</div>
-			<dl className="mt-2 mb-0 grid grid-cols-[64px_1fr] gap-x-3 text-xs">
+			<dl className="mt-2 mb-0 grid grid-cols-[64px_1fr] gap-x-3 text-meta">
 				<dt className="text-fg-3">sha256</dt>
 				<dd className="m-0 font-mono wrap-anywhere text-fg-2">{current.sha256}</dd>
 			</dl>
@@ -247,13 +247,13 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 									<UntrustedText text={v.version} />
 								</Link>
 							</TableCell>
-							<TableCell width="fit" className="text-xs text-fg-2">
+							<TableCell width="fit" className="text-meta text-fg-2">
 								<span className="font-mono">{formatDateTime(v.published_at)}</span>
 							</TableCell>
-							<TableCell width="fit" className="font-mono text-xs text-fg-2">
+							<TableCell width="fit" className="font-mono text-mono text-fg-2">
 								{formatBytes(v.size)}
 							</TableCell>
-							<TableCell width="grow" className="text-xs text-fg-2">
+							<TableCell width="grow" className="text-meta text-fg-2">
 								{lockedText(v.locked_orchestrations)}
 							</TableCell>
 						</TableRow>
@@ -308,7 +308,7 @@ function IoList({ schema, star }: { schema: NodeTypeView["inputs"]; star: string
 	const keys = ioKeys(schema);
 	if (keys.length === 0) return <span className="text-fg-3">—</span>;
 	return (
-		<span className="font-mono text-xs text-fg-2">
+		<span className="font-mono text-mono text-fg-2">
 			{keys.map(({ key, required, description }, i) => (
 				<Fragment key={key}>
 					{i > 0 && " "}
@@ -334,7 +334,9 @@ function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 			{nodes.some(
 				(n) =>
 					ioKeys(n.inputs).some((k) => k.required) || ioKeys(n.outputs).some((k) => k.required),
-			) && <p className="m-0 mb-1 text-xs text-fg-3">名字后面带 * 的：输入必填，输出一定会有。</p>}
+			) && (
+				<p className="m-0 mb-1 text-meta text-fg-3">名字后面带 * 的：输入必填，输出一定会有。</p>
+			)}
 			<Table aria-label="节点类型">
 				<TableHeader>
 					<TableRow>
@@ -353,11 +355,11 @@ function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 									<span className="font-mono">
 										<UntrustedText text={node.name} />
 									</span>
-									<div className="text-xs text-fg-3">
+									<div className="text-meta text-fg-3">
 										<UntrustedText text={node.title} />
 									</div>
 									{summary && (
-										<p className="m-0 mt-1 w-72 whitespace-normal text-xs text-fg-2">
+										<p className="m-0 mt-1 w-72 whitespace-normal text-meta text-fg-2">
 											<UntrustedText text={summary} />
 										</p>
 									)}

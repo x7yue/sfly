@@ -1,6 +1,6 @@
 import { nameBeforeId, nameWithId } from "@sfly/orchestration";
-import { cn } from "cn";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { Truncate } from "@/components/ui/truncate";
 
 /** 运行里的节点：节点 ID 和控制面从运行绑定的场景版本里补上的显示名称（子流程入口节点是子流程名称）。 */

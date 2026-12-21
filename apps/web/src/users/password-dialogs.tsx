@@ -194,7 +194,7 @@ export function CreateUserDialog({
 						/>
 						<label
 							htmlFor="create-user-platform-admin"
-							className="flex items-start gap-2 text-sm text-fg-1"
+							className="flex items-start gap-2 text-body text-fg-1"
 						>
 							<Checkbox
 								id="create-user-platform-admin"
@@ -204,7 +204,7 @@ export function CreateUserDialog({
 							/>
 							<span>
 								平台管理员
-								<span className="block text-xs text-fg-3">
+								<span className="block text-meta text-fg-3">
 									能建、停用用户和重置密码，建项目、维护公共项目，并在每个项目里都有项目管理员的权限。只给信得过的人。
 								</span>
 							</span>

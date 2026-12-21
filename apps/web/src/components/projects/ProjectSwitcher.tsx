@@ -77,7 +77,7 @@ export function ProjectSwitcher() {
 							? memberPlain("project.display_name", current.display_name)
 							: memberPlain("project.id", project)
 					}`}
-					className="flex max-w-56 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-1 text-sm text-fg-1 hover:bg-raised aria-expanded:bg-raised"
+					className="flex max-w-56 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-1 text-body text-fg-1 hover:bg-raised aria-expanded:bg-raised"
 				>
 					<FolderIcon aria-hidden className="size-4 flex-none text-fg-3" />
 					<span className="truncate">
@@ -93,7 +93,7 @@ export function ProjectSwitcher() {
 					<DropdownMenuGroup>
 						<DropdownMenuLabel>{PROJECTS.switcher}</DropdownMenuLabel>
 						{projects.data && list.length === 0 && (
-							<p className="m-0 px-2 py-1.5 text-sm text-fg-3">{PROJECTS.noneDescription}</p>
+							<p className="m-0 px-2 py-1.5 text-body text-fg-3">{PROJECTS.noneDescription}</p>
 						)}
 						<DropdownMenuRadioGroup value={project} onValueChange={(value) => go(String(value))}>
 							{list.map((p) => (
@@ -102,7 +102,7 @@ export function ProjectSwitcher() {
 										<span className="truncate">
 											<MemberText field="project.display_name" text={p.display_name} />
 										</span>
-										<span className="font-mono text-xs text-fg-3">
+										<span className="font-mono text-mono text-fg-3">
 											<MemberText field="project.id" text={p.id} /> · {roleText(p)}
 										</span>
 									</span>

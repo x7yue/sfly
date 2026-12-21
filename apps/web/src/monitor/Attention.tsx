@@ -117,10 +117,10 @@ export function Attention({
 			className="rounded-lg border border-border bg-surface"
 		>
 			<div className="flex items-baseline gap-2.5 border-b border-border px-3.5 py-2.5">
-				<h2 id="overview-attention" className="m-0 text-base font-semibold">
+				<h2 id="overview-attention" className="m-0 text-lead">
 					{FOCUS.attention}
 				</h2>
-				<span className="font-mono text-xs text-fg-3">{flagged.length + nodes.length}</span>
+				<span className="font-mono text-mono text-fg-3">{flagged.length + nodes.length}</span>
 			</div>
 			<ul className="m-0 list-none p-0">
 				{flagged.map((item) => {
@@ -141,7 +141,7 @@ export function Attention({
 									<MemberText field="focus_item.title" text={item.title} />
 								</span>
 								{!item.unavailable && item.latest && (
-									<span className="ml-2 font-mono text-xs text-fg-3">
+									<span className="ml-2 font-mono text-mono text-fg-3">
 										<UntrustedText text={readingValue(item)} />
 									</span>
 								)}
@@ -190,7 +190,7 @@ function AttentionRow({
 			className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-border px-3.5 py-2.5 first:border-t-0"
 		>
 			<AnomalyMark className="mt-1.5" />
-			<div className="min-w-0 text-sm">{children}</div>
+			<div className="min-w-0 text-body">{children}</div>
 			<Button size="sm" onClick={() => onOpen(line.target)}>
 				<UntrustedParts parts={line.label} />
 			</Button>
@@ -250,7 +250,7 @@ export type OtherWarningsData = ReturnType<typeof useOtherWarnings>;
 /** 没有其他警告与错误时的一行小字（#811）：写在链路下面，不画框；日志过了保留期时写这一句。 */
 export function NoOtherWarnings({ data }: { data: OtherWarningsData }) {
 	return (
-		<p data-testid="no-other-warnings" className="m-0 -mt-3 text-xs text-fg-3">
+		<p data-testid="no-other-warnings" className="m-0 -mt-3 text-meta text-fg-3">
 			{data.logs.expired ? MESSAGE.logsExpired : `${FOCUS.noOtherAlerts}。`}
 		</p>
 	);
@@ -278,21 +278,21 @@ export function OtherWarnings({
 			className="rounded-lg border border-border bg-surface px-4 py-3.5"
 		>
 			<div className="mb-2 flex items-baseline gap-2.5">
-				<h2 id="overview-warnings" className="m-0 text-base font-semibold">
+				<h2 id="overview-warnings" className="m-0 text-lead">
 					{FOCUS.otherAlerts}
 				</h2>
 				{(others.length > SHOWN_LINES || logs.hasOlder) && (
-					<span className="text-xs text-fg-3">{FOCUS.otherAlertsRest(shown.length)}</span>
+					<span className="text-meta text-fg-3">{FOCUS.otherAlertsRest(shown.length)}</span>
 				)}
 			</div>
 			{logs.error ? (
-				<p className="m-0 text-xs text-danger">
+				<p className="m-0 text-meta text-danger">
 					{MESSAGE.loadFailed("日志")}：<UntrustedText text={logs.error} mode="text" />
 				</p>
 			) : !logs.loaded ? (
 				<Skeleton className="h-10 w-full" />
 			) : shown.length === 0 ? (
-				<p className="m-0 text-xs text-fg-3">
+				<p className="m-0 text-meta text-fg-3">
 					{logs.expired ? MESSAGE.logsExpired : `${FOCUS.noOtherAlerts}。`}
 				</p>
 			) : (
@@ -312,7 +312,7 @@ export function OtherWarnings({
 										at: line.time,
 									})
 								}
-								className="col-span-full grid w-full cursor-pointer grid-cols-subgrid py-1 text-left font-mono text-xs text-fg-2 hover:bg-fg-1/3"
+								className="col-span-full grid w-full cursor-pointer grid-cols-subgrid py-1 text-left font-mono text-mono text-fg-2 hover:bg-fg-1/3"
 							>
 								<span>{formatClockMs(line.time)}</span>
 								<span className={LOG_LEVEL_STYLE[line.level]}>{LOG_LEVEL_LABEL[line.level]}</span>

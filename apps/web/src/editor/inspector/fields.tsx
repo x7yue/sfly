@@ -1,6 +1,6 @@
-import { cn } from "cn";
 import { type ComponentProps, Fragment, type ReactNode, useId } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import type { FieldControlProps } from "@/components/ui/form-field";
 import { useTouchFields } from "../field-drafts";
@@ -118,14 +118,14 @@ export function Field({
 				id={`${id}-label`}
 				htmlFor={id}
 				className={cn(
-					"row-span-2 min-w-0 pt-1.5 pr-2.5 text-sm wrap-anywhere text-fg-2",
+					"row-span-2 min-w-0 pt-1.5 pr-2.5 text-body wrap-anywhere text-fg-2",
 					mono && "font-mono",
 				)}
 			>
 				<LabelText text={label} required={required} />
 				{/* 类型说明最多撑到 96px：它不该把名称列撑宽、把控件挤窄 */}
 				{type && (
-					<span className="block max-w-24 font-mono text-2xs text-fg-3">
+					<span className="block max-w-24 font-mono text-mono-sm text-fg-3">
 						<UntrustedText text={type} />
 					</span>
 				)}
@@ -137,12 +137,12 @@ export function Field({
 			{(error || help) && (
 				<div className="col-start-2 col-end-4 flex min-w-0 flex-col gap-1.25">
 					{error && (
-						<p id={errorId} className="m-0 text-xs text-danger">
+						<p id={errorId} className="m-0 text-meta text-danger">
 							{error}
 						</p>
 					)}
 					{help && (
-						<p id={helpId} className="m-0 text-xs wrap-anywhere whitespace-pre-line text-fg-3">
+						<p id={helpId} className="m-0 text-meta wrap-anywhere whitespace-pre-line text-fg-3">
 							{typeof help === "string" ? <UntrustedText text={help} mode="text" /> : help}
 						</p>
 					)}
@@ -175,7 +175,7 @@ export function focusField(key: string, { select = false } = {}): () => void {
 /** 检查器里的小节标题。 */
 export function SectionTitle({ children }: { children: ReactNode }) {
 	return (
-		<h3 className="mt-4 mb-2 flex items-center gap-2 text-xs font-semibold text-fg-3 first:mt-0">
+		<h3 className="mt-4 mb-2 flex items-center gap-2 text-caption font-medium text-fg-3 first:mt-0">
 			{children}
 		</h3>
 	);

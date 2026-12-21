@@ -1,8 +1,8 @@
 import { authApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "cn";
 import { TriangleAlertIcon } from "lucide-react";
 import { apiQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { originProblem, originProblemText } from "#/lib/origin";
 
 /**
@@ -25,7 +25,7 @@ export function OriginNotice({ className }: { className?: string }) {
 			role="alert"
 			data-slot="origin-notice"
 			className={cn(
-				"flex items-start gap-2 rounded-lg border border-border bg-sunk px-3 py-2 text-sm text-fg-1",
+				"flex items-start gap-2 rounded-lg border border-border bg-sunk px-3 py-2 text-body text-fg-1",
 				className,
 			)}
 		>

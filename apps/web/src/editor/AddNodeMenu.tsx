@@ -1,10 +1,10 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import { cn } from "cn";
 import { PlusIcon } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { KIND_META } from "#/components/canvas/node-display";
 import { KIND_CHIP } from "#/components/canvas/zoom-text";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { member } from "#/lib/member-fields";
 import { firstParagraph } from "#/lib/node-description";
 import { shortcutKeys } from "#/lib/shortcuts";
@@ -40,7 +40,7 @@ import { AsyncForm, FormFooter, SubflowNameForm } from "./subflow-forms";
 function KindChip({ kind }: { kind: AddItem["kind"] }) {
 	const Icon = KIND_META[kind].icon;
 	return (
-		<span aria-hidden className={cn(KIND_CHIP, "text-2xs")}>
+		<span aria-hidden className={cn(KIND_CHIP, "text-caption")}>
 			<Icon />
 		</span>
 	);
@@ -266,7 +266,7 @@ function BuiltinRow({ item }: { item: BuiltinItem }) {
 		<>
 			<KindChip kind={item.kind} />
 			<span>{KIND_META[item.kind].label}</span>
-			<span className="ml-auto text-xs text-fg-3">{item.hint}</span>
+			<span className="ml-auto text-meta text-fg-3">{item.hint}</span>
 		</>
 	);
 }
@@ -282,7 +282,7 @@ function PackageRow({ item, detail }: { item: PackageItem; detail: string }) {
 					<span className="truncate">
 						<UntrustedText text={item.title} />
 					</span>
-					<span className="line-clamp-2 text-xs text-fg-3">
+					<span className="line-clamp-2 text-meta text-fg-3">
 						<UntrustedText text={summary} />
 					</span>
 				</span>
@@ -293,7 +293,7 @@ function PackageRow({ item, detail }: { item: PackageItem; detail: string }) {
 			)}
 			<span
 				className={cn(
-					"ml-auto truncate font-mono text-2xs text-fg-3",
+					"ml-auto truncate font-mono text-mono-sm text-fg-3",
 					summary && "max-w-[40%] shrink-0",
 				)}
 			>

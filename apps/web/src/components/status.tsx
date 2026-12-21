@@ -1,5 +1,5 @@
 import type { RunNotificationState, RunStatus } from "@sfly/schema";
-import { cn } from "cn";
+import { cn } from "#/lib/cn";
 import {
 	CANCELLING_LABEL,
 	FORCE_CANCELLING_LABEL,
@@ -301,7 +301,7 @@ export function StatusPill({
 		<span
 			data-status={kind}
 			className={cn(
-				"inline-flex items-center gap-1.5 text-xs whitespace-nowrap",
+				"inline-flex items-center gap-1.5 text-caption font-medium whitespace-nowrap",
 				STATUS[kind].text,
 				className,
 			)}

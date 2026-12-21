@@ -1,5 +1,4 @@
 import type { DashboardSetup } from "@sfly/schema";
-import { cn } from "cn";
 import { BookOpenIcon, CheckIcon, CopyIcon, PlayIcon } from "lucide-react";
 import { useConnectCommand } from "#/agents/connect-command";
 import { useCanAdminAgents } from "#/agents/use-agent-admin";
@@ -10,6 +9,7 @@ import { notify } from "#/components/feedback/notify";
 import { UntrustedParts } from "#/components/untrusted-text";
 import { DashboardPanel } from "#/dashboard/DashboardPanel";
 import { PanelLink } from "#/dashboard/panel-link";
+import { cn } from "#/lib/cn";
 import {
 	ACTION,
 	AGENT_ADMIN,
@@ -52,7 +52,7 @@ interface Step {
 }
 
 const Mono = ({ children }: { children: React.ReactNode }) => (
-	<span className="font-mono text-xs">{children}</span>
+	<span className="font-mono text-mono">{children}</span>
 );
 
 /**
@@ -99,7 +99,7 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 					{" 同时装好 "}
 					<Mono>sfly</Mono>
 					{" 命令行。"}
-					<code className="mt-2.5 block max-w-160 rounded-md border border-border bg-sunk px-3 py-2 font-mono text-xs whitespace-pre-wrap text-fg-1 [overflow-wrap:anywhere]">
+					<code className="mt-2.5 block max-w-160 rounded-md border border-border bg-sunk px-3 py-2 font-mono text-mono whitespace-pre-wrap text-fg-1 [overflow-wrap:anywhere]">
 						{command}
 					</code>
 				</>
@@ -228,7 +228,7 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 					))}
 				</ol>
 			</DashboardPanel>
-			<p className="mt-3 mb-0 text-xs text-fg-3">
+			<p className="mt-3 mb-0 text-meta text-fg-3">
 				开发节点包可以交给 AI 编程助手：{PAGE.docs}
 				<DocPageLink page="quickstart">「{DOC_PAGE.quickstart}」</DocPageLink>
 				里有可以直接复制给它的提示词。
@@ -247,7 +247,7 @@ function StepRow({ step, index, next }: { step: Step; index: number; next: boole
 		>
 			<span
 				className={cn(
-					"grid size-6 place-items-center rounded-full border-[1.5px] font-mono text-xs font-semibold",
+					"grid size-6 place-items-center rounded-full border-[1.5px] font-mono text-mono font-semibold",
 					step.done
 						? "border-ok bg-ok-bg text-ok"
 						: next
@@ -265,7 +265,7 @@ function StepRow({ step, index, next }: { step: Step; index: number; next: boole
 				)}
 			</span>
 			<div className="min-w-0">
-				<h3 className={cn("m-0 text-base font-semibold", !next && "text-fg-2")}>{step.title}</h3>
+				<h3 className={cn("m-0 text-lead", !next && "text-fg-2")}>{step.title}</h3>
 				{step.done ? (
 					<p className="m-0 mt-0.5 text-fg-1">
 						<UntrustedParts parts={step.fact} />
@@ -273,14 +273,14 @@ function StepRow({ step, index, next }: { step: Step; index: number; next: boole
 				) : (
 					<>
 						<p className="m-0 mt-0.5 text-fg-2">{step.body}</p>
-						{step.doneWhen && <p className="m-0 mt-2 text-xs text-fg-3">{step.doneWhen}</p>}
+						{step.doneWhen && <p className="m-0 mt-2 text-meta text-fg-3">{step.doneWhen}</p>}
 					</>
 				)}
 			</div>
 			<div className="flex flex-col items-end gap-2">
 				{step.action}
 				{!step.done && (
-					<span className="pt-0.5 text-xs whitespace-nowrap text-fg-3">{step.state}</span>
+					<span className="pt-0.5 text-caption whitespace-nowrap text-fg-3">{step.state}</span>
 				)}
 			</div>
 		</li>

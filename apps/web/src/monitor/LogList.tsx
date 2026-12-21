@@ -1,8 +1,8 @@
 import type { LogLineView } from "@sfly/schema";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { cn } from "cn";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { LOG_LEVEL_LABEL, MESSAGE } from "#/lib/copy";
 import {
 	formatClockMs,
@@ -202,7 +202,7 @@ export function LogList<L extends LogLineView>({
 		onChange: () => pin(),
 		count: rows.length,
 		getScrollElement: () => box.current,
-		estimateSize: () => 20,
+		estimateSize: () => 21,
 		overscan: 24,
 		paddingStart: 4,
 		paddingEnd: 8,
@@ -294,7 +294,7 @@ export function LogList<L extends LogLineView>({
 			role="log"
 			aria-label="日志"
 			aria-live="off"
-			className="h-full overflow-auto font-mono text-xs"
+			className="h-full overflow-auto font-mono text-mono"
 			onScroll={(e) => {
 				const el = e.currentTarget;
 				const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -322,7 +322,7 @@ export function LogList<L extends LogLineView>({
 						type="button"
 						disabled={loadingOlder}
 						onClick={loadOlder}
-						className="text-xs text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
+						className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
 					>
 						{loadingOlder ? MESSAGE.loading : "向上滚动或点击加载更早的日志"}
 					</button>
@@ -401,7 +401,7 @@ export function LogList<L extends LogLineView>({
 								}
 							}}
 							className={cn(
-								"absolute top-0 left-0 grid w-full gap-2 px-3 leading-5 wrap-anywhere whitespace-pre-wrap",
+								"absolute top-0 left-0 grid w-full gap-2 px-3 wrap-anywhere whitespace-pre-wrap",
 								COLUMNS[dated ? "dated" : "clock"][origin ? "origin" : "plain"],
 								"cursor-pointer hover:bg-fg-1/3",
 								"data-marked:selected-row data-located:selected-row",
@@ -470,7 +470,7 @@ export function LogList<L extends LogLineView>({
 						type="button"
 						disabled={loadingNewer}
 						onClick={loadNewer}
-						className="text-xs text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
+						className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
 					>
 						{loadingNewer ? MESSAGE.loading : "向下滚动或点击加载更新的日志"}
 					</button>
@@ -518,7 +518,7 @@ function MomentRow({
 			ref={ref}
 			data-index={index}
 			data-moment
-			className="absolute top-0 left-0 flex h-5 w-full items-center gap-2 px-3 text-xs text-fg-2"
+			className="absolute top-0 left-0 flex h-5 w-full items-center gap-2 px-3 text-caption text-fg-2"
 			style={{ transform: `translateY(${top}px)` }}
 		>
 			<span className="flex-none">

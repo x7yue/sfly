@@ -1,8 +1,8 @@
 import type { AgentView } from "@sfly/schema";
-import { cn } from "cn";
 import { hostPanel, type Reading, type SnapshotNote, type Tone } from "#/agents/host-view";
 import { Elapsed } from "#/components/elapsed";
 import { UntrustedParts } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { Truncate } from "@/components/ui/truncate";
 
 /**
@@ -22,7 +22,7 @@ export function HostReadings({ agent }: { agent: AgentView }) {
 			data-slot="host-readings"
 			data-state={view.state}
 			data-stale={view.snapshot?.stale || undefined}
-			className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-border px-4 py-2 text-xs"
+			className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-border px-4 py-2 text-meta"
 		>
 			{view.readings.map((reading) => (
 				<ReadingItem key={reading.key} reading={reading} />

@@ -1,12 +1,12 @@
 import { type NodeDisplayLookup, subflowLabels } from "@sfly/orchestration";
 import type { ChainRunView, RunView, StoredOrchestrationDocument } from "@sfly/schema";
-import { cn } from "cn";
 import { CrosshairIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RunNodeName } from "#/components/node-name";
 import { ResizeHandle } from "#/components/ResizeHandle";
 import { useShortcut } from "#/components/shortcuts";
 import { StatusDot } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { ACTION, chainCountLabel, LIST_LABEL, QUEUED_LABEL } from "#/lib/copy";
 import { formatClock } from "#/lib/format";
 import { nodeNameParts } from "#/lib/run-names";
@@ -153,8 +153,8 @@ export function Timeline({
 			className="relative flex-none border-b border-border bg-bg [--label-w:clamp(260px,22cqi,440px)] [container-type:inline-size]"
 		>
 			<div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-1.5">
-				<h2 className="m-0 flex-none text-sm font-semibold">链路时间线</h2>
-				<span className="flex-none text-xs whitespace-nowrap text-fg-3">
+				<h2 className="m-0 flex-none text-lead">链路时间线</h2>
+				<span className="flex-none text-meta whitespace-nowrap text-fg-3">
 					{chainCountLabel(run.chains.length, nodeCount)}
 				</span>
 				<fieldset
@@ -175,7 +175,7 @@ export function Timeline({
 								setMode(value);
 								setCollapsed(new Set());
 							}}
-							className="h-5.5 rounded-sm px-2 text-xs text-fg-2 aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
+							className="h-5.5 rounded-sm px-2 text-caption text-fg-2 aria-pressed:bg-raised-2 aria-pressed:font-medium aria-pressed:text-fg-1"
 						>
 							{label}
 						</button>
@@ -185,7 +185,7 @@ export function Timeline({
 				<ul
 					aria-label={LIST_LABEL.legend}
 					data-viz
-					className="m-0 flex list-none items-center gap-3 p-0 text-xs whitespace-nowrap text-fg-3 max-xl:hidden"
+					className="m-0 flex list-none items-center gap-3 p-0 text-caption whitespace-nowrap text-fg-3 max-xl:hidden"
 				>
 					{legend.map((kind) => {
 						const area = segmentArea(kind);
@@ -215,7 +215,7 @@ export function Timeline({
 				<span aria-hidden className="mx-1 h-4.5 w-px bg-border max-xl:hidden" />
 				{zoom && (
 					<>
-						<span className="font-mono text-2xs text-fg-3" data-testid="zoom-range">
+						<span className="font-mono text-mono-sm text-fg-3" data-testid="zoom-range">
 							{formatClock(zoom.start)} – {formatClock(zoom.end)}
 						</span>
 						{!live && (
@@ -275,7 +275,7 @@ export function Timeline({
 				</fieldset>
 				{live &&
 					(following ? (
-						<span className="inline-flex h-6.5 items-center gap-1.5 rounded-full border border-running px-2.5 text-xs text-running">
+						<span className="inline-flex h-6.5 items-center gap-1.5 rounded-full border border-running px-2.5 text-caption text-running">
 							<StatusDot kind="running" />
 							实时跟随
 						</span>
@@ -455,14 +455,14 @@ function Axis({
 			className="sticky top-0 z-3 grid border-b border-border bg-bg"
 			style={{ height: AXIS_HEIGHT, gridTemplateColumns: `${LABEL_W} 1fr` }}
 		>
-			<div className="px-3 pt-0.75 text-xs text-fg-3">
+			<div className="px-3 pt-0.75 text-caption text-fg-3">
 				<span className="font-mono">{formatClock(range.start)}</span> 起
 			</div>
 			<div ref={trackRef} className="relative mr-3.5" data-axis-track>
 				{items.map((t) => (
 					<span
 						key={t.at}
-						className="absolute top-0.75 -translate-x-1/2 font-mono text-2xs whitespace-nowrap text-fg-3"
+						className="absolute top-0.75 -translate-x-1/2 font-mono text-mono-sm whitespace-nowrap text-fg-3"
 						style={{ left: `${fractionOf(t.at, range) * 100}%` }}
 					>
 						{t.label}

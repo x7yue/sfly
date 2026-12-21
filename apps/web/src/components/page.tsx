@@ -1,7 +1,7 @@
-import { cn } from "cn";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { MESSAGE } from "#/lib/copy";
 import {
 	type KeyLabel,
@@ -10,6 +10,7 @@ import {
 	type ShortcutId,
 	shortcutKeys,
 } from "#/lib/shortcuts";
+import { titleTracking } from "#/lib/typography";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { writeClipboard } from "./feedback/clipboard";
@@ -55,13 +56,13 @@ export function PageHeader({
 		// 至少一个控件高：有没有右侧按钮，标题都在同一位置
 		<div className="mb-3.5 flex min-h-7.5 items-center gap-2.5">
 			{/* focus-recovery 的兜底落点 */}
-			<h1 tabIndex={-1} className="m-0 text-lg font-semibold">
+			<h1 tabIndex={-1} className={cn("m-0 text-title", titleTracking(title))}>
 				{untrustedTitle ? <UntrustedText text={title} /> : title}
 			</h1>
 			{count !== undefined && (
-				<span className={cn("font-mono text-xs", countClassName ?? "text-fg-3")}>{count}</span>
+				<span className={cn("font-mono text-mono", countClassName ?? "text-fg-3")}>{count}</span>
 			)}
-			{description && <span className="text-sm text-fg-3">{description}</span>}
+			{description && <span className="text-meta text-fg-3">{description}</span>}
 			<span className="flex-1" />
 			{actions}
 		</div>
@@ -93,7 +94,7 @@ export function SectionHeading({
 	return (
 		<Heading
 			className={cn(
-				"mt-4 mb-2 flex items-center gap-2 text-xs text-fg-3 after:h-px after:flex-1 after:bg-border",
+				"mt-4 mb-2 flex items-center gap-2 text-caption font-medium text-fg-3 after:h-px after:flex-1 after:bg-border",
 				className,
 			)}
 			{...props}
@@ -120,7 +121,7 @@ function KeyChords({ chords, className }: { chords: KeyLabel[][]; className?: st
 			{chords.map((chord, i) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: 同一快捷键里可能有重复的键
 				<span key={i} className="inline-flex items-center gap-0.75">
-					{i > 0 && <span className="px-0.5 text-xs text-fg-3">然后</span>}
+					{i > 0 && <span className="px-0.5 text-caption text-fg-3">然后</span>}
 					{chord.map((k, j) => (
 						// biome-ignore lint/suspicious/noArrayIndexKey: 同上
 						<Kbd key={j}>{k}</Kbd>
@@ -157,12 +158,12 @@ export function CodeBlock({
 		>
 			<pre
 				className={cn(
-					"m-0 px-3 py-2.5 pr-11 text-left leading-relaxed",
+					"m-0 px-3 py-2.5 pr-11 text-left",
 					wrap === "mono"
-						? "font-mono text-xs whitespace-pre-wrap text-fg-2 [overflow-wrap:anywhere]"
+						? "font-mono text-mono whitespace-pre-wrap text-fg-2 [overflow-wrap:anywhere]"
 						: wrap
-							? "font-sans text-sm break-words whitespace-pre-wrap text-fg-1"
-							: "overflow-x-auto font-mono text-xs whitespace-pre text-fg-2",
+							? "font-sans text-body break-words whitespace-pre-wrap text-fg-1"
+							: "overflow-x-auto font-mono text-mono whitespace-pre text-fg-2",
 				)}
 			>
 				{code}

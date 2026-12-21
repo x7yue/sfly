@@ -135,7 +135,7 @@ export function ActionsTab({
 			/>
 			<output className="sr-only">{announcement.text}</output>
 			{loaded && actions.error && (
-				<p role="alert" className="m-0 flex-none px-3 py-1 text-xs text-danger">
+				<p role="alert" className="m-0 flex-none px-3 py-1 text-meta text-danger">
 					{MESSAGE.loadFailed(TERM.action)}：<ErrorMessage error={actions.error} />
 				</p>
 			)}
@@ -148,7 +148,7 @@ export function ActionsTab({
 						className="my-4"
 					/>
 				) : loaded && groups.length === 0 ? (
-					<div className="flex items-center gap-3 p-4 text-sm text-fg-3">
+					<div className="flex items-center gap-3 p-4 text-body text-fg-3">
 						<p className="m-0">{ACTION_PAGE.none}</p>
 						<Button
 							size="sm"

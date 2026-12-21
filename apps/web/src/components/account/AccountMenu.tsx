@@ -48,11 +48,11 @@ export function AccountMenu({ user }: { user: CurrentUser }) {
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					title="账号"
-					className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-sm text-fg-2 hover:bg-raised hover:text-fg-1 aria-expanded:bg-raised aria-expanded:text-fg-1"
+					className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-body text-fg-2 hover:bg-raised hover:text-fg-1 aria-expanded:bg-raised aria-expanded:text-fg-1"
 				>
 					<span
 						aria-hidden
-						className="grid size-6.5 flex-none place-items-center rounded-full bg-accent text-xs font-semibold text-accent-fg"
+						className="grid size-6.5 flex-none place-items-center rounded-full bg-accent text-caption font-semibold text-accent-fg"
 					>
 						{[...user.display_name][0]?.toUpperCase()}
 					</span>
@@ -65,7 +65,7 @@ export function AccountMenu({ user }: { user: CurrentUser }) {
 								{user.display_name}
 								{user.is_platform_admin && <Badge>平台管理员</Badge>}
 							</span>
-							<span className="font-mono text-xs font-normal text-fg-3">{user.login_name}</span>
+							<span className="font-mono text-mono font-normal text-fg-3">{user.login_name}</span>
 						</DropdownMenuLabel>
 					</DropdownMenuGroup>
 					<DropdownMenuSeparator />

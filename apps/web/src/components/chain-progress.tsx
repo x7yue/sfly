@@ -1,6 +1,6 @@
-import { cn } from "cn";
 import { Fragment } from "react";
 import { nodeStatusView, STATUS } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { skippedCountLabel } from "#/lib/copy";
 import { nodeStatusDisplay } from "#/lib/node-status";
 import { chainNameParts, subflowNameParts } from "#/lib/run-names";
@@ -39,7 +39,7 @@ export function ChainProgressCount({
 }) {
 	const skipped = chainSkippedText(nodes);
 	return (
-		<span className={cn("text-2xs text-fg-3", className)}>
+		<span className={cn("text-caption text-fg-3", className)}>
 			<span className="font-mono">{chainProgressText(nodes)}</span>
 			{skipped && <span data-skipped-count> · {skipped}</span>}
 		</span>
@@ -135,7 +135,7 @@ export function ChainBars({ chains, max }: { chains: readonly ChainProgressData[
 					return labelled ? (
 						<Fragment key={chain.id}>
 							<span data-chain-label className="flex w-max max-w-32">
-								<Truncate className="text-2xs text-fg-3" parts={chainRowLabel(chain)} />
+								<Truncate className="text-caption text-fg-3" parts={chainRowLabel(chain)} />
 							</span>
 							<ChainBar label={label} nodes={chain.nodes} />
 						</Fragment>
@@ -144,7 +144,7 @@ export function ChainBars({ chains, max }: { chains: readonly ChainProgressData[
 					);
 				})}
 			</span>
-			{rest > 0 && <span className="text-xs text-fg-3">+{rest} 条子流程</span>}
+			{rest > 0 && <span className="text-caption text-fg-3">+{rest} 条子流程</span>}
 		</span>
 	);
 }

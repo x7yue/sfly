@@ -54,7 +54,7 @@ function MigrationSection() {
 	return (
 		<>
 			<SectionHeading level={2}>历史运行的 secret 值改成写入时打码</SectionHeading>
-			<p className="m-0 mb-4 text-sm text-fg-2">
+			<p className="m-0 mb-4 text-body text-fg-2">
 				升级之前的运行在库里和日志文件里留着 secret
 				参数的原值，读取时才打码。控制面在后台把它们逐个改成写入时打码：已结束、每次尝试都离开了
 				Agent 之手的运行才处理，处理完库里和日志文件里只剩掩码。不影响新运行，也不需要停机。
@@ -62,7 +62,7 @@ function MigrationSection() {
 			<Panel>
 				<QueryView
 					query={progress}
-					loading={<p className="m-0 p-4 text-sm text-fg-3">正在读取进度…</p>}
+					loading={<p className="m-0 p-4 text-body text-fg-3">正在读取进度…</p>}
 					errorTitle="无法加载迁移进度"
 				>
 					{(data) => <MigrationProgress data={data} />}
@@ -91,10 +91,10 @@ function MigrationProgress({ data }: { data: SecretMigrationView }) {
 	];
 	return (
 		<div className="p-4">
-			<p className="m-0 mb-3 text-sm text-fg-1" data-migration-state={done ? "done" : "running"}>
+			<p className="m-0 mb-3 text-body text-fg-1" data-migration-state={done ? "done" : "running"}>
 				{done ? "全部处理完了。" : "还没处理完。"}
 			</p>
-			<dl className="m-0 grid grid-cols-[max-content_max-content_1fr] gap-x-6 gap-y-2 text-sm">
+			<dl className="m-0 grid grid-cols-[max-content_max-content_1fr] gap-x-6 gap-y-2 text-body">
 				{rows.map(([label, value, note]) => (
 					<div key={label} className="contents">
 						<dt className="text-fg-2">{label}</dt>
@@ -105,7 +105,7 @@ function MigrationProgress({ data }: { data: SecretMigrationView }) {
 			</dl>
 			{data.held_by.length > 0 && <HeldBy agents={data.held_by} />}
 			{data.last_failure && (
-				<div className="mt-4 text-sm text-fg-2">
+				<div className="mt-4 text-body text-fg-2">
 					<span>最近一次失败（{formatDateTime(data.last_failure.at)}）：运行 </span>
 					<Link
 						{...runMonitorLink(data.last_failure.run_id, {})}
@@ -158,7 +158,7 @@ const heldColumns = dataColumns<HeldAgent>((col) => [
 function HeldBy({ agents }: { agents: HeldAgent[] }) {
 	return (
 		<div className="mt-4">
-			<p className="m-0 mb-2 text-sm text-fg-2">
+			<p className="m-0 mb-2 text-body text-fg-2">
 				这些 Agent 重连之后，它们挡住的运行才能处理；一直不重连的就一直等着。
 			</p>
 			<DataTable

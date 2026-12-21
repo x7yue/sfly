@@ -39,7 +39,9 @@ export function EndedPanel({
 			aside={<PanelLink to="/p/$project/runs">{PAGE.runs}</PanelLink>}
 		>
 			{runs.length === 0 ? (
-				<p className="m-0 px-3.5 py-6 text-center text-sm text-fg-3">最近 24 小时没有结束的运行</p>
+				<p className="m-0 px-3.5 py-6 text-center text-body text-fg-3">
+					最近 24 小时没有结束的运行
+				</p>
 			) : (
 				<ul className="m-0 list-none p-0">
 					{runs.map((run) => (
@@ -75,7 +77,7 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 				}
 				parts={[member("scenario.name", run.orchestration_name)]}
 			/>
-			<span data-slot="run-id" className="flex-none font-mono text-xs text-fg-3">
+			<span data-slot="run-id" className="flex-none font-mono text-mono text-fg-3">
 				{shortId(run.id)}
 			</span>
 		</div>
@@ -88,7 +90,7 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 			>
 				<div className="flex min-w-0 flex-1 items-center gap-3">
 					{title}
-					<span className="text-xs text-fg-3">{ended}</span>
+					<span className="text-caption text-fg-3">{ended}</span>
 				</div>
 				<RerunButton run={run} />
 			</li>
@@ -101,7 +103,7 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 		>
 			<div className="min-w-0 flex-1">
 				{title}
-				<div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-fg-3">
+				<div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-caption text-fg-3">
 					{failure?.error && (
 						<Badge variant="danger" className="font-mono">
 							<UntrustedText text={failure.error.kind} />
@@ -111,7 +113,7 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 					{ended}
 				</div>
 				{failure?.error?.message && (
-					<p className="m-0 mt-1.5 line-clamp-2 rounded-md bg-sunk px-2.5 py-1.5 font-mono text-xs wrap-anywhere whitespace-pre-line text-fg-2">
+					<p className="m-0 mt-1.5 line-clamp-2 rounded-md bg-sunk px-2.5 py-1.5 font-mono text-mono wrap-anywhere whitespace-pre-line text-fg-2">
 						<UntrustedText text={errorHeadline(failure.error.message)} mode="text" />
 					</p>
 				)}

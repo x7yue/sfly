@@ -47,11 +47,11 @@ export function AdminActionsPanel({ project }: { project: string }) {
 	return (
 		<section aria-labelledby="admin-actions-heading">
 			<div className="mb-2 flex min-h-7.5 items-center gap-2.5">
-				<h2 id="admin-actions-heading" className="m-0 text-base font-semibold">
+				<h2 id="admin-actions-heading" className="m-0 text-lead">
 					{PROJECTS.adminActions}
 				</h2>
 			</div>
-			<p className="m-0 mb-3 text-sm text-fg-2">{PROJECTS.adminActionsIntro}</p>
+			<p className="m-0 mb-3 text-body text-fg-2">{PROJECTS.adminActionsIntro}</p>
 			<Panel>
 				<QueryView
 					query={actions}
@@ -114,7 +114,7 @@ export function AdminActionTable({
 							<span className="text-fg-1">
 								<MemberText field="account.name" text={action.user.display_name} />
 							</span>{" "}
-							<span className="font-mono text-xs text-fg-3">{action.user.login_name}</span>
+							<span className="font-mono text-mono text-fg-3">{action.user.login_name}</span>
 						</TableCell>
 						<TableCell>
 							<DoneCell project={project} action={action} />
@@ -145,8 +145,8 @@ export function AdminActionTable({
 function RouteText({ project, action }: { project: string; action: AdminActionView }) {
 	return (
 		<span className="flex min-w-0 flex-col gap-0.5">
-			<span className="font-mono text-xs text-fg-1">{action.route}</span>
-			<span className="text-xs text-fg-3">
+			<span className="font-mono text-mono text-fg-1">{action.route}</span>
+			<span className="text-meta text-fg-3">
 				<ResourceText project={project} action={action} />
 			</span>
 		</span>

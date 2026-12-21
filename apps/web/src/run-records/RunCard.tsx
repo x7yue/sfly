@@ -55,18 +55,18 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 				<ScenarioWithPreset
 					name={run.orchestration_name}
 					preset={run.preset}
-					className="font-semibold"
+					className="text-lead"
 				/>
 				<Badge className="font-mono">v{run.orchestration_version}</Badge>
-				<span data-slot="run-id" className="font-mono text-xs text-fg-3">
+				<span data-slot="run-id" className="font-mono text-mono text-fg-3">
 					{shortId(run.id)}
 				</span>
 				<span className="flex-1" />
-				<span className="font-mono text-sm" title={ELAPSED_LABEL}>
+				<span className="font-mono text-mono" title={ELAPSED_LABEL}>
 					{formatElapsed(now - Date.parse(run.started_at))}
 				</span>
 			</div>
-			<div className="text-xs text-fg-3">
+			<div className="text-caption text-fg-3">
 				<TriggeredAt by={run.triggered_by} via={run.triggered_via} at={run.started_at} />
 				{failedSubflows.length > 0 && (
 					<>
@@ -82,7 +82,7 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 				{run.chains
 					.filter((c) => c.nodes.length > 0)
 					.map((chain) => (
-						<div key={chain.id} className="flex items-center gap-2.5 text-sm">
+						<div key={chain.id} className="flex items-center gap-2.5 text-body">
 							<span className="max-w-50 min-w-18 flex-none truncate text-fg-2">
 								<UntrustedParts parts={listChainLabel(chain)} />
 							</span>
@@ -96,11 +96,11 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 					{shown.map((node) => (
 						<li
 							key={`${node.chain_instance_id}/${node.node_id}`}
-							className="flex items-center gap-2 text-sm whitespace-nowrap"
+							className="flex items-center gap-2 text-body whitespace-nowrap"
 						>
 							<StatusDot kind={nodeStatusView(node.status).kind} />
 							<NodeName node={node} />
-							<span className="flex-none text-xs text-fg-3">
+							<span className="flex-none text-caption text-fg-3">
 								{nodeStatusView(node.status).label}
 							</span>
 							<NodePrimaryMetric
@@ -109,10 +109,10 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 								status={node.status}
 								poll={LIVE_POLL_MS}
 								variant="inline"
-								className="ml-auto max-w-[60%] flex-none text-xs"
+								className="ml-auto max-w-[60%] flex-none text-caption"
 								fallback={
 									node.progress && (
-										<span className="ml-auto font-mono text-xs text-fg-2">
+										<span className="ml-auto font-mono text-mono text-fg-2">
 											{formatProgress(node.progress.current, node.progress.total, " / ")}
 										</span>
 									)
@@ -121,7 +121,9 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 						</li>
 					))}
 					{run.active_nodes.length > MAX_ACTIVE && (
-						<li className="text-xs text-fg-3">{moreLabel(run.active_nodes.length - MAX_ACTIVE)}</li>
+						<li className="text-caption text-fg-3">
+							{moreLabel(run.active_nodes.length - MAX_ACTIVE)}
+						</li>
 					)}
 				</ul>
 			)}

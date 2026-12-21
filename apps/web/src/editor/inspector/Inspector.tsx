@@ -18,7 +18,6 @@ import {
 	type RemovedNodeKind,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { cn } from "cn";
 import { Trash2Icon } from "lucide-react";
 import { forwardRef, useEffect, useMemo, useState } from "react";
 import type { CanvasInfo } from "#/components/canvas/context";
@@ -34,6 +33,7 @@ import { MemberText, UntrustedParts, UntrustedText } from "#/components/untruste
 import { FocusListPage } from "#/focus/FocusList";
 import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
+import { cn } from "#/lib/cn";
 import { ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { MessagePartsProvider, messageParts, partsByMessage } from "#/lib/message-parts";
@@ -216,7 +216,7 @@ function WarningList({
 				return (
 					<li
 						key={`${annotationId ?? ""}:${nodeId ?? ""}:${w.message}`}
-						className="flex items-start gap-2 rounded-md border border-warn bg-warn-bg px-2.5 py-1.5 text-xs text-warn"
+						className="flex items-start gap-2 rounded-md border border-warn bg-warn-bg px-2.5 py-1.5 text-meta text-warn"
 					>
 						{/* 共用包给出各段：成员写的名字按字段表、节点包和 Agent 写的值当作别人写的文字（#714）。 */}
 						<span className="min-w-0 flex-1">
@@ -350,7 +350,7 @@ function NodeInspector({
 					<TabsTrigger value="params">
 						{INSPECTOR_PAGE.params}
 						{paramErrors > 0 && (
-							<span className="font-mono text-2xs text-danger">{paramErrors}</span>
+							<span className="font-mono text-mono-sm text-danger">{paramErrors}</span>
 						)}
 					</TabsTrigger>
 					{hasExec && <TabsTrigger value="exec">{INSPECTOR_PAGE.exec}</TabsTrigger>}
@@ -432,7 +432,7 @@ function NodeInspector({
 								key={e.field}
 								data-field-key={fieldErrorKey(e)}
 								tabIndex={-1}
-								className="m-0 mt-2 text-xs text-danger outline-offset-2"
+								className="m-0 mt-2 text-meta text-danger outline-offset-2"
 							>
 								{/* 位置里拼着输入键、包名（别人写的），整句按别人写的文字显示。 */}
 								<UntrustedText text={fieldLabel(node, e.field)} />：
@@ -483,7 +483,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 	return (
 		<>
 			{/* 节点类型的说明是节点函数的文档字符串，按纯文本显示全文，分段规则和「添加节点」菜单一致；没有说明时是通用的那句。 */}
-			<div className="mb-3 flex flex-col gap-2 text-xs text-fg-2">
+			<div className="mb-3 flex flex-col gap-2 text-meta text-fg-2">
 				{descriptionParagraphs(
 					(node.kind === "package" && type?.description) || KIND_DOC[node.kind],
 				).map((paragraph, i) => (
@@ -493,7 +493,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 					</p>
 				))}
 			</div>
-			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.75 text-sm">
+			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.75 text-body">
 				<dt className="text-fg-3">节点 ID</dt>
 				<dd className="m-0 min-w-0 truncate font-mono">
 					<MemberText field="node.id" text={id} />
@@ -517,7 +517,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 						{!outputs && (
 							<>
 								<dt className="text-fg-3">输出</dt>
-								<dd className="m-0 min-w-0 font-mono text-xs">{type ? "没有输出" : "—"}</dd>
+								<dd className="m-0 min-w-0 font-mono text-mono">{type ? "没有输出" : "—"}</dd>
 							</>
 						)}
 					</>
@@ -577,7 +577,7 @@ function GroupInspector({
 						删除选中的节点
 					</Button>
 				</div>
-				<p className="m-0 text-xs text-fg-3">
+				<p className="m-0 text-meta text-fg-3">
 					拖动其中任意一个节点，整组一起移动；用这组节点新建注释框在画布上这组节点上方的工具条里。
 				</p>
 			</div>
@@ -653,7 +653,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				)}
 			</Field>
 			<SectionTitle>节点包版本</SectionTitle>
-			{used.length === 0 && <p className="m-0 text-xs text-fg-3">还没有使用任何节点包。</p>}
+			{used.length === 0 && <p className="m-0 text-meta text-fg-3">还没有使用任何节点包。</p>}
 			{used.map((name) => (
 				<Field key={name} label={name} mono>
 					<PackageVersionField
@@ -676,7 +676,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 							<li
 								key={`${nodeId}:${annotationId}:${e.field}`}
 								className={cn(
-									"flex items-start gap-2 rounded-md border border-danger bg-danger-bg px-2.5 py-1.5 text-xs text-danger",
+									"flex items-start gap-2 rounded-md border border-danger bg-danger-bg px-2.5 py-1.5 text-meta text-danger",
 								)}
 							>
 								<span className="min-w-0 flex-1">
@@ -730,7 +730,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				/>
 			)}
 			{problems && (
-				<p className="m-0 text-xs text-fg-3">
+				<p className="m-0 text-meta text-fg-3">
 					警告不阻止保存，触发运行时必须全部通过
 					{warnings.some(isAnnotationWarning) && "（注释框的警告除外，它不影响运行）"}
 					；字段错误（红色）改正后才能保存。

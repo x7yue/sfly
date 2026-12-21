@@ -1,7 +1,6 @@
 import { type RunView, runsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { cn } from "cn";
 import { ArrowLeftIcon, ChevronDownIcon, PauseIcon, PlayIcon, WorkflowIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
@@ -12,6 +11,7 @@ import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { TriggeredAt } from "#/components/via-tag";
 import { useRunFocus } from "#/focus/use-run-focus";
 import { apiQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { ACTION, DURATION_LABEL, ELAPSED_LABEL, FOCUS, MESSAGE } from "#/lib/copy";
 import { formatClock, formatDateTime, formatSpan, shortId } from "#/lib/format";
 import { member } from "#/lib/member-fields";
@@ -69,7 +69,7 @@ function FocusFreshness({ run }: { run: RunView }) {
 	const generatedAt = focus.data?.generated_at;
 	if (!generatedAt) return null;
 	return (
-		<span data-testid="focus-freshness" className="flex-none text-xs whitespace-nowrap text-fg-3">
+		<span data-testid="focus-freshness" className="flex-none text-meta whitespace-nowrap text-fg-3">
 			{FOCUS.dataUpdated(formatClock(generatedAt))}
 		</span>
 	);
@@ -141,7 +141,7 @@ export function MonitorTopBar({
 			</Link>
 			{/* 窄的时候先截断场景名和触发人、开始时间；耗时是盯运行的人要看的，不让出位置。 */}
 			<div className="flex min-w-44 shrink-[2] flex-col leading-tight">
-				<h1 className="m-0 flex items-center gap-1.5 truncate text-sm font-semibold">
+				<h1 className="m-0 flex items-center gap-1.5 truncate text-lead">
 					{name === undefined ? (
 						<span className="truncate">场景</span>
 					) : (
@@ -149,7 +149,7 @@ export function MonitorTopBar({
 					)}
 					<Badge className="font-mono">v{run.orchestration_version}</Badge>
 				</h1>
-				<span className="flex min-w-0 text-xs text-fg-3">
+				<span className="flex min-w-0 text-meta text-fg-3">
 					<span className="min-w-0 truncate">
 						<TriggeredAt by={run.triggered_by} via={run.triggered_via} at={run.started_at} />
 					</span>
@@ -165,7 +165,7 @@ export function MonitorTopBar({
 			<RunSwitcher run={run} />
 			{/* output 即 role="status"（礼貌播报）：运行状态变化时读屏会读出来。 */}
 			<output data-testid="run-status" aria-live="polite" className="flex-none">
-				<StatusPill kind={status.kind} pulse className="vt-run-state text-sm">
+				<StatusPill kind={status.kind} pulse className="vt-run-state">
 					{status.label}
 				</StatusPill>
 			</output>
@@ -291,7 +291,7 @@ function FailureSummary({ failure }: { failure: RunFailure }) {
 					data-fit-summary
 					onClick={() => actions.report({ type: "failure", node: failure.ref })}
 					className={cn(
-						"block h-6.5 min-w-24 max-w-max flex-[100000_1_0%] truncate rounded-md px-1.5 text-left text-xs leading-6.5 text-fg-2 hover:bg-raised hover:text-fg-1",
+						"block h-6.5 min-w-24 max-w-max flex-[100000_1_0%] truncate rounded-md px-1.5 text-left text-caption leading-6.5 text-fg-2 hover:bg-raised hover:text-fg-1",
 						SUMMARY_MIN,
 					)}
 				/>
@@ -336,9 +336,11 @@ function RunSwitcher({ run }: { run: RunView }) {
 			<DropdownMenuContent className="w-auto min-w-105">
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>本场景的运行</DropdownMenuLabel>
-					{runs.isPending && <p className="m-0 px-1.5 py-1 text-xs text-fg-3">{MESSAGE.loading}</p>}
+					{runs.isPending && (
+						<p className="m-0 px-1.5 py-1 text-meta text-fg-3">{MESSAGE.loading}</p>
+					)}
 					{runs.error && (
-						<p className="m-0 px-1.5 py-1 text-xs text-danger">
+						<p className="m-0 px-1.5 py-1 text-meta text-danger">
 							无法加载：
 							<ErrorMessage error={runs.error} />
 						</p>
@@ -356,7 +358,7 @@ function RunSwitcher({ run }: { run: RunView }) {
 							>
 								<StatusPill kind={s.kind}>{s.label}</StatusPill>
 								<span className="font-mono">{shortId(r.id)}</span>
-								<span className="ml-auto pl-4 font-mono text-xs text-fg-3">
+								<span className="ml-auto pl-4 font-mono text-mono text-fg-3">
 									v{r.orchestration_version} · {r.triggered_by} · {formatDateTime(r.started_at)}
 								</span>
 							</DropdownMenuItem>

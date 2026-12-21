@@ -1,8 +1,8 @@
-import { cn } from "cn";
 import { FlagIcon } from "lucide-react";
 import { useMemo } from "react";
 import { STATUS } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { NODE_ACTIONS, TERM } from "#/lib/copy";
 import { formatClock, formatClockMs, formatDuration, formatInteger } from "#/lib/format";
 import {
@@ -110,7 +110,7 @@ export function ActionTracks({
 					style={{ height: NODE_ROW_HEIGHT, gridTemplateColumns: "var(--label-w) 1fr" }}
 				>
 					<span
-						className="truncate pr-2.5 text-xs whitespace-nowrap text-fg-3"
+						className="truncate pr-2.5 text-meta whitespace-nowrap text-fg-3"
 						style={{ paddingLeft: (id === "top" ? 44 : 52) + indent }}
 					>
 						{id === "child" && "└ "}
@@ -179,7 +179,7 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 					style={place(b.from, b.to)}
 				>
 					{(b.to - b.from) * width >= LABEL_PX && (
-						<span className="block truncate px-1.5 text-xs/3 text-fg-1">
+						<span className="block truncate px-1.5 text-caption/3 text-fg-1">
 							<UntrustedText text={b.item.name} />
 						</span>
 					)}

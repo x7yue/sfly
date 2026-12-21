@@ -110,7 +110,7 @@ function CancelRunDialog({
 				</DialogHeader>
 				{impact.running.length + impact.always.length + impact.cancelled.length > 0 && (
 					<DialogBody>
-						<ul aria-label="取消的影响" className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+						<ul aria-label="取消的影响" className="m-0 flex list-none flex-col gap-2 p-0 text-body">
 							{impact.running.length > 0 &&
 								(force ? (
 									<Impact
@@ -242,7 +242,7 @@ function Impact({
 			</span>
 			<div className="min-w-0">
 				<div>{title}</div>
-				<div className="text-xs wrap-anywhere text-fg-3">
+				<div className="text-meta wrap-anywhere text-fg-3">
 					<span className="font-mono">
 						<UntrustedParts parts={nodes} />
 					</span>

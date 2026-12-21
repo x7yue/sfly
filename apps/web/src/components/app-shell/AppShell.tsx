@@ -1,7 +1,6 @@
 import { agentsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useMatches } from "@tanstack/react-router";
-import { cn } from "cn";
 import {
 	ChevronRightIcon,
 	KeyboardIcon,
@@ -15,6 +14,7 @@ import { OriginNotice } from "#/components/account/OriginNotice";
 import { Keys } from "#/components/page";
 import { ProjectSwitcher } from "#/components/projects/ProjectSwitcher";
 import { apiQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { useIdentity } from "#/lib/identity";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
@@ -74,13 +74,13 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 			className="flex flex-col gap-0.5 overflow-hidden border-r border-border bg-surface px-2 py-3"
 		>
 			<div className="flex items-center gap-2.5 px-1.5 pt-0.5 pb-3.5">
-				<span className="grid size-7 flex-none place-items-center rounded-lg bg-accent font-mono text-xs font-semibold text-accent-fg">
+				<span className="grid size-7 flex-none place-items-center rounded-lg bg-accent font-mono text-mono font-semibold text-accent-fg">
 					sf
 				</span>
 				{!collapsed && (
 					<div className="leading-tight">
-						<span className="block text-base font-semibold">sfly</span>
-						<span className="block text-xs text-fg-3">测试编排平台</span>
+						<span className="block text-body font-semibold">sfly</span>
+						<span className="block text-caption text-fg-3">测试编排平台</span>
 					</div>
 				)}
 			</div>
@@ -102,7 +102,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 											data-testid={`nav-count-${item.label}`}
 											title={counts[item.to]?.label}
 											className={cn(
-												"col-start-1 row-start-1 font-mono text-2xs group-hover:opacity-0 group-focus-visible:opacity-0",
+												"col-start-1 row-start-1 font-mono text-mono-sm group-hover:opacity-0 group-focus-visible:opacity-0",
 												counts[item.to]?.warn ? "text-warn" : "text-fg-3",
 											)}
 										>
@@ -156,8 +156,8 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 
 const navItemClass = (collapsed: boolean) =>
 	cn(
-		"relative flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm whitespace-nowrap text-fg-2 no-underline hover:bg-raised hover:text-fg-1 [&_svg]:size-4 [&_svg]:flex-none",
-		"aria-[current=page]:bg-selection aria-[current=page]:text-fg-1 aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:-left-2 aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-sm aria-[current=page]:before:bg-accent",
+		"relative flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-body whitespace-nowrap text-fg-2 no-underline hover:bg-raised hover:text-fg-1 [&_svg]:size-4 [&_svg]:flex-none",
+		"aria-[current=page]:bg-selection aria-[current=page]:font-medium aria-[current=page]:text-fg-1 aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:-left-2 aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-sm aria-[current=page]:before:bg-accent",
 		collapsed && "justify-center px-0",
 	);
 
@@ -189,7 +189,7 @@ function Topbar() {
 		<header className="flex h-(--shell-topbar) flex-none items-center gap-2.5 border-b border-border bg-bg pr-4 pl-5">
 			{identity.status === "user" && <ProjectSwitcher />}
 			<nav aria-label="面包屑">
-				<ol className="m-0 flex list-none items-center gap-1.5 p-0 text-sm text-fg-3">
+				<ol className="m-0 flex list-none items-center gap-1.5 p-0 text-meta text-fg-3">
 					<li>sfly</li>
 					{crumbs.map((crumb, i) => (
 						<li key={crumb} className="flex items-center gap-1.5">
@@ -209,7 +209,7 @@ function Topbar() {
 			<button
 				type="button"
 				onClick={() => open("command-palette")}
-				className="flex h-7.5 w-70 cursor-pointer items-center gap-2 rounded-lg border border-border bg-sunk pr-2 pl-2.5 text-sm text-fg-3 hover:border-border-strong"
+				className="flex h-7.5 w-70 cursor-pointer items-center gap-2 rounded-lg border border-border bg-sunk pr-2 pl-2.5 text-body text-fg-3 hover:border-border-strong"
 			>
 				<SearchIcon aria-hidden className="size-4" />
 				搜索页面、场景、命令…

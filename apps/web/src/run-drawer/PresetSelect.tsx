@@ -39,12 +39,7 @@ export function PresetSelect({
 			<SectionTitle first>
 				<label htmlFor={id}>{TERM.runPreset}</label>
 				{value === null && (
-					<Button
-						variant="link"
-						size="sm"
-						className="ml-auto text-xs tracking-normal"
-						onClick={onSaveAs}
-					>
+					<Button variant="link" size="sm" className="ml-auto" onClick={onSaveAs}>
 						存为预设
 					</Button>
 				)}

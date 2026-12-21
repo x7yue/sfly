@@ -45,7 +45,7 @@ export function ViewTabs({
 						onChange(next);
 						tabs.current.get(next)?.focus();
 					}}
-					className="inline-flex cursor-pointer items-center rounded-sm px-3 text-sm text-fg-2 transition-colors hover:text-fg-1 aria-selected:bg-raised-2 aria-selected:text-fg-1 aria-selected:shadow-[inset_0_0_0_1px_var(--border-strong)]"
+					className="inline-flex cursor-pointer items-center rounded-sm px-3 text-caption text-fg-2 transition-colors hover:text-fg-1 aria-selected:bg-raised-2 aria-selected:font-medium aria-selected:text-fg-1 aria-selected:shadow-[inset_0_0_0_1px_var(--border-strong)]"
 				>
 					{MONITOR_VIEW_LABEL[value]}
 				</button>

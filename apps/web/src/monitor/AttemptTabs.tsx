@@ -10,7 +10,6 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "cn";
 import { DownloadIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
@@ -18,6 +17,7 @@ import { NodeName } from "#/components/node-name";
 import { nodeStatusView, StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { apiQuery, apiUrl } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { attemptLabel, ERROR_LOCATION_LABEL, MESSAGE } from "#/lib/copy";
 import {
 	formatBytes,
@@ -122,7 +122,7 @@ export function AttemptsTab({
 							untrusted(attemptLabel(a.attempt)),
 						])}
 						className={cn(
-							"rounded-lg border bg-bg p-2.5 text-xs",
+							"rounded-lg border bg-bg p-2.5 text-meta",
 							a.error ? "border-danger" : "border-border",
 						)}
 					>
@@ -131,20 +131,20 @@ export function AttemptsTab({
 							<NodeName node={n} priority="name" />
 							<b className="flex-none font-semibold">{attemptLabel(a.attempt)}</b>
 							<StatusPill kind={status.kind}>{status.label}</StatusPill>
-							<span className="ml-auto flex-none font-mono text-2xs text-fg-3">
+							<span className="ml-auto flex-none font-mono text-mono-sm text-fg-3">
 								<UntrustedText text={a.agent ?? "控制面"} /> ·{" "}
 								{a.started_at ? formatClock(a.started_at) : "未开始"} ·{" "}
 								{a.started_at ? formatDuration(end - Date.parse(a.started_at)) : "—"}
 							</span>
 						</header>
 						{a.queue_wait && (
-							<p className="m-0 mt-1.5 text-xs text-fg-2">
+							<p className="m-0 mt-1.5 text-meta text-fg-2">
 								<QueueWaitNote wait={a.queue_wait} queuedAt={a.queued_at} now={now} />
 							</p>
 						)}
 						{agentTimes && (
 							// 每一头的说明不在中间断开：换行只落在标点后面，不会剩下一个「天」字。
-							<p className="m-0 mt-1.5 text-xs text-warn">
+							<p className="m-0 mt-1.5 text-meta text-warn">
 								这个任务执行期间 Agent 时间与控制面不一致：
 								{agentTimes.details.map((part, i) => (
 									<span key={part} className="whitespace-nowrap">
@@ -154,7 +154,7 @@ export function AttemptsTab({
 								))}
 							</p>
 						)}
-						<dl className="m-0 mt-1.5 grid grid-cols-[48px_1fr] gap-x-2 font-mono text-xs text-fg-2 [&_dt]:font-sans [&_dt]:text-fg-3">
+						<dl className="m-0 mt-1.5 grid grid-cols-[48px_1fr] gap-x-2 font-mono text-mono text-fg-2 [&_dt]:font-sans [&_dt]:text-fg-3">
 							<dt>排队</dt>
 							<dd className="m-0">{formatClock(a.queued_at)}</dd>
 							<dt>开始</dt>
@@ -198,13 +198,13 @@ export function AttemptsTab({
 								{a.error.location && (
 									<p
 										data-testid="attempt-error-location"
-										className="m-0 mt-1 font-mono text-xs text-fg-2"
+										className="m-0 mt-1 font-mono text-mono text-fg-2"
 									>
 										{ERROR_LOCATION_LABEL}：<UntrustedText text={a.error.location} />
 									</p>
 								)}
 								{error.stack && (
-									<pre className="m-0 mt-1.5 max-h-80 overflow-auto rounded-md bg-sunk p-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-fg-2">
+									<pre className="m-0 mt-1.5 max-h-80 overflow-auto rounded-md bg-sunk p-2 font-mono text-mono wrap-anywhere whitespace-pre-wrap text-fg-2">
 										<UntrustedText mode="text" text={error.stack} />
 									</pre>
 								)}
@@ -253,7 +253,7 @@ function JsonBlock({ value }: { value: unknown }) {
 	}
 	parts.push(text.slice(last));
 	return (
-		<pre className="m-0 overflow-auto rounded-md border border-border bg-sunk p-2.5 font-mono text-xs whitespace-pre text-fg-1">
+		<pre className="m-0 overflow-auto rounded-md border border-border bg-sunk p-2.5 font-mono text-mono whitespace-pre text-fg-1">
 			{parts}
 		</pre>
 	);
@@ -281,7 +281,7 @@ function OmittedValue({
 	onLoad: () => void;
 }) {
 	return (
-		<div data-testid="io-omitted" className="flex flex-wrap items-center gap-2 text-xs text-fg-3">
+		<div data-testid="io-omitted" className="flex flex-wrap items-center gap-2 text-meta text-fg-3">
 			{/* 不说为什么被省略（单个太大，或者整份视图里这一份放不下）：两种情况是同一句。 */}
 			<span>没有随运行一起返回（{omittedSize(bytes)}）。</span>
 			{/* 加载中用 aria-disabled 而不是 disabled：键盘按下去之后焦点还在这个按钮上，不会掉到页面上。 */}
@@ -369,7 +369,7 @@ export function IoTab({
 	return (
 		<div className="grid h-full grid-cols-2 gap-2.5 overflow-auto p-3">
 			<div ref={inputsBox} tabIndex={-1} className="min-w-0">
-				<h3 className="m-0 mb-1.5 text-xs font-semibold text-fg-3">
+				<h3 className="m-0 mb-1.5 text-caption font-medium text-fg-3">
 					输入（已解析，secret 值已打码）
 				</h3>
 				{inputsMissing ? (
@@ -377,17 +377,17 @@ export function IoTab({
 				) : inputs ? (
 					<JsonBlock value={inputs} />
 				) : (
-					<p className="m-0 text-xs text-fg-3">派发时才解析输入。</p>
+					<p className="m-0 text-meta text-fg-3">派发时才解析输入。</p>
 				)}
 			</div>
 			<div ref={outputsBox} tabIndex={-1} className="min-w-0">
-				<h3 className="m-0 mb-1.5 text-xs font-semibold text-fg-3">输出</h3>
+				<h3 className="m-0 mb-1.5 text-caption font-medium text-fg-3">输出</h3>
 				{outputsMissing ? (
 					placeholder(attempt.outputs_omitted_bytes as number, "outputs")
 				) : outputs ? (
 					<JsonBlock value={outputs} />
 				) : (
-					<p className="m-0 text-xs text-fg-3">
+					<p className="m-0 text-meta text-fg-3">
 						{attempt.ended_at ? "没有输出。" : "节点尚未结束。"}
 					</p>
 				)}
@@ -495,15 +495,15 @@ export function ArtifactsTab({ attempt }: { attempt: AttemptView }) {
 						className="mb-1.5 flex items-center gap-3 rounded-lg border border-border bg-bg px-3 py-2"
 					>
 						<div className="min-w-0 flex-1">
-							<div className="truncate text-sm">
+							<div className="truncate text-body">
 								<UntrustedText text={a.name} />
 							</div>
-							<div className="truncate font-mono text-2xs text-fg-3" title={a.sha256}>
+							<div className="truncate font-mono text-mono-sm text-fg-3" title={a.sha256}>
 								{formatBytes(a.size)} · sha256 {a.sha256.slice(0, 12)}
 							</div>
 						</div>
 						{/* 主列是文件在 Agent 上的修改时间（Agent 时间），上传时间是控制面时间（ADR 0018）。 */}
-						<div className="grid shrink-0 grid-cols-[auto_auto] gap-x-2 text-xs text-fg-3">
+						<div className="grid shrink-0 grid-cols-[auto_auto] gap-x-2 text-meta text-fg-3">
 							<span>Agent 修改</span>
 							<span
 								title="文件在 Agent 上的修改时间（Agent 时间）"
@@ -553,11 +553,11 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 			className="max-h-[60%] shrink-0 overflow-auto border-b border-border bg-bg-subtle px-3 py-2"
 		>
 			<div className="mb-2 flex flex-wrap items-center gap-2">
-				<span className="min-w-0 flex-1 truncate text-sm">
+				<span className="min-w-0 flex-1 truncate text-body">
 					<UntrustedText text={view.name} />
 				</span>
 				{view.kind !== "loading" && view.kind !== "unavailable" && (
-					<span className="font-mono text-2xs text-fg-3">{formatBytes(view.size)}</span>
+					<span className="font-mono text-mono-sm text-fg-3">{formatBytes(view.size)}</span>
 				)}
 				{view.kind === "html" && (
 					<a
@@ -578,11 +578,11 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 			{view.kind === "unavailable" && <Hint>{view.message}</Hint>}
 			{view.kind === "text" && (
 				<div>
-					<pre className="m-0 max-h-72 overflow-auto rounded-md border border-border bg-bg p-2.5 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-fg-1">
+					<pre className="m-0 max-h-72 overflow-auto rounded-md border border-border bg-bg p-2.5 font-mono text-mono whitespace-pre-wrap wrap-anywhere text-fg-1">
 						<UntrustedText text={view.text} mode="text" />
 					</pre>
 					{view.truncated && (
-						<p className="m-0 mt-1.5 text-xs text-fg-3">
+						<p className="m-0 mt-1.5 text-meta text-fg-3">
 							只显示了前面一部分（共 {formatBytes(view.size)}），完整内容请下载。
 						</p>
 					)}
@@ -603,7 +603,7 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 						title={`${untrustedPlain(view.name)} 的预览`}
 						className="h-72 w-full rounded-md border border-border bg-white"
 					/>
-					<p className="m-0 mt-1.5 text-xs text-fg-3">
+					<p className="m-0 mt-1.5 text-meta text-fg-3">
 						页面在隔离的沙箱里打开：读不到平台的登录信息，也不能调用平台接口。
 					</p>
 				</div>

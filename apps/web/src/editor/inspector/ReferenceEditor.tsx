@@ -1,7 +1,6 @@
 import { history, historyKeymap, standardKeymap } from "@codemirror/commands";
 import { Compartment, EditorState, type Extension, Prec, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, placeholder } from "@codemirror/view";
-import { cn } from "cn";
 import { BracesIcon } from "lucide-react";
 import {
 	type CSSProperties,
@@ -14,6 +13,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
@@ -268,7 +268,7 @@ export function ReferenceEditor({
 					} as CSSProperties
 				}
 				className={cn(
-					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-border-field bg-sunk font-mono text-xs text-fg-1 transition-colors focus-within:border-focus focus-within:focus-glow data-invalid:border-danger",
+					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-border-field bg-sunk font-mono text-mono text-fg-1 transition-colors focus-within:border-focus focus-within:focus-glow data-invalid:border-danger",
 					className,
 				)}
 			/>

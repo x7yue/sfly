@@ -108,22 +108,26 @@ export function PackageParams({
 		<>
 			{pending && (
 				<p
-					className={pending === "loading" ? "m-0 text-xs text-fg-3" : "m-0 mb-3 text-xs text-fg-3"}
+					className={
+						pending === "loading" ? "m-0 text-meta text-fg-3" : "m-0 mb-3 text-meta text-fg-3"
+					}
 				>
 					{pending === "loading" ? MESSAGE.loading : PENDING_MESSAGE[pending]}
 				</p>
 			)}
 			{type === null && (
-				<p className="m-0 mb-3 text-xs text-warn">找不到这个节点类型的元信息，不能生成参数表单。</p>
+				<p className="m-0 mb-3 text-meta text-warn">
+					找不到这个节点类型的元信息，不能生成参数表单。
+				</p>
 			)}
 			{formNote && (
 				// 整句里拼着 Agent 名，拆不开：整句按别人写的文字显示。
-				<p className="m-0 mb-3 text-xs text-fg-3">
+				<p className="m-0 mb-3 text-meta text-fg-3">
 					<UntrustedText text={formNote} />
 				</p>
 			)}
 			{type && properties.length === 0 && (
-				<p className="m-0 mb-3 text-xs text-fg-3">这个节点类型没有输入。</p>
+				<p className="m-0 mb-3 text-meta text-fg-3">这个节点类型没有输入。</p>
 			)}
 			{properties.map(([name, schema]) => (
 				<ValueField
@@ -142,7 +146,7 @@ export function PackageParams({
 				/>
 			))}
 			{unchecked.map((name) => (
-				<div key={name} className="mb-3 flex items-center gap-2 text-xs text-fg-3">
+				<div key={name} className="mb-3 flex items-center gap-2 text-meta text-fg-3">
 					<span className="min-w-0 flex-1">
 						输入{" "}
 						<code className="font-mono">
@@ -156,7 +160,7 @@ export function PackageParams({
 				</div>
 			))}
 			{undeclared.map((name) => (
-				<div key={name} className="mb-3 flex items-center gap-2 text-xs text-warn">
+				<div key={name} className="mb-3 flex items-center gap-2 text-meta text-warn">
 					<span className="min-w-0 flex-1">
 						输入{" "}
 						<code className="font-mono">
@@ -169,7 +173,7 @@ export function PackageParams({
 					</Button>
 				</div>
 			))}
-			<p className="m-0 text-xs text-fg-3">
+			<p className="m-0 text-meta text-fg-3">
 				引用在派发时解析；整值引用保持原类型。字符串里输入 <code>$</code> 或点{" "}
 				<InsertReferenceGlyph /> 可以把引用和文字混写。
 			</p>
@@ -237,7 +241,7 @@ export function ExecutionSettings({
 							aria-labelledby={`${control.id}-label`}
 							aria-describedby={`${control.id}-help`}
 							label={
-								<span id={`${control.id}-help`} className="text-xs text-fg-3">
+								<span id={`${control.id}-help`} className="text-meta text-fg-3">
 									前面失败或运行被取消时仍执行
 								</span>
 							}
@@ -248,7 +252,7 @@ export function ExecutionSettings({
 				)}
 			</Field>
 			{node.kind !== "package" && (
-				<p className="m-0 text-xs text-fg-3">由控制面执行，不占用 Agent 槽位。</p>
+				<p className="m-0 text-meta text-fg-3">由控制面执行，不占用 Agent 槽位。</p>
 			)}
 		</>
 	);
@@ -304,7 +308,7 @@ function SettingField({
 				<Input
 					{...control}
 					inputMode="numeric"
-					className="font-mono text-xs"
+					className="font-mono text-mono"
 					placeholder={setting.placeholder}
 					value={field.text}
 					onChange={(e) => field.change(e.target.value)}
@@ -343,7 +347,7 @@ export function AsyncMapping({
 	};
 	if (!subflow) {
 		return (
-			<p className="m-0 text-xs text-fg-3">
+			<p className="m-0 text-meta text-fg-3">
 				从节点底部的 ◆ 调度端口拖一条连线到某个子流程入口节点，再在这里映射子流程参数。
 			</p>
 		);
@@ -358,7 +362,7 @@ export function AsyncMapping({
 						◆ <UntrustedText text={subflowLabel(subflow)} />
 					</Badge>
 					{subflowLabel(subflow) !== subflow.id && (
-						<span className="font-mono text-2xs text-fg-3">
+						<span className="font-mono text-mono-sm text-fg-3">
 							<MemberText field="node.id" text={subflow.id} />
 						</span>
 					)}
@@ -369,7 +373,7 @@ export function AsyncMapping({
 			</Field>
 			<SectionTitle>参数映射（按值传入）</SectionTitle>
 			{subflow.params.length === 0 && (
-				<p className="m-0 text-xs text-fg-3">
+				<p className="m-0 text-meta text-fg-3">
 					子流程入口 <MemberText field="node.id" text={subflow.id} /> 没有声明参数。
 				</p>
 			)}
@@ -385,7 +389,7 @@ export function AsyncMapping({
 				/>
 			))}
 			{extra.map((name) => (
-				<div key={name} className="mb-3 flex items-center gap-2 text-xs text-warn">
+				<div key={name} className="mb-3 flex items-center gap-2 text-meta text-warn">
 					<span className="min-w-0 flex-1">
 						映射了子流程没有声明的参数{" "}
 						<code className="font-mono">
@@ -397,7 +401,7 @@ export function AsyncMapping({
 					</Button>
 				</div>
 			))}
-			<p className="m-0 text-xs text-fg-3">
+			<p className="m-0 text-meta text-fg-3">
 				子流程只能看到这里传入的参数；可以写常量，或输入 <code>$</code>{" "}
 				引用本链的入口参数和前序节点的输出。
 			</p>
@@ -589,7 +593,7 @@ export function StopSubflowField({
 					</div>
 				)}
 			</Field>
-			<p className="m-0 text-xs text-fg-3">
+			<p className="m-0 text-meta text-fg-3">
 				运行到这里时停止这个子流程：任务按取消的方式终止，未开始的节点记为已停止，always
 				节点照常执行； 子流程完全结束后本节点才成功，输出子流程的结果 <code>status</code>。
 			</p>
@@ -610,7 +614,7 @@ export function SubflowTrigger({
 	const triggers = doc.edges.filter((e) => e.kind === "dispatch" && e.to === id).map((e) => e.from);
 	return (
 		<Field label="触发">
-			<div className="flex min-h-7.5 flex-wrap items-center gap-2 text-xs text-fg-2">
+			<div className="flex min-h-7.5 flex-wrap items-center gap-2 text-meta text-fg-2">
 				{triggers.length === 0
 					? "还没有异步任务节点调度这个子流程"
 					: triggers.map((t) => (
@@ -648,7 +652,7 @@ export function PackageVersionField({
 		<div className="flex min-w-0 items-center gap-1.5">
 			<NativeSelect
 				aria-label={`${untrustedPlain(name)} 的版本`}
-				className="w-36 flex-none [&_select]:font-mono [&_select]:text-xs"
+				className="w-36 flex-none [&_select]:font-mono [&_select]:text-mono"
 				value={locked ?? ""}
 				onChange={(e) => e.target.value && onLock(name, e.target.value)}
 			>

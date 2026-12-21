@@ -17,10 +17,10 @@ export function DashboardPanel({
 	return (
 		<Panel aria-labelledby={id}>
 			<div className="flex h-11 items-center gap-2 border-b border-border px-3.5">
-				<h2 id={id} className="m-0 text-base font-semibold">
+				<h2 id={id} className="m-0 text-lead">
 					{title}
 				</h2>
-				{count !== undefined && <span className="font-mono text-xs text-fg-3">{count}</span>}
+				{count !== undefined && <span className="font-mono text-mono text-fg-3">{count}</span>}
 				<span className="flex-1" />
 				{aside}
 			</div>

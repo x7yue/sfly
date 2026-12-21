@@ -1,6 +1,5 @@
 import { type DashboardView, dashboardApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "cn";
 import { PlayIcon } from "lucide-react";
 import { useOverlays } from "#/components/app-shell/overlays";
 import { ErrorState } from "#/components/feedback/states";
@@ -11,6 +10,7 @@ import { GettingStarted } from "#/dashboard/GettingStarted";
 import { RunningRuns } from "#/dashboard/RunningRuns";
 import { ScenariosPanel } from "#/dashboard/ScenariosPanel";
 import { apiQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { ACTION, MESSAGE, PAGE, QUEUED_LABEL, RUN_STATUS_LABEL } from "#/lib/copy";
 import { formatClock } from "#/lib/format";
 import { NODE_STATUS } from "#/lib/node-status";
@@ -43,7 +43,7 @@ export function Dashboard() {
 					gettingStarted
 						? "这套环境还没有运行过场景。按顺序做完下面四步，控制台会换成正在运行的内容。"
 						: data && (
-								<span className="font-mono text-xs">
+								<span className="font-mono text-mono">
 									控制面时间 {formatClock(data.generated_at)}
 								</span>
 							)
@@ -84,7 +84,7 @@ function RunCounts({ runs }: { runs: DashboardView["runs"] }) {
 	return (
 		<ul
 			aria-label="运行计数"
-			className="m-0 mr-2 flex list-none items-center gap-4 p-0 text-xs text-fg-3"
+			className="m-0 mr-2 flex list-none items-center gap-4 p-0 text-caption text-fg-3"
 		>
 			<Count label={RUN_STATUS_LABEL.running} value={runs.running} />
 			<Count label={`${NODE_STATUS.running.label}任务`} value={runs.running_tasks} />

@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import { InfoIcon, OctagonXIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
 
@@ -78,11 +78,9 @@ export function Banner({
 					inline ? "items-baseline gap-2.5" : "flex-col gap-0.5",
 				)}
 			>
-				<p className={cn("m-0 text-sm font-semibold", inline && "flex-none", look.title)}>
-					{title}
-				</p>
+				<p className={cn("m-0 text-body-strong", inline && "flex-none", look.title)}>{title}</p>
 				{children && (
-					<div className={cn("text-sm text-fg-2", inline ? "min-w-0" : "text-pretty")}>
+					<div className={cn("text-body text-fg-2", inline ? "min-w-0" : "text-pretty")}>
 						{children}
 					</div>
 				)}

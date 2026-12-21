@@ -1,8 +1,8 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { cn } from "cn";
 import { CopyIcon, RotateCwIcon } from "lucide-react";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ApiError } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { ACTION, MESSAGE } from "#/lib/copy";
 import { type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
@@ -46,11 +46,11 @@ export function EmptyState({
 					{icon}
 				</div>
 			)}
-			<h3 className="m-0 mb-1.5 text-base font-semibold text-fg-1">
+			<h3 className="m-0 mb-1.5 text-body-strong text-fg-1">
 				{typeof title === "string" ? title : <UntrustedParts parts={title} />}
 			</h3>
 			{description && (
-				<p className="mx-auto mt-0 mb-4 max-w-[40em] text-sm text-balance">{description}</p>
+				<p className="mx-auto mt-0 mb-4 max-w-[40em] text-meta text-balance">{description}</p>
 			)}
 			{children}
 		</section>
@@ -164,12 +164,12 @@ export function ErrorState({
 				className,
 			)}
 		>
-			<h3 className="m-0 mb-1.5 text-base font-semibold text-danger">{title}</h3>
+			<h3 className="m-0 mb-1.5 text-lead text-danger">{title}</h3>
 			{/* 错误信息一律经 `UntrustedText`（#699）：里面可能拼着 Agent 报的原文。 */}
-			<p className="m-0 mb-2.5 text-sm text-fg-2">
+			<p className="m-0 mb-2.5 text-body text-fg-2">
 				<UntrustedText text={message} mode="text" />
 			</p>
-			<code className="block font-mono text-xs wrap-anywhere text-fg-2">
+			<code className="block font-mono text-mono wrap-anywhere text-fg-2">
 				<UntrustedText text={errorSummary(error)} mode="text" />
 			</code>
 			<div className="mt-3 flex gap-2">
@@ -223,7 +223,7 @@ export function QueryView<T>({
 /** 带外壳的页面整页还在读（例如按 ID 的详情页在核对资源属于哪个项目）：一行「加载中」。 */
 export function PageLoading() {
 	return (
-		<output aria-label={MESSAGE.loading} className="block px-8 pt-5 text-sm text-fg-3">
+		<output aria-label={MESSAGE.loading} className="block px-8 pt-5 text-body text-fg-3">
 			{MESSAGE.loading}
 		</output>
 	);

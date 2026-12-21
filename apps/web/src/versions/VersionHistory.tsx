@@ -2,7 +2,6 @@ import { diffDocuments } from "@sfly/orchestration";
 import { domainKey, orchestrationsApi, queryKey, type VersionSummaryView } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { ChevronRightIcon, HistoryIcon, PencilRulerIcon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
@@ -11,6 +10,7 @@ import { EmptyState, ErrorState } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { ViaTag } from "#/components/via-tag";
 import { apiQuery, callApi } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { MESSAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { useProject } from "#/lib/project";
@@ -160,7 +160,7 @@ export function VersionHistory({
 				</Panel>
 				<Panel aria-label="差异" className="px-4 py-3">
 					{!comparing ? (
-						<p className="m-0 text-sm text-fg-3">
+						<p className="m-0 text-body text-fg-3">
 							用每个版本右侧的 A / B 选择两个版本，并排对比它们的差异。
 						</p>
 					) : diff ? (
@@ -170,16 +170,16 @@ export function VersionHistory({
 							afterLabel={`版本 ${pickedB}`}
 						/>
 					) : (
-						<p className="m-0 text-sm text-fg-3">{MESSAGE.loading}</p>
+						<p className="m-0 text-body text-fg-3">{MESSAGE.loading}</p>
 					)}
 				</Panel>
 			</div>
 			<VersionCanvases comparing={comparing}>
 				{panes.map((pane) => (
 					<Panel key={pane.side} className="flex flex-col">
-						<div className="flex h-10 items-center gap-2 border-b border-border px-3 text-xs text-fg-2">
+						<div className="flex h-10 items-center gap-2 border-b border-border px-3 text-meta text-fg-2">
 							{comparing && <span className="font-mono text-fg-3">{pane.side.toUpperCase()}</span>}
-							<span className="font-mono text-sm text-fg-1">v{pane.number}</span>
+							<span className="font-mono text-mono text-fg-1">v{pane.number}</span>
 							{pane.query.data && (
 								<span className="truncate">
 									{pane.query.data.author}
@@ -290,7 +290,7 @@ function PickButton({
 			aria-label={`把版本 ${number} 放在${side === "A" ? "左侧（A）" : "右侧（B）"}`}
 			onClick={onClick}
 			className={cn(
-				"grid size-6 cursor-pointer place-items-center rounded-sm font-mono text-2xs text-fg-3 hover:bg-raised hover:text-fg-1",
+				"grid size-6 cursor-pointer place-items-center rounded-sm font-mono text-mono-sm text-fg-3 hover:bg-raised hover:text-fg-1",
 				pressed && "bg-border-strong text-fg-1 hover:bg-border-strong",
 			)}
 		>
@@ -327,10 +327,10 @@ function VersionRow({
 		>
 			<div className="flex min-w-0 flex-1 flex-col">
 				<span className="flex items-center gap-1.5">
-					<span className="font-mono text-sm text-fg-1">v{version.number}</span>
+					<span className="font-mono text-mono text-fg-1">v{version.number}</span>
 					{latest && <Badge>最新</Badge>}
 				</span>
-				<span className="text-xs break-words text-fg-3">
+				<span className="text-meta break-words text-fg-3">
 					{version.author}
 					<ViaTag via={version.author_via} /> · {formatDateTime(version.created_at)}
 				</span>
@@ -418,12 +418,12 @@ function RestoreDialog({
 						{(draftExists || restore.error) && (
 							<DialogBody>
 								{draftExists && (
-									<p className="m-0 text-sm text-warn">
+									<p className="m-0 text-body text-warn">
 										本浏览器中有这个场景未保存的修改，恢复后会被放弃。
 									</p>
 								)}
 								{restore.error && (
-									<p role="alert" className="m-0 text-sm text-danger">
+									<p role="alert" className="m-0 text-body text-danger">
 										恢复失败：
 										<ErrorMessage error={restore.error} />
 									</p>

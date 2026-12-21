@@ -21,7 +21,7 @@ function AnnotationLabel({ annotation }: { annotation: Annotation }) {
 			<span className="min-w-0 truncate">
 				<UntrustedText text={annotation.title} />
 			</span>
-			<span className="ml-auto flex-none pl-4 font-mono text-xs text-fg-3">
+			<span className="ml-auto flex-none pl-4 font-mono text-mono text-fg-3">
 				<MemberText field="annotation.id" text={annotation.id} />
 			</span>
 		</>

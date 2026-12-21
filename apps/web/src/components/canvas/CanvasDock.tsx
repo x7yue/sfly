@@ -1,6 +1,5 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { useReactFlow, useStore } from "@xyflow/react";
-import { cn } from "cn";
 import {
 	CrosshairIcon,
 	HandIcon,
@@ -13,6 +12,7 @@ import {
 	ScanIcon,
 } from "lucide-react";
 import { type ReactNode, useRef } from "react";
+import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { type ShortcutId, shortcutText } from "#/lib/shortcuts";
 import { Kbd } from "@/components/ui/kbd";
@@ -155,7 +155,10 @@ export function CanvasDock({
 				<ToolButton label="缩小" onClick={() => zoomBy(1 / ZOOM_STEP)}>
 					<MinusIcon />
 				</ToolButton>
-				<output aria-label="缩放比例" className="min-w-13 text-center font-mono text-xs text-fg-2">
+				<output
+					aria-label="缩放比例"
+					className="min-w-13 text-center font-mono text-mono text-fg-2"
+				>
 					{Math.round(zoom * 100)}%
 				</output>
 				<ToolButton label="放大" onClick={() => zoomBy(ZOOM_STEP)}>

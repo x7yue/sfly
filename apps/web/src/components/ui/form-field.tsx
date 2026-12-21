@@ -1,6 +1,6 @@
-import { cn } from "cn";
 import { Children, useId } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 
 /**
  * 表单字段：标签、控件、帮助文字、错误（docs/DESIGN-SYSTEM.md §6.4「表单与校验」）。错误与帮助用 `aria-describedby`
@@ -43,7 +43,7 @@ export function FormField({
 	const describedBy = [error ? errorId : null, help ? helpId : null].filter(Boolean).join(" ");
 	return (
 		<div data-slot="form-field" className={cn("flex flex-col gap-1", className)}>
-			<label htmlFor={id} className="text-xs text-fg-2">
+			<label htmlFor={id} className="text-meta text-fg-2">
 				{label}
 				{required && (
 					<span aria-hidden className="ml-0.5 text-fg-3">
@@ -58,12 +58,12 @@ export function FormField({
 				"aria-required": required || undefined,
 			})}
 			{help && (
-				<p id={helpId} className="m-0 text-xs text-fg-3">
+				<p id={helpId} className="m-0 text-meta text-fg-3">
 					{help}
 				</p>
 			)}
 			{error && (
-				<p id={errorId} className="m-0 text-xs text-danger">
+				<p id={errorId} className="m-0 text-meta text-danger">
 					{error}
 				</p>
 			)}
@@ -83,7 +83,7 @@ export function FormAlert({
 	className?: string;
 }) {
 	return (
-		<p role="alert" data-slot="form-alert" className={cn("m-0 text-sm text-danger", className)}>
+		<p role="alert" data-slot="form-alert" className={cn("m-0 text-body text-danger", className)}>
 			{Children.map(children, (child) =>
 				typeof child === "string" ? <UntrustedText text={child} mode="text" /> : child,
 			)}

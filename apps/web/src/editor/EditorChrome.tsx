@@ -4,7 +4,6 @@ import type {
 	StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import {
 	ArrowLeftIcon,
 	HistoryIcon,
@@ -16,6 +15,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { floatGroupClass, GroupDivider, ToolButton } from "#/components/canvas/CanvasDock";
 import { StatusPill } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { useProject } from "#/lib/project";
 import { shortcutKeys, shortcutText } from "#/lib/shortcuts";
@@ -69,10 +69,10 @@ export function EditorTopLeft({
 			>
 				<ArrowLeftIcon />
 			</Link>
-			<h1 className="m-0 max-w-80 min-w-0 px-1 text-sm font-semibold">
+			<h1 className="m-0 max-w-80 min-w-0 px-1 text-lead">
 				<Truncate untrusted>{orchestration.name}</Truncate>
 			</h1>
-			<span className="font-mono text-xs text-fg-3">
+			<span className="font-mono text-mono text-fg-3">
 				{version === 0 ? "未保存过" : `v${version}`}
 			</span>
 			<GroupDivider />
@@ -105,7 +105,7 @@ export function EditorTopLeft({
 						title={value === "run" ? "在画布上查看最近一次运行的状态" : undefined}
 						onClick={() => onMode(value)}
 						className={cn(
-							"flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs text-fg-2 hover:text-fg-1",
+							"flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-meta text-fg-2 hover:text-fg-1",
 							mode === value && "bg-raised-2 text-fg-1",
 						)}
 					>
@@ -157,7 +157,7 @@ export function EditorTopRight({
 					{dirty ? "有未保存的修改" : "还没有保存过版本"}
 				</StatusPill>
 			) : (
-				<span className="px-1 text-xs whitespace-nowrap text-fg-3">已保存</span>
+				<span className="px-1 text-meta whitespace-nowrap text-fg-3">已保存</span>
 			)}
 			<Tooltip>
 				<TooltipTrigger

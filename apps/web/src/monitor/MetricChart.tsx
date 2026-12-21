@@ -1,7 +1,7 @@
 import { bucketStartMs } from "@sfly/schema";
-import { cn } from "cn";
 import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { formatClock, formatMetric } from "#/lib/format";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
@@ -148,7 +148,7 @@ export function MetricChart({
 				className,
 			)}
 		>
-			<figcaption className="flex items-baseline gap-2 text-xs whitespace-nowrap">
+			<figcaption className="flex items-baseline gap-2 text-meta whitespace-nowrap">
 				<span className="min-w-0 truncate text-fg-2">
 					<UntrustedText text={title} />
 				</span>
@@ -168,13 +168,13 @@ export function MetricChart({
 				{type !== "stat" &&
 					(latestOf === null ? (
 						// 不显示数值时留一个空的同字号占位：标题栏高度与基线不变，与同一行显示最新值的图表对齐。
-						<span aria-hidden className="ml-auto font-mono text-sm">
+						<span aria-hidden className="ml-auto font-mono text-body-strong">
 							{"\u200b"}
 						</span>
 					) : (
-						<span className="ml-auto font-mono text-sm font-semibold text-fg-1" data-latest>
+						<span className="ml-auto font-mono text-body-strong text-fg-1" data-latest>
 							{latest === undefined ? "—" : formatMetric(latest)}
-							<small className="ml-0.5 text-xs font-normal text-fg-3">
+							<small className="ml-0.5 text-meta font-normal text-fg-3">
 								<UntrustedText text={unit} />
 							</small>
 						</span>
@@ -183,7 +183,7 @@ export function MetricChart({
 			{!shown ? (
 				<div
 					className={cn(
-						"mt-1 grid place-items-center rounded-md border border-dashed border-border text-xs text-fg-3",
+						"mt-1 grid place-items-center rounded-md border border-dashed border-border text-meta text-fg-3",
 						dense ? "h-14" : "h-24",
 					)}
 				>
@@ -191,9 +191,9 @@ export function MetricChart({
 				</div>
 			) : type === "stat" ? (
 				<>
-					<div className="mt-1.5 mb-0.5 font-mono text-lg font-semibold" data-latest>
+					<div className="mt-1.5 mb-0.5 font-mono text-section" data-latest>
 						{latest === undefined ? "—" : formatMetric(latest)}
-						<small className="ml-1 text-xs font-normal text-fg-3">
+						<small className="ml-1 text-meta font-normal text-fg-3">
 							<UntrustedText text={unit} />
 						</small>
 					</div>
@@ -216,7 +216,7 @@ export function MetricChart({
 						height={dense ? 56 : 96}
 						latestText={latest === undefined ? undefined : formatMetric(latest)}
 					/>
-					<div className="mt-0.5 flex items-start gap-x-2.5 text-xs text-fg-3">
+					<div className="mt-0.5 flex items-start gap-x-2.5 text-caption text-fg-3">
 						{inWindow.length > 1 && (
 							// 序列很多时图例最多 4 行，其余滚动查看。
 							<div className="flex max-h-16 min-w-0 flex-1 flex-wrap gap-x-2.5 overflow-y-auto">
@@ -265,7 +265,7 @@ function HoverReading({
 	const bucket =
 		lines.length === 1 ? bucketAt(lines[0]?.buckets ?? [], hoverAt, bucketSeconds) : null;
 	return (
-		<span className="font-mono text-2xs text-fg-3" data-hover-reading>
+		<span className="font-mono text-mono-sm text-fg-3" data-hover-reading>
 			{formatClock(hoverAt)}
 			{bucket === null ? "" : `  ${formatReading(bucket)}`}
 		</span>
@@ -328,7 +328,7 @@ function Plot(props: PlotProps) {
 			{!mini && maxText !== latestText && (
 				<span
 					data-axis-max
-					className="pointer-events-none absolute top-0.5 right-0.5 rounded-sm bg-bg px-0.5 font-mono text-2xs text-fg-3"
+					className="pointer-events-none absolute top-0.5 right-0.5 rounded-sm bg-bg px-0.5 font-mono text-mono-sm text-fg-3"
 				>
 					{maxText}
 				</span>
@@ -482,7 +482,7 @@ function HoverValues({
 	return (
 		<span
 			data-hover-values
-			className="pointer-events-none absolute top-1 z-3 flex max-w-60 flex-col rounded-md border border-border-strong bg-raised px-2 py-1 text-xs whitespace-nowrap shadow-menu"
+			className="pointer-events-none absolute top-1 z-3 flex max-w-60 flex-col rounded-md border border-border-strong bg-raised px-2 py-1 text-caption whitespace-nowrap shadow-menu"
 			style={side}
 		>
 			{times && (

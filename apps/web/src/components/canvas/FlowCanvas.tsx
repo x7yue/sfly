@@ -24,7 +24,6 @@ import {
 	useStoreApi,
 	ViewportPortal,
 } from "@xyflow/react";
-import { cn } from "cn";
 import {
 	type ReactNode,
 	useCallback,
@@ -37,6 +36,7 @@ import {
 } from "react";
 import { useShortcut } from "#/components/shortcuts";
 import { UntrustedParts } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { AnnotationBoxes } from "./AnnotationBoxes";
 import {
@@ -822,7 +822,7 @@ export function FlowCanvas({
 					{hint && grabbedAt && (
 						<ViewportPortal>
 							<output
-								className="pointer-events-none absolute z-10 w-max origin-top -translate-x-1/2 rounded-md border border-border-strong bg-raised-2 px-2 py-1 text-xs text-fg-1 shadow-menu [scale:calc(1/var(--canvas-zoom))]"
+								className="pointer-events-none absolute z-10 w-max origin-top -translate-x-1/2 rounded-md border border-border-strong bg-raised-2 px-2 py-1 text-meta text-fg-1 shadow-menu [scale:calc(1/var(--canvas-zoom))]"
 								style={{
 									left: grabbedAt.x + NODE_SIZE.width / 2,
 									top: grabbedAt.y + NODE_SIZE.height + DROP_HINT_GAP,

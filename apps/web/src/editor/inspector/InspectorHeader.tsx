@@ -21,7 +21,7 @@ export function Header({
 }) {
 	return (
 		<div className="flex-none border-b border-border px-3.5 pt-3 pb-2.5">
-			<div className="flex items-center gap-1.75 text-xs text-fg-3">
+			<div className="flex items-center gap-1.75 text-meta text-fg-3">
 				{row}
 				<span className="ml-auto flex items-center">
 					{actions}
@@ -30,8 +30,8 @@ export function Header({
 					</Button>
 				</span>
 			</div>
-			<h2 className="mt-1.5 mb-0.5 line-clamp-2 text-base font-semibold wrap-anywhere">{title}</h2>
-			{detail && <p className="m-0 flex min-w-0 font-mono text-xs text-fg-3">{detail}</p>}
+			<h2 className="mt-1.5 mb-0.5 line-clamp-2 text-lead wrap-anywhere">{title}</h2>
+			{detail && <p className="m-0 flex min-w-0 font-mono text-mono text-fg-3">{detail}</p>}
 		</div>
 	);
 }

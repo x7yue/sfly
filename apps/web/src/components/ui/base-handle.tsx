@@ -1,6 +1,6 @@
 import { Handle } from "@xyflow/react";
-import { cn } from "cn";
 import type { ComponentProps } from "react";
+import { cn } from "#/lib/cn";
 
 /**
  * React Flow UI 的 BaseHandle（https://reactflow.dev/ui/components/base-handle，拉取后按设计体系改写）：

@@ -1,8 +1,8 @@
 import type { RunningTaskView } from "@sfly/schema";
-import { cn } from "cn";
 import { Elapsed } from "#/components/elapsed";
 import { NodeName } from "#/components/node-name";
 import { nodeStatusView, STATUS, StatusDot } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { attemptLabel } from "#/lib/copy";
 import { shortId } from "#/lib/format";
 import { member } from "#/lib/member-fields";
@@ -50,16 +50,16 @@ export function SlotCell({
 					<StatusDot kind={status.kind} />
 					<NodeName
 						node={task}
-						className={cn("max-w-1/2 flex-none text-xs font-medium", STATUS[status.kind].text)}
+						className={cn("max-w-1/2 flex-none text-meta font-medium", STATUS[status.kind].text)}
 					/>
 					<Truncate
-						className="text-xs text-fg-2"
+						className="text-meta text-fg-2"
 						parts={[
 							member("scenario.name", task.orchestration_name),
 							...(task.chain_name === null ? [] : [fixed` · `, ...taskChainLabel(task)]),
 						]}
 					/>
-					<span className="ml-auto flex-none font-mono text-xs text-fg-3">{elapsed}</span>
+					<span className="ml-auto flex-none font-mono text-mono text-fg-3">{elapsed}</span>
 				</div>
 				{children}
 			</li>
@@ -78,13 +78,13 @@ export function SlotCell({
 			<div className="flex items-center gap-2">
 				<StatusDot kind={status.kind} />
 				<NodeName node={task} className={cn("font-medium", STATUS[status.kind].text)} />
-				<span className="ml-auto flex-none font-mono text-xs text-fg-2">{elapsed}</span>
+				<span className="ml-auto flex-none font-mono text-mono text-fg-2">{elapsed}</span>
 			</div>
 			<div className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
 				<Truncate parts={[member("scenario.name", task.orchestration_name)]} />
-				<span className="flex-none font-mono text-2xs text-fg-3">{shortId(task.run_id)}</span>
+				<span className="flex-none font-mono text-mono-sm text-fg-3">{shortId(task.run_id)}</span>
 			</div>
-			<div className="mt-0.5 flex min-w-0 text-xs text-fg-3">
+			<div className="mt-0.5 flex min-w-0 text-meta text-fg-3">
 				<Truncate
 					parts={[...taskChainLabel(task), fixed` · `, untrusted(attemptLabel(task.attempt))]}
 				/>
@@ -103,7 +103,7 @@ export function IdleSlots({ count, compact = false }: { count: number; compact?:
 	return (
 		<li
 			className={cn(
-				"min-w-0 border border-border bg-sunk text-xs text-fg-3",
+				"min-w-0 border border-border bg-sunk text-meta text-fg-3",
 				compact ? "rounded-md px-2.5 py-2" : "rounded-lg px-3 py-2.25",
 			)}
 		>

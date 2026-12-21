@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "#/lib/cn";
 import type { KeyLabel } from "#/lib/shortcuts";
 
 /**
@@ -13,7 +13,7 @@ function Kbd({
 		<kbd
 			data-slot="kbd"
 			className={cn(
-				"pointer-events-none inline-grid h-4.5 min-w-4.5 place-items-center rounded-sm border border-b-2 border-border bg-raised px-1.25 font-mono text-2xs text-fg-2 select-none [&_svg:not([class*='size-'])]:size-3",
+				"pointer-events-none inline-grid h-4.5 min-w-4.5 place-items-center rounded-sm border border-b-2 border-border bg-raised px-1.25 font-mono text-mono-sm text-fg-2 select-none [&_svg:not([class*='size-'])]:size-3",
 				className,
 			)}
 			{...props}

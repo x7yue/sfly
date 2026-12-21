@@ -58,7 +58,7 @@ function RunsPage() {
 			<PageHeader
 				title={PAGE.runs}
 				count={total}
-				actions={<span className="text-xs text-fg-3">实时更新</span>}
+				actions={<span className="text-meta text-fg-3">实时更新</span>}
 			/>
 			<Toolbar counts={counts} />
 			<QueryView
