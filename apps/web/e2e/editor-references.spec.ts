@@ -252,7 +252,7 @@ test("检查器：引用补全的弹层占满字段一行、比输入框宽，�
 
 	const measure = () => popupMetrics(page, '[data-slot="reference-editor"]');
 
-	// 372 是面板下限（默认宽度）；640 在视口 1440 的上限 662 以内，读到的就是 640。
+	// 372 是面板下限（默认宽度）；640 在视口 1440 的上限 690 以内，读到的就是 640。
 	for (const { label, width } of [
 		{ label: "最窄面板 372", width: 372 },
 		{ label: "宽面板 640", width: 640 },

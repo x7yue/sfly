@@ -13,7 +13,15 @@ import {
 } from "#/lib/format";
 import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { ContextMenu, type ContextMenuAnchor, ContextMenuItem } from "@/components/ui/context-menu";
-import { atBottom, followAfterScroll, movedAway } from "./log-follow";
+import {
+	atBottom,
+	countUnseen,
+	followAfterScroll,
+	followView,
+	logPaddingEnd,
+	movedAway,
+	resumeFollow,
+} from "./log-follow";
 import { type LogTimeKind, logLineTime } from "./log-time-kind";
 
 /** 日志级别的颜色：INFO 不上色，只有 WARN / ERROR 着色，DEBUG 用辅助文字色（DESIGN-SYSTEM 2.4）。 */
@@ -176,6 +184,12 @@ export function LogList<L extends LogLineView>({
 	/** 键盘移动后要聚焦的行（虚拟列表里它可能还没渲染，渲染后再聚焦）。 */
 	const pendingFocus = useRef<number | null>(null);
 	const follow = useRef(reveal === undefined);
+	/** 停读中（上滚离开末尾）：胶囊浮出（#1400）。 */
+	const [paused, setPaused] = useState(false);
+	/** 停读期间来了多少新行：写进胶囊。 */
+	const [unseen, setUnseen] = useState(0);
+	/** 上次看到的行数：停读时数出新增的行。 */
+	const lastCount = useRef(0);
 	/** 加载更早的一页之前，视口顶部那一行：加载后滚回它。 */
 	const anchor = useRef<{ key: string; offset: number } | null>(null);
 	/** 上一次贴底后的 scrollTop。 */
@@ -193,6 +207,7 @@ export function LogList<L extends LogLineView>({
 		const moved = movedAway(el, pinnedTop.current);
 		if (!force && moved && !atEnd) {
 			follow.current = false;
+			setPaused(true);
 			return;
 		}
 		el.scrollTop = el.scrollHeight;
@@ -205,7 +220,7 @@ export function LogList<L extends LogLineView>({
 		estimateSize: () => 21,
 		overscan: 24,
 		paddingStart: 4,
-		paddingEnd: 8,
+		paddingEnd: logPaddingEnd(!paused),
 		getItemKey: (i) => rows[i]?.key ?? i,
 	});
 
@@ -222,6 +237,10 @@ export function LogList<L extends LogLineView>({
 			return;
 		}
 		pin(true);
+		// 停读期间来了新行：数出来写进胶囊（#1400）。行数变少不把计数减回去。
+		const delta = rows.length - lastCount.current;
+		lastCount.current = rows.length;
+		if (delta > 0 && !follow.current) setUnseen((n) => countUnseen(n, n + delta));
 	}, [rows, virtualizer]);
 
 	/** 已经滚动到的那一次定位。 */
@@ -287,209 +306,235 @@ export function LogList<L extends LogLineView>({
 		}
 	};
 	const page = Math.max(1, (virtualizer.range?.endIndex ?? 0) - firstShown - 1);
+	const view = followView({ following: !paused, unseen, hasNewer });
+	/** 点停读胶囊回到最新：恢复跟随、计数清零、贴回底部（#1400）。 */
+	const resume = () => {
+		const resumed = resumeFollow();
+		follow.current = resumed.follow;
+		setUnseen(resumed.unseen);
+		setPaused(false);
+		pin(true);
+	};
 
 	return (
-		<div
-			ref={box}
-			role="log"
-			aria-label="日志"
-			aria-live="off"
-			className="h-full overflow-auto font-mono text-mono"
-			onScroll={(e) => {
-				const el = e.currentTarget;
-				const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-				const next = followAfterScroll(el, {
-					pinnedTop: pinnedTop.current,
-					following: follow.current,
-					hasNewer,
-				});
-				follow.current = next.follow;
-				if (next.pin) pin();
-				if (hasNewer && !loadingNewer && fromBottom < LOAD_NEWER_AT) loadNewer?.();
-				if (hasOlder && !loadingOlder && el.scrollTop < LOAD_OLDER_AT) {
-					const first = items[0];
-					const row = first ? rows[first.index] : undefined;
-					if (first && row) {
-						anchor.current = { key: row.key, offset: el.scrollTop - first.start };
+		<div className="relative h-full">
+			<div
+				ref={box}
+				role="log"
+				aria-label="日志"
+				aria-live="off"
+				className="h-full overflow-auto font-mono text-mono"
+				onScroll={(e) => {
+					const el = e.currentTarget;
+					const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+					const next = followAfterScroll(el, {
+						pinnedTop: pinnedTop.current,
+						following: follow.current,
+						hasNewer,
+					});
+					follow.current = next.follow;
+					setPaused(!next.follow);
+					if (next.follow) setUnseen(0);
+					if (next.pin) pin();
+					if (hasNewer && !loadingNewer && fromBottom < LOAD_NEWER_AT) loadNewer?.();
+					if (hasOlder && !loadingOlder && el.scrollTop < LOAD_OLDER_AT) {
+						const first = items[0];
+						const row = first ? rows[first.index] : undefined;
+						if (first && row) {
+							anchor.current = { key: row.key, offset: el.scrollTop - first.start };
+						}
+						loadOlder();
 					}
-					loadOlder();
-				}
-			}}
-		>
-			{hasOlder && (
-				<div className="px-3 pt-1">
-					<button
-						type="button"
-						disabled={loadingOlder}
-						onClick={loadOlder}
-						className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
-					>
-						{loadingOlder ? MESSAGE.loading : "向上滚动或点击加载更早的日志"}
-					</button>
-				</div>
-			)}
-			<div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-				{items.map((item) => {
-					const row = rows[item.index];
-					if (!row) return null;
-					const line = row.line;
-					if (!line) {
+				}}
+			>
+				{hasOlder && (
+					<div className="px-3 pt-1">
+						<button
+							type="button"
+							disabled={loadingOlder}
+							onClick={loadOlder}
+							className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
+						>
+							{loadingOlder ? MESSAGE.loading : "向上滚动或点击加载更早的日志"}
+						</button>
+					</div>
+				)}
+				<div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+					{items.map((item) => {
+						const row = rows[item.index];
+						if (!row) return null;
+						const line = row.line;
+						if (!line) {
+							return (
+								<MomentRow
+									key={item.key}
+									ref={virtualizer.measureElement}
+									index={item.index}
+									top={item.start}
+									at={reveal?.at ?? ""}
+									day={day}
+								/>
+							);
+						}
+						const shown = logLineTime(line, timeKind);
 						return (
-							<MomentRow
+							// biome-ignore lint/a11y/useSemanticElements: 虚拟滚动的行需要绝对定位，不能用 button 包一整行的网格
+							<div
 								key={item.key}
 								ref={virtualizer.measureElement}
-								index={item.index}
-								top={item.start}
-								at={reveal?.at ?? ""}
-								day={day}
-							/>
-						);
-					}
-					const shown = logLineTime(line, timeKind);
-					return (
-						// biome-ignore lint/a11y/useSemanticElements: 虚拟滚动的行需要绝对定位，不能用 button 包一整行的网格
-						<div
-							key={item.key}
-							ref={virtualizer.measureElement}
-							data-index={item.index}
-							data-level={line.level}
-							data-source={line.source}
-							data-marked={marked === row.key || undefined}
-							data-located={
-								placed?.highlight === row.key ||
-								(spot?.key === row.key && spot.mark !== false) ||
-								undefined
-							}
-							aria-current={placed?.highlight === row.key ? "location" : undefined}
-							role="button"
-							tabIndex={row.key === tabStop ? 0 : -1}
-							title="在时间轴上标出这一时刻"
-							onClick={() => onPick(line)}
-							onFocus={() => setStopKey(row.key)}
-							onContextMenu={(e) => {
-								if (!onOrigin) return;
-								e.preventDefault();
-								// 键盘触发的 contextmenu 事件（没有按右键）贴着这一行打开。
-								setMenu({
-									line,
-									at: e.button === 2 ? { x: e.clientX, y: e.clientY } : e.currentTarget,
-									open: true,
-								});
-							}}
-							onKeyDown={(e) => {
-								const step: Record<string, [index: number, direction: 1 | -1]> = {
-									ArrowDown: [item.index + 1, 1],
-									ArrowUp: [item.index - 1, -1],
-									PageDown: [item.index + page, 1],
-									PageUp: [item.index - page, -1],
-									Home: [0, 1],
-									End: [rows.length - 1, -1],
-								};
-								const move = step[e.key];
-								if (move) {
-									e.preventDefault();
-									moveTo(...move);
-								} else if (e.key === "Enter" || e.key === " ") {
-									e.preventDefault();
-									onPick(line);
-								} else if (
-									onOrigin &&
-									(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))
-								) {
-									e.preventDefault();
-									setMenu({ line, at: e.currentTarget, open: true });
+								data-index={item.index}
+								data-level={line.level}
+								data-source={line.source}
+								data-marked={marked === row.key || undefined}
+								data-located={
+									placed?.highlight === row.key ||
+									(spot?.key === row.key && spot.mark !== false) ||
+									undefined
 								}
-							}}
-							className={cn(
-								"absolute top-0 left-0 grid w-full gap-2 px-3 wrap-anywhere whitespace-pre-wrap",
-								COLUMNS[dated ? "dated" : "clock"][origin ? "origin" : "plain"],
-								"cursor-pointer hover:bg-fg-1/3",
-								"data-marked:selected-row data-located:selected-row",
-							)}
-							style={{ transform: `translateY(${item.start}px)` }}
-						>
-							<span
-								data-log-time={timeKind}
-								className="text-fg-3"
-								title={`Agent 时间 ${fullTime(line.agent_time)}\n控制面时间 ${fullTime(line.time)}`}
-							>
-								{line.continues ? "" : shown ? formatTime(shown) : TIME_NOT_RECORDED}
-							</span>
-							<span className={LOG_LEVEL_STYLE[line.level]}>
-								{line.continues ? "" : LOG_LEVEL_LABEL[line.level]}
-							</span>
-							{origin &&
-								(line.continues ? (
-									<span />
-								) : (
-									// biome-ignore lint/a11y/noStaticElementInteractions: 嵌在整行的 button 里，不能再放 button；键盘用行上的菜单（Shift+F10）
-									// biome-ignore lint/a11y/useKeyWithClickEvents: 同上
-									<span
-										data-log-origin
-										title={untrustedPartsPlain(
-											onOrigin ? [...origin(line), fixed`：只看这个节点的日志`] : origin(line),
-										)}
-										className={cn(
-											"truncate text-fg-2",
-											onOrigin &&
-												"cursor-pointer underline-offset-2 hover:text-fg-1 hover:underline",
-										)}
-										onClick={(e) => {
-											if (!onOrigin) return;
-											e.stopPropagation();
-											onOrigin(line);
-										}}
-									>
-										<UntrustedParts parts={origin(line)} />
-									</span>
-								))}
-							{/* Agent 自己写入的提示行（Agent 时间跳变）不是节点的输出：来源用正文色，与其余来源区分。 */}
-							<span data-log-source className={line.source === "agent" ? "text-fg-1" : "text-fg-3"}>
-								{line.continues ? "" : line.source}
-							</span>
-							<span className={LOG_LEVEL_STYLE[line.level]}>
-								{line.continues && (
-									// 超长行拆出的后一段（#739）：时间、级别、来源和上一行相同，不再重复，只标出「接上一条」。
-									<span
-										data-continues
-										title="接上一条：这一行是上一行超长内容的后一段"
-										className="mr-1 text-fg-3 select-none"
-									>
-										↳
-									</span>
+								aria-current={placed?.highlight === row.key ? "location" : undefined}
+								role="button"
+								tabIndex={row.key === tabStop ? 0 : -1}
+								title="在时间轴上标出这一时刻"
+								onClick={() => onPick(line)}
+								onFocus={() => setStopKey(row.key)}
+								onContextMenu={(e) => {
+									if (!onOrigin) return;
+									e.preventDefault();
+									// 键盘触发的 contextmenu 事件（没有按右键）贴着这一行打开。
+									setMenu({
+										line,
+										at: e.button === 2 ? { x: e.clientX, y: e.clientY } : e.currentTarget,
+										open: true,
+									});
+								}}
+								onKeyDown={(e) => {
+									const step: Record<string, [index: number, direction: 1 | -1]> = {
+										ArrowDown: [item.index + 1, 1],
+										ArrowUp: [item.index - 1, -1],
+										PageDown: [item.index + page, 1],
+										PageUp: [item.index - page, -1],
+										Home: [0, 1],
+										End: [rows.length - 1, -1],
+									};
+									const move = step[e.key];
+									if (move) {
+										e.preventDefault();
+										moveTo(...move);
+									} else if (e.key === "Enter" || e.key === " ") {
+										e.preventDefault();
+										onPick(line);
+									} else if (
+										onOrigin &&
+										(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))
+									) {
+										e.preventDefault();
+										setMenu({ line, at: e.currentTarget, open: true });
+									}
+								}}
+								className={cn(
+									"absolute top-0 left-0 grid w-full gap-2 px-3 wrap-anywhere whitespace-pre-wrap",
+									COLUMNS[dated ? "dated" : "clock"][origin ? "origin" : "plain"],
+									"cursor-pointer hover:bg-fg-1/3",
+									"data-marked:selected-row data-located:selected-row",
 								)}
-								<UntrustedText mode="text" text={line.text} mark={mark} />
-							</span>
-						</div>
-					);
-				})}
-			</div>
-			{hasNewer && (
-				<div className="px-3 pt-1 pb-1.5">
-					<button
-						type="button"
-						disabled={loadingNewer}
-						onClick={loadNewer}
-						className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
-					>
-						{loadingNewer ? MESSAGE.loading : "向下滚动或点击加载更新的日志"}
-					</button>
+								style={{ transform: `translateY(${item.start}px)` }}
+							>
+								<span
+									data-log-time={timeKind}
+									className="text-fg-3"
+									title={`Agent 时间 ${fullTime(line.agent_time)}\n控制面时间 ${fullTime(line.time)}`}
+								>
+									{line.continues ? "" : shown ? formatTime(shown) : TIME_NOT_RECORDED}
+								</span>
+								<span className={LOG_LEVEL_STYLE[line.level]}>
+									{line.continues ? "" : LOG_LEVEL_LABEL[line.level]}
+								</span>
+								{origin &&
+									(line.continues ? (
+										<span />
+									) : (
+										// biome-ignore lint/a11y/noStaticElementInteractions: 嵌在整行的 button 里，不能再放 button；键盘用行上的菜单（Shift+F10）
+										// biome-ignore lint/a11y/useKeyWithClickEvents: 同上
+										<span
+											data-log-origin
+											title={untrustedPartsPlain(
+												onOrigin ? [...origin(line), fixed`：只看这个节点的日志`] : origin(line),
+											)}
+											className={cn(
+												"truncate text-fg-2",
+												onOrigin &&
+													"cursor-pointer underline-offset-2 hover:text-fg-1 hover:underline",
+											)}
+											onClick={(e) => {
+												if (!onOrigin) return;
+												e.stopPropagation();
+												onOrigin(line);
+											}}
+										>
+											<UntrustedParts parts={origin(line)} />
+										</span>
+									))}
+								{/* Agent 自己写入的提示行（Agent 时间跳变）不是节点的输出：来源用正文色，与其余来源区分。 */}
+								<span
+									data-log-source
+									className={line.source === "agent" ? "text-fg-1" : "text-fg-3"}
+								>
+									{line.continues ? "" : line.source}
+								</span>
+								<span className={LOG_LEVEL_STYLE[line.level]}>
+									{line.continues && (
+										// 超长行拆出的后一段（#739）：时间、级别、来源和上一行相同，不再重复，只标出「接上一条」。
+										<span
+											data-continues
+											title="接上一条：这一行是上一行超长内容的后一段"
+											className="mr-1 text-fg-3 select-none"
+										>
+											↳
+										</span>
+									)}
+									<UntrustedText mode="text" text={line.text} mark={mark} />
+								</span>
+							</div>
+						);
+					})}
 				</div>
-			)}
-			{/* 菜单渲染在 body 里（Portal），放在这里只是和列表一起挂载 */}
-			{onOrigin && origin && (
-				<ContextMenu
-					label="日志行菜单"
-					open={menu?.open ?? false}
-					anchor={menu?.at ?? null}
-					onOpenChange={(open) => setMenu((m) => m && { ...m, open })}
+				{hasNewer && (
+					<div className="px-3 pt-1 pb-1.5">
+						<button
+							type="button"
+							disabled={loadingNewer}
+							onClick={loadNewer}
+							className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
+						>
+							{loadingNewer ? MESSAGE.loading : "向下滚动或点击加载更新的日志"}
+						</button>
+					</div>
+				)}
+				{/* 菜单渲染在 body 里（Portal），放在这里只是和列表一起挂载 */}
+				{onOrigin && origin && (
+					<ContextMenu
+						label="日志行菜单"
+						open={menu?.open ?? false}
+						anchor={menu?.at ?? null}
+						onOpenChange={(open) => setMenu((m) => m && { ...m, open })}
+					>
+						{menu && (
+							<ContextMenuItem onClick={() => onOrigin(menu.line)}>
+								只看 <UntrustedParts parts={origin(menu.line)} /> 的日志
+							</ContextMenuItem>
+						)}
+					</ContextMenu>
+				)}
+			</div>
+			{view.capsule && (
+				<button
+					type="button"
+					data-testid="log-back-to-latest"
+					onClick={resume}
+					className="absolute bottom-2 left-1/2 inline-flex h-[34px] -translate-x-1/2 items-center gap-1.5 rounded-pill border border-glass-border bg-glass-72 px-3.5 text-caption font-medium whitespace-nowrap text-fg-1 shadow-glass"
 				>
-					{menu && (
-						<ContextMenuItem onClick={() => onOrigin(menu.line)}>
-							只看 <UntrustedParts parts={origin(menu.line)} /> 的日志
-						</ContextMenuItem>
-					)}
-				</ContextMenu>
+					{view.capsule.text}
+				</button>
 			)}
 		</div>
 	);

@@ -75,7 +75,7 @@ import {
 	unionOf,
 } from "./geometry";
 import { MinimapAnnotations } from "./MinimapAnnotations";
-import { minimapLook, useMinimap } from "./minimap-state";
+import { MINIMAP_ACCENT, MINIMAP_VIEWPORT_FILL, minimapLook, useMinimap } from "./minimap-state";
 import { VIEWPORT_MS, viewportDuration } from "./motion";
 import { nodeTypes } from "./NodeCard";
 import { SubflowRegions } from "./SubflowRegions";
@@ -851,17 +851,17 @@ export function FlowCanvas({
 							position="bottom-left"
 							pannable
 							zoomable
-							className="m-0! mb-3.5! ml-3! overflow-hidden rounded-xl border border-border shadow-glass"
+							className="glass-surface m-0! mb-3.5! ml-3! overflow-hidden rounded-xl"
 							style={{ ...MINIMAP_SIZE }}
-							bgColor="var(--surface)"
+							bgColor={MINIMAP_VIEWPORT_FILL}
 							maskColor="var(--scrim)"
-							maskStrokeColor="var(--fg-3)"
+							maskStrokeColor={MINIMAP_ACCENT}
 							maskStrokeWidth={2}
 							nodeBorderRadius={12}
 							nodeColor={(n) => minimapLook(decorateNode?.(n.id, n.data.node)?.run).fill}
 							nodeStrokeColor={(n) =>
 								isNodeSelected(selection, n.id)
-									? "var(--accent)"
+									? MINIMAP_ACCENT
 									: minimapLook(decorateNode?.(n.id, n.data.node)?.run).stroke
 							}
 							nodeStrokeWidth={8}

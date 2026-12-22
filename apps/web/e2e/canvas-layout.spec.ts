@@ -31,8 +31,8 @@ test("1280 宽检查器拖到最宽：画布留得下小地图和工具条，两
 	await dock(page).getByRole("button", { name: "小地图" }).click();
 
 	const panel = await box(inspector(page));
-	// 上限 = 视口宽度减去给画布留的 778px（小地图 + 工具条 + 间距），不是视口的 60%（768px）。
-	expect(Math.round(panel.width)).toBe(502);
+	// 上限 = 视口宽度减去给画布留的 750px（小地图 + 工具条 + 间距），不是视口的 60%（768px）。
+	expect(Math.round(panel.width)).toBe(530);
 	const toolbar = await box(dock(page));
 	const minimap = await box(page.locator(".react-flow__minimap"));
 	expect(toolbar.width).toBeLessThanOrEqual(542);
