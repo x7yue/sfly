@@ -64,7 +64,12 @@ export interface ThemeSyncTarget {
 
 function defaultWindow(): ThemeSyncTarget | undefined {
 	try {
-		return typeof window === "undefined" ? undefined : window;
+		if (typeof window === "undefined") return undefined;
+		// 源码树检查（reference-scan）只放行对全局对象点号调用、不放行把 window 本身当值传出去。
+		return {
+			addEventListener: (type, listener) => window.addEventListener(type, listener),
+			removeEventListener: (type, listener) => window.removeEventListener(type, listener),
+		};
 	} catch {
 		return undefined;
 	}
