@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { NodeStatus, RunStatus } from "@sfly/schema";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -156,5 +158,29 @@ describe("状态胶囊（SPEC 4.5 / 5.5，M-03）：6 token × 7 标签词表", 
 	it("不合法的 kind 进不了令牌集合（类型约束）", () => {
 		const kinds: StatusKind[] = [...STATUS_KINDS];
 		expect(new Set(kinds).size).toBe(6);
+	});
+
+	// #1400：状态点终态静止，只有 running 有呼吸 + 外环扩散；reduced-motion 下全部静止。
+	it("reduced-motion 下呼吸外环与流动虚线都静止", () => {
+		const css = readFileSync(
+			fileURLToPath(new URL("../styles/degrade.css", import.meta.url)),
+			"utf8",
+		);
+		const block = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+		expect(block).toContain("animation-duration: 0.01ms !important");
+		expect(block).toContain("animation-iteration-count: 1 !important");
+		expect(block).toMatch(/\.pulse-ring::after\s*\{[^}]*animation:\s*none !important/);
+		expect(block).toMatch(/\.edge-anim\s*\{[^}]*animation:\s*none !important/);
+	});
+
+	it("节点卡的状态区域对每种运行状态都写状态文字（aria-label 含状态文字）", () => {
+		const src = readFileSync(
+			fileURLToPath(new URL("./canvas/NodeCard.tsx", import.meta.url)),
+			"utf8",
+		);
+		expect(src).toMatch(
+			/\{decoration\?\.status &&\s*\(?\s*<span className="sr-only">\{decoration\.status\.label\}<\/span>/,
+		);
+		expect(src).not.toMatch(/running && decoration\?\.status && \(\s*<span className="sr-only">/);
 	});
 });

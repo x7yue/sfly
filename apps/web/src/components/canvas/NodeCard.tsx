@@ -232,9 +232,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 							ZOOM_TEXT_12,
 						)}
 					>
-						{running && decoration?.status && (
-							<span className="sr-only">{decoration.status.label}</span>
-						)}
+						{decoration?.status && <span className="sr-only">{decoration.status.label}</span>}
 						{figure && (
 							<span data-node-figure className="min-w-0 truncate in-data-[lod=true]:hidden">
 								{decoration.figure}

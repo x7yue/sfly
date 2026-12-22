@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { atBottom, followAfterScroll, movedAway } from "./log-follow";
+import {
+	atBottom,
+	CAPSULE_CLEARANCE,
+	countUnseen,
+	followAfterScroll,
+	followView,
+	logPaddingEnd,
+	movedAway,
+	resumeFollow,
+} from "./log-follow";
 
 /**
  * 一台假的日志列表滚动容器（#1301）：只模拟浏览器会做的事——
@@ -141,5 +150,55 @@ describe("跟随的判定", () => {
 		expect(movedAway({ ...box, scrollTop: 548.4 }, 548)).toBe(false);
 		expect(movedAway({ ...box, scrollTop: 546 }, 548)).toBe(true);
 		expect(movedAway({ ...box, scrollTop: 548 }, null)).toBe(false);
+	});
+});
+
+// #1400 日志抽屉三态：跟随 / 停读 / 回到最新。
+describe("日志抽屉停读胶囊（三态）", () => {
+	it("跟随：没有胶囊", () => {
+		expect(followView({ following: true, unseen: 0, hasNewer: false })).toEqual({
+			phase: "following",
+			capsule: null,
+		});
+		expect(followView({ following: true, unseen: 12, hasNewer: false }).capsule).toBeNull();
+	});
+
+	it("停读且没有新行：浮出「↓ 回到最新」", () => {
+		expect(followView({ following: false, unseen: 0, hasNewer: false })).toEqual({
+			phase: "paused",
+			capsule: { unseen: 0, text: "↓ 回到最新" },
+		});
+	});
+
+	it("停读期间来了新行：数出来写进胶囊", () => {
+		expect(followView({ following: false, unseen: 24, hasNewer: false })).toEqual({
+			phase: "paused",
+			capsule: { unseen: 24, text: "↑ 新增 24 行 · 回到最新" },
+		});
+		expect(countUnseen(0, 5)).toBe(5);
+		expect(countUnseen(5, 7)).toBe(7);
+		expect(countUnseen(7, 7)).toBe(7);
+		// 行数变少（重新加载、过滤）不把计数减成负数
+		expect(countUnseen(7, 2)).toBe(7);
+	});
+
+	it("下面还有没加载的行（hasNewer）时不显示回到最新胶囊", () => {
+		expect(followView({ following: false, unseen: 3, hasNewer: true }).capsule).toBeNull();
+	});
+
+	it("点胶囊回到最新：恢复跟随、计数清零、胶囊消失", () => {
+		const resumed = resumeFollow();
+		expect(resumed).toEqual({ follow: true, unseen: 0 });
+		expect(
+			followView({ following: resumed.follow, unseen: resumed.unseen, hasNewer: false }).capsule,
+		).toBeNull();
+	});
+
+	it("停读时底部留 44，胶囊不遮最后一行；跟随时只留原来的 8", () => {
+		expect(CAPSULE_CLEARANCE).toBe(44);
+		expect(logPaddingEnd(true)).toBe(8);
+		expect(logPaddingEnd(false)).toBe(44);
+		// 胶囊高 34（7:800 的 162×34）：底部留白比胶囊高，最后一行在胶囊上面
+		expect(logPaddingEnd(false)).toBeGreaterThan(34);
 	});
 });

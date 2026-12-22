@@ -58,7 +58,8 @@ export const FLOAT_GAP = 12;
 /** 底部工具条（高 42 + 下边距 14 + 间距）占住的高度：适配视图、定位时避开。 */
 export const DOCK_SPACE = 72;
 
-export const MINIMAP_SIZE = { width: 188, height: 118 } as const;
+/** 小地图尺寸（#1400）：160×104，展开的玻璃面板。 */
+export const MINIMAP_SIZE = { width: 160, height: 104 } as const;
 
 /** 底部工具条在编辑模式下的宽度（量出来的），e2e（panel-resize.spec.ts）检查它不会超过这个值。 */
 const DOCK_WIDTH = 542;
