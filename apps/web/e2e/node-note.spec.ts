@@ -207,10 +207,18 @@ test("长备注：提示放得进视口，超出的部分滚动着看全，不�
 	const tip = tooltip(page);
 	await expect(tip).toHaveText(LONG_NOTE);
 	const viewport = page.viewportSize();
+	// 浮层定位是异步算的：先等它落进视口（Base UI 按视口留 5px 碰撞边距），再量最终的框。
+	await expect
+		.poll(async () => {
+			const b = await box(tip);
+			return (
+				b.y >= 0 &&
+				b.y + b.height <= (viewport?.height ?? 0) &&
+				b.x + b.width <= (viewport?.width ?? 0)
+			);
+		})
+		.toBe(true);
 	const shown = await box(tip);
-	expect(shown.y).toBeGreaterThanOrEqual(0);
-	expect(shown.y + shown.height).toBeLessThanOrEqual(viewport?.height ?? 0);
-	expect(shown.x + shown.width).toBeLessThanOrEqual(viewport?.width ?? 0);
 
 	// 鼠标移进提示里滚动：提示一直开着，滚到底能看到最后一行。
 	const text = tip.locator('[data-slot="note-text"]');
