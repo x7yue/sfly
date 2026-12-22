@@ -2,6 +2,11 @@ import type { AgentView, RunFocusItem, RunningTaskView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import { agentColumn, agentCountLabel, readoutCells, readoutPlan, wallLayout } from "./wall-rules";
 
+// 读数区的实际宽度（#1398 的玻璃壳层，e2e/monitor-layout-polish.spec.ts 和控制台读数用例里量的运行块内容宽度）：
+// 1440×900 里 677px，1280×800 里 549px。
+const WIDE = 677;
+const NARROW = 549;
+
 describe("运行个数", () => {
 	it("1、2 个运行：运行块，进行中的节点全列", () => {
 		expect(wallLayout(1)).toEqual({ compact: false, activeLimit: null });
@@ -150,18 +155,14 @@ describe("已停用的 Agent（#492）", () => {
 });
 
 describe("读数区放几格", () => {
-	// 运行块内容的实际宽度：1440 的窗口里约 753px，1280 的窗口里约 624px。
-	const WIDE = 753;
-	const NARROW = 624;
-
 	it("按运行块的宽度放 4 格或 3 格（「还有 N 个关注项」也占一格）", () => {
 		expect(readoutCells(WIDE, null)).toBe(4);
 		expect(readoutCells(NARROW, null)).toBe(3);
 	});
 
-	it("宽度的分界：5 列各至少 140px 才放 4 格；再宽也不超过 4 格，再窄也不少于 3 格", () => {
-		expect(readoutCells(699, null)).toBe(3);
-		expect(readoutCells(700, null)).toBe(4);
+	it("宽度的分界：5 列各至少 126px 才放 4 格；再宽也不超过 4 格，再窄也不少于 3 格", () => {
+		expect(readoutCells(629, null)).toBe(3);
+		expect(readoutCells(630, null)).toBe(4);
 		expect(readoutCells(1400, null)).toBe(4);
 		expect(readoutCells(200, null)).toBe(3);
 		expect(readoutCells(0, null)).toBe(3);
@@ -196,19 +197,19 @@ describe("读数区显示哪几项、排几列", () => {
 	];
 
 	it("取前几格，其余只计数", () => {
-		const wide = readoutPlan(ITEMS, 753, null);
+		const wide = readoutPlan(ITEMS, WIDE, null);
 		expect(titles(wide.shown)).toEqual(["a", "b", "c", "d"]);
 		expect(wide.more).toBe(3);
-		const narrow = readoutPlan(ITEMS, 624, null);
+		const narrow = readoutPlan(ITEMS, NARROW, null);
 		expect(titles(narrow.shown)).toEqual(["a", "b", "c"]);
 		expect(narrow.more).toBe(4);
 	});
 
 	it("3 个以上运行时是有异常的加上前两项：异常不到两项时补满两项", () => {
-		const one = readoutPlan([item("a", true), item("b"), item("c")], 753, 2);
+		const one = readoutPlan([item("a", true), item("b"), item("c")], WIDE, 2);
 		expect(titles(one.shown)).toEqual(["a", "b"]);
 		expect(one.more).toBe(1);
-		const none = readoutPlan([item("a"), item("b"), item("c")], 753, 2);
+		const none = readoutPlan([item("a"), item("b"), item("c")], WIDE, 2);
 		expect(titles(none.shown)).toEqual(["a", "b"]);
 	});
 
@@ -221,27 +222,27 @@ describe("读数区显示哪几项、排几列", () => {
 			item("e", true),
 			item("f"),
 		];
-		const narrow = readoutPlan(items, 624, null);
+		const narrow = readoutPlan(items, NARROW, null);
 		expect(titles(narrow.shown)).toEqual(["a", "b", "c", "d", "e"]);
 		expect(narrow.more).toBe(1);
-		const crowded = readoutPlan(items, 753, 2);
+		const crowded = readoutPlan(items, WIDE, 2);
 		expect(titles(crowded.shown)).toEqual(["a", "b", "c", "d", "e"]);
 		expect(crowded.more).toBe(1);
 	});
 
 	it("项数不超过格数时全部显示，没有「还有」", () => {
-		const few = readoutPlan([item("a"), item("b")], 753, null);
+		const few = readoutPlan([item("a"), item("b")], WIDE, null);
 		expect(titles(few.shown)).toEqual(["a", "b"]);
 		expect(few.more).toBe(0);
-		expect(readoutPlan([], 753, null)).toEqual({ shown: [], more: 0, columns: 0 });
+		expect(readoutPlan([], WIDE, null)).toEqual({ shown: [], more: 0, columns: 0 });
 	});
 
 	it("列数：显示的项数加上「还有 N 个关注项」那一格，最多是按宽度能放的格数加一；异常换行时不超过它", () => {
-		expect(readoutPlan(ITEMS, 753, null).columns).toBe(5);
-		expect(readoutPlan(ITEMS, 624, null).columns).toBe(4);
-		expect(readoutPlan([item("a"), item("b")], 753, null).columns).toBe(2);
-		expect(readoutPlan(ITEMS, 753, 2).columns).toBe(3);
+		expect(readoutPlan(ITEMS, WIDE, null).columns).toBe(5);
+		expect(readoutPlan(ITEMS, NARROW, null).columns).toBe(4);
+		expect(readoutPlan([item("a"), item("b")], WIDE, null).columns).toBe(2);
+		expect(readoutPlan(ITEMS, WIDE, 2).columns).toBe(3);
 		const crowded = [1, 2, 3, 4, 5, 6].map((n) => item(`a${n}`, true));
-		expect(readoutPlan(crowded, 624, null).columns).toBe(4);
+		expect(readoutPlan(crowded, NARROW, null).columns).toBe(4);
 	});
 });

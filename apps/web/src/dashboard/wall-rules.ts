@@ -33,14 +33,18 @@ export function wallLayout(runs: number): WallLayout {
 	};
 }
 
-/** 读数区的一格（含「还有 N 个关注项」那一格）至少这么宽（px）。 */
-const READOUT_CELL_MIN_WIDTH = 140;
+/**
+ * 读数区的一格（含「还有 N 个关注项」那一格）至少这么宽（px）：5 格要 630px 才放 4 格。读数区实测宽度 1440×900 下是
+ * 677px、1280×800 下是 549px（#1398 的玻璃壳层：侧栏 248 + 留白 + 页面内边距 + 右栏 22rem 之后），旧壳层下是 753 / 624px，
+ * 当时按 140px 定界；新壳层收窄约 76px 后 1440 下按 140px 只放 3 格，按 126px 仍是 1440 放 4 格、1280 放 3 格。
+ */
+const READOUT_CELL_MIN_WIDTH = 126;
 const READOUT_CELLS_MIN = 3;
 const READOUT_CELLS_MAX = 4;
 
 /**
  * 运行块里的读数区放几格关注项。`width` 是读数区的实际宽度（px，运行块的内容宽度，不是窗口宽度）：「还有 N 个关注项」也占
- * 一格，每格至少 {@link READOUT_CELL_MIN_WIDTH}，放 3 或 4 格（1440 的窗口里 4 格，1280 的窗口里 3 格）。
+ * 一格，每格至少 {@link READOUT_CELL_MIN_WIDTH}，放 3 或 4 格（1440 的窗口里 4 格：读数区 677px；1280 的窗口里 3 格：549px）。
  * 3 个以上运行时（`activeLimit` 不是 null）每块只放前 `activeLimit` 项，不看宽度。
  */
 export function readoutCells(width: number, activeLimit: number | null): number {
