@@ -92,7 +92,7 @@ test("归档之后焦点落到下一张卡片；最后一张也归档后焦点�
 	await expect(page.getByRole("heading", { name: "场景编排", level: 1 })).toBeFocused();
 });
 
-test("带「撤销」的通知在右下角、不自动消失，Alt+T 跳过去用键盘撤销；撤销之后通知消失时焦点不会被抢回进去之前的元素", async ({
+test("带「撤销」的通知在底部居中（SPEC 5.7：离底 28）、不自动消失，Alt+T 跳过去用键盘撤销；撤销之后通知消失时焦点不会被抢回进去之前的元素", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -113,13 +113,23 @@ test("带「撤销」的通知在右下角、不自动消失，Alt+T 跳过去�
 	const toasts = page.getByRole("region", { name: /通知/ }).locator("[data-sonner-toast]");
 	const archived = toasts.filter({ hasText: "已归档「乙」" });
 	await expect(archived).toBeVisible();
-	const at = await box(archived);
 	const viewport = page.viewportSize() ?? { width: 0, height: 0 };
-	expect(at.x).toBeGreaterThan(viewport.width / 2);
-	expect(at.y).toBeGreaterThan(viewport.height / 2);
+	// SPEC 5.7：底部居中、离底 28（sonner 的 offset={{ bottom: 28 }}）。横向中心对准视口中心，底边离视口底 28。
+	// 通知出现时要滑进来（200ms 的位移），量到的是滑动中的位置：等它停稳（横向、离底都在 1px 以内）。
+	await expect
+		.poll(
+			async () => {
+				const at = await box(archived);
+				const dx = Math.abs(at.x + at.width / 2 - viewport.width / 2);
+				const gap = Math.abs(viewport.height - (at.y + at.height) - 28);
+				return { dx: dx <= 1 ? 0 : Math.round(dx), gap: gap <= 1 ? 0 : Math.round(gap) };
+			},
+			{ message: "通知停稳后在底部居中、离底 28" },
+		)
+		.toEqual({ dx: 0, gap: 0 });
 	await expect(archived.getByRole("button", { name: "关闭通知" })).toBeVisible();
-	// biome-ignore lint/plugin/e2e-fixed-wait: 带「撤销」的通知不自动消失：断言的是等过普通通知（2.6 秒）与警告（5.2 秒）的时长它仍在，没有发生的事无从等起
-	await page.waitForTimeout(7_000);
+	// biome-ignore lint/plugin/e2e-fixed-wait: 带「撤销」的通知不自动消失：断言的是等过普通通知（2.2 秒 + 退场 0.15 秒，SPEC 5.7）与警告（4.4 秒）的时长它仍在，没有发生的事无从等起
+	await page.waitForTimeout(5_000);
 	await expect(archived).toBeVisible();
 
 	// 归档之后焦点落到「甲」的链接；从它出发按 Alt+T 进入通知区域，通知容器（sonner）记下「甲」。

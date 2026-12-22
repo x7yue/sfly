@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -140,6 +141,24 @@ describe("#1399 弹窗默认焦点在次按钮（dialog-focus）", () => {
 		const cancel = fake("button", "default");
 		const danger = fake("button", "danger");
 		expect(pickDialogInitialFocus(popup([cancel, danger]))).toBe(cancel);
+	});
+
+	it("dialog.tsx 默认焦点用弹窗自己的 ref（popupRef），不按文档顺序找第一个 dialog-content", () => {
+		const source = readFileSync(new URL("./dialog.tsx", import.meta.url), "utf8");
+		expect(source).not.toMatch(/document\.querySelector[^\n]*dialog-content/);
+		expect(source).toContain("useRef<HTMLDivElement>(null)");
+		expect(source).toContain("ref={setPopupRef}");
+		expect(source).toContain("pickDialogInitialFocus(popupRef.current)");
+	});
+
+	it("dialog.tsx 调用方传的 ref（命令面板的 focusSearch）和 popupRef 两个都接上", () => {
+		const source = readFileSync(new URL("./dialog.tsx", import.meta.url), "utf8");
+		// 调用方 ref 写在展开属性里：直接 ref={popupRef} 会被 {…props} 盖掉，popupRef 就成了空的。
+		expect(source).toContain('if (typeof ref === "function") return ref(node);');
+		expect(source).toContain("if (ref) ref.current = node;");
+		expect(source).toContain("\tref,\n\t...props\n");
+		const popup = source.slice(source.indexOf("ref={setPopupRef}"));
+		expect(popup.indexOf("{...props}")).toBeGreaterThan(0);
 	});
 
 	it("只有主按钮 / 危险按钮时退回第一个可用按钮；没有按钮返回 null", () => {

@@ -4,8 +4,11 @@
  * 时间线的（{@link timelineBodyMax}），时间线行不多时按内容的高度，再剩下的给图表工作区。
  */
 
-/** 时间线标题行（缩放、实时跟随、收起）的高度（px）。 */
-const TIMELINE_HEADER_HEIGHT = 40;
+/**
+ * 时间线标题行（缩放、实时跟随、收起）的高度（px）：sm 按钮 30（SPEC 5.2）+ 上下各 6（py-1.5）+ 1px 底边 = 43，取 44
+ * （#1399；改之前 sm 按钮 26，是 40）。
+ */
+const TIMELINE_HEADER_HEIGHT = 44;
 
 /** 时间线主体最高的高度（px）：默认的版面和拖动调高都不超过它。 */
 export const TIMELINE_BODY_MAX_PX = 420;

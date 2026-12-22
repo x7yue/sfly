@@ -435,6 +435,7 @@ function ItemRow({
 	return (
 		<TableRow
 			ref={measure}
+			density="auto"
 			data-index={index}
 			data-action-id={row.id}
 			data-result={row.kind === "mark" ? "mark" : row.outcome.status}

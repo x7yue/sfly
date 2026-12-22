@@ -76,8 +76,11 @@ export function AgentRack({
 			aria-labelledby={headingId}
 			className="scroll-mt-4 target:border-border-strong"
 		>
-			{/* 间距 12px（#1398）：新壳层的内容区收窄后，1440 下「更新中 + 立即更新」这一行按 14px 间距要 1044px、可用 1043px，只差 1px 就折成两行；12px 时留出 10px。 */}
-			<header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-4 py-3">
+			{/* 间距（#1398、#1399）：新壳层的内容区收窄后，1440 下「更新中 + 等待任务结束 + 名称 + 版本 + 立即更新 + 管理操作」这一行
+			 * 要排在一行里（e2e/agents-versions 按各自的中线比）。#1398 把间距从 14px 收到 12px；#1399 按 SPEC 5.2 改成 sm 按钮 30px 高、
+			 * 左右 12px 后，四个按钮多出 24px，外层的各段间距再从 12px 收到 8px（事实那一组 14px → 12px），留出行尾的余量。
+			 * 不改按钮的尺寸（SPEC 5.2）。 */}
+			<header className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-4 py-3">
 				<RackStatus agent={agent} />
 				<h2 id={headingId} className="m-0 font-mono text-body-strong">
 					<UntrustedText text={agent.name} />
@@ -89,7 +92,7 @@ export function AgentRack({
 					{agentUsedBy(agent.referencing_orchestrations)}
 				</span>
 				{/* 右侧的管理操作连成一组（#1272）：挤不下时整组折到下一行，不把「注销」单独留在上一行左边的空处。 */}
-				<span className="ml-auto flex shrink-0 items-center gap-x-3">
+				<span className="ml-auto flex shrink-0 items-center gap-x-2">
 					{/* 立即更新是 Agent 的管理操作（「管理」范围）：没有的人不显示（服务端照样检查）。 */}
 					{canAdmin && canUpdateNow(agent) && (
 						<UpdateNowButton agent={agent} controlPlaneVersion={controlPlaneVersion} />
@@ -169,7 +172,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 		online && agent.endpoint.port !== null ? agent.endpoint.unavailable_reason : null;
 	const status = agentStatusView(agent);
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+		<div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
 			<StatusPill kind={status.kind}>{status.label}</StatusPill>
 			{agent.disabled_at !== null && (
 				<span
@@ -250,7 +253,7 @@ function RackFacts({
 }) {
 	const online = agent.status === "online";
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-0.5 text-caption text-fg-3">
+		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption text-fg-3">
 			<span className="font-mono text-fg-2">
 				<UntrustedText text={agent.info.agent_version || "—"} />
 			</span>

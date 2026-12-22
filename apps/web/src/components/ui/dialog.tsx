@@ -1,7 +1,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
 import type * as React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { cn } from "#/lib/cn";
 import { INLINE_LINK_CHILDREN } from "#/lib/inline-link";
 import { Button } from "@/components/ui/button";
@@ -91,15 +91,29 @@ function DialogContent({
 	showCloseButton = true,
 	onInput,
 	initialFocus,
+	ref,
 	...props
 }: DialogPrimitive.Popup.Props & {
 	showCloseButton?: boolean;
 }) {
 	const markEdited = useMarkEdited();
+	// 默认焦点在自己的弹窗里找次按钮：用这个 popup 自己的 ref，不按文档顺序取第一个 dialog-content
+	// （叠两层弹窗或还有残留节点时会找错弹窗）。调用方可能也传了 ref（命令面板用它把焦点交给搜索框）：
+	// 两个都要接上，否则 popupRef 是空的，默认焦点退回 Base UI 的第一个可聚焦元素。
+	const popupRef = useRef<HTMLDivElement>(null);
+	const setPopupRef = useCallback(
+		(node: HTMLDivElement | null) => {
+			popupRef.current = node;
+			if (typeof ref === "function") return ref(node);
+			if (ref) ref.current = node;
+		},
+		[ref],
+	);
 	return (
 		<DialogPortal>
 			<DialogOverlay />
 			<DialogPrimitive.Popup
+				ref={setPopupRef}
 				data-slot="dialog-content"
 				// 没有 DialogBody 的弹窗内容过高时整个弹窗滚动，按钮行贴在底边（DialogFooter 是 sticky）。
 				// 包住整个弹窗的 form（里面有标题）不占版面（display: contents），标题、主体、按钮直接是这一列的三段；
@@ -111,12 +125,7 @@ function DialogContent({
 					className,
 				)}
 				initialFocus={
-					initialFocus !== undefined
-						? initialFocus
-						: () =>
-								pickDialogInitialFocus(
-									document.querySelector<HTMLElement>('[data-slot="dialog-content"]'),
-								)
+					initialFocus !== undefined ? initialFocus : () => pickDialogInitialFocus(popupRef.current)
 				}
 				onInput={(event) => {
 					markEdited();

@@ -120,6 +120,9 @@ test("选中节点：卡片外隔开一圈中性描边，执行中节点的青�
 	await page.goto(`/orchestrations/${scenarioId}?run=${runId}`);
 	const verify = nodeCard(page, "verify");
 	await expect(verify).toHaveAttribute("data-run", "running");
+	// 卡片的描边从 border 过渡到状态色（BaseNode 的 transition，200ms，SPEC 6.2 的 --dur-base）：等过渡走完再量，
+	// 不然量到的是中间色（#1399：新的状态色是 oklch / color-mix，过渡中间值和终点差得出不同颜色）。
+	await expect.poll(() => verify.evaluate((el) => el.getAnimations().length)).toBe(0);
 	const look = () =>
 		verify.evaluate((el) => {
 			const style = getComputedStyle(el);
@@ -333,6 +336,9 @@ test("注释框里已完成的站只留轮廓、辅助文字不低于 4.5:1；�
 	const fetch = nodeCard(page, "fetch");
 	await expect(fetch).toHaveAttribute("data-run", "done");
 	await expect(fetch).toHaveAttribute("data-ground", "green");
+	// 走完的卡片描边从 border 过渡到下沉后的灰描边（BaseNode 的 transition，200ms）：等过渡走完再量，
+	// 不然量到的是中间色，对比度在 1.5–1.6 之间跳（#1399）。
+	await expect.poll(() => fetch.evaluate((el) => el.getAnimations().length)).toBe(0);
 	const styles = await fetch.evaluate((el) => [
 		getComputedStyle(el.querySelector("[data-node-figure]") as Element).color,
 		getComputedStyle(el).backgroundColor,

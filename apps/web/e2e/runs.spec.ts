@@ -299,8 +299,8 @@ test("历史运行表：场景列按内容定宽，最宽 20rem（太长时截�
 		...narrow.slice(0, 2),
 		...narrow.slice(3),
 	]);
-	// 场景列最宽 20rem（320px）加单元格左右各 12px 的内边距。
-	expect(narrow[1]).toBeLessThanOrEqual(344);
+	// 场景列最宽 20rem（320px）加单元格左右各 16px 的内边距（SPEC 5.6：单元左右内边距 16；原来 12 是 344）。
+	expect(narrow[1]).toBeLessThanOrEqual(352);
 
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.goto("/runs");

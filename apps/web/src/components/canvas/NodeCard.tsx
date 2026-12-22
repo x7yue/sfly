@@ -57,7 +57,7 @@ function Lamp({
 				"data-[lamp=watch]:bg-[color:var(--lamp-solid,color-mix(in_srgb,currentColor_15%,var(--raised-2)))] data-[lamp=watch]:shadow-[inset_0_0_0_1.5px_var(--lamp-line)]",
 				"data-[lamp=watch]:[&>i]:size-3",
 				"in-data-[lod-far=true]:data-[lamp=watch]:size-[max(34px,calc(18px/var(--canvas-zoom)))] in-data-[lod-far=true]:data-[lamp=watch]:shadow-[inset_0_0_0_max(1.5px,calc(2px/var(--canvas-zoom)))_currentColor] in-data-[lod-far=true]:data-[lamp=watch]:[&>i]:size-[42%]",
-				"in-data-[lod-far=true]:data-[lamp-status=failed]:[--lamp-solid:currentColor] in-data-[lod-far=true]:data-[lamp-status=failed]:[&>i]:text-sunk",
+				"in-data-[lod-far=true]:data-[lamp-status=danger]:[--lamp-solid:currentColor] in-data-[lod-far=true]:data-[lamp-status=danger]:[&>i]:text-sunk",
 				// 走完了的、还没轮到的
 				"data-[lamp=passed]:bg-transparent data-[lamp=passed]:shadow-[inset_0_0_0_1px_var(--canvas-run-done-border)]",
 				"data-[lamp=ahead]:bg-transparent",

@@ -204,7 +204,9 @@ function TokenTable({
 }) {
 	const personal = owner.kind === "personal";
 	return (
-		<Table aria-label={label}>
+		// SPEC 5.6 单元左右 16 在这个宽度下放不下：这一张表 9 列 + 三个时间（mono 12/16 各 16 个字符），单元格收窄到左右 10。
+		// 左右 12 时名称列到了下限 11rem 还差 2px（Geist Mono 加载后三个时间列各 139px，表格 1077 > 面板 1075），「吊销」被推出面板（#1399）。
+		<Table aria-label={label} className="[&_:is(th,td)]:px-2.5">
 			<TableHeader>
 				<TableRow>
 					<TableHead width="grow" className={NAME_COLUMN}>

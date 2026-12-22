@@ -15,8 +15,8 @@ import { cn } from "#/lib/cn";
  */
 type TableScroll = "none" | "x";
 
-/** 行密度（SPEC 5.6）：舒适 46 / 紧凑 38。 */
-type TableDensity = "comfortable" | "compact";
+/** 行密度（SPEC 5.6）：舒适 46 / 紧凑 38；`auto` 不定行高、按内容撑开（虚拟化列表这类每行高度由自己算的表格用，行高写死会和虚拟化的估算对不上）。 */
+type TableDensity = "comfortable" | "compact" | "auto";
 
 function Table({
 	className,
@@ -50,7 +50,9 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
 	return (
 		<thead
 			data-slot="table-header"
-			className={cn("[&_tr]:border-0 [&_tr]:hover:bg-transparent", className)}
+			// 表头行不受 TableRow 的行高（舒适 46 / 紧凑 38）约束：表头高 36（SPEC 5.6）由 TableHead 自己的 h-9 定。
+			// 选择器 `.x tr` 比 TableRow 的 `h-11.5` 多一个元素，优先级高，和类名的先后无关。
+			className={cn("[&_tr]:h-auto [&_tr]:border-0 [&_tr]:hover:bg-transparent", className)}
 			{...props}
 		/>
 	);
@@ -77,7 +79,7 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
 	);
 }
 
-/** 表格行；`density="compact"` 时行高 38（默认 46）。 */
+/** 表格行；`density="compact"` 时行高 38（默认 46），`density="auto"` 不限行高、由内容撑开。 */
 function TableRow({
 	className,
 	density = "comfortable",
@@ -89,7 +91,7 @@ function TableRow({
 			data-density={density}
 			className={cn(
 				"border-b border-border transition-colors hover:bg-hover data-[state=selected]:selected-row",
-				density === "compact" ? "h-9.5" : "h-11.5",
+				density === "auto" ? undefined : density === "compact" ? "h-9.5" : "h-11.5",
 				className,
 			)}
 			{...props}

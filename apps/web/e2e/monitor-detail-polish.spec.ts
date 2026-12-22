@@ -82,11 +82,12 @@ test("概览链路里节点的状态：图例写出每个圆点的意思（只�
 	const legend = section.getByTestId("status-legend");
 	await expect(legend).toBeVisible();
 	// 这次运行里有：成功（entry、fetch、spawn、sub）、执行中（verify、probe）、待执行（cleanup）。
+	// 六个状态 token（ok/running/danger/warn/queued/skipped）下，还没跑的节点圆点是 queued（#1399）：文字仍是「待执行」。
 	await expect(legend.getByRole("listitem")).toHaveText(["成功", "执行中", "待执行"]);
 	const kinds = await legend
 		.locator("[data-status-dot]")
 		.evaluateAll((dots) => dots.map((dot) => dot.getAttribute("data-status-dot")));
-	expect(kinds).toEqual(["ok", "running", "pending"]);
+	expect(kinds).toEqual(["ok", "running", "queued"]);
 	// 圆点还是 aria-hidden、图例是一个有名字的列表。
 	await expect(legend).toHaveAccessibleName("状态图例");
 	for (const dot of await legend.locator("[data-status-dot]").all()) {
