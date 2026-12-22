@@ -246,16 +246,16 @@ test("保存冲突：弹窗显示对方作者和时间、与最新版本的差�
 	await page.getByRole("button", { name: "保存被拦截" }).click();
 	await expect(dialog).toBeVisible();
 
-	await dialog.getByRole("button", { name: "放弃本地修改并载入最新版本" }).click();
+	await dialog.getByRole("button", { name: "采用服务端" }).click();
 	await expect(dialog).toHaveCount(0);
 	await expect(nodeCard(page, "report")).toBeVisible();
 	await expect(nodeCard(page, "sub_ping")).toHaveCount(0);
 	await expect(page.getByText("v2", { exact: true })).toBeVisible();
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	// 本地草稿已删除：刷新后仍是最新版本。
 	await page.reload();
 	await expect(nodeCard(page, "report")).toBeVisible();
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	expect((await headOf(controlPlane, id)).number).toBe(2);
 });
 
@@ -264,14 +264,14 @@ test("保存冲突：把本地修改另存为新场景，原场景不受影响",
 	const name = dialog.getByRole("textbox", { name: "新场景名称" });
 	await expect(name).toHaveValue("日终数据处理（我的修改）");
 	await name.fill("日终数据处理（tester）");
-	await dialog.getByRole("button", { name: "另存为新场景" }).click();
+	await dialog.getByRole("button", { name: "保留我的更改" }).click();
 
 	await expect(page.getByRole("heading", { name: "日终数据处理（tester）" })).toBeVisible();
 	const copyId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
 	expect(copyId).not.toBe(id);
 	await expect(page.getByText("v1", { exact: true })).toBeVisible();
 	await expect(nodeCard(page, "sub_ping").getByText("always")).toBeVisible();
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 
 	const copy = await headOf(controlPlane, copyId);
 	expect(copy.number).toBe(1);

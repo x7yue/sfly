@@ -35,8 +35,8 @@ test("全屏画布：不带侧边栏，控件悬浮，打开时适配视图并�
 	await expect(page.getByText("v1", { exact: true })).toBeVisible();
 	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
 	await expect(page.getByRole("group", { name: "模式" })).toBeVisible();
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
-	await expect(page.getByText("已保存", { exact: true })).not.toHaveAttribute("data-status");
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).not.toHaveAttribute("data-status");
 	await expect(page.getByRole("link", { name: "版本历史" })).toHaveAttribute(
 		"href",
 		`/p/default/orchestrations/${id}/versions`,
@@ -624,7 +624,7 @@ test("撤销到已保存的状态：字段、顶栏和节点卡片说的是同�
 	await page.keyboard.press("Control+z");
 	await expect(expectInput).toHaveValue("");
 	await expect(expectInput).not.toHaveAttribute("aria-invalid");
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	await expect(page.getByText("处字段错误")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
 
@@ -688,9 +688,9 @@ test("本地草稿：未保存的修改刷新后还在，保存后清除；Ctrl 
 	await inspector(page).getByRole("combobox", { name: "输入 host" }).focus();
 	await page.keyboard.press("Control+s"); // 焦点在输入框里也能保存
 	await expect(page.getByText("已保存为版本 2")).toBeVisible();
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	await page.reload();
 	await expect(nodeCard(page, "sub_ping").getByText("always")).toBeVisible();
 	await expect(page.getByText("v2", { exact: true })).toBeVisible();
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 });

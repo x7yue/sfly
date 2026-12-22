@@ -36,6 +36,8 @@ export interface EditStart {
 interface Base {
 	version: number;
 	author: string | null;
+	/** 版本保存的时刻（顶栏保存态显示「已保存 HH:mm」）；从本地草稿恢复时不知道，不显示时间。 */
+	created_at?: string | null;
 	document: StoredOrchestrationDocument;
 }
 
@@ -75,7 +77,7 @@ export function startEditing(
 	return {
 		nonce,
 		head,
-		base: { version: head.number, author: head.author, document },
+		base: { version: head.number, author: head.author, created_at: head.created_at, document },
 		document,
 		fromDraft: false,
 	};
@@ -158,7 +160,12 @@ export function useVersionedDraft(
 				body: { base_version: base.version, document: savableDocument(document) },
 			}),
 		onSuccess: (saved: SavedVersionView, document) => {
-			setBase({ version: saved.number, author: saved.author, document });
+			setBase({
+				version: saved.number,
+				author: saved.author,
+				created_at: saved.created_at,
+				document,
+			});
 			// 场景领域全部失效：列表、详情、版本历史（编辑起点由下面直接写入）。
 			queryClient.invalidateQueries({ queryKey: domainKey(orchestrationsApi.get) });
 			queryClient.setQueryData(

@@ -33,8 +33,9 @@ import type { Versioning } from "./useVersionedDraft";
 export type ConflictHead = Pick<OrchestrationHeadView, "number" | "author" | "created_at">;
 
 /**
- * 保存冲突弹窗（锁定焦点）：别人在编辑起点之后保存了新版本。显示对方的作者和时间、最新版本与本地修改的差异，
- * 然后选择放弃本地修改并载入最新版本，或者把本地修改另存为新场景。不做自动合并。
+ * 保存冲突弹窗（锁定焦点，01-D）：别人在编辑起点之后保存了新版本。显示对方的作者和时间、最新版本与本地修改的差异，
+ * 然后两个决定：主按钮「保留我的更改」把本地修改另存为新场景，次按钮「采用服务端」放弃本地修改并载入最新版本。
+ * 默认焦点在次按钮上（见 dialog-focus.ts），不做自动合并。
  */
 export function ConflictDialog({
 	open,
@@ -56,6 +57,7 @@ export function ConflictDialog({
 }) {
 	const project = useProject();
 	const nameId = useId();
+	const formId = useId();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	// 每次打开都重新读取最新版本（对方可能又保存了）。
@@ -139,6 +141,7 @@ export function ConflictDialog({
 					</div>
 				</DialogBody>
 				<form
+					id={formId}
 					className="flex items-center gap-2"
 					onSubmit={(e) => {
 						e.preventDefault();
@@ -155,9 +158,6 @@ export function ConflictDialog({
 						maxLength={120}
 						onChange={(e) => setCopyName(e.target.value)}
 					/>
-					<Button type="submit" disabled={!copyName.trim() || saveAsNew.isPending}>
-						{saveAsNew.isPending ? "另存中…" : "另存为新场景"}
-					</Button>
 				</form>
 				{saveAsNew.error && (
 					<p role="alert" className="m-0 text-body text-danger">
@@ -166,11 +166,16 @@ export function ConflictDialog({
 					</p>
 				)}
 				<DialogFooter>
-					<Button variant="ghost" onClick={() => onOpenChange(false)}>
-						继续编辑
+					<Button variant="default" disabled={!fresh} onClick={discard}>
+						采用服务端
 					</Button>
-					<Button variant="danger" disabled={!fresh} onClick={discard}>
-						放弃本地修改并载入最新版本
+					<Button
+						variant="primary"
+						type="submit"
+						form={formId}
+						disabled={!copyName.trim() || saveAsNew.isPending}
+					>
+						{saveAsNew.isPending ? "另存中…" : "保留我的更改"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

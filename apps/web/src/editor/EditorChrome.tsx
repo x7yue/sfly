@@ -6,7 +6,7 @@ import type {
 import { Link } from "@tanstack/react-router";
 import {
 	ArrowLeftIcon,
-	HistoryIcon,
+	ChevronDownIcon,
 	PlayIcon,
 	Redo2Icon,
 	Undo2Icon,
@@ -17,6 +17,7 @@ import { floatGroupClass, GroupDivider, ToolButton } from "#/components/canvas/C
 import { StatusPill } from "#/components/status";
 import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
+import { formatHourMinute } from "#/lib/format";
 import { useProject } from "#/lib/project";
 import { shortcutKeys, shortcutText } from "#/lib/shortcuts";
 import { ConflictDialog } from "#/versions/ConflictDialog";
@@ -69,12 +70,20 @@ export function EditorTopLeft({
 			>
 				<ArrowLeftIcon />
 			</Link>
-			<h1 className="m-0 max-w-80 min-w-0 px-1 text-lead">
+			<nav aria-label="面包屑" className="flex min-w-0 items-center gap-1.25">
+				<span className="text-meta whitespace-nowrap text-fg-3">场景编排</span>
+				<span aria-hidden className="text-meta text-fg-3">
+					/
+				</span>
+			</nav>
+			<h1 className="m-0 max-w-80 min-w-0 px-1 text-[16px] leading-[24px] font-medium">
 				<Truncate untrusted>{orchestration.name}</Truncate>
 			</h1>
-			<span className="font-mono text-mono text-fg-3">
-				{version === 0 ? "未保存过" : `v${version}`}
-			</span>
+			{mode === "run" && (
+				<span className="font-mono text-mono text-fg-3">
+					{version === 0 ? "未保存过" : `v${version}`}
+				</span>
+			)}
 			<GroupDivider />
 			{mode === "run" ? (
 				runState
@@ -141,7 +150,9 @@ export function EditorTopRight({
 }) {
 	const project = useProject();
 	const { base, dirty, save, conflict } = versioning;
-	const unsaved = dirty || base.version === 0;
+	// 场景版本号是平台生成的数字；先取到局部变量，避免在 JSX 里直接写成员字段。
+	const version = base.version;
+	const unsaved = dirty || version === 0;
 	const [showConflict, setShowConflict] = useState(false);
 	useEffect(() => {
 		if (conflict) setShowConflict(true);
@@ -157,26 +168,31 @@ export function EditorTopRight({
 					{dirty ? "有未保存的修改" : "还没有保存过版本"}
 				</StatusPill>
 			) : (
-				<span className="px-1 text-meta whitespace-nowrap text-fg-3">已保存</span>
+				<span className="flex items-center gap-1.5 px-1 text-[12px] leading-[16px] whitespace-nowrap text-fg-3">
+					<span aria-hidden className="size-1.5 flex-none rounded-full bg-ok" />
+					<span>
+						已保存
+						{base.created_at ? ` ${formatHourMinute(base.created_at)}` : ""}
+					</span>
+				</span>
 			)}
-			<Tooltip>
-				<TooltipTrigger
-					render={
-						<Link
-							to="/p/$project/orchestrations/$id/versions"
-							params={{ project, id: orchestration.id }}
-							aria-label="版本历史"
-							className={buttonVariants({ variant: "ghost", size: "icon" })}
-						/>
-					}
-				>
-					<HistoryIcon />
-				</TooltipTrigger>
-				<TooltipContent>版本历史</TooltipContent>
-			</Tooltip>
+			<Link
+				to="/p/$project/orchestrations/$id/versions"
+				params={{ project, id: orchestration.id }}
+				aria-label="版本历史"
+				className="inline-flex h-[30px] w-[104px] shrink-0 items-center gap-1.5 rounded-sm border border-border bg-raised px-2.5 font-mono text-[12px] leading-[16px] text-fg-1 hover:bg-raised-2"
+			>
+				<span>{version === 0 ? "未保存过" : `v${version}`}</span>
+				{version > 0 && (
+					<span className="rounded-xs border border-border bg-sunk px-1 text-[12px] leading-[16px] text-fg-3">
+						草稿
+					</span>
+				)}
+				<ChevronDownIcon className="ml-auto size-3.25 text-fg-3" />
+			</Link>
 			<Button
 				variant={unsaved ? "primary" : "default"}
-				disabled={save.isPending || (!dirty && base.version > 0)}
+				disabled={save.isPending || (!dirty && version > 0)}
 				onClick={onSave}
 			>
 				{save.isPending ? "保存中…" : "保存"}
