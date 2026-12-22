@@ -104,7 +104,7 @@ test("打开这样的场景什么都不改就不算有修改：保存提示没�
 	await connectAgent({ name: "agent-linux" });
 	const id = await scenarioWith(controlPlane);
 	await openEditor(page, id);
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	await expect(page.getByText("有未保存的修改")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: /保存/ })).toBeDisabled();
 	await page.keyboard.press("Control+s");

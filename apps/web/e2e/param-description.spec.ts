@@ -74,7 +74,7 @@ test("在参数编辑器里写说明：撤销、重做；保存后触发表单�
 
 	await page.getByRole("button", { name: /保存/ }).click();
 	await expect(page.getByText("已保存为版本 2")).toBeVisible();
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 
 	// 保存下来的说明去掉了首尾空白；没写说明的参数没有这个字段。
 	const saved = (await headOf(controlPlane, id)).document.nodes;

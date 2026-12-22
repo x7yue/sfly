@@ -468,7 +468,7 @@ test("撤销 / 重做：删除节点（连带连线）、移动、参数修改�
 
 	// 撤销到底就和已保存的版本一样。
 	await undo.click();
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	await expect(undo).toBeDisabled();
 	expect((await headOf(controlPlane, id)).number).toBe(1);
 });
@@ -532,7 +532,7 @@ test("通过 API 创建、缺少布局的场景打开时用整理布局得到初
 	expect(await nodePosition(page, "c")).toEqual({ x: 0, y: NODE_SIZE.height + 102 });
 	expect(await nodePosition(page, "e")).toEqual({ x: 600, y: NODE_SIZE.height + 102 });
 	// 补齐布局不算修改。
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 });
 
 test("Ctrl Enter 打开画布的运行抽屉：输入框里不触发，运行状态模式下不绑定；运行按钮的提示写着键位", async ({

@@ -140,7 +140,7 @@ test("复制节点 ID；「复制输出引用」列出节点类型声明的每�
 	await expect(nodeMenu(page)).toHaveCount(0);
 	await expect.poll(() => clipboard(page)).toBe("${{ nodes.dispatch.outputs.chain_instance_id }}");
 	// 没有改动场景。
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 });
 
 test("加节点接在选中的节点后面（/、工具条「＋」，#816）：非链尾节点是插入，后面的节点后移不重叠；链尾节点是追加；没选中节点时接在主链的链尾；插入是一步撤销", async ({

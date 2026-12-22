@@ -242,7 +242,7 @@ test("保存冲突后「另存为新场景」：引用照样带过去，新场�
 	const dialog = page.getByRole("dialog", { name: "保存被拦截：场景已有更新的版本" });
 	await expect(dialog).toBeVisible();
 	await expect(dialog).not.toContainText("secret 默认值");
-	await dialog.getByRole("button", { name: "另存为新场景" }).click();
+	await dialog.getByRole("button", { name: "保留我的更改" }).click();
 	await expect(page).not.toHaveURL(new RegExp(id));
 	const copyId = page.url().split("/").at(-1) as string;
 	expect(copyId).toMatch(/^[0-9a-f-]{36}$/);
