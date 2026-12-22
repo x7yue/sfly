@@ -385,11 +385,10 @@ export function degradeViolations(css: string): string[] {
 		// 上面已经记过缺选择器
 	}
 	if (motion) {
-		const zero = (prop: string) =>
-			new RegExp(`${prop}:\\s*0(?:\\.0+1)?m?s\\s*!important`).test(motion);
-		if (!zero("animation-duration"))
+		// 字面正则（不以字符串拼 RegExp：reference-tree-check 的规则 C 要求能静态确定）
+		if (!/animation-duration:\s*0(?:\.0+1)?m?s\s*!important/.test(motion))
 			out.push("prefers-reduced-motion: 缺 animation-duration: 0.01ms !important");
-		if (!zero("transition-duration"))
+		if (!/transition-duration:\s*0(?:\.0+1)?m?s\s*!important/.test(motion))
 			out.push("prefers-reduced-motion: 缺 transition-duration: 0.01ms !important");
 		if (!/animation:\s*none/.test(motion))
 			out.push("prefers-reduced-motion: 缺 animation: none 停掉脉冲 / 连线");
