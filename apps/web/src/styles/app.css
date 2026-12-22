@@ -17,6 +17,7 @@
 @import "./tokens.css" layer(theme);
 @import "./fonts.css" layer(base);
 @import "./degrade.css" layer(components);
+@import "./theme-swatch.css" layer(components);
 
 @import "@xyflow/react/dist/style.css" layer(vendor);
 
