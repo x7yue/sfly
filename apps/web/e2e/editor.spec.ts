@@ -33,7 +33,7 @@ test("全屏画布：不带侧边栏，控件悬浮，打开时适配视图并�
 	await expect(page.getByRole("navigation", { name: "主导航" })).toHaveCount(0);
 	await expect(page.getByRole("heading", { name: "日终数据处理" })).toBeVisible();
 	await expect(page.getByText("v1", { exact: true })).toBeVisible();
-	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "校验通过" })).toBeVisible();
 	await expect(page.getByRole("group", { name: "模式" })).toBeVisible();
 	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).not.toHaveAttribute("data-status");
@@ -563,7 +563,7 @@ test("字段校验失败时不能保存：保存按钮和 Ctrl S 都把焦点放
 	await expect(expectInput).toHaveAttribute("aria-invalid", "true");
 	await expect(page.getByText("1 处字段错误")).toBeVisible();
 	await expect(page.getByRole("button", { name: "1 处字段错误" })).toBeVisible();
-	await expect(page.getByRole("button", { name: "检查通过" })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "校验通过" })).toHaveCount(0);
 	await page.keyboard.press("Control+s");
 	await expect(expectInput).toBeFocused();
 
@@ -582,7 +582,7 @@ test("字段校验失败时不能保存：保存按钮和 Ctrl S 都把焦点放
 	await panel.getByRole("tab", { name: "参数" }).click();
 	await expectInput.fill("404");
 	await expect(page.getByText("有未保存的修改")).toBeVisible();
-	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "校验通过" })).toBeVisible();
 
 	await nodeCard(page, "entry").click();
 	const name = panel.getByRole("textbox", { name: "参数名称" }).first();
@@ -626,7 +626,7 @@ test("撤销到已保存的状态：字段、顶栏和节点卡片说的是同�
 	await expect(expectInput).not.toHaveAttribute("aria-invalid");
 	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	await expect(page.getByText("处字段错误")).toHaveCount(0);
-	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "校验通过" })).toBeVisible();
 
 	await page.keyboard.press("Control+Shift+z");
 	await expect(expectInput).toHaveValue("1.5x");
