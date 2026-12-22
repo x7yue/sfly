@@ -294,8 +294,8 @@ export function failureSummary(failure: RunFailure): TextPart[] {
 const TITLE_MARK: Partial<Record<StatusKind, string>> = {
 	running: "●",
 	ok: "✓",
-	failed: "✕",
-	cancelled: "○",
+	danger: "✕",
+	skipped: "○",
 };
 
 /** 运行监控页的浏览器标签页标题：「● 运行中 · 日终数据处理 · sfly」。 */

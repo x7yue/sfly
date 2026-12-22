@@ -39,10 +39,10 @@ export function EmptyState({
 	return (
 		<section
 			aria-label={typeof title === "string" ? title : untrustedPartsPlain(title)}
-			className={cn("px-5 py-14 text-center text-fg-2 [&_svg]:size-4", className)}
+			className={cn("px-5 py-14 text-center text-fg-2", className)}
 		>
 			{icon && (
-				<div className="mx-auto mb-3.5 grid size-11 place-items-center rounded-xl border border-border bg-raised text-fg-3">
+				<div className="mx-auto mb-3.5 grid size-13 place-items-center rounded-xl border border-border bg-raised-2 text-fg-3 [&_svg]:size-5">
 					{icon}
 				</div>
 			)}

@@ -145,11 +145,7 @@ function CancelRunDialog({
 					<Button ref={keep} variant="ghost" onClick={() => onOpenChange(false)}>
 						{ACTION.keepRunning}
 					</Button>
-					<Button
-						variant="danger-solid"
-						disabled={cancel.isPending}
-						onClick={() => cancel.mutate()}
-					>
+					<Button variant="danger" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
 						{force ? ACTION.forceCancel : ACTION.cancelRun}
 					</Button>
 				</DialogFooter>

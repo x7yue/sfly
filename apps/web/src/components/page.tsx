@@ -55,8 +55,8 @@ export function PageHeader({
 	actions?: React.ReactNode;
 }) {
 	return (
-		// 至少一个控件高：有没有右侧按钮，标题都在同一位置
-		<div className="mb-3.5 flex min-h-7.5 items-center gap-2.5">
+		// 至少一个默认按钮高（h-9 = 36）：有没有右侧按钮，标题都在同一位置
+		<div className="mb-3.5 flex min-h-9 items-center gap-2.5">
 			{/* focus-recovery 的兜底落点 */}
 			<h1 tabIndex={-1} className={cn("m-0 text-title", titleTracking(title))}>
 				{untrustedTitle ? <UntrustedText text={title} /> : title}
@@ -77,7 +77,7 @@ export function PageHeader({
 export function Panel({ className, ...props }: React.ComponentProps<"section">) {
 	return (
 		<section
-			className={cn("overflow-clip rounded-lg border border-border bg-surface", className)}
+			className={cn("overflow-clip rounded-xl border border-border bg-surface", className)}
 			{...props}
 		/>
 	);

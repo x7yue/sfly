@@ -360,7 +360,7 @@ for (const viewport of VIEWPORTS) {
 					const m = /^rgba?\((\d+), (\d+), (\d+)/.exec(css);
 					return m ? m[1] === m[2] && m[2] === m[3] : false;
 				});
-			const diamond = failure.locator('[data-status-dot="failed"]');
+			const diamond = failure.locator('[data-status-dot="danger"]');
 			const node = failure.getByTestId("failure-node");
 
 			// 正常显示：失败区域有自己的红色底，菱形是红色，和文字的颜色不同。

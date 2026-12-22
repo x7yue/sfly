@@ -23,7 +23,7 @@ export function marksOf(diff: DocumentDiff, side: "a" | "b"): Map<string, NodeMa
 
 const MARK_STATUS: Record<NodeMark, { kind: StatusKind; label: string }> = {
 	added: { kind: "ok", label: "新增" },
-	removed: { kind: "failed", label: "删除" },
+	removed: { kind: "danger", label: "删除" },
 	changed: { kind: "warn", label: "修改" },
 };
 

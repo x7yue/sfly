@@ -23,18 +23,18 @@ describe("底部面板的上限：详情高度的 28%，限制在 190–320px", 
 });
 
 describe("时间线主体的上限：图表和底部面板要的高度留出来，剩下多少给多少", () => {
-	it("面板内容多：面板只算到 190px，时间线和改之前一样（1280×800 是 800 − 52 − 43 − 40 − 300 − 190 = 175）", () => {
-		expect(timelineBodyMax(available(800), CHARTS, panelCap(800 - TOPBAR))).toBe(175);
-		expect(timelineBodyMax(available(800), CHARTS, 320)).toBe(175);
+	it("面板内容多：面板只算到 190px，时间线和改之前一样（1280×800 是 800 − 52 − 43 − 44 − 300 − 190 = 171）", () => {
+		expect(timelineBodyMax(available(800), CHARTS, panelCap(800 - TOPBAR))).toBe(171);
+		expect(timelineBodyMax(available(800), CHARTS, 320)).toBe(171);
 	});
 
 	it("面板内容少：让出来的高度给时间线（日志 5 行的面板约 150px，时间线多得 59px）", () => {
-		expect(timelineBodyMax(available(800), CHARTS, 150)).toBe(215);
+		expect(timelineBodyMax(available(800), CHARTS, 150)).toBe(211);
 	});
 
 	it("图表没有指标、只留工具栏时，时间线放得下更多行，但不超过 420px", () => {
 		expect(timelineBodyMax(available(800), 48, 150)).toBe(TIMELINE_BODY_MAX_PX);
-		expect(timelineBodyMax(available(800), 120, 150)).toBe(395);
+		expect(timelineBodyMax(available(800), 120, 150)).toBe(391);
 	});
 
 	it("窗口很矮：不低于 120px，行多了在里面滚动", () => {

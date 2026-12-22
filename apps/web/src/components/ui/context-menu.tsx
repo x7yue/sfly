@@ -114,7 +114,7 @@ function ContextMenu({
 							if (picked.current) return false;
 							return opener.current?.isConnected ? opener.current : false;
 						}}
-						className={cn(MENU_POPUP_CLASS, "min-w-52", className)}
+						className={cn(MENU_POPUP_CLASS, className)}
 					>
 						<PickContext.Provider value={pick}>{children}</PickContext.Provider>
 					</MenuPrimitive.Popup>
@@ -180,7 +180,7 @@ function ContextMenuSeparator({ className, ...props }: MenuPrimitive.Separator.P
 	return (
 		<MenuPrimitive.Separator
 			data-slot="context-menu-separator"
-			className={cn("-mx-1 my-1 h-px bg-border", className)}
+			className={cn("-mx-1.5 my-1 h-px bg-glass-line", className)}
 			{...props}
 		/>
 	);

@@ -491,36 +491,34 @@ const STATUS_TEXT_DEBT: Record<string, number> = {
 
 describe("改⑫ STATUS：6 token × 5 主题；每种状态一个标记形状；只有 running 有动画；queued / skipped 静止", () => {
 	const kinds = Object.keys(STATUS) as StatusKind[];
-	/** 9 种状态 → 6 个状态色 token（docs/design/iris/M4-spec/SPEC.md 的 9 hook 表：failed→danger；pending→queued；cancelled→skipped；stopped 待 D-07）。 */
+	/** 6 个状态 token（#1399 M-03 收窄后）：tone / text 用 text-<状态色>，已跳过是中性灰用 text-fg-3。 */
 	const TOKEN_OF: Record<StatusKind, string> = {
 		ok: "ok",
 		running: "running",
-		failed: "danger",
+		danger: "danger",
 		warn: "warn",
-		pending: "queued",
 		queued: "queued",
 		skipped: "skipped",
-		cancelled: "skipped",
-		stopped: "skipped",
 	};
 
-	it("9 种状态都有对应的 6 个状态色之一，tone / text 只用 text-<状态色> 或辅助文字色 text-fg-3", () => {
+	it("6 种状态 token，tone / text 只用 text-<状态色> 或辅助文字色 text-fg-3", () => {
+		expect(kinds.sort()).toEqual(["danger", "ok", "queued", "running", "skipped", "warn"]);
 		for (const k of kinds) {
 			const c = `text-${TOKEN_OF[k]}`;
 			expect(STATUS[k].tone, `${k}.tone`).toBe(c);
 			expect(["text-fg-3", c]).toContain(STATUS[k].text);
 		}
-		expect(new Set(kinds.map((k) => TOKEN_OF[k])).size).toBe(6);
 	});
 
 	it("每种状态一个标记形状；只有 running 能脉冲", () => {
 		expect(new Set(kinds.map((k) => STATUS[k].mark)).size).toBe(kinds.length);
 		expect(kinds.filter((k) => STATUS[k].pulse)).toEqual(["running"]);
-		// queued / skipped 静止
+		// queued / skipped 静止，其余终态也不脉冲
 		expect(STATUS.queued.pulse).toBe(false);
 		expect(STATUS.skipped.pulse).toBe(false);
-		expect(STATUS.pending.pulse).toBe(false);
-		expect(STATUS.cancelled.pulse).toBe(false);
+		expect(STATUS.ok.pulse).toBe(false);
+		expect(STATUS.warn.pulse).toBe(false);
+		expect(STATUS.danger.pulse).toBe(false);
 	});
 
 	it("画布上要盯的状态（站点灯放大、描边着色）就是满高的那几种", () => {

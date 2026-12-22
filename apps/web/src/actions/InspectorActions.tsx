@@ -234,7 +234,7 @@ function Failure({ failure, otherDay }: { failure: EndedActionView; otherDay: bo
 				data-testid="action-reason"
 				className="m-0 mt-0.5 flex min-w-0 items-start gap-1.5 text-danger"
 			>
-				<StatusDot kind="failed" className="mt-1.25" />
+				<StatusDot kind="danger" className="mt-1.25" />
 				<span className="min-w-0 whitespace-pre-wrap wrap-anywhere">
 					<UntrustedText text={reason} mode="text" />
 				</span>

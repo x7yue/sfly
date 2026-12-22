@@ -69,7 +69,7 @@ export function ActionToolbar({
 					onClick={() => onFilter(withFailed(filter, !failed))}
 					className="aria-pressed:bg-raised-2 aria-pressed:text-fg-1 aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)]"
 				>
-					<StatusDot kind="failed" />
+					<StatusDot kind="danger" />
 					{ACTION_PAGE.failedOnly}
 				</Button>
 				<Segmented

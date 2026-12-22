@@ -8,6 +8,7 @@ import {
 import type * as React from "react";
 import { useEffect } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { TOAST_HOLD_MS } from "#/components/feedback/toast-timing";
 
 /** sonner 的通知列表（`<ol>`），Alt+T 把焦点移到它上面。 */
 const TOASTER = "[data-sonner-toaster]";
@@ -65,8 +66,8 @@ function useReleaseFocusWithToast() {
  * 通知容器（sonner）。只做深色主题，挂在应用根部一次（GlobalOverlays）；
  * 发通知用 `#/components/feedback/notify`，不直接调用 sonner。
  *
- * 位置在右下角：全屏页（画布、运行监控）的顶栏中间放的是运行状态与失败摘要，通知不能压在上面；
- * 右侧抽屉打开时在左下角。
+ * 位置在底部居中（离底 28，SPEC 5.7）：全屏页（画布、运行监控）的顶栏中间放的是运行状态与失败摘要，通知不压在上面；
+ * 画布页抬到工具条上面，右侧抽屉打开时在左下角。
  * Alt+T 把焦点移到通知区域（sonner 自带），带「撤销」的通知用键盘也点得到。
  */
 const Toaster = ({ ...props }: ToasterProps) => {
@@ -74,10 +75,15 @@ const Toaster = ({ ...props }: ToasterProps) => {
 	return (
 		<Sonner
 			theme="dark"
-			position="bottom-right"
+			position="bottom-center"
+			visibleToasts={1}
 			customAriaLabel="通知（Alt+T 跳到这里）"
-			// 右侧抽屉（运行抽屉）打开时通知挪到左下角，不盖住抽屉底部的按钮。
-			className="toaster group [body:has([data-slot=sheet-content][data-side=right])_&]:right-auto [body:has([data-slot=sheet-content][data-side=right])_&]:left-6"
+			// SPEC 5.7：底部居中，离底 28。
+			offset={{ bottom: 28 }}
+			mobileOffset={{ bottom: 28 }}
+			// 右侧抽屉（运行抽屉）打开时通知挪到左下角，不盖住抽屉底部的按钮：bottom-center 靠 left:50% + translateX(-50%) 居中，改成靠左就要清掉位移。
+			// 画布里底部中间是画布工具条（高 42、离底 14，顶在 56）：通知抬到它上面，留 8 的缝（56 + 8 = 64），否则压住「撤销」等按钮。
+			className="toaster group [body:has([data-slot=sheet-content][data-side=right])_&]:left-6! [body:has([data-slot=sheet-content][data-side=right])_&]:translate-x-0! [body:has([aria-label='画布工具'])_&]:bottom-[64px]!"
 			icons={{
 				success: <CircleCheckIcon className="size-4 text-ok" />,
 				info: <InfoIcon className="size-4 text-fg-2" />,
@@ -95,6 +101,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
 			}
 			toastOptions={{
 				closeButtonAriaLabel: "关闭通知",
+				// SPEC 5.7：停留 2200ms，hover 暂停计时（sonner 自带）；同屏 1 条（visibleToasts=1）。
+				duration: TOAST_HOLD_MS,
 				classNames: {
 					// 进出场与其他浮层同一档节奏（sonner 默认 400ms 还过渡高度，堆叠变化时逐帧重排）；高度变化瞬时完成。
 					toast:

@@ -16,7 +16,8 @@ import type { TextPart } from "#/lib/untrusted-text";
  *
  * 带操作（「撤销」）的通知和失败的通知不自动消失，有关闭按钮：键盘用户用 Alt+T 跳过去也来得及。
  */
-const DURATION = 2600;
+/** 停留 2200ms（SPEC 5.7 / 6.2）；警告读一倍，留 4400ms。 */
+const DURATION = 2200;
 
 const persistent = { duration: Number.POSITIVE_INFINITY, closeButton: true } as const;
 

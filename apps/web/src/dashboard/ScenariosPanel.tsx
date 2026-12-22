@@ -88,7 +88,7 @@ export function ScenariosPanel() {
 
 function LastRun({ scenario }: { scenario: OrchestrationSummary }) {
 	const run = scenario.last_run;
-	if (!run) return <StatusPill kind="pending">{MESSAGE.neverRun}</StatusPill>;
+	if (!run) return <StatusPill kind="queued">{MESSAGE.neverRun}</StatusPill>;
 	const status = runStatusView(run.status, { cancelling: run.cancelling });
 	return (
 		<StatusPill kind={status.kind}>

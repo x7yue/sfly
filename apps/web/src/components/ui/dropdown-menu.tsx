@@ -45,7 +45,7 @@ function DropdownMenuContent({
 			>
 				<MenuPrimitive.Popup
 					data-slot="dropdown-menu-content"
-					className={cn(MENU_POPUP_CLASS, "w-(--anchor-width) min-w-32", className)}
+					className={cn(MENU_POPUP_CLASS, "w-(--anchor-width)", className)}
 					{...props}
 				/>
 			</MenuPrimitive.Positioner>
@@ -61,7 +61,7 @@ function DropdownMenuLabel({ className, ...props }: MenuPrimitive.GroupLabel.Pro
 	return (
 		<MenuPrimitive.GroupLabel
 			data-slot="dropdown-menu-label"
-			className={cn("px-2 py-1 text-caption text-fg-3", className)}
+			className={cn("px-2.5 py-1.5 text-caption text-fg-3", className)}
 			{...props}
 		/>
 	);
@@ -149,9 +149,9 @@ function DropdownMenuCheckboxItem({
 			className={menuItemClass("default", cn("relative pr-8", className))}
 			{...props}
 		>
-			<span className="pointer-events-none absolute right-2 flex items-center justify-center">
+			<span className="pointer-events-none absolute right-2.5 flex items-center justify-center text-(--accent)">
 				<MenuPrimitive.CheckboxItemIndicator>
-					<CheckIcon />
+					<CheckIcon className="text-(--accent)" />
 				</MenuPrimitive.CheckboxItemIndicator>
 			</span>
 			{children}
@@ -170,9 +170,9 @@ function DropdownMenuRadioItem({ className, children, ...props }: MenuPrimitive.
 			className={menuItemClass("default", cn("relative pr-8", className))}
 			{...props}
 		>
-			<span className="pointer-events-none absolute right-2 flex items-center justify-center">
+			<span className="pointer-events-none absolute right-2.5 flex items-center justify-center text-(--accent)">
 				<MenuPrimitive.RadioItemIndicator>
-					<CheckIcon />
+					<CheckIcon className="text-(--accent)" />
 				</MenuPrimitive.RadioItemIndicator>
 			</span>
 			{children}
@@ -184,7 +184,7 @@ function DropdownMenuSeparator({ className, ...props }: MenuPrimitive.Separator.
 	return (
 		<MenuPrimitive.Separator
 			data-slot="dropdown-menu-separator"
-			className={cn("-mx-1 my-1 h-px bg-border", className)}
+			className={cn("-mx-1.5 my-1 h-px bg-glass-line", className)}
 			{...props}
 		/>
 	);

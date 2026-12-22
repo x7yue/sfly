@@ -301,15 +301,6 @@ describe("改⑲ 禁用态不用 opacity-*：用 disabled-bg / disabled-fg / dis
 	/** 已知违例：disabled:opacity-40 / aria-disabled:opacity-40 / data-disabled:…[&_svg]:opacity-40（15 文件 18 行）→ #1399 迁到 disabled-* token。 */
 	const DISABLED_OPACITY_DEBT: Record<string, number> = {
 		"components/canvas/CanvasDock.tsx": 1,
-		"components/ui/button.tsx": 1,
-		"components/ui/checkbox.tsx": 2,
-		"components/ui/command.tsx": 2,
-		"components/ui/input.tsx": 1,
-		"components/ui/menu-item.tsx": 1,
-		"components/ui/native-select.tsx": 1,
-		"components/ui/switch.tsx": 1,
-		"components/ui/tabs.tsx": 1,
-		"components/ui/textarea.tsx": 1,
 		"focus/FocusList.tsx": 1,
 		"monitor/AttemptTabs.tsx": 1,
 		"monitor/BottomPanel.tsx": 2,
@@ -484,8 +475,8 @@ describe("改㉒ 动效时长与缓动：duration 只允许 fast / base / flow /
 		const hits = scan(/(?:^|[\s"':])ease-(?!out\b|pop\b|in(?!-)\b|linear\b)[^\s"'`]+/);
 		expect(hits).toEqual([]);
 		const easeIn = scan(/ease-in\b/);
-		expectRatchet(easeIn, { "components/ui/overlay.ts": 2, "components/ui/sheet.tsx": 1 });
-		expect(easeIn).toHaveLength(3);
+		// #1399 已把 overlay.ts / sheet.tsx 的退场 ease-in 改成 ease-out：现在一处都不该有
+		expect(easeIn).toEqual([]);
 		// 夹具
 		const odd = /(?:^|[\s"':])ease-(?!out\b|pop\b|in(?!-)\b|linear\b)[^\s"'`]+/;
 		expect(odd.test('<div className="ease-in-out" />')).toBe(true);
@@ -539,7 +530,6 @@ describe("改㉓ lucide 图标只用 11 / 13 / 14 / 15 / 16 / 18 / 20（size-2.7
 		/** 已知违例：lucide 图标 size-3（12px）9 行 → 迁到 size-3.5（14px）或 size-2.75（11px），归各页面迁移 PR。 */
 		const ICON_SIZE_DEBT: Record<string, number> = {
 			"actions/ActionTable.tsx": 2,
-			"components/ui/checkbox.tsx": 1,
 			"monitor/ActionTracks.tsx": 2,
 			"monitor/BottomPanel.tsx": 2,
 			"monitor/NodeFilter.tsx": 1,

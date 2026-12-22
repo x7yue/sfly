@@ -191,7 +191,7 @@ function DisableDialog({
 						取消
 					</Button>
 					<Button
-						variant={disabled ? "primary" : "danger-solid"}
+						variant={disabled ? "primary" : "danger"}
 						disabled={toggle.isPending}
 						onClick={() => toggle.mutate()}
 					>
@@ -274,7 +274,7 @@ function DeregisterDialog({
 						取消
 					</Button>
 					<Button
-						variant="danger-solid"
+						variant="danger"
 						disabled={deregister.isPending}
 						onClick={() => deregister.mutate()}
 					>

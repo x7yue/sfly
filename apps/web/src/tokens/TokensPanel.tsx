@@ -132,7 +132,7 @@ function DateTime({ value }: { value: string }) {
 	);
 }
 
-const STATE_KIND = { active: "ok", expired: "warn", revoked: "stopped" } as const;
+const STATE_KIND = { active: "ok", expired: "warn", revoked: "skipped" } as const;
 
 /**
  * 「全部范围」的说明：个人令牌使用时还会和当时的角色取交集（同签发弹窗里的说法）；项目令牌能签的全部是除「管理」之外的五个。
@@ -204,7 +204,9 @@ function TokenTable({
 }) {
 	const personal = owner.kind === "personal";
 	return (
-		<Table aria-label={label}>
+		// SPEC 5.6 单元左右 16 在这个宽度下放不下：这一张表 9 列 + 三个时间（mono 12/16 各 16 个字符），单元格收窄到左右 10。
+		// 左右 12 时名称列到了下限 11rem 还差 2px（Geist Mono 加载后三个时间列各 139px，表格 1077 > 面板 1075），「吊销」被推出面板（#1399）。
+		<Table aria-label={label} className="[&_:is(th,td)]:px-2.5">
 			<TableHeader>
 				<TableRow>
 					<TableHead width="grow" className={NAME_COLUMN}>

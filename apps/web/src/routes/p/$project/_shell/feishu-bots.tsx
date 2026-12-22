@@ -106,7 +106,9 @@ function FeishuBotsPage() {
 
 function BotTable({ bots, manage }: { bots: FeishuBotView[]; manage: boolean }) {
 	return (
-		<Table aria-label="飞书机器人列表">
+		// SPEC 5.6 单元左右 16 在这个宽度下放不下：这一张表单元格收窄到左右 12（宽 1092 的内容区里 8 列 + 四个操作按钮），
+		// 否则「操作」列被推出面板，最后一个「删除」裁在面板外点不到（#1399）。
+		<Table aria-label="飞书机器人列表" className="[&_:is(th,td)]:px-3">
 			<TableHeader>
 				<TableRow>
 					<TableHead width="fit">名称</TableHead>
@@ -144,11 +146,15 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 	});
 	return (
 		<TableRow data-list-item="" data-bot={bot.name}>
-			<TableCell width="fit" className="font-mono font-semibold">
+			{/* 名称列不折行（fit）时，库里的旧名称带着写出来的不可见字符（名字本身很长）会把整列撑宽、把「删除」挤出面板（#1399）：这一列允许折行。 */}
+			<TableCell className="max-w-56 font-mono font-semibold whitespace-normal">
 				<MemberText field="feishu_bot.name" text={bot.name} />
 			</TableCell>
 			<TableCell width="fit" className="font-mono text-mono text-fg-2">
-				{bot.webhook_url}
+				{/* 地址很长（打码后仍是整条 URL）：给定上限，超出的省略，完整地址在替换弹窗里看；不再把操作列挤出面板。 */}
+				<span className="block max-w-56 truncate" title={bot.webhook_url}>
+					{bot.webhook_url}
+				</span>
 			</TableCell>
 			<TableCell width="fit" className="text-meta">
 				<SignatureState configured={bot.signature} />
@@ -224,7 +230,7 @@ function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
 	return (
 		<div className="flex flex-col gap-0.5">
 			<div className="flex items-center gap-2">
-				<StatusPill kind={delivery.ok ? "ok" : "failed"}>
+				<StatusPill kind={delivery.ok ? "ok" : "danger"}>
 					{delivery.ok ? DELIVERY.delivered : DELIVERY.failed}
 				</StatusPill>
 				<span className="font-mono text-mono-sm text-fg-3">{formatDateTime(delivery.at)}</span>
@@ -268,7 +274,7 @@ function TestResult({ result }: { result: FeishuTestResult }) {
 	const codes = testResultCodes(result);
 	return (
 		<div className="flex flex-col gap-0.5">
-			<StatusPill kind="failed">测试失败</StatusPill>
+			<StatusPill kind="danger">测试失败</StatusPill>
 			<div className="text-fg-1">
 				<UntrustedText text={result.message} />
 			</div>

@@ -229,7 +229,7 @@ function DetailView({
 }) {
 	const catalog = useMetricCatalog(run.id, attemptsSignature(run));
 	const compact = chartsCompact(run, catalog.data);
-	// 图表工作区内容排出来的高度：留给它的是预留的高度（`chartsReservedHeight`：宽窗口里 300px，窄窗口里第一张图表被推下去时
+	// 图表工作区内容排出来的高度：留给它的是预留的高度（`chartsReservedHeight`：宽窗口里 308px，窄窗口里第一张图表被推下去时
 	// 跟着加）和内容高度里小的那个（内容少时不留空白）。
 	const narrow = useMediaQuery(NARROW_WINDOW);
 	const [charts, setCharts] = useState({ content: 0, firstChartTop: 0 });
@@ -296,7 +296,8 @@ function FailureBanner({ run, onClose }: { run: RunView; onClose: () => void }) 
 			tone="danger"
 			title="运行失败"
 			inline
-			className="flex-none rounded-none border-x-0 border-t-0 py-2"
+			// SPEC 5.7 页内横幅一行高 44：sm 按钮 30 + 上下各 6（py-1.5）+ 1px 底边 = 43（原来 py-2 是 47）。
+			className="flex-none rounded-none border-x-0 border-t-0 py-1.5"
 			onDismiss={onClose}
 			actions={
 				failure && (

@@ -587,15 +587,6 @@ const NON_100_OPACITY: Record<string, number> = {
 	"actions/ActionTable.tsx": 1,
 	"components/ResizeHandle.tsx": 1,
 	"components/canvas/CanvasDock.tsx": 1,
-	"components/ui/button.tsx": 1,
-	"components/ui/checkbox.tsx": 2,
-	"components/ui/command.tsx": 2,
-	"components/ui/input.tsx": 1,
-	"components/ui/menu-item.tsx": 1,
-	"components/ui/native-select.tsx": 1,
-	"components/ui/switch.tsx": 1,
-	"components/ui/tabs.tsx": 1,
-	"components/ui/textarea.tsx": 1,
 	"focus/FocusList.tsx": 2,
 	"monitor/AttemptTabs.tsx": 1,
 	"monitor/BottomPanel.tsx": 2,
@@ -764,15 +755,6 @@ describe("加⑧ 禁用态：组件源码不得用 opacity 表达禁用；必须
 /** 加⑧ 的已知违例：禁用态还在用 opacity-40 的组件（迁到 disabled-bg/fg/border）。 */
 const DISABLED_OPACITY_DEBT: Record<string, number> = {
 	"components/canvas/CanvasDock.tsx": 1,
-	"components/ui/button.tsx": 1,
-	"components/ui/checkbox.tsx": 2,
-	"components/ui/command.tsx": 2,
-	"components/ui/input.tsx": 1,
-	"components/ui/menu-item.tsx": 1,
-	"components/ui/native-select.tsx": 1,
-	"components/ui/switch.tsx": 1,
-	"components/ui/tabs.tsx": 1,
-	"components/ui/textarea.tsx": 1,
 	"focus/FocusList.tsx": 1,
 	"monitor/AttemptTabs.tsx": 1,
 	"monitor/BottomPanel.tsx": 2,
@@ -794,16 +776,16 @@ describe("加⑨ 状态词表：7 个标签（成功 / 失败 / 运行中 / 排�
 
 	it("状态视图：运行成功 / 失败 / 运行中 / 已取消走 6 个状态 token；排队已跳过走中性灰", () => {
 		expect(runStatusView("success").kind).toBe("ok");
-		expect(runStatusView("failed").kind).toBe("failed");
+		expect(runStatusView("failed").kind).toBe("danger");
 		expect(runStatusView("running").kind).toBe("running");
-		expect(runStatusView("cancelled").kind).toBe("cancelled");
+		expect(runStatusView("cancelled").kind).toBe("skipped");
 		// 取消中不显示成运行中
 		const cancelling = runStatusView("running", { cancelling: true });
-		expect(cancelling.kind).toBe("cancelled");
+		expect(cancelling.kind).toBe("skipped");
 		expect(cancelling.label).not.toBe(runStatusView("running").label);
 		expect(runNotificationView("queued").kind).toBe("queued");
 		expect(runNotificationView("delivered").kind).toBe("ok");
-		expect(runNotificationView("failed").kind).toBe("failed");
+		expect(runNotificationView("failed").kind).toBe("danger");
 		expect(runNotificationView("discarded").kind).toBe("warn");
 		// NODE_STATUS 的标签
 		expect(NODE_STATUS.success.label).toBe("成功");

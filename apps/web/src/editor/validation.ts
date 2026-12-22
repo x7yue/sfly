@@ -100,8 +100,8 @@ export function documentFieldErrors(doc: StoredOrchestrationDocument): FieldErro
 export function checkSummary(
 	fieldErrors: number,
 	warnings: number,
-): { kind: "failed" | "warn" | "ok"; label: string } {
-	if (fieldErrors > 0) return { kind: "failed", label: `${fieldErrors} 处字段错误` };
+): { kind: "danger" | "warn" | "ok"; label: string } {
+	if (fieldErrors > 0) return { kind: "danger", label: `${fieldErrors} 处字段错误` };
 	if (warnings > 0) return { kind: "warn", label: `${warnings} 条警告` };
 	return { kind: "ok", label: "检查通过" };
 }

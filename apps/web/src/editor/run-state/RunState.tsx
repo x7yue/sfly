@@ -97,7 +97,7 @@ export function useRunDecorations(
 					return {
 						run: "pending",
 						status: {
-							kind: "pending",
+							kind: "queued",
 							label: ended ? NOT_RUN_IN_ENDED_RUN.label : NODE_STATUS.pending.label,
 						},
 					};
@@ -164,7 +164,7 @@ export function useRunDecorations(
 				const statuses = instances.map((c) => chainRunStatus(c, cancelling));
 				const shown =
 					statuses.find((s) => s.kind === "running") ??
-					statuses.find((s) => s.kind === "failed") ??
+					statuses.find((s) => s.kind === "danger") ??
 					statuses[0];
 				return (
 					<span className="inline-flex items-center gap-1.5">
@@ -194,13 +194,13 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 			body = <span className="text-meta text-fg-3">{MESSAGE.loading}</span>;
 			break;
 		case "none":
-			body = <StatusPill kind="pending">还没有运行</StatusPill>;
+			body = <StatusPill kind="queued">还没有运行</StatusPill>;
 			break;
 		case "error":
-			body = <StatusPill kind="failed">{MESSAGE.loadFailed(TERM.run)}</StatusPill>;
+			body = <StatusPill kind="danger">{MESSAGE.loadFailed(TERM.run)}</StatusPill>;
 			break;
 		case "foreign":
-			body = <StatusPill kind="failed">{RUN_NOT_OF_SCENARIO}</StatusPill>;
+			body = <StatusPill kind="danger">{RUN_NOT_OF_SCENARIO}</StatusPill>;
 			break;
 		case "ready": {
 			const { run } = state;

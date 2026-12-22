@@ -127,7 +127,7 @@ export function FailureArea({
 				className="m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-section text-fg-1"
 			>
 				<span className="flex items-baseline gap-2">
-					<StatusDot kind="failed" className="self-center" />
+					<StatusDot kind="danger" className="self-center" />
 					<FullNodeName failure={first} />
 				</span>
 				{first.attempt !== null && (

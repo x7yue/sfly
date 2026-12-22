@@ -290,6 +290,24 @@
 		font-variant-numeric: tabular-nums;
 		-webkit-font-smoothing: antialiased;
 	}
+	/* 滚动条（SPEC 5.9）：宽 10 · 拇指 raised-2 · r-pill · 轨道透明 · hover border-strong。Chromium 用 ::-webkit-scrollbar；Firefox 用上面的 scrollbar-color。 */
+	::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+	}
+	::-webkit-scrollbar-track {
+		background: transparent;
+	}
+	::-webkit-scrollbar-thumb {
+		background: var(--raised-2);
+		border-radius: var(--r-pill);
+	}
+	::-webkit-scrollbar-thumb:hover {
+		background: var(--border-strong);
+	}
+	::-webkit-scrollbar-corner {
+		background: transparent;
+	}
 	::selection {
 		background: var(--text-selection);
 		color: var(--fg-1);
