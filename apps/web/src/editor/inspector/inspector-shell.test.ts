@@ -35,4 +35,37 @@ describe("检查器外壳（#1400）", () => {
 		expect(read("../../components/ui/input.tsx")).toMatch(/h-9/);
 		expect(kbd).toBeTruthy();
 	});
+
+	it("固定尺寸 400×780，低高度回退为凹槽高减 24（切片 5）", () => {
+		expect(inspector).toMatch(/style=\{\{ width, height \}\}/);
+		expect(inspector).toMatch(
+			/min\(\$\{INSPECTOR_SIZE\.height\}px, calc\(100% - \$\{2 \* INSPECTOR_MARGIN\}px\)\)/,
+		);
+		expect(inspector).not.toMatch(/absolute top-3 right-3 bottom-3/);
+		const run = read("../run-state/RunState.tsx");
+		expect(run).toMatch(/style=\{\{ width, height \}\}/);
+		expect(run).toMatch(/glass-surface[\s\S]*rounded-2xl/);
+	});
+
+	it("头部 icon 36、状态胶囊、关闭 28（切片 5）", () => {
+		expect(header).toMatch(/size-9/);
+		expect(header).toMatch(/bg-raised-2/);
+		expect(header).toMatch(/text-accent-hover/);
+		expect(header).toMatch(/status/);
+		expect(inspector).toMatch(/icon=\{meta\.icon\}/);
+	});
+
+	it("底部两枚 176×36 按钮：取消 / 发起运行（切片 5）", () => {
+		expect(inspector).toMatch(/variant="primary"[\s\S]{0,200}发起运行/);
+		expect(inspector).toMatch(/取消/);
+		expect(inspector).toMatch(/h-9 flex-1/);
+		expect(read("../ScenarioEditor.tsx")).toMatch(/<Inspector[\s\S]{0,600}onRun=/);
+	});
+
+	it("运行状态底部：查看节点日志 / 取消运行（切片 5）", () => {
+		const run = read("../run-state/RunState.tsx");
+		expect(run).toContain("查看节点日志");
+		expect(run).toContain("CancelRunButton");
+		expect(run).toMatch(/h-9 flex-1/);
+	});
 });

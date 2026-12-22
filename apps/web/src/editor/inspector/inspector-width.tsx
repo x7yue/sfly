@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { INSPECTOR_CANVAS_RESERVE } from "#/components/canvas/geometry";
+import { INSPECTOR_CANVAS_RESERVE, INSPECTOR_SIZE } from "#/components/canvas/geometry";
 import { PanelWidthHandle } from "#/components/PanelWidthHandle";
 import { ACTION } from "#/lib/copy";
 import { INSPECTOR_MIN_WIDTH, usePanelWidth } from "#/lib/panel-width";
@@ -20,6 +20,7 @@ export const useInspectorWidth = (availableWidth?: number) => {
 		INSPECTOR_MIN_WIDTH,
 		INSPECTOR_CANVAS_RESERVE,
 		availableWidth ?? contextWidth,
+		INSPECTOR_SIZE.width,
 	);
 };
 
@@ -28,5 +29,6 @@ export const InspectorWidthHandle = () => (
 		label={ACTION.resizeInspector}
 		reserve={INSPECTOR_CANVAS_RESERVE}
 		availableWidth={useContext(CanvasWidthContext)}
+		defaultWidth={INSPECTOR_SIZE.width}
 	/>
 );

@@ -7,7 +7,7 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { ActivityIcon, PanelRightCloseIcon } from "lucide-react";
+import { ActivityIcon, BoxIcon, type LucideIcon, PanelRightCloseIcon } from "lucide-react";
 import { forwardRef, type ReactNode, useMemo } from "react";
 import { currentActivity } from "#/actions/current-activity";
 import { ActionArea, CurrentActions } from "#/actions/InspectorActions";
@@ -15,6 +15,7 @@ import { actionAttempt } from "#/actions/summary-model";
 import { useActionSummary } from "#/actions/use-task-actions";
 import type { CanvasContextValue, CanvasInfo, NodeDecoration } from "#/components/canvas/context";
 import type { DocNode } from "#/components/canvas/flow";
+import { INSPECTOR_MARGIN, INSPECTOR_SIZE } from "#/components/canvas/geometry";
 import { KIND_META } from "#/components/canvas/node-display";
 import { type CanvasSelection, soleNode } from "#/components/canvas/selection";
 import { ZOOM_TEXT_12 } from "#/components/canvas/zoom-text";
@@ -48,6 +49,7 @@ import { useNow } from "#/lib/use-now";
 import { runViewTransition } from "#/lib/view-transition";
 import { NodePrimaryMetric } from "#/metrics/PrimaryMetric";
 import { catalogEntry } from "#/metrics/use-primary-metric";
+import { CancelRunButton } from "#/monitor/CancelRunDialog";
 import { runMonitorLink } from "#/monitor/run-link";
 import { chainRunStatus, runStatus } from "#/monitor/run-model";
 import { Badge } from "@/components/ui/badge";
@@ -283,6 +285,8 @@ export const RunStateInspector = forwardRef<
 	}
 >(function RunStateInspector({ state, selection, nodeOf, info, saved, onCollapse, onEscape }, ref) {
 	const width = useInspectorWidth();
+	// 固定 400×780；凹槽不够高时高度回退为凹槽高减上下边距（12+12）。
+	const height = `min(${INSPECTOR_SIZE.height}px, calc(100% - ${2 * INSPECTOR_MARGIN}px))`;
 	const id = soleNode(selection);
 	const node = id === null ? undefined : nodeOf(id);
 	return (
@@ -296,8 +300,8 @@ export const RunStateInspector = forwardRef<
 					onEscape();
 				}
 			}}
-			className="absolute top-3 right-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-glass"
-			style={{ width }}
+			className="glass-surface absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-2xl"
+			style={{ width, height }}
 		>
 			{state.status === "ready" && id !== null && node ? (
 				<NodeRunInspector
@@ -312,6 +316,27 @@ export const RunStateInspector = forwardRef<
 			) : (
 				<RunOverview state={state} onCollapse={onCollapse} />
 			)}
+			{state.status === "ready" && (
+				<div className="flex flex-none gap-2 border-t border-border px-5 py-3">
+					<Link
+						{...runMonitorLink(state.run.id, { node: id ?? undefined, tab: "logs" })}
+						viewTransition={runViewTransition("to-monitor")}
+						className={buttonVariants({ variant: "default", className: "h-9 flex-1" })}
+					>
+						查看节点日志
+					</Link>
+					{state.run.status === "running" && (
+						<CancelRunButton
+							runId={state.run.id}
+							orchestrationId={state.run.orchestration_id}
+							orchestrationVersion={state.run.orchestration_version}
+							cancelling={state.run.cancel !== null}
+							variant="danger"
+							className="h-9 flex-1"
+						/>
+					)}
+				</div>
+			)}
 			<InspectorWidthHandle />
 		</aside>
 	);
@@ -320,23 +345,46 @@ export const RunStateInspector = forwardRef<
 function Header({
 	row,
 	title,
+	status,
+	icon: Icon = BoxIcon,
 	onCollapse,
 }: {
 	row: ReactNode;
 	title: ReactNode;
+	status?: ReactNode;
+	icon?: LucideIcon;
 	onCollapse(): void;
 }) {
 	return (
-		<div className="flex-none border-b border-border px-3.5 pt-3 pb-2.5">
-			<div className="flex items-center gap-1.75 text-meta text-fg-3">
-				{row}
-				<span className="ml-auto flex items-center">
-					<Button variant="ghost" size="icon-sm" aria-label="收起检查器" onClick={onCollapse}>
+		<div className="flex-none border-b border-border px-5 pt-4 pb-2.5">
+			<div className="flex items-start gap-3">
+				<span
+					className="grid size-9 flex-none place-items-center rounded-md bg-raised-2 text-accent-hover [&_svg]:size-[18px]"
+					aria-hidden
+				>
+					<Icon />
+				</span>
+				<div className="min-w-0 flex-1">
+					<h2 className="m-0 line-clamp-2 text-[16px] leading-[24px] font-medium wrap-anywhere">
+						{title}
+					</h2>
+					<p className="m-0 mt-0.5 flex min-w-0 items-center gap-1 font-mono text-[12px] leading-[16px] text-fg-3">
+						{row}
+					</p>
+				</div>
+				<span className="flex flex-none items-center gap-1.5">
+					{status}
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						className="size-7"
+						aria-label="收起检查器"
+						onClick={onCollapse}
+					>
 						<PanelRightCloseIcon />
 					</Button>
 				</span>
 			</div>
-			<h2 className="mt-1.5 mb-0.5 truncate text-lead">{title}</h2>
 		</div>
 	);
 }
@@ -413,13 +461,12 @@ function NodeRunInspector({
 			<Header
 				row={
 					<>
-						<span className="font-mono text-fg-2">{id}</span>
-						<span>· {KIND_META[node.kind].label}</span>
-						<span className="ml-auto">
-							{status && <StatusPill kind={status.kind}>{status.label}</StatusPill>}
-						</span>
+						<span className="min-w-0 truncate font-mono text-fg-2">{id}</span>
+						<span className="flex-none">· {KIND_META[node.kind].label}</span>
 					</>
 				}
+				status={status && <StatusPill kind={status.kind}>{status.label}</StatusPill>}
+				icon={KIND_META[node.kind].icon}
 				title={<UntrustedText text={nodeCardText(node, info).title} />}
 				onCollapse={onCollapse}
 			/>
@@ -633,7 +680,12 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 	}
 	return (
 		<>
-			<Header row={<span>运行状态</span>} title="这次运行" onCollapse={onCollapse} />
+			<Header
+				row={<span>运行状态</span>}
+				title="这次运行"
+				icon={ActivityIcon}
+				onCollapse={onCollapse}
+			/>
 			<div className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-body">{body}</div>
 		</>
 	);

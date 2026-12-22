@@ -32,12 +32,74 @@ test("1440 宽检查器拖到最宽：画布留得下小地图和工具条，两
 	const panel = await box(inspector(page));
 	// 上限 = 画布凹槽宽度（1154）减去给画布留的 750px（小地图 + 工具条 + 间距）= 404，不是凹槽的 60%（692）。
 	expect(Math.round(panel.width)).toBe(404);
+	// 固定高度 780，但 1440×900 的凹槽高 802，上下各留 12 只剩 778，按回退公式取 778。
+	expect(Math.round(panel.height)).toBe(778);
 	const toolbar = await box(dock(page));
 	const minimap = await box(page.locator(".react-flow__minimap"));
 	expect(toolbar.width).toBeLessThanOrEqual(542);
 	expect(overlap(toolbar, minimap)).toBe(false);
 	expect(toolbar.x).toBeGreaterThanOrEqual(minimap.x + minimap.width + 8);
 	expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(panel.x - 8);
+});
+
+test("1280×800 展开侧栏：检查器回退到 372×678，收起的小地图 44×40 与工具条并排不重叠；展开后抬到工具条上方；键盘可开关", async ({
+	page,
+	controlPlane,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	const id = await createEditorScenario(controlPlane);
+	await openEditor(page, id);
+	await nodeCard(page, "fetch").click();
+
+	const panel = await box(inspector(page));
+	// 凹槽 994 宽：默认 400 放不下（上限 994-750=244 小于下限），退回下限 372；高度 702-24=678。
+	expect(Math.round(panel.width)).toBe(372);
+	expect(Math.round(panel.height)).toBe(678);
+
+	const toolbar = await box(dock(page));
+	// 默认小地图收起：44×40 的展开按钮，没有缩略图。
+	await expect(page.locator(".react-flow__minimap")).toHaveCount(0);
+	const expand = page.getByRole("button", { name: "展开小地图" });
+	await expect(expand).toBeVisible();
+	await expect(expand).toHaveAttribute("aria-expanded", "false");
+	const collapsed = await box(expand);
+	expect(Math.round(collapsed.width)).toBe(44);
+	expect(Math.round(collapsed.height)).toBe(40);
+	expect(overlap(toolbar, collapsed)).toBe(false);
+	expect(collapsed.x + collapsed.width).toBeLessThanOrEqual(toolbar.x - 4);
+	expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(panel.x - 8);
+
+	// 键盘展开：Enter 打开小地图（缩略图 140×68，面板 160×104，标题「概览」），同一行放不下，抬到工具条上方。
+	await expand.focus();
+	await page.keyboard.press("Enter");
+	await expect(page.locator(".react-flow__minimap")).toBeVisible();
+	const thumb = await box(page.locator(".react-flow__minimap"));
+	expect(Math.round(thumb.width)).toBe(140);
+	expect(Math.round(thumb.height)).toBe(68);
+	const collapse = page.getByRole("button", { name: "收起小地图" });
+	await expect(collapse).toHaveAttribute("aria-expanded", "true");
+	await expect(collapse).toContainText("概览");
+	const header = await box(collapse);
+	// 外框 160×104（标题按钮在 1px 边框内是 158 宽）。
+	const outer = await collapse.evaluate((el) => {
+		const r = el.closest(".glass-surface")?.getBoundingClientRect();
+		if (!r) throw new Error("小地图外框不在");
+		return { x: r.x, y: r.y, width: r.width, height: r.height };
+	});
+	expect(Math.round(outer.width)).toBe(160);
+	expect(Math.round(outer.height)).toBe(104);
+	expect(Math.round(header.width)).toBe(158);
+	const expandedPanel = outer;
+	expect(overlap(toolbar, expandedPanel)).toBe(false);
+	expect(expandedPanel.y + expandedPanel.height).toBeLessThanOrEqual(toolbar.y - 4);
+	expect(thumb.y).toBeGreaterThanOrEqual(header.y + 30 - 1);
+	expect(thumb.y + thumb.height).toBeLessThanOrEqual(expandedPanel.y + expandedPanel.height + 1);
+
+	// 键盘收起：回到 44×40 的按钮，缩略图从 DOM 里拿掉。
+	await collapse.focus();
+	await page.keyboard.press("Enter");
+	await expect(page.locator(".react-flow__minimap")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "展开小地图" })).toBeVisible();
 });
 
 test("不连线的新节点不盖住子流程区域：视口中心落在区域里时，新加的子流程入口挪到区域外", async ({

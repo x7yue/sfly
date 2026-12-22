@@ -849,6 +849,7 @@ function Editor({
 						onConnect={editing ? onConnect : undefined}
 						onConnectEnd={editing ? onConnectEnd : undefined}
 						isValidConnection={isValidConnection}
+						wellWidth={wellWidth}
 						insets={{
 							top: TOP_GROUP_SPACE,
 							right: inspectorSpace,
@@ -942,6 +943,7 @@ function Editor({
 								onEscape={focusCanvasNode}
 								initialScenarioTab={initialSettings}
 								readOnly={readOnly}
+								onRun={() => setTriggering(true)}
 							/>
 						)}
 					</FlowCanvas>

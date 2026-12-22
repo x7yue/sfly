@@ -15,14 +15,17 @@ export function PanelWidthHandle({
 	min = INSPECTOR_MIN_WIDTH,
 	reserve = 0,
 	availableWidth,
+	defaultWidth = min,
 }: {
 	label: string;
 	min?: number;
 	reserve?: number;
 	/** 面板所在区域的宽度（画布凹槽）；不给时按窗口宽度算上限。 */
 	availableWidth?: number;
+	/** 没有保存过宽度时的默认宽度（不小于 min）。 */
+	defaultWidth?: number;
 }) {
-	const width = usePanelWidth(min, reserve, availableWidth);
+	const width = usePanelWidth(min, reserve, availableWidth, defaultWidth);
 	return (
 		<ResizeHandle
 			label={label}

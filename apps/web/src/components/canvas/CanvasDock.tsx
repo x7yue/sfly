@@ -96,6 +96,7 @@ export function CanvasDock({
 	follow,
 	start,
 	tools,
+	clearLeft = 0,
 	clearRight = 0,
 }: {
 	tool: CanvasTool;
@@ -111,6 +112,8 @@ export function CanvasDock({
 	follow?: { active: boolean; disabled: boolean; onToggle(): void };
 	start?: ReactNode;
 	tools?: ReactNode;
+	/** 画布左侧要让出的宽度（收起的小地图）：工具条居中放不下时往右让开。 */
+	clearLeft?: number;
 	/** 画布右侧被悬浮面板（检查器）占住的宽度：居中放不下时工具条往左让开。 */
 	clearRight?: number;
 }) {
@@ -121,9 +124,9 @@ export function CanvasDock({
 		zoomSteps(factor);
 	};
 	return (
-		// 两侧的占位等宽时工具条居中；右侧占位不小于 clearRight，放不下就把工具条往左推。
+		// 两侧的占位等宽时工具条居中；左侧占位不小于 clearLeft、右侧不小于 clearRight，放不下时整条往中间挤。
 		<div className="pointer-events-none absolute inset-x-0 bottom-3.5 z-10 flex">
-			<span className="min-w-0 flex-1" />
+			<span className="min-w-0 flex-1" style={{ minWidth: clearLeft }} />
 			{/* Base UI 的工具条：整条只有一个 Tab 停靠点，← → 在按钮之间移动；禁用的按钮不参与。 */}
 			<Toolbar.Root
 				aria-label="画布工具"
