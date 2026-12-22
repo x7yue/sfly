@@ -26,11 +26,13 @@ import { notify } from "./feedback/notify";
  */
 
 /**
- * 外壳内页面的内容容器：铺满侧栏右侧的宽度，两侧固定 32px 边距（不设最大宽度，大屏上不留大块空白）。
- * 需要限制阅读宽度的内容（文档正文）自己设宽度。
+ * 外壳内页面的内容容器（Iris SPEC 第 4.3 节）：内容区从侧栏右侧 12px 起，内边距 28px 32px，最大宽度 1360 居中
+ * （1440 宽下内容宽 1092）。需要限制阅读宽度的内容（文档正文）自己设宽度。
  */
 export function Page({ className, ...props }: React.ComponentProps<"div">) {
-	return <div className={cn("px-8 pt-5 pb-15", className)} {...props} />;
+	return (
+		<div className={cn("mx-auto w-full max-w-[1360px] px-8 pt-7 pb-15", className)} {...props} />
+	);
 }
 
 export function PageHeader({

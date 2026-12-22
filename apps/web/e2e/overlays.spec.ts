@@ -145,7 +145,7 @@ test("带「撤销」的通知在右下角、不自动消失，Alt+T 跳过去�
 });
 
 // 用 `Control+b` 收起侧边栏来制造渲染：`AppShell.tsx` 的 `{!collapsed && …}` 在收起时真的把子节点从 DOM 里增删
-// （品牌块、导航计数、两个快捷键提示），老代码那个只看 `childList` 的 MutationObserver 才收得到。
+// （项目切换的名字、导航计数、命令面板快捷键提示、用户区名字与角色），老代码那个只看 `childList` 的 MutationObserver 才收得到。
 // 哪天侧边栏不再这样增删子节点，这条就失去鉴别力，换成手动往 `document.body` 上 append 再 remove 一个节点。
 test("从通知区域点空白离开之后，页面再渲染一次也不会让通知列表再收到 focus", async ({
 	page,

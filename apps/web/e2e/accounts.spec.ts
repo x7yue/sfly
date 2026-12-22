@@ -31,7 +31,7 @@ async function login(page: import("@playwright/test").Page, password = ADMIN.pas
 }
 
 const accountMenu = (page: import("@playwright/test").Page) =>
-	page.getByRole("banner").getByRole("button", { name: /管理员/ });
+	page.getByRole("complementary", { name: "侧边栏" }).getByRole("button", { name: /管理员/ });
 
 test.describe("初始化页（没有任何用户）", () => {
 	test("用初始化码创建第一个管理员并登录：回到首页，顶栏是账号菜单；初始化码用过即失效", async ({

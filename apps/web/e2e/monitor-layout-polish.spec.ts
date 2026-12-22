@@ -413,6 +413,8 @@ test("顶栏：失败摘要单独也放不下全文时，各链状态收起，�
 // 线路里站的格子有上限宽度（`LINE_CELL`，12rem）：站少时不平分整行、多出来的宽度留在行尾，放不下时才平分整行；
 // 站名比格子长的列（长节点 ID）取站名的宽度，最宽 18rem 加上两侧留白。
 const LINE_CELL_PX = 192;
+// 末站站名是长节点 ID 时，它取站名的宽度、最宽 18rem（`max-w-72`）：算「放得下」时这一站的上限按它算，不是 12rem。
+const LONG_ID_CELL_PX = 288;
 // 放得下时链名和计数那两列是估的宽度（只往小里估），差几个像素摊到各站的格子上。
 const CELL_SLACK = 8;
 const NODE_IDS = [
@@ -518,7 +520,12 @@ for (const viewport of [
 				// 放不放得下：每一站取上限、加上链名和计数，容器放得下（留 24px 的余量，免得界限上的取整）就必须是「放得下」的样子
 				// （行尾空着），放不下就必须占满容器；界限附近两种都可以。线路的宽度规则被改坏（比如一律占满容器）时，
 				// 下面按实际排出来的样子做的断言都还成立，只有这一条抓得到。
-				const room = m.cells.length * LINE_CELL_PX + m.label + m.count;
+				// 末站是长节点 ID 时这一站的上限按 18rem 算（`LONG_ID_CELL_PX`）：1280 的控制台容器 549px，而
+				// 192 + 288 + 42 + 29 = 551px，正好差一点放不下，线路占满容器、末站被挤到 286px（不是 192px 估出来的 455px 那种放得下）。
+				const stations = longId
+					? (m.cells.length - 1) * LINE_CELL_PX + LONG_ID_CELL_PX
+					: m.cells.length * LINE_CELL_PX;
+				const room = stations + m.label + m.count;
 				if (m.container >= room + 24) {
 					expect(m.rowEnd, `${note}：容器放得下（要 ${room}px），行尾应当空着`).toBeGreaterThan(1);
 				}

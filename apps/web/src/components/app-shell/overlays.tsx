@@ -8,7 +8,7 @@ import { NewScenarioDialog } from "#/scenarios/dialogs";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CommandPalette } from "./CommandPalette";
-import { NAV_ITEMS, type NavItem, navLink } from "./navigation";
+import { ALL_NAV_ITEMS, type NavItem, navLink } from "./navigation";
 import { toggleSidebar } from "./sidebar-state";
 
 /**
@@ -76,7 +76,7 @@ export function GlobalOverlays({ children }: { children: React.ReactNode }) {
 			<OverlayContext.Provider value={api}>
 				<TooltipProvider delay={400}>
 					{children}
-					{NAV_ITEMS.map((item) => (
+					{ALL_NAV_ITEMS.map((item) => (
 						<NavShortcut key={item.to} item={item} />
 					))}
 					<ShortcutListener />
