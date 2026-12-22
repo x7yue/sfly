@@ -20,6 +20,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
+import { ThemeMenu } from "./ThemeMenu";
 
 /**
  * 侧栏底部的账号菜单（Iris：头像 28 + 显示名 13/18 500 + 角色 12/16 三级文字）：令牌页、修改密码、登出。
@@ -119,6 +120,7 @@ export function AccountMenu({
 						<KeyRoundIcon />
 						修改密码…
 					</DropdownMenuItem>
+					<ThemeMenu />
 					<DropdownMenuItem onClick={() => void logout()}>
 						<LogOutIcon />
 						登出

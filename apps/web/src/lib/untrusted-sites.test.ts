@@ -528,6 +528,14 @@ const BARE_ALLOWED = new Map<string, string>([
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
 	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
+	[
+		"components/account/ThemeMenu.tsx: option.name",
+		"5 套主题的中文名是随控制面发布的固定常量（THEME_OPTIONS），不是成员写的",
+	],
+	[
+		"components/account/ThemeMenu.tsx: option.id",
+		"主题 id 是随控制面发布的固定常量（THEME_OPTIONS），不是成员写的",
+	],
 	["actions/ActionTable.tsx: item.note", "动作表的说明是控制台自己写的"],
 	["editor/run-state/NodeCharts.tsx: row.title", "ChartTitle 里面经 UntrustedText"],
 	[
