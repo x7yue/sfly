@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures";
 
 /** 顶栏右上角的账号菜单：按钮的名字是登录的人的显示名。 */
 const accountMenu = (page: Page, name: string) =>
-	page.getByRole("banner").getByRole("button", { name });
+	page.getByRole("complementary", { name: "侧边栏" }).getByRole("button", { name });
 
 test("平台管理员：账号菜单进系统信息，看到历史运行迁移的进度", async ({ page }) => {
 	await page.goto("/");

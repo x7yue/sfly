@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures";
 // 密码不进地址、日志、浏览器存储和错误文字；失败时页面不回显密码。
 
 const accountMenu = (page: Page, name: string) =>
-	page.getByRole("banner").getByRole("button", { name });
+	page.getByRole("complementary", { name: "侧边栏" }).getByRole("button", { name });
 
 /** 登录接口：用来核对密码真的建好、改好了（不带浏览器的 Cookie）。 */
 async function loginStatus(

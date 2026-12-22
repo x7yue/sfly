@@ -272,7 +272,9 @@ test("包列表宽 22%（夹在 220 到 300px 之间）并吸在页面顶部；�
 		await expect(page.getByRole("table", { name: "节点类型" })).toBeVisible();
 		widths.push(Math.round((await listPanel.boundingBox())?.width ?? 0));
 	}
-	expect(widths).toEqual([220, 300]);
+	// 1280 下内容区宽 932（1280 − 侧栏 248 − 留白 12 − 内外边距），22% 夹到下限 220；
+	// 1920 下内容区被 max-w 1360 居中限住（内容宽 1296），22% = 285。
+	expect(widths).toEqual([220, 285]);
 
 	await page.setViewportSize({ width: 1280, height: 420 });
 	await page.goto("/packages?name=demo-checks");

@@ -146,7 +146,11 @@ test.describe("项目", () => {
 			await expect(packages.getByText(PACKAGE[project])).toBeVisible();
 			await expect(packages.getByText(PACKAGE[other(project)])).toHaveCount(0);
 
-			await page.getByRole("link", { name: "飞书机器人" }).first().click();
+			// D-11：飞书机器人不在侧边栏里，走命令面板「跳转」。
+			await page.keyboard.press("Control+k");
+			const palette = page.getByRole("dialog", { name: "命令面板" });
+			await palette.getByRole("combobox", { name: "命令" }).fill("飞书机器人");
+			await palette.getByRole("option", { name: /飞书机器人/ }).click();
 			await expect(page).toHaveURL(new RegExp(`/p/${project}/feishu-bots$`));
 			const bots = page.getByRole("table", { name: "飞书机器人列表" });
 			await expect(bots.getByText(BOT[project])).toBeVisible();

@@ -76,7 +76,8 @@ export function AgentRack({
 			aria-labelledby={headingId}
 			className="scroll-mt-4 target:border-border-strong"
 		>
-			<header className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-b border-border px-4 py-3">
+			{/* 间距 12px（#1398）：新壳层的内容区收窄后，1440 下「更新中 + 立即更新」这一行按 14px 间距要 1044px、可用 1043px，只差 1px 就折成两行；12px 时留出 10px。 */}
+			<header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-4 py-3">
 				<RackStatus agent={agent} />
 				<h2 id={headingId} className="m-0 font-mono text-body-strong">
 					<UntrustedText text={agent.name} />
@@ -88,7 +89,7 @@ export function AgentRack({
 					{agentUsedBy(agent.referencing_orchestrations)}
 				</span>
 				{/* 右侧的管理操作连成一组（#1272）：挤不下时整组折到下一行，不把「注销」单独留在上一行左边的空处。 */}
-				<span className="ml-auto flex shrink-0 items-center gap-x-3.5">
+				<span className="ml-auto flex shrink-0 items-center gap-x-3">
 					{/* 立即更新是 Agent 的管理操作（「管理」范围）：没有的人不显示（服务端照样检查）。 */}
 					{canAdmin && canUpdateNow(agent) && (
 						<UpdateNowButton agent={agent} controlPlaneVersion={controlPlaneVersion} />

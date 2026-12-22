@@ -293,7 +293,8 @@ test("历史运行表：场景列按内容定宽，最宽 20rem（太长时截�
 	const narrow = await columns(1280);
 	const wide = await columns(1920);
 	// 状态列（第 3 列）吃掉多出来的宽度，别的列宽度不随窗口变。
-	expect(wide[2]).toBeGreaterThan((narrow[2] ?? 0) + 500);
+	// Iris 内容区最大宽 1360（Iris SPEC 第 4.3 节）：1920 与 1280 之间内容宽只多出约 364px（加侧栏差异实测 379px），阈值取 300。
+	expect(wide[2]).toBeGreaterThan((narrow[2] ?? 0) + 300);
 	expect([...wide.slice(0, 2), ...wide.slice(3)]).toEqual([
 		...narrow.slice(0, 2),
 		...narrow.slice(3),

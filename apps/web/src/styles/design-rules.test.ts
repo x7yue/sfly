@@ -433,7 +433,9 @@ const STATUS_TEXT_DEBT: Record<string, number> = {
 	"agents/HostReadings.tsx": 2,
 	"agents/credentials/CredentialsDialog.tsx": 1,
 	"components/account/OriginNotice.tsx": 1,
-	"components/app-shell/AppShell.tsx": 1,
+	// 顶栏成员头像的字色按 Iris SPEC 的头像色对（ok-bg/ok、warn-bg/warn）：是头像着色、不是状态文字，不用 StatusPill / StatusDot（#1398）。
+	// 旧 AppShell 里的 1 行状态色文字随 #1398 重做壳层一并清掉了，登记已删。
+	"components/app-shell/MutedAvatarStack.tsx": 2,
 	"components/canvas/FlowEdge.tsx": 1,
 	"components/feedback/banner.tsx": 2,
 	"components/feedback/states.tsx": 1,

@@ -5,8 +5,10 @@ import { KeyRoundIcon, LogOutIcon, ServerIcon, TicketIcon, UsersIcon } from "luc
 import { useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { callApi } from "#/lib/api";
-import { PAGE } from "#/lib/copy";
+import { cn } from "#/lib/cn";
+import { PAGE, PROJECTS } from "#/lib/copy";
 import { setCurrentUser } from "#/lib/identity";
+import { useProject, useProjects } from "#/lib/project";
 import { Badge } from "@/components/ui/badge";
 import {
 	DropdownMenu,
@@ -20,13 +22,28 @@ import {
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 
 /**
- * 顶栏右上角的账号菜单：显示名、登录名，令牌页、修改密码、登出。
+ * 侧栏底部的账号菜单（Iris：头像 28 + 显示名 13/18 500 + 角色 12/16 三级文字）：令牌页、修改密码、登出。
+ * 折叠成一列图标时只留头像。按钮的无障碍名称是显示名（读屏和用例按显示名找它）。
  * 登出之后回到登录页：没有登录什么页面都用不了（#494 起不带凭据的请求一律 401）。
  */
-export function AccountMenu({ user }: { user: CurrentUser }) {
+export function AccountMenu({
+	user,
+	collapsed = false,
+}: {
+	user: CurrentUser;
+	collapsed?: boolean;
+}) {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
+	const project = useProject();
+	const projects = useProjects();
 	const [passwordOpen, setPasswordOpen] = useState(false);
+	const current = projects.data?.projects.find((p) => p.id === project);
+	const role = user.is_platform_admin
+		? PROJECTS.platformAdmin
+		: current && current.role !== null
+			? PROJECTS.role[current.role]
+			: null;
 
 	const logout = async () => {
 		try {
@@ -48,17 +65,28 @@ export function AccountMenu({ user }: { user: CurrentUser }) {
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					title="账号"
-					className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-body text-fg-2 hover:bg-raised hover:text-fg-1 aria-expanded:bg-raised aria-expanded:text-fg-1"
+					aria-label={user.display_name}
+					className={cn(
+						"flex cursor-pointer items-center gap-2.5 rounded-lg text-left hover:bg-hover-glass aria-expanded:bg-hover-glass",
+						collapsed ? "size-9 justify-center px-0" : "w-full px-2 py-1",
+					)}
 				>
 					<span
 						aria-hidden
-						className="grid size-6.5 flex-none place-items-center rounded-full bg-accent text-caption font-semibold text-accent-fg"
+						className="grid size-7 flex-none place-items-center rounded-full bg-selection text-caption font-semibold text-accent-hover"
 					>
 						{[...user.display_name][0]?.toUpperCase()}
 					</span>
-					{user.display_name}
+					{!collapsed && (
+						<span className="min-w-0 flex-1">
+							<span className="block truncate text-meta font-medium text-fg-1">
+								{user.display_name}
+							</span>
+							{role && <span className="block truncate text-caption text-fg-3">{role}</span>}
+						</span>
+					)}
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-56">
+				<DropdownMenuContent side="top" align="start" className="w-56">
 					<DropdownMenuGroup>
 						<DropdownMenuLabel className="flex flex-col gap-0.5">
 							<span className="flex items-center gap-1.5 text-fg-1">

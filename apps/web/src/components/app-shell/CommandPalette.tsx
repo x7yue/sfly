@@ -43,7 +43,7 @@ import {
 	CommandList,
 	CommandShortcut,
 } from "@/components/ui/command";
-import { NAV_ITEMS, navLink } from "./navigation";
+import { ALL_NAV_ITEMS, navLink } from "./navigation";
 import type { Overlay, ProjectOverlayApi } from "./overlays";
 import { toggleSidebar } from "./sidebar-state";
 
@@ -163,7 +163,7 @@ export function CommandPalette({
 					)}
 					{all && (
 						<CommandGroup heading="跳转">
-							{NAV_ITEMS.map((item) => (
+							{ALL_NAV_ITEMS.map((item) => (
 								<CommandItem
 									key={item.to}
 									value={`nav:${item.to}`}

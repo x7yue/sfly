@@ -23,12 +23,18 @@ const row = (page: import("@playwright/test").Page, name: string) =>
 		.getByRole("table", { name: "飞书机器人列表" })
 		.getByRole("row", { name: new RegExp(`^${name}`) });
 
-test("还没有机器人时显示空状态和登记入口；侧边栏、快捷键 G F 都能到这个页面", async ({ page }) => {
+test("还没有机器人时显示空状态和登记入口；命令面板、快捷键 G F 都能到这个页面", async ({
+	page,
+}) => {
 	await page.goto("/p/default");
-	await page
-		.getByRole("navigation", { name: "主导航" })
-		.getByRole("link", { name: "飞书机器人" })
-		.click();
+	// D-11：飞书机器人不再放进侧边栏主导航，入口收进命令面板的「跳转」分组（G F 快捷键保留）。
+	await expect(
+		page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "飞书机器人" }),
+	).toHaveCount(0);
+	await page.keyboard.press("Control+k");
+	const palette = page.getByRole("dialog", { name: "命令面板" });
+	await palette.getByRole("combobox", { name: "命令" }).fill("飞书机器人");
+	await palette.getByRole("option", { name: /飞书机器人/ }).click();
 	await expect(page).toHaveURL(/\/feishu-bots$/);
 	await expect(page.getByRole("heading", { name: "飞书机器人", exact: true })).toBeVisible();
 	const empty = page.getByRole("region", { name: "还没有登记飞书机器人" });

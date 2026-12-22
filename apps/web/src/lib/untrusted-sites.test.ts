@@ -472,13 +472,16 @@ const REGIONS: Region[] = [
 		fields: ["secret.name", "account.name", "scenario.name", "preset.name", "param.name"],
 	},
 	{
-		region: "项目：顶栏的项目切换、进不了项目的页面（含地址里的项目标识）、项目设置页的标题",
+		region:
+			"项目：顶栏的项目切换、侧栏的面包屑（当前项目名）与顶栏头像叠组的悬停提示、进不了项目的页面（含地址里的项目标识）、项目设置页的标题",
 		files: [
 			"components/projects/ProjectSwitcher.tsx",
 			"components/projects/NoProject.tsx",
+			"components/app-shell/AppShell.tsx",
+			"components/app-shell/MutedAvatarStack.tsx",
 			"routes/p/$project/_shell/settings.tsx",
 		],
-		fields: ["project.display_name", "project.id"],
+		fields: ["project.display_name", "project.id", "account.name"],
 	},
 	{
 		region: "API 令牌：列表、签发和吊销的对话框和回执、限定项目的下拉",

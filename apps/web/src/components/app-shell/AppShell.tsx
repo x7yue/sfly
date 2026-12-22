@@ -2,50 +2,54 @@ import { agentsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useMatches } from "@tanstack/react-router";
 import {
-	ChevronRightIcon,
-	KeyboardIcon,
+	LockKeyholeIcon,
 	PanelLeftCloseIcon,
 	PanelLeftOpenIcon,
 	SearchIcon,
+	UsersIcon,
 } from "lucide-react";
 import { agentCounts } from "#/agents/agent-status";
 import { AccountMenu } from "#/components/account/AccountMenu";
 import { OriginNotice } from "#/components/account/OriginNotice";
-import { Keys } from "#/components/page";
 import { ProjectSwitcher } from "#/components/projects/ProjectSwitcher";
+import { useProjectPages } from "#/components/projects/project-pages";
+import { MemberText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
 import { cn } from "#/lib/cn";
 import { useIdentity } from "#/lib/identity";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
-import { useProject } from "#/lib/project";
+import { useProject, useProjects } from "#/lib/project";
+import { shortcutText } from "#/lib/shortcuts";
+import { useMediaQuery } from "#/lib/use-media-query";
+import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { MutedAvatarStack } from "./MutedAvatarStack";
 import { NAV_ITEMS, type NavItem, navLink } from "./navigation";
 import { useOverlays } from "./overlays";
 import { toggleSidebar, useSidebarCollapsed } from "./sidebar-state";
 
 /**
- * 中后台外壳：左侧可折叠的侧边栏 + 顶栏（面包屑、全局搜索入口、账号菜单）+ 可滚动的内容区。
- * 导航项右侧平时显示计数（Agent 在线数），悬停或键盘聚焦时换成跳转快捷键（占同一个位置，不挤宽）。
+ * 中后台外壳（Iris 夜航玻璃舱）：12px 外留白里悬浮的玻璃侧边栏（248，收起 68）+ 玻璃顶栏（60）+ 可滚动的内容区。
+ * 主导航 6 项用短名（无障碍名称和悬停提示用页面长名）；底部依次是命令面板、管理员入口（用户管理 / 项目密钥）和用户区。
+ * 视口窄于 1180（`sideCollapseBelow`）时自动收成一列图标，不产生横向滚动。
  * 由 routes/_shell.tsx 使用；全屏页（编排画布、运行监控）不放在 _shell 下面，不带外壳。
- * 面包屑来自各路由的 `staticData.crumb`。
+ * 面包屑来自各路由的 `staticData.crumb`，最前面是当前项目名。
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
-	const collapsed = useSidebarCollapsed();
+	const persisted = useSidebarCollapsed();
+	const narrow = useMediaQuery("(max-width: 1179px)");
+	const collapsed = persisted || narrow;
 	const identity = useIdentity();
 	return (
-		<div
-			className="fixed inset-0 grid"
-			style={{
-				gridTemplateColumns: `${collapsed ? "var(--shell-sidebar-rail)" : "var(--shell-sidebar)"} 1fr`,
-			}}
-		>
+		<div className="fixed inset-0 flex gap-3 p-3">
 			<Sidebar collapsed={collapsed} />
-			<div className="flex min-w-0 flex-col overflow-hidden">
+			<div className="flex min-w-0 flex-1 flex-col gap-3">
 				<Topbar />
 				{/* 只有登录着的人受影响（写请求靠登录 Cookie，地址对不上被当作没登录）；还不知道有没有登录时不提示。 */}
-				{identity.status === "user" && <OriginNotice className="mx-5 mt-3" />}
+				{identity.status === "user" && <OriginNotice className="mx-5" />}
 				{/* 滚动条槽始终预留：页面之间有没有滚动条，内容宽度和右上角的按钮都不跳 */}
-				<main id="main" className="flex-1 overflow-auto [scrollbar-gutter:stable]">
+				{/* 不加 tabIndex：点空白处焦点落在 body 上，焦点找回（useFocusRecovery）才分得清「用户点了空白」和「元素被移走」。 */}
+				<main id="main" className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]">
 					{children}
 				</main>
 			</div>
@@ -53,8 +57,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	);
 }
 
+/** 侧边栏里的一行（主导航、底部入口共用）：展开时 36 高，收起时 36×36 居中只留图标。 */
+const rowClass = (collapsed: boolean, compact: boolean) =>
+	cn(
+		"relative flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap no-underline",
+		compact
+			? "h-8 gap-2 rounded-sm px-2.5 text-meta text-fg-2 [&_svg]:flex-none [&_svg]:text-fg-3 [&_svg]:size-3.75"
+			: "h-9 rounded-md px-2.5 text-body text-fg-2 [&_svg]:flex-none [&_svg]:text-fg-3 [&_svg]:size-4",
+		"hover:bg-hover-glass hover:text-fg-1",
+		"aria-[current=page]:bg-selection aria-[current=page]:font-medium aria-[current=page]:text-fg-1 aria-[current=page]:[&_svg]:text-accent-hover",
+		compact ? "bg-raised" : undefined,
+		collapsed && "w-9 justify-center self-center px-0",
+	);
+
 function Sidebar({ collapsed }: { collapsed: boolean }) {
 	const project = useProject();
+	const identity = useIdentity();
 	const { open } = useOverlays();
 	const agents = useQuery({
 		...apiQuery(agentsApi.list, { params: { project } }),
@@ -62,104 +80,121 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 	});
 	// 在线 / 总数，口径和控制台 Agent 面板的标题一样：已停用的不算在总数里（`agentCounts`）。
 	const { online, enabled } = agentCounts(agents.data?.agents ?? []);
-	const counts: Partial<Record<NavItem["to"], { text: string; label?: string; warn?: true }>> = {
+	const counts: Partial<Record<NavItem["to"], { text: string }>> = {
 		"/p/$project/agents":
 			agents.data && agents.data.agents.length > 0 ? { text: `${online}/${enabled}` } : undefined,
 	};
+	const platformAdmin = identity.status === "user" && identity.user.is_platform_admin;
+	const secrets = useProjectPages(project).find((page) => page.to === "/p/$project/secrets");
+	const hasAdminRows = platformAdmin || secrets !== undefined;
 
 	return (
 		<aside
 			aria-label="侧边栏"
 			data-collapsed={collapsed || undefined}
-			className="flex flex-col gap-0.5 overflow-hidden border-r border-border bg-surface px-2 py-3"
+			className={cn(
+				"glass-surface flex flex-none flex-col overflow-hidden rounded-2xl px-3 py-3",
+				collapsed ? "w-(--shell-sidebar-rail)" : "w-(--shell-sidebar)",
+			)}
 		>
-			<div className="flex items-center gap-2.5 px-1.5 pt-0.5 pb-3.5">
-				<span className="grid size-7 flex-none place-items-center rounded-lg bg-accent font-mono text-mono font-semibold text-accent-fg">
-					sf
-				</span>
-				{!collapsed && (
-					<div className="leading-tight">
-						<span className="block text-body font-semibold">sfly</span>
-						<span className="block text-caption text-fg-3">测试编排平台</span>
-					</div>
-				)}
+			<div className={cn("mb-3 flex items-center", collapsed && "justify-center")}>
+				{identity.status === "user" && <ProjectSwitcher collapsed={collapsed} />}
 			</div>
 			<nav aria-label="主导航" className="flex flex-col gap-0.5">
-				{NAV_ITEMS.map((item) => (
-					<SidebarItem key={item.to} collapsed={collapsed} label={item.label}>
+				{NAV_ITEMS.map((item) => {
+					const count = counts[item.to];
+					return (
+						<SidebarItem key={item.to} collapsed={collapsed} label={item.label}>
+							<Link
+								{...navLink(item, project)}
+								activeOptions={{ exact: item.to === "/p/$project" }}
+								aria-label={item.label}
+								className={rowClass(collapsed, false)}
+								activeProps={{ "aria-current": "page" }}
+							>
+								<item.icon aria-hidden />
+								<span className={cn("truncate", collapsed && "sr-only")}>{item.short}</span>
+								{!collapsed && count && (
+									<span
+										data-testid={`nav-count-${item.label}`}
+										className="ml-auto font-mono text-mono-sm text-fg-3"
+									>
+										{count.text}
+									</span>
+								)}
+							</Link>
+						</SidebarItem>
+					);
+				})}
+			</nav>
+			<div className="mt-auto flex flex-col gap-0.5">
+				<div aria-hidden className="my-2 h-px w-full bg-glass-line" />
+				<SidebarItem collapsed={collapsed} label="命令面板">
+					<button
+						type="button"
+						onClick={() => open("command-palette")}
+						className={rowClass(collapsed, true)}
+					>
+						<SearchIcon aria-hidden />
+						<span className={cn("truncate", collapsed && "sr-only")}>命令面板</span>
+						{!collapsed && (
+							<Kbd className="ml-auto h-5.5 min-w-9.5 rounded-xs border-border-strong px-1.5">
+								{shortcutText("command-palette")}
+							</Kbd>
+						)}
+					</button>
+				</SidebarItem>
+				{platformAdmin && (
+					<SidebarItem collapsed={collapsed} label="用户管理">
 						<Link
-							{...navLink(item, project)}
-							activeOptions={{ exact: item.to === "/p/$project" }}
-							className={cn("group", navItemClass(collapsed))}
+							to="/admin/users"
+							className={rowClass(collapsed, true)}
 							activeProps={{ "aria-current": "page" }}
 						>
-							<item.icon aria-hidden />
-							<span className={cn(collapsed && "sr-only")}>{item.label}</span>
-							{!collapsed && (
-								<span className="ml-auto grid justify-items-end">
-									{counts[item.to] && (
-										<span
-											data-testid={`nav-count-${item.label}`}
-											title={counts[item.to]?.label}
-											className={cn(
-												"col-start-1 row-start-1 font-mono text-mono-sm group-hover:opacity-0 group-focus-visible:opacity-0",
-												counts[item.to]?.warn ? "text-warn" : "text-fg-3",
-											)}
-										>
-											{counts[item.to]?.label ? (
-												<>
-													<span aria-hidden>{counts[item.to]?.text}</span>
-													<span className="sr-only">{counts[item.to]?.label}</span>
-												</>
-											) : (
-												counts[item.to]?.text
-											)}
-										</span>
-									)}
-									<span
-										aria-hidden
-										className="col-start-1 row-start-1 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-									>
-										<Keys shortcut={item.shortcut} />
-									</span>
-								</span>
-							)}
+							<UsersIcon aria-hidden />
+							<span className={cn("truncate", collapsed && "sr-only")}>用户管理</span>
 						</Link>
 					</SidebarItem>
-				))}
-			</nav>
-			<div className="flex-1" />
-			<SidebarItem collapsed={collapsed} label="快捷键">
-				<button type="button" className={navItemClass(collapsed)} onClick={() => open("shortcuts")}>
-					<KeyboardIcon aria-hidden />
-					<span className={cn(collapsed && "sr-only")}>快捷键</span>
-					{!collapsed && <Keys shortcut="shortcuts-help" className="ml-auto" />}
-				</button>
-			</SidebarItem>
-			<SidebarItem collapsed={collapsed} label={collapsed ? "展开侧边栏" : "折叠侧边栏"}>
-				<button
-					type="button"
-					className={navItemClass(collapsed)}
-					aria-expanded={!collapsed}
-					onClick={toggleSidebar}
-				>
-					{collapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
-					<span className={cn(collapsed && "sr-only")}>
-						{collapsed ? "展开侧边栏" : "折叠侧边栏"}
-					</span>
-					{!collapsed && <Keys shortcut="toggle-sidebar" className="ml-auto" />}
-				</button>
-			</SidebarItem>
+				)}
+				{secrets && (
+					<SidebarItem collapsed={collapsed} label="项目密钥">
+						<Link
+							to="/p/$project/secrets"
+							params={{ project }}
+							className={rowClass(collapsed, true)}
+							activeProps={{ "aria-current": "page" }}
+						>
+							<LockKeyholeIcon aria-hidden />
+							<span className={cn("truncate", collapsed && "sr-only")}>项目密钥</span>
+						</Link>
+					</SidebarItem>
+				)}
+				{hasAdminRows && <div aria-hidden className="my-2 h-px w-full bg-glass-line" />}
+				{identity.status === "user" && (
+					<div className={cn("mt-1", collapsed && "flex justify-center")}>
+						<AccountMenu user={identity.user} collapsed={collapsed} />
+					</div>
+				)}
+				<SidebarItem collapsed={collapsed} label={collapsed ? "展开侧边栏" : "折叠侧边栏"}>
+					<button
+						type="button"
+						aria-expanded={!collapsed}
+						onClick={toggleSidebar}
+						className={cn(
+							"flex h-8 w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 text-meta text-fg-3 hover:bg-hover-glass hover:text-fg-1 [&_svg]:size-4 [&_svg]:flex-none",
+							collapsed && "h-9 w-9 justify-center self-center px-0",
+						)}
+					>
+						{collapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
+						<span className={cn("truncate", collapsed && "sr-only")}>
+							{collapsed ? "展开侧边栏" : "折叠侧边栏"}
+						</span>
+					</button>
+				</SidebarItem>
+			</div>
 		</aside>
 	);
 }
-
-const navItemClass = (collapsed: boolean) =>
-	cn(
-		"relative flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-body whitespace-nowrap text-fg-2 no-underline hover:bg-raised hover:text-fg-1 [&_svg]:size-4 [&_svg]:flex-none",
-		"aria-[current=page]:bg-selection aria-[current=page]:font-medium aria-[current=page]:text-fg-1 aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:-left-2 aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-sm aria-[current=page]:before:bg-accent",
-		collapsed && "justify-center px-0",
-	);
 
 /** 折叠时用悬浮提示显示名称。 */
 function SidebarItem({
@@ -181,19 +216,25 @@ function SidebarItem({
 }
 
 function Topbar() {
-	const { open } = useOverlays();
-	const identity = useIdentity();
+	const project = useProject();
+	const projects = useProjects();
 	const crumbs = useMatches().flatMap((m) => m.staticData.crumb ?? []);
+	const current = projects.data?.projects.find((p) => p.id === project);
 
 	return (
-		<header className="flex h-(--shell-topbar) flex-none items-center gap-2.5 border-b border-border bg-bg pr-4 pl-5">
-			{identity.status === "user" && <ProjectSwitcher />}
-			<nav aria-label="面包屑">
+		<header className="glass-surface glass-surface--topbar flex h-(--shell-topbar) flex-none items-center gap-2.5 rounded-2xl pr-3 pl-5">
+			<nav aria-label="面包屑" className="min-w-0">
 				<ol className="m-0 flex list-none items-center gap-1.5 p-0 text-meta text-fg-3">
-					<li>sfly</li>
+					<li className="truncate">
+						{current ? (
+							<MemberText field="project.display_name" text={current.display_name} />
+						) : (
+							<MemberText field="project.id" text={project} />
+						)}
+					</li>
 					{crumbs.map((crumb, i) => (
 						<li key={crumb} className="flex items-center gap-1.5">
-							<ChevronRightIcon aria-hidden className="size-3.5" />
+							<span aria-hidden>/</span>
 							{i === crumbs.length - 1 ? (
 								<span aria-current="page" className="text-fg-1">
 									{crumb}
@@ -206,17 +247,7 @@ function Topbar() {
 				</ol>
 			</nav>
 			<span className="flex-1" />
-			<button
-				type="button"
-				onClick={() => open("command-palette")}
-				className="flex h-7.5 w-70 cursor-pointer items-center gap-2 rounded-lg border border-border bg-sunk pr-2 pl-2.5 text-body text-fg-3 hover:border-border-strong"
-			>
-				<SearchIcon aria-hidden className="size-4" />
-				搜索页面、场景、命令…
-				<Keys shortcut="command-palette" className="ml-auto" />
-			</button>
-			{/* 页面刚打开、还没问到身份时不显示；没有登录的人已经被带到登录页（main.tsx）。 */}
-			{identity.status === "user" && <AccountMenu user={identity.user} />}
+			<MutedAvatarStack project={project} />
 		</header>
 	);
 }
