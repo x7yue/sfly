@@ -4,8 +4,8 @@ export type Point = [number, number];
 
 /** 往下换行的连线在目标左侧多远处竖直落下：注释框左边留白 24 之外再留 16。 */
 const WRAP_LEFT = REGION_PADDING.left + 16;
-/** 换行连线拐角的半径。 */
-const WRAP_TURN = 12;
+/** 正交连线拐角的圆角半径（docs/design/iris/M4-spec/pages-core.md 的第 2.1 节：圆角正交 r=10）。 */
+const WRAP_TURN = 10;
 
 function cubic([p0, p1, p2, p3]: [Point, Point, Point, Point], t: number): Point {
 	const u = 1 - t;
@@ -29,7 +29,7 @@ export function edgePath(
 	[x2, y2]: Point,
 ): { d: string; mid?: Point } {
 	if (kind === "dispatch") {
-		const r = Math.min(24, Math.max(0, y2 - y1));
+		const r = Math.min(WRAP_TURN, Math.max(0, y2 - y1));
 		if (x2 - x1 >= r + 8 && r > 0) {
 			// 竖直落下，转一个圆角后水平进入子流程入口。
 			return {

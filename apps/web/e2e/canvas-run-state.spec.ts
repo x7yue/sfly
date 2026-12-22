@@ -143,17 +143,14 @@ test("选中节点：卡片外隔开一圈中性描边，执行中节点的青�
 				outline: [style.outlineStyle, style.outlineWidth, style.outlineOffset],
 			};
 		});
-	const canvas = await page
-		.locator("[data-canvas-region]")
-		.evaluate((el) => getComputedStyle(el).backgroundColor);
 	const unselected = await look();
 	expect(unselected.shadow).toBe("none");
 
-	// 先垫 3px 画布底色，外面再画 2px 选中描边（--accent 是 #FAFAFA）；卡片自己的状态描边没有被选中盖掉。
+	// 选中：--shadow-sel（4px 光晕 + 24px -6px 选中光，--accent 是 #FAFAFA）；卡片自己的状态描边没有被选中盖掉。
 	await verify.click();
 	await expect(verify).toHaveAttribute("aria-pressed", "true");
 	await page.mouse.move(0, 0);
-	const rings = `${canvas} 0px 0px 0px 3px, rgb(250, 250, 250) 0px 0px 0px 5px`;
+	const rings = "rgba(250, 250, 250, 0.18) 0px 0px 0px 4px, rgb(250, 250, 250) 0px 0px 24px -6px";
 	await expect.poll(async () => (await look()).shadow.endsWith(rings)).toBe(true);
 	const selected = await look();
 	expect(selected.border).toBe(unselected.border);

@@ -337,7 +337,7 @@ describe("改⑱ 禁止任意 shadow-[0_0_0…]；彩色光晕只允许 shadow-s
 		});
 		expect(hits).toEqual([]);
 		// 现在只剩内描边 / 选中光环用的 --sel-glow / --border-strong 等，不是状态色发光
-		expect(scan(/\bshadow-\[0_0_0/).length).toBe(4);
+		expect(scan(/\bshadow-\[0_0_0/).length).toBe(3);
 		expect(COLOR_GLOW.test("shadow-[0_0_0_3px_var(--signal-soft)]")).toBe(true);
 		expect(COLOR_GLOW.test("shadow-[0_0_0_2px_var(--sel-glow)]")).toBe(false);
 	});
@@ -379,7 +379,6 @@ const SHADOW_ARBITRARY_DEBT: Record<string, number> = {
 	"actions/ActionToolbar.tsx": 1,
 	"components/canvas/AnnotationBoxes.tsx": 2,
 	"components/canvas/NodeCard.tsx": 5,
-	"components/ui/base-node.tsx": 1,
 	"components/ui/segmented.tsx": 1,
 	"components/ui/table.tsx": 1,
 	"focus/FocusToggle.tsx": 1,

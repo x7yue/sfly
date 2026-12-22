@@ -6,6 +6,7 @@ import {
 	NODE_SIZE,
 	type Position,
 	REGION_PADDING,
+	SUBFLOW_BOX,
 } from "./layout.js";
 import { chainMembers, subflowTree } from "./structure.js";
 
@@ -74,6 +75,19 @@ const cardsOf = (doc: LayoutDocument) =>
 		doc.nodes.flatMap((n) => (n.position ? [[n.id, cardAt(n.position, n.height)] as const] : [])),
 	);
 
+/**
+ * 子流程框：成员卡片的外接框加 REGION_PADDING，至少 SUBFLOW_BOX 的 568×372（从左上角起算，往右、往下补齐）。
+ */
+function subflowBox(cards: readonly Box[]): Box {
+	const box = paddedBounds(cards);
+	return {
+		x: box.x,
+		y: box.y,
+		w: Math.max(box.w, SUBFLOW_BOX.width),
+		h: Math.max(box.h, SUBFLOW_BOX.height),
+	};
+}
+
 /** 每个子流程（子流程入口节点及它链上的节点）的区域，按子流程入口在文档里的顺序；没有位置的节点不算。 */
 export function subflowRegions(doc: LayoutDocument): SubflowRegion[] {
 	const cardOf = cardsOf(doc);
@@ -82,7 +96,7 @@ export function subflowRegions(doc: LayoutDocument): SubflowRegion[] {
 	for (const [entry, members] of chainMembers(doc)) {
 		if (kindOf.get(entry) !== "subflow_entry") continue;
 		const cards = members.flatMap((id) => cardOf.get(id) ?? []);
-		if (cards.length > 0) regions.push({ entry, members, box: paddedBounds(cards) });
+		if (cards.length > 0) regions.push({ entry, members, box: subflowBox(cards) });
 	}
 	return regions;
 }

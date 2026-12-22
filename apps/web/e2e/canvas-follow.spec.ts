@@ -416,54 +416,36 @@ test("跟随执行第一次默认打开，之后记住这个浏览器里上次�
 	await expect(followButton(page)).toHaveAttribute("aria-pressed", "true");
 });
 
-test("连线：已经在执行的连线是静止的实线，刚变成执行中的那一段青色虚线流动两遍后变回实线", async ({
+test("连线：进入执行中节点的连线是青色 2px 虚线（6 6），900ms linear 无限流动；走过之后回到实线", async ({
 	page,
 	controlPlane,
 	connectAgent,
 }) => {
 	const { agent, scenarioId, runId, n1 } = await startRun(controlPlane, connectAgent);
-	await page.addInitScript(() => {
-		const events: { type: string; name: string; edge: string }[] = [];
-		(window as unknown as { edgeAnimations: typeof events }).edgeAnimations = events;
-		for (const type of ["animationstart", "animationiteration", "animationend"]) {
-			document.addEventListener(
-				type,
-				(event) => {
-					const target = event.target as Element | null;
-					const edge = target?.getAttribute?.("data-edge");
-					if (edge) events.push({ type, name: (event as AnimationEvent).animationName, edge });
-				},
-				true,
-			);
-		}
-	});
-	const recorded = (id: string) =>
-		page.evaluate(
-			(wanted) =>
-				(
-					window as unknown as { edgeAnimations: { type: string; name: string; edge: string }[] }
-				).edgeAnimations
-					.filter((e) => e.edge === wanted && e.name === "edge-enter")
-					.map((e) => e.type),
-			id,
-		);
-
 	await openRun(page, scenarioId, runId);
-	await expect(edge(page, "chain:entry->n1")).toHaveAttribute("data-run", "live");
-	await expect(edge(page, "chain:entry->n1")).toHaveCSS("animation-name", "none");
-	await expect(edge(page, "chain:entry->n1")).toHaveCSS("stroke-dasharray", "none");
+	const live = edge(page, "chain:entry->n1");
+	await expect(live).toHaveAttribute("data-run", "live");
+	await expect(live).toHaveCSS("animation-name", "edge-flow");
+	await expect(live).toHaveCSS("animation-duration", "0.9s");
+	await expect(live).toHaveCSS("animation-timing-function", "linear");
+	await expect(live).toHaveCSS("animation-iteration-count", "infinite");
+	await expect(live).toHaveCSS("stroke-dasharray", /^6px[, ]+6px$/);
+	expect(
+		Number.parseFloat(await live.evaluate((el) => getComputedStyle(el).strokeWidth)),
+	).toBeGreaterThanOrEqual(2);
+	expect(await live.evaluate((el) => el.getAnimations().length)).toBeGreaterThan(0);
 
 	await agent.succeed(n1);
 	await assigns(agent, 1);
-	await expect(edge(page, "chain:n1->n2")).toHaveAttribute("data-run", "live");
-	await expect(edge(page, "chain:n1->n2")).toHaveCSS("animation-name", "edge-enter");
-	await expect(edge(page, "chain:n1->n2")).toHaveCSS("animation-iteration-count", "2");
-	await expect
-		.poll(() => recorded("chain:n1->n2"), { timeout: 10_000 })
-		.toEqual(["animationstart", "animationiteration", "animationend"]);
-	await expect(edge(page, "chain:n1->n2")).toHaveCSS("stroke-dasharray", "none");
-	// 页面打开时就在执行的那一段，从头到尾没有流动过。
-	expect(await recorded("chain:entry->n1")).toEqual([]);
+	const next = edge(page, "chain:n1->n2");
+	await expect(next).toHaveAttribute("data-run", "live");
+	await expect(next).toHaveCSS("animation-name", "edge-flow");
+	await expect(next).toHaveCSS("animation-iteration-count", "infinite");
+	await expect(next).toHaveCSS("stroke-dasharray", /^6px[, ]+6px$/);
+	// 走完的那一段回到实线，不再流动。
+	await expect(live).toHaveAttribute("data-run", "travelled");
+	await expect(live).toHaveCSS("animation-name", "none");
+	await expect(live).toHaveCSS("stroke-dasharray", "none");
 });
 
 test("减少动效时连线不流动", async ({ page, controlPlane, connectAgent }) => {
@@ -475,8 +457,9 @@ test("减少动效时连线不流动", async ({ page, controlPlane, connectAgent
 	await agent.succeed(n1);
 	await assigns(agent, 1);
 	await expect(edge(page, "chain:n1->n2")).toHaveAttribute("data-run", "live");
+	// 减少动效：仍是 running 色虚线，但静止不动。
 	await expect(edge(page, "chain:n1->n2")).toHaveCSS("animation-name", "none");
-	await expect(edge(page, "chain:n1->n2")).toHaveCSS("stroke-dasharray", "none");
+	await expect(edge(page, "chain:n1->n2")).toHaveCSS("stroke-dasharray", /^6px[, ]+6px$/);
 	expect(await edge(page, "chain:n1->n2").evaluate((el) => el.getAnimations().length)).toBe(0);
 });
 

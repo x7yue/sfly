@@ -35,8 +35,8 @@ const reasonOf = <D>(edit: DocumentEdit<D>) => (edit.ok ? null : edit.reason);
 const positions = (d: ChainEditDocument) =>
 	Object.fromEntries(d.nodes.map((n) => [n.id, n.position?.x]));
 
-/** entry → a → b，一行排开（列距 300）。 */
-const line = doc([entry(), pkg("a", 300), pkg("b", 600)], [chain("entry", "a"), chain("a", "b")]);
+/** entry → a → b，一行排开（列距 276 = 卡片宽 232 + 44）。 */
+const line = doc([entry(), pkg("a", 276), pkg("b", 552)], [chain("entry", "a"), chain("a", "b")]);
 
 describe("插入到连线上", () => {
 	it("新节点接在连线两端之间，原来的连线换成两条", () => {
@@ -48,14 +48,14 @@ describe("插入到连线上", () => {
 
 	it("新节点放在前一个节点右侧一列，同一行后面的节点后移一列", () => {
 		const next = done(insertOnEdge(line, { from: "entry", to: "a" }, pkg("x")));
-		expect(positions(next)).toEqual({ entry: 0, x: 300, a: 600, b: 900 });
-		expect(next.nodes.find((n) => n.id === "x")?.position).toEqual(at(300));
+		expect(positions(next)).toEqual({ entry: 0, x: 276, a: 552, b: 828 });
+		expect(next.nodes.find((n) => n.id === "x")?.position).toEqual(at(276));
 	});
 
 	it("新节点自带位置时就用它，不挪动别的节点", () => {
 		const next = done(insertOnEdge(line, { from: "a", to: "b" }, pkg("x", 400, 300)));
 		expect(next.nodes.find((n) => n.id === "x")?.position).toEqual(at(400, 300));
-		expect(positions(next)).toMatchObject({ entry: 0, a: 300, b: 600 });
+		expect(positions(next)).toMatchObject({ entry: 0, a: 276, b: 552 });
 	});
 
 	it("不改动传入的文档", () => {
@@ -98,7 +98,7 @@ describe("插入到连线上", () => {
 describe("插入时的位置", () => {
 	it("后面的位置空着时不挪动任何节点", () => {
 		const spaced = doc([entry(), pkg("a", 700)], [chain("entry", "a")]);
-		expect(insertPlacement(spaced, "entry")).toEqual({ position: at(300), moved: new Map() });
+		expect(insertPlacement(spaced, "entry")).toEqual({ position: at(276), moved: new Map() });
 	});
 
 	it("后面的节点挨得近时整体后移到刚好让出一列", () => {
@@ -106,12 +106,12 @@ describe("插入时的位置", () => {
 			[entry(), pkg("a", 400), pkg("b", 660)],
 			[chain("entry", "a"), chain("a", "b")],
 		);
-		// a 压住了新位置（300）：a 移到 600，b 跟着移同样的距离。
+		// a 压住了新位置（276）：a 移到 552，b 跟着移同样的距离。
 		expect(insertPlacement(tight, "entry")).toEqual({
-			position: at(300),
+			position: at(276),
 			moved: new Map([
-				["a", at(600)],
-				["b", at(860)],
+				["a", at(552)],
+				["b", at(812)],
 			]),
 		});
 	});
@@ -125,7 +125,7 @@ describe("插入时的位置", () => {
 	});
 
 	it("来源节点没有位置时放在原点右侧一列", () => {
-		expect(insertPlacement(doc([pkg("a")]), "a").position).toEqual(at(300));
+		expect(insertPlacement(doc([pkg("a")]), "a").position).toEqual(at(276));
 	});
 });
 
@@ -134,19 +134,19 @@ describe("在节点后面添加", () => {
 		const withOrphan = doc([...line.nodes, pkg("orphan", 904)], line.edges);
 		const next = done(insertAfter(withOrphan, "b", pkg("x")));
 		expect(next.edges).toEqual([...line.edges, chain("b", "x")]);
-		expect(positions(next)).toEqual({ entry: 0, a: 300, b: 600, orphan: 904, x: 900 });
+		expect(positions(next)).toEqual({ entry: 0, a: 276, b: 552, orphan: 904, x: 828 });
 	});
 
 	it("不是链尾：插在它和下一个节点之间，后面的节点后移", () => {
 		const next = done(insertAfter(line, "a", pkg("x")));
 		expect(next.edges).toEqual([chain("entry", "a"), chain("a", "x"), chain("x", "b")]);
-		expect(positions(next)).toEqual({ entry: 0, a: 300, x: 600, b: 900 });
+		expect(positions(next)).toEqual({ entry: 0, a: 276, x: 552, b: 828 });
 	});
 
 	it("游离节点后面也可以追加", () => {
 		const next = done(insertAfter(doc([entry(), pkg("lone", 100, 400)]), "lone", pkg("x")));
 		expect(next.edges).toEqual([chain("lone", "x")]);
-		expect(next.nodes.find((n) => n.id === "x")?.position).toEqual(at(400, 400));
+		expect(next.nodes.find((n) => n.id === "x")?.position).toEqual(at(376, 400));
 	});
 
 	it("异步任务节点后面插入时调度连线不动", () => {
@@ -166,7 +166,7 @@ describe("在节点后面添加", () => {
 			chain("x", "b"),
 			dispatch("run", "sub"),
 		]);
-		expect(positions(next)).toEqual({ entry: 0, run: 300, x: 600, b: 900, sub: 534 });
+		expect(positions(next)).toEqual({ entry: 0, run: 300, x: 576, b: 852, sub: 534 });
 	});
 
 	it("来源节点不存在、子流程入口接在链上时拒绝", () => {

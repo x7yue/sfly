@@ -190,19 +190,9 @@
 	--default-transition-duration: var(--dur-base);
 	--default-transition-timing-function: ease-out;
 
+	/* 运行中连线的流动虚线：dash 6 6（周期 12），900ms linear infinite（--dur-flow）。 */
 	@keyframes edge-flow {
 		to {
-			stroke-dashoffset: -11;
-		}
-	}
-	/* 刚变成执行中的连线：实线先变成虚线流动一个周期（7 + 5），播完回到实线。 */
-	@keyframes edge-enter {
-		from {
-			stroke-dasharray: 7 5;
-			stroke-dashoffset: 0;
-		}
-		to {
-			stroke-dasharray: 7 5;
 			stroke-dashoffset: -12;
 		}
 	}
@@ -252,6 +242,13 @@
 /* 输入框聚焦的柔光环（docs/design/iris/M4-spec/SPEC.md 的 5.3 / 7.3：3px focus-halo），只给可输入的控件 */
 @utility focus-glow {
 	box-shadow: 0 0 0 3px var(--focus-halo);
+}
+
+/* 卡片阴影加内高光：子流程框（docs/design/iris/M4-spec/pages-core.md 的第 2.1 节「阴影 shadow-card + 内高光」）。 */
+@utility shadow-card-highlight {
+	box-shadow:
+		inset 0 1px 0 var(--hairline),
+		var(--shadow-card);
 }
 
 @layer base {

@@ -97,8 +97,8 @@ test("端口的命中范围比圆点大：从圆点外几像素按下也能拖�
 	await revealNodes(page, [nodeCard(page, "ping")]);
 
 	const port = nodeCard(page, "ping").locator('.react-flow__handle[data-handleid="chain"].source');
-	// 圆点的外观不变：直径仍是 9px。
-	expect(await port.evaluate((el) => getComputedStyle(el).width)).toBe("9px");
+	// 端口圆点直径 6px（docs/design/iris/M4-spec/pages-core.md 的第 2.1 节），命中范围仍比圆点大。
+	expect(await port.evaluate((el) => getComputedStyle(el).width)).toBe("6px");
 	// 在圆点右边、圆点之外 4px 处按下（那里是画布空白处，以前会拖动画布）：拖动中画出连线，画布不动。
 	const dot = await box(port);
 	const x = dot.x + dot.width + 4;

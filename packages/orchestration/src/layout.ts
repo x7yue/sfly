@@ -18,15 +18,25 @@ import { chainMembers, subflowTree } from "./structure.js";
  * 节点卡片尺寸与子流程区域留白也在这里定义（画布的 geometry.ts 从这里取），保证排出来的区域不重叠。
  */
 
-/** 节点卡片尺寸：矮胶囊，左边一盏站点灯，两行字（docs/DESIGN-SYSTEM.md §2.3）。 */
-export const NODE_SIZE = { width: 256, height: 60 } as const;
+/** 节点卡片尺寸：232×72（docs/design/iris/M4-spec/SPEC.md 的第 4.2 节 / docs/design/iris/M4-spec/SPEC.md 的第 5.10 节）。 */
+export const NODE_SIZE = { width: 232, height: 72 } as const;
 
 /**
- * 子流程区域在成员节点外接框之外的留白；上方留出标题行，标题行和卡片之间再留出卡片上边线外面的标签（always、另选的 Agent、重试）
- * 的位置：标签贴在卡片上边线外面，缩小到刚显示标签的缩放（LOD_THRESHOLD）时屏幕上约 20px 高，
- * 不留够的话它会压在标题行右边的运行状态上（#595）。
+ * 子流程框的定值（docs/design/iris/M4-spec/pages-core.md 的第 1.8 节）：框 568×372（成员少时也不缩小），标题栏 44，内边距 12。
+ * 标题栏在框里最上方 44 高，卡片在标题栏下 12 处开始；成员多到放不下时框向右、向下长。
  */
-export const REGION_PADDING = { left: 24, top: 66, right: 24, bottom: 20 } as const;
+export const SUBFLOW_BOX = { width: 568, height: 372, header: 44, padding: 12 } as const;
+
+/**
+ * 子流程区域在成员节点外接框之外的留白：左、右、下各留内边距 12，上方是标题栏 44 加内边距 12（共 56）。
+ * 卡片上边线外面的标签（always、另选的 Agent、重试）贴在卡片上边线外面，在标题栏下的这一点空隙里。
+ */
+export const REGION_PADDING = {
+	left: SUBFLOW_BOX.padding,
+	top: SUBFLOW_BOX.header + SUBFLOW_BOX.padding,
+	right: SUBFLOW_BOX.padding,
+	bottom: SUBFLOW_BOX.padding,
+} as const;
 
 /** 注释框在成员外接框之外的留白：标题写在框外上方（ANNOTATION_TITLE_SPACE），框里四周只留一圈空。 */
 export const ANNOTATION_PADDING = { left: 24, top: 20, right: 24, bottom: 20 } as const;
@@ -57,8 +67,8 @@ export const ANNOTATION_ROW_GAP = 40;
 export const CHAIN_WRAP_DROP = NODE_SIZE.height / 2 + 34;
 /** 一行底边到它触发的第一个子流程节点顶边的距离（区域标题行之上再留 100）。 */
 export const SUBFLOW_TOP_GAP = REGION_PADDING.top + 100;
-/** 子流程相邻两行的行距：区域之间留 40。子流程下面的下一行主链也按这个行距排。 */
-const SUBFLOW_ROW = NODE_SIZE.height + REGION_PADDING.bottom + 40 + REGION_PADDING.top;
+/** 子流程相邻两行的行距：子流程框（至少 372 高）之间留 40。子流程下面的下一行主链也按这个行距排。 */
+const SUBFLOW_ROW = SUBFLOW_BOX.height + 40;
 /** 子流程入口节点相对触发它的异步任务节点的水平偏移。 */
 export const SUBFLOW_INDENT = NODE_SIZE.width / 2 + 106;
 /** 主链一行最多这么多节点。 */

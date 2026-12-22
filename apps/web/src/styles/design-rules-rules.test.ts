@@ -388,35 +388,37 @@ describe("改㉑ 动画：只允许 animate-pulse / spin / flow / breathe / ring
 		).toBe(true);
 	});
 
-	it("任意 [animation:…] 只在 FlowEdge 的连线入场 / 高亮（2 行已登记）；非 running 的 edge-flow 高亮连线 1 行登记（待 #1400 改）", () => {
+	it("任意 [animation:…] 只在 FlowEdge 的运行中连线流动（1 行，running 态）；非 running 的 edge-flow 动画 0 行", () => {
 		const arb = scan(/\[animation:/);
-		expectRatchet(arb, { "components/canvas/FlowEdge.tsx": 2 });
-		// 已知产品违例：FlowEdge.tsx:69 highlighted && !run 用 edge-flow 动画，但不是 running 态 → #1400
+		expectRatchet(arb, { "components/canvas/FlowEdge.tsx": 1 });
+		// #1400 已改：选中高亮的虚线流动去掉，只剩运行中连线（running）的 edge-flow 动画。
 		const nonRunningFlow = arb.filter((hit) => /edge-flow/.test(hit) && !/\brunning\b/.test(hit));
-		expectRatchet(nonRunningFlow, { "components/canvas/FlowEdge.tsx": 1 });
+		expectRatchet(nonRunningFlow, {});
+		expect(nonRunningFlow).toEqual([]);
+		// 运行中连线的动画条件：900ms（--dur-flow）linear infinite，并且受减少动效约束（motion-safe:）。
+		const flow = arb.find((hit) => /edge-flow/.test(hit));
+		expect(flow).toContain("[animation:edge-flow_var(--dur-flow)_linear_infinite]");
+		expect(flow).toContain("motion-safe:");
+		expect(flow).toContain("edge-anim");
 		// 反例夹具：用 fake 行测 ratchet（不碰 readSources 的真实数据）
 		const line = (n: number) =>
 			`components/canvas/FlowEdge.tsx:${n}：<div className="[animation:x]" />`;
-		expect(ratchetViolations([line(1), line(2)], { "components/canvas/FlowEdge.tsx": 2 })).toEqual(
-			[],
-		);
+		expect(ratchetViolations([line(1)], { "components/canvas/FlowEdge.tsx": 1 })).toEqual([]);
 		expect(
-			ratchetViolations([line(1), line(2), line(3)], { "components/canvas/FlowEdge.tsx": 2 }),
+			ratchetViolations([line(1), line(2)], { "components/canvas/FlowEdge.tsx": 1 }),
 		).toHaveLength(1);
 		expect(
 			ratchetViolations([line(1), "components/canvas/Other.tsx:4：<div />"], {
-				"components/canvas/FlowEdge.tsx": 2,
+				"components/canvas/FlowEdge.tsx": 1,
 			}),
 		).toHaveLength(1);
-		// 非 running 的 edge-flow 行：当前 1 行（FlowEdge.tsx:69）；加一行就会超
-		expect(nonRunningFlow).toHaveLength(1);
-		expect(nonRunningFlow[0]).toContain("components/canvas/FlowEdge.tsx:69：");
 	});
 
-	it("app.css 定义 keyframes（edge-flow / edge-enter / status-pulse）与 prefers-reduced-motion: no-preference 下的 pulse-ring", () => {
+	it("app.css 定义 keyframes（edge-flow / status-pulse）与 prefers-reduced-motion: no-preference 下的 pulse-ring", () => {
 		expect(appCss).toContain("@keyframes edge-flow");
-		expect(appCss).toContain("@keyframes edge-enter");
 		expect(appCss).toContain("@keyframes status-pulse");
+		// 运行中连线 dash 6 6（周期 12）：偏移一整个周期，循环无缝。
+		expect(appCss).toMatch(/@keyframes edge-flow\s*\{\s*to\s*\{\s*stroke-dashoffset:\s*-12;/);
 		expect(cssBlock(appCss, "@utility pulse-ring")).toContain(
 			"prefers-reduced-motion: no-preference",
 		);
@@ -489,9 +491,9 @@ describe("改㉒ 动效时长与缓动：duration 只允许 fast / base / flow /
 		expect(EASE_OK.test("out")).toBe(true);
 		expect(EASE_OK.test("pop")).toBe(true);
 		expect(EASE_OK.test("out!")).toBe(true);
-		// ease-linear 在组件里 0 次：唯一允许的 linear 是 flow 动画的 [animation:…_linear_…]，在 FlowEdge 的 2 行任意值里（改写测试见上）
+		// ease-linear 在组件里 0 次：唯一允许的 linear 是 flow 动画的 [animation:…_linear_…]，在 FlowEdge 的 1 行任意值里（改写测试见上）
 		expect(scan(/\bease-linear\b/)).toEqual([]);
-		expect(scan(/\[animation:[^\]]*_linear_/).length).toBe(2);
+		expect(scan(/\[animation:[^\]]*_linear_/).length).toBe(1);
 	});
 });
 // ───────────────────────── 改㉓ lucide 图标尺寸 ─────────────────────────
