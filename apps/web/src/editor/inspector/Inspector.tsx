@@ -74,6 +74,7 @@ import {
 import { NoteField } from "./node-note";
 import { ParamsEditor } from "./ParamsEditor";
 import { RemovedNodePanel } from "./RemovedNodePanel";
+import { InspectorReadOnlyProvider, useInspectorReadOnly } from "./read-only";
 import { referenceChoices } from "./reference-completion";
 
 /** 把焦点放到某个字段：`key` 是字段的草稿键（field-drafts.tsx），每次请求的 `nonce` 不同。 */
@@ -138,9 +139,19 @@ export const Inspector = forwardRef<
 		onEscape(): void;
 		/** 打开时场景设置停在哪一页（地址的 `settings`）；没给是「概况」。 */
 		initialScenarioTab?: ScenarioTab;
+		/** 只读快照（01-C）：字段禁用、标题区下加只读说明横幅；页签仍可切换只读浏览。 */
+		readOnly?: boolean;
 	}
 >(function Inspector(
-	{ selection, nodeOf, context, onCollapse, onEscape, initialScenarioTab = "overview" },
+	{
+		selection,
+		nodeOf,
+		context,
+		onCollapse,
+		onEscape,
+		initialScenarioTab = "overview",
+		readOnly = false,
+	},
 	ref,
 ) {
 	const width = useInspectorWidth();
@@ -155,40 +166,42 @@ export const Inspector = forwardRef<
 	const parts = useMemo(() => partsByMessage(context.warnings), [context.warnings]);
 	return (
 		<MessagePartsProvider value={parts}>
-			<aside
-				ref={ref}
-				aria-label="检查器"
-				tabIndex={-1}
-				onKeyDown={(e) => {
-					if (e.key === "Escape" && !e.defaultPrevented) {
-						e.preventDefault();
-						onEscape();
-					}
-				}}
-				className="glass-surface absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-2xl"
-				style={{ width }}
-			>
-				{annotation ? (
-					<AnnotationInspector
-						key={annotation.id}
-						annotation={annotation}
-						context={context}
-						onCollapse={onCollapse}
-					/>
-				) : id !== null && node ? (
-					<NodeInspector key={id} id={id} node={node} context={context} onCollapse={onCollapse} />
-				) : group ? (
-					<GroupInspector ids={group} context={context} onCollapse={onCollapse} />
-				) : (
-					<ScenarioInspector
-						context={context}
-						tab={scenarioTab}
-						onTab={setScenarioTab}
-						onCollapse={onCollapse}
-					/>
-				)}
-				<InspectorWidthHandle />
-			</aside>
+			<InspectorReadOnlyProvider value={readOnly}>
+				<aside
+					ref={ref}
+					aria-label="检查器"
+					tabIndex={-1}
+					onKeyDown={(e) => {
+						if (e.key === "Escape" && !e.defaultPrevented) {
+							e.preventDefault();
+							onEscape();
+						}
+					}}
+					className="glass-surface absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-2xl"
+					style={{ width }}
+				>
+					{annotation ? (
+						<AnnotationInspector
+							key={annotation.id}
+							annotation={annotation}
+							context={context}
+							onCollapse={onCollapse}
+						/>
+					) : id !== null && node ? (
+						<NodeInspector key={id} id={id} node={node} context={context} onCollapse={onCollapse} />
+					) : group ? (
+						<GroupInspector ids={group} context={context} onCollapse={onCollapse} />
+					) : (
+						<ScenarioInspector
+							context={context}
+							tab={scenarioTab}
+							onTab={setScenarioTab}
+							onCollapse={onCollapse}
+						/>
+					)}
+					<InspectorWidthHandle />
+				</aside>
+			</InspectorReadOnlyProvider>
 		</MessagePartsProvider>
 	);
 });
@@ -288,6 +301,7 @@ function NodeInspector({
 	const hasExec = node.kind === "package" || node.kind === "stop_subflow";
 	const paramErrors = fieldErrors.length;
 	const version = node.kind === "package" ? lockedVersion(doc.packages, node.package) : undefined;
+	const readOnly = useInspectorReadOnly();
 
 	return (
 		<>
@@ -315,6 +329,8 @@ function NodeInspector({
 							variant="ghost"
 							size="icon-sm"
 							aria-label="删除节点"
+							disabled={readOnly}
+							aria-disabled={readOnly || undefined}
 							onClick={() => context.onDelete([id])}
 						>
 							<Trash2Icon />
@@ -564,6 +580,7 @@ function GroupInspector({
 	context: InspectorContext;
 	onCollapse(): void;
 }) {
+	const readOnly = useInspectorReadOnly();
 	return (
 		<>
 			<Header onCollapse={onCollapse} title={`已选 ${ids.length} 个节点`} row={<span>多选</span>} />
@@ -572,7 +589,12 @@ function GroupInspector({
 				className={cn(FIELD_LIST_CLASS, "min-h-0 flex-1 overflow-auto px-3.5 py-3")}
 			>
 				<div className="flex flex-wrap gap-2">
-					<Button size="sm" onClick={() => context.onDelete(ids)}>
+					<Button
+						size="sm"
+						disabled={readOnly}
+						aria-disabled={readOnly || undefined}
+						onClick={() => context.onDelete(ids)}
+					>
 						<Trash2Icon />
 						删除选中的节点
 					</Button>

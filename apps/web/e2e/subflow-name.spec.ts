@@ -63,7 +63,7 @@ test("检查器修改子流程名称：区域标题跟着变；名称为空或�
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
-	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "校验通过" })).toBeVisible();
 
 	await nodeCard(page, "sub_entry").click();
 	const field = inspector(page).getByRole("textbox", { name: "子流程名称" });
@@ -78,7 +78,7 @@ test("检查器修改子流程名称：区域标题跟着变；名称为空或�
 	await expect(nodeCard(page, "sub_entry")).toContainText("1 警告");
 
 	await field.fill("夜间对账");
-	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "校验通过" })).toBeVisible();
 	await page.keyboard.press("Control+s");
 	await expect(page.getByText("已保存为版本 2")).toBeVisible();
 	const head = await headOf(controlPlane, id);
@@ -129,7 +129,7 @@ test("两个子流程重名时，两个子流程入口上都有警告", async ({
 	);
 
 	await inspector(page).getByRole("textbox", { name: "子流程名称" }).fill("压测");
-	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "校验通过" })).toBeVisible();
 });
 
 test("版本对比显示子流程名称的变化", async ({ page, controlPlane }) => {

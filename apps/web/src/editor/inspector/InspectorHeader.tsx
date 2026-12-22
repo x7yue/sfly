@@ -1,6 +1,7 @@
 import { PanelRightCloseIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { ReadOnlyBanner, useInspectorReadOnly } from "./read-only";
 
 /**
  * 检查器的标题区：上面一行是种类和 ID（`row`）、操作按钮和收起按钮，下面是标题，再下面可以有一行补充（`detail`，包节点的类型和版本）。
@@ -19,6 +20,7 @@ export function Header({
 	actions?: ReactNode;
 	onCollapse(): void;
 }) {
+	const readOnly = useInspectorReadOnly();
 	return (
 		<div className="flex-none border-b border-border px-3.5 pt-3 pb-2.5">
 			<div className="flex items-center gap-1.75 font-mono text-[12px] leading-[16px] text-fg-3">
@@ -42,6 +44,7 @@ export function Header({
 			{detail && (
 				<p className="m-0 flex min-w-0 font-mono text-[12px] leading-[16px] text-fg-3">{detail}</p>
 			)}
+			{readOnly && <ReadOnlyBanner />}
 		</div>
 	);
 }

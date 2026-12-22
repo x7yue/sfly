@@ -114,10 +114,7 @@ test("运行后显示「已停止」：监控页看到子流程名称和停止�
 	await expect(tl.getByRole("button", { name: "stop 停止子流程「监控」 成功" })).toBeVisible();
 
 	await page.goto(`/orchestrations/${scenarioId}`);
-	await page
-		.getByRole("group", { name: "模式" })
-		.getByRole("button", { name: /运行状态/ })
-		.click();
+	await page.getByRole("group", { name: "模式" }).getByRole("button", { name: /只读/ }).click();
 	await expect(nodeCard(page, "watch")).toHaveAttribute("data-run", "stopped");
 	await expect(nodeCard(page, "watch")).toContainText("已停止");
 	await expect(nodeCard(page, "stop")).toContainText("停止「监控」");

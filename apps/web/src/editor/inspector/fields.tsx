@@ -4,6 +4,7 @@ import { cn } from "#/lib/cn";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import type { FieldControlProps } from "@/components/ui/form-field";
 import { useTouchFields } from "../field-drafts";
+import { useInspectorReadOnly } from "./read-only";
 
 /**
  * 检查器里一组字段的容器：所有字段共用三条轨道（名称、控件、右侧按钮），有按钮的字段的控件右沿因此对齐。
@@ -22,7 +23,12 @@ export function FieldList({ className, children, ...props }: ComponentProps<"div
 }
 
 /** 交给字段里控件的属性（与 `FormField` 的一致）；`data-field-key` 让保存被拦下时找到出错的输入框。 */
-export type FieldControl = FieldControlProps & { "data-field-key"?: string | undefined };
+export type FieldControl = FieldControlProps & {
+	"data-field-key"?: string | undefined;
+	/** 只读快照里控件禁用（01-C：原生 disabled + aria-disabled，不进入 Tab 顺序）。 */
+	disabled?: boolean;
+	"aria-disabled"?: true | undefined;
+};
 
 /** 名称末尾这几个字符与必填星号绑在一起不折行，折行时星号不会落单。 */
 const CHARS_KEPT_WITH_STAR = 3;
@@ -96,6 +102,7 @@ export function Field({
 }) {
 	const generated = useId();
 	const touch = useTouchFields();
+	const readOnly = useInspectorReadOnly();
 	const id = given ?? generated;
 	const errorId = `${id}-error`;
 	const helpId = `${id}-help`;
@@ -106,6 +113,8 @@ export function Field({
 		"aria-describedby": describedBy || undefined,
 		"aria-required": required || undefined,
 		"data-field-key": fieldKey,
+		disabled: readOnly || undefined,
+		"aria-disabled": readOnly ? true : undefined,
 	};
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: 只记录里面的控件失焦（字段交互过，错误可以显示了），元素本身不可操作

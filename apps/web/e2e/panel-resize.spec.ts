@@ -158,10 +158,7 @@ test("运行状态模式的检查器使用同一个宽度，也可以调宽", as
 	await drag(page, inspectorHandle(page), -128);
 	await expect.poll(() => widthOf(inspector(page))).toBe(500);
 
-	await page
-		.getByRole("group", { name: "模式" })
-		.getByRole("button", { name: /运行状态/ })
-		.click();
+	await page.getByRole("group", { name: "模式" }).getByRole("button", { name: /只读/ }).click();
 	await expect(page.getByRole("button", { name: /保存/ })).toHaveCount(0);
 	await expect(inspector(page)).toBeVisible();
 	expect(await widthOf(inspector(page))).toBe(500);

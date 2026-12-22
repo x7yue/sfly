@@ -95,16 +95,9 @@ export function documentFieldErrors(doc: StoredOrchestrationDocument): FieldErro
 }
 
 /**
- * 检查状态，只写在编辑器左上（EditorChrome；检查器的「检查」节只列问题，#820）：字段错误（不能保存）最先，然后是警告。
+ * 保存前校验的状态（编辑器顶栏「校验」按钮；检查器的「检查」节只列问题，#820）：
+ * 字段错误（不能保存）最先，然后是警告，都没有是校验通过。校验数据（节点包、Agent）还在读取时是校验中（controls.ts）。
  */
-export function checkSummary(
-	fieldErrors: number,
-	warnings: number,
-): { kind: "danger" | "warn" | "ok"; label: string } {
-	if (fieldErrors > 0) return { kind: "danger", label: `${fieldErrors} 处字段错误` };
-	if (warnings > 0) return { kind: "warn", label: `${warnings} 条警告` };
-	return { kind: "ok", label: "检查通过" };
-}
 
 /** 保存成功后提示里对警告的说明：注释框的警告不影响触发运行（blocksTrigger），其余要在触发运行前处理。 */
 export function warningsSummary(warnings: readonly WarningShape[]): string {

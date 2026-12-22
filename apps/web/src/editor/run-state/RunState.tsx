@@ -53,6 +53,7 @@ import { runMonitorLink } from "#/monitor/run-link";
 import { chainRunStatus, runStatus } from "#/monitor/run-model";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { type EditorMode, ModeSegmented } from "../EditorChrome";
 import { InspectorWidthHandle, useInspectorWidth } from "../inspector/inspector-width";
 import { NodeCharts } from "./NodeCharts";
 import {
@@ -230,21 +231,34 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 	);
 }
 
-/** 右上控件组（运行状态下替换保存 / 运行）：打开运行监控（主操作）；没有运行时不显示。 */
-export function RunTopRight({ run }: { run: RunView | undefined }) {
+/**
+ * 右上控件组（运行查看状态下替换保存 / 运行）：模式分段（D-14：只读段按下，可切回编辑 / 只读快照）
+ * + 打开运行监控（主操作）；没有运行时只有模式分段。
+ */
+export function RunTopRight({
+	run,
+	mode,
+	onMode,
+}: {
+	run: RunView | undefined;
+	mode: EditorMode;
+	onMode(mode: EditorMode): void;
+}) {
 	const project = useProject();
-	if (!run) return null;
 	return (
 		<div className={cn(floatGroupClass, "top-3 right-3")}>
-			<Link
-				to="/p/$project/runs/$id"
-				params={{ project, id: run.id }}
-				viewTransition={runViewTransition("to-monitor")}
-				className={buttonVariants({ variant: "primary" })}
-			>
-				<ActivityIcon />
-				{ACTION.openRun}
-			</Link>
+			<ModeSegmented mode={mode} onMode={onMode} />
+			{run && (
+				<Link
+					to="/p/$project/runs/$id"
+					params={{ project, id: run.id }}
+					viewTransition={runViewTransition("to-monitor")}
+					className={buttonVariants({ variant: "primary" })}
+				>
+					<ActivityIcon />
+					{ACTION.openRun}
+				</Link>
+			)}
 		</div>
 	);
 }

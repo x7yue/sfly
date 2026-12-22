@@ -19,6 +19,7 @@ import { annotationFieldKey } from "../field-drafts";
 import { Field, FieldList, SectionTitle } from "./fields";
 import type { InspectorContext } from "./Inspector";
 import { Header } from "./InspectorHeader";
+import { useInspectorReadOnly } from "./read-only";
 
 interface Member {
 	/** 节点 ID；子流程成员是子流程入口的节点 ID。 */
@@ -73,6 +74,7 @@ export function AnnotationInspector({
 		}),
 	];
 
+	const readOnly = useInspectorReadOnly();
 	return (
 		<>
 			<Header
@@ -89,6 +91,8 @@ export function AnnotationInspector({
 						variant="ghost"
 						size="icon-sm"
 						aria-label="删除注释框"
+						disabled={readOnly}
+						aria-disabled={readOnly || undefined}
 						onClick={() => context.onDeleteAnnotation(id)}
 					>
 						<Trash2Icon />
@@ -162,6 +166,8 @@ export function AnnotationInspector({
 								variant="ghost"
 								size="icon-sm"
 								aria-label={`移出 ${untrustedPlain(m.label)}`}
+								disabled={readOnly}
+								aria-disabled={readOnly || undefined}
 								onClick={() => change(m.remove(annotation))}
 							>
 								<XIcon />

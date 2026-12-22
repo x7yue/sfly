@@ -39,10 +39,8 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 	await expect(nodeCard(page, "verify")).toBeVisible();
 	await expect(nodeCard(page, "verify")).not.toHaveAttribute("data-run");
 
-	await modes(page)
-		.getByRole("button", { name: /运行状态/ })
-		.click();
-	await expect(modes(page).getByRole("button", { name: /运行状态/ })).toHaveAttribute(
+	await modes(page).getByRole("button", { name: /只读/ }).click();
+	await expect(modes(page).getByRole("button", { name: /只读/ })).toHaveAttribute(
 		"aria-pressed",
 		"true",
 	);
@@ -190,9 +188,7 @@ test("运行状态下 Enter 把焦点移到检查器、Esc 回到画布上的节
 	const { scenarioId } = await runningScenario(controlPlane, connectAgent, clock);
 	await withoutFollow(page);
 	await page.goto(`/orchestrations/${scenarioId}`);
-	await modes(page)
-		.getByRole("button", { name: /运行状态/ })
-		.click();
+	await modes(page).getByRole("button", { name: /只读/ }).click();
 	await expect(nodeCard(page, "fetch")).toHaveAttribute("data-run", "done");
 	await nodeCard(page, "fetch").click();
 
@@ -216,7 +212,7 @@ test("从监控页「在画布中打开」带入该运行（不是最近一次�
 
 	await page.getByRole("banner").getByRole("link", { name: "在画布中打开" }).click();
 	await expect(page).toHaveURL(`/p/default/orchestrations/${scenarioId}?run=${runId}`);
-	await expect(modes(page).getByRole("button", { name: /运行状态/ })).toHaveAttribute(
+	await expect(modes(page).getByRole("button", { name: /只读/ })).toHaveAttribute(
 		"aria-pressed",
 		"true",
 	);

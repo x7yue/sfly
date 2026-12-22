@@ -344,16 +344,27 @@ function Editor({
 		[readyRun?.doc, titleOf, info],
 	);
 	const running = mode === "run";
+	// 只读快照（01-C）：画布显示已保存的版本，不可编辑；编辑中的草稿保留不动，切回编辑即恢复。
+	const readOnly = mode === "readonly";
+	const editing = mode === "edit";
+	const snapshot = useMemo(
+		() => (readOnly ? toFlow(versioning.base.document) : undefined),
+		[readOnly, versioning.base.document],
+	);
 	// 跟着执行推进的动效（刚变成执行中的连线、跟随执行）只在运行状态下有。
 	const runMotion = useRunMotion(
 		running ? readyRun?.run : undefined,
 		running ? readyRun?.overlay : undefined,
 		running ? runFlow?.edges : undefined,
 	);
-	const shownNodes = running && runFlow ? runFlow.nodes : nodes;
-	const shownEdges = running && runFlow ? runFlow.edges : edges;
+	const shownNodes = running && runFlow ? runFlow.nodes : snapshot ? snapshot.nodes : nodes;
+	const shownEdges = running && runFlow ? runFlow.edges : snapshot ? snapshot.edges : edges;
 	const shownAnnotations =
-		running && runFlow && readyRun?.doc ? readyRun.doc.annotations : meta.annotations;
+		running && runFlow && readyRun?.doc
+			? readyRun.doc.annotations
+			: readOnly
+				? (versioning.base.document.annotations ?? [])
+				: meta.annotations;
 	// 选中的节点或注释框可能不在画布上：撤销了添加、运行绑定的版本里没有它。
 	const visibleSelection = keepAnnotation(
 		keepNodes(selection, (id) => shownNodes.some((n) => n.id === id)),
@@ -632,10 +643,10 @@ function Editor({
 	};
 	/** 打开添加节点菜单：新节点接在哪按打开时选中的节点算好（addRequest）。 */
 	const openAddMenu = () => setAdding(addRequest(doc, soleNode(shownSelection)));
-	// 运行状态下画布只读：添加、撤销 / 重做、整理布局都不生效（工具条上也不显示）。
-	useShortcut("canvas-add", openAddMenu, !running);
-	useShortcut("canvas-undo", history.undo, !running);
-	useShortcut("canvas-redo", history.redo, !running);
+	// 只读快照和运行状态下画布只读：添加、撤销 / 重做、整理布局都不生效（工具条上也不显示）。
+	useShortcut("canvas-add", openAddMenu, editing);
+	useShortcut("canvas-undo", history.undo, editing);
+	useShortcut("canvas-redo", history.redo, editing);
 	// —— 整理布局：主链按注释框分段折行，子流程排在触发它的那一行下面（@sfly/orchestration，与初始布局同一套算法） ——
 	// 整理之后画布把视图摆到看得清的大小（FlowCanvas 的 tidied）。
 	const [tidied, setTidied] = useState(0);
@@ -654,7 +665,7 @@ function Editor({
 			}),
 		);
 	};
-	useShortcut("canvas-tidy", tidy, !running);
+	useShortcut("canvas-tidy", tidy, editing);
 
 	const save = () => {
 		const first = fieldErrors[0];
@@ -693,8 +704,8 @@ function Editor({
 			},
 		});
 	};
-	useShortcut("canvas-save", save, !running);
-	useShortcut("canvas-run", () => setTriggering(true), !running);
+	useShortcut("canvas-save", save, editing);
+	useShortcut("canvas-run", () => setTriggering(true), editing);
 
 	const context: InspectorContext = {
 		orchestrationId: orchestration.id,
@@ -760,18 +771,11 @@ function Editor({
 					version={
 						readyRun && running ? readyRun.run.orchestration_version : versioning.base.version
 					}
-					fieldErrors={shownErrors.length}
-					warnings={warnings.length}
-					onShowChecks={() => {
-						setSelection(NO_SELECTION);
-						setInspectorOpen(true);
-					}}
 					mode={mode}
-					onMode={setMode}
 					runState={<RunStateBadge state={runState} />}
 				/>
 				{running ? (
-					<RunTopRight run={readyRun?.run} />
+					<RunTopRight run={readyRun?.run} mode={mode} onMode={setMode} />
 				) : (
 					<>
 						<EditorTopRight
@@ -781,6 +785,17 @@ function Editor({
 							onSave={save}
 							onRun={() => setTriggering(true)}
 							onReload={onReload}
+							mode={mode}
+							onMode={setMode}
+							readOnly={readOnly}
+							fieldErrors={shownErrors.length}
+							warnings={warnings.length}
+							validating={packages.isPending || agents.isPending}
+							inspectorOpen={inspectorOpen}
+							onShowChecks={() => {
+								setSelection(NO_SELECTION);
+								setInspectorOpen(true);
+							}}
 						/>
 						<div className="absolute top-15.5 left-3 z-10 flex max-w-[560px] flex-col gap-2">
 							<RemovedNodesBanner doc={doc} onLocate={locate} />
@@ -795,7 +810,7 @@ function Editor({
 				)}
 				<FlowCanvas
 					label={`编排画布：${untrustedPlain(orchestration.name)}`}
-					editable={!running}
+					editable={editing}
 					tidied={tidied}
 					nodes={shownNodes}
 					edges={shownEdges}
@@ -805,10 +820,12 @@ function Editor({
 					{...(running ? runMotion : {})}
 					selection={shownSelection}
 					onSelect={setSelection}
-					onNodesChange={running ? runFlow?.onNodesChange : history.onNodesChange}
-					onEdgesChange={running ? undefined : history.onEdgesChange}
-					onConnect={running ? undefined : onConnect}
-					onConnectEnd={running ? undefined : onConnectEnd}
+					onNodesChange={
+						editing ? history.onNodesChange : running ? runFlow?.onNodesChange : undefined
+					}
+					onEdgesChange={editing ? history.onEdgesChange : undefined}
+					onConnect={editing ? onConnect : undefined}
+					onConnectEnd={editing ? onConnectEnd : undefined}
 					isValidConnection={isValidConnection}
 					insets={{
 						top: TOP_GROUP_SPACE,
@@ -819,8 +836,8 @@ function Editor({
 					onEnter={focusInspector}
 					inspector={{ open: inspectorOpen, onToggle: () => setInspectorOpen((o) => !o) }}
 					outline={{ open: outlineOpen, onToggle: () => setOutlineOpen((o) => !o) }}
-					onDeleteNodes={running ? undefined : deleteNodes}
-					annotationEdit={running ? undefined : annotationEdit}
+					onDeleteNodes={editing ? deleteNodes : undefined}
+					annotationEdit={editing ? annotationEdit : undefined}
 					menu={(target) => (
 						<EditorMenu
 							target={target}
@@ -830,9 +847,8 @@ function Editor({
 									: declaredOutputs(doc, node as StoredNode, menuTypes)
 							}
 							edit={
-								running
-									? undefined
-									: {
+								editing
+									? {
 											doc,
 											canUndo: history.canUndo,
 											canRedo: history.canRedo,
@@ -851,11 +867,12 @@ function Editor({
 													changeAnnotations((list) => leaveAnnotation(list, id, nodeId)),
 											}),
 										}
+									: undefined
 							}
 						/>
 					)}
 					dockStart={
-						running ? undefined : (
+						editing ? (
 							<AddNodeMenu
 								request={adding}
 								groups={groups}
@@ -863,9 +880,9 @@ function Editor({
 								onOpenChange={(open) => (open ? openAddMenu() : setAdding(null))}
 								onPick={pickNode}
 							/>
-						)
+						) : undefined
 					}
-					dockTools={running ? undefined : <EditorDockTools history={history} onTidy={tidy} />}
+					dockTools={editing ? <EditorDockTools history={history} onTidy={tidy} /> : undefined}
 				>
 					{outlineOpen && (
 						<OutlinePanel
@@ -902,6 +919,7 @@ function Editor({
 							onCollapse={() => setInspectorOpen(false)}
 							onEscape={focusCanvasNode}
 							initialScenarioTab={initialSettings}
+							readOnly={readOnly}
 						/>
 					)}
 				</FlowCanvas>
