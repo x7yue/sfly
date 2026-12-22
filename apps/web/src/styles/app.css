@@ -244,13 +244,6 @@
 	box-shadow: 0 0 0 3px var(--focus-halo);
 }
 
-/* 卡片阴影加内高光：子流程框（docs/design/iris/M4-spec/pages-core.md 的第 2.1 节「阴影 shadow-card + 内高光」）。 */
-@utility shadow-card-highlight {
-	box-shadow:
-		inset 0 1px 0 var(--hairline),
-		var(--shadow-card);
-}
-
 @layer base {
 	* {
 		border-color: var(--border);

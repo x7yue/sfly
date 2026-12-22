@@ -190,8 +190,10 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 							// Agent 名和控制台自己的标签可以同名（Agent 叫 always）。
 							key={`${tag.untrusted ? "agent" : "own"}:${tag.text}`}
 							className={cn(
-								"rounded-md border border-border-strong bg-raised-2 px-1.5 leading-[1.4] text-fg-2",
+								"rounded-md border border-border-strong bg-raised-2 px-1.5 text-fg-2",
 								ZOOM_TEXT_12,
+								// 放在 ZOOM_TEXT_12 后面：cn 合并时字号类会吃掉前面写的行高。
+								"leading-[1.4]",
 							)}
 						>
 							{tag.untrusted ? <UntrustedText text={tag.text} /> : tag.text}

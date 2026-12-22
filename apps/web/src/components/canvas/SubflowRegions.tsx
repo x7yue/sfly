@@ -1,4 +1,10 @@
-import { type LayoutDocument, type SubflowRegion, subflowRegions } from "@sfly/orchestration";
+import {
+	type LayoutDocument,
+	REGION_PADDING,
+	SUBFLOW_BOX,
+	type SubflowRegion,
+	subflowRegions,
+} from "@sfly/orchestration";
 import { useStore, ViewportPortal } from "@xyflow/react";
 import { useMemo } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
@@ -26,6 +32,12 @@ function namedRegions(layout: LayoutDocument, nodes: SfNode[]): Region[] {
 
 /** 标题栏左右各留 12px（`left-3 right-3`，框的内边距 12）。 */
 const HEADER_INSET = 12;
+/** 卡片上边线外的标签（NodeCard）：行高 1.4、1px 描边、底边压在卡片上边线里 1px（`bottom-[calc(100%-1px)]`）。 */
+const TAG_LEADING = 1.4;
+const TAG_BORDER = 1;
+const TAG_OVERLAP = 1;
+/** 标题行右边的运行状态和标签之间至少留的屏幕距离（e2e subflow-region-tags 的 MIN_GAP）。 */
+const TAG_MIN_GAP = 4;
 
 /**
  * 子流程区域（docs/design/iris/M4-spec/pages-core.md 的第 2.1 节）：568×372 起（@sfly/orchestration 的 subflowRegions 算好），surface 底、r-3xl 18、
@@ -57,6 +69,12 @@ export function SubflowRegions({
 	const zoom = useStore((s) => s.transform[2]);
 	const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 	const fontPx = Math.max(0.75 * rem, (0.75 * rem) / zoom);
+	// 标题行行高取 1（leading-none）：字形仍在 44 高的标题栏里垂直居中，行盒不再按 22/14 撑高。
+	// 卡片上的标签缩小时字号有下限（屏幕 12px），世界高度按 1/zoom 变高，会顶到居中的标题行：
+	// 缩小时把标题行往上让出正好 TAG_MIN_GAP 的屏幕距离；缩放 ≥ 1 时不让。
+	const tagTop = REGION_PADDING.top + TAG_OVERLAP - (TAG_LEADING * fontPx + 2 * TAG_BORDER);
+	const headerBottom = SUBFLOW_BOX.header / 2 + fontPx / 2;
+	const nudge = Math.max(0, headerBottom - tagTop + TAG_MIN_GAP / zoom);
 	return (
 		<ViewportPortal>
 			{regions.map((r) => {
@@ -72,14 +90,21 @@ export function SubflowRegions({
 						key={r.entry}
 						aria-label={`子流程 ${untrustedPlain(r.name)}`}
 						data-annotation-color={framed}
-						className="pointer-events-none absolute -z-10 rounded-3xl border border-border bg-surface shadow-card-highlight"
+						className="pointer-events-none absolute -z-10 rounded-3xl border border-border bg-surface shadow-card"
 						style={{ left: r.box.x, top: r.box.y, width: r.box.w, height: r.box.h }}
 					>
+						{/* 内高光（docs/design/iris/M4-spec/pages-core.md 的第 2.1 节「阴影 shadow-card + 内高光」）：阴影档位只许用 6 档工具类，内高光单独画一条 hairline。 */}
+						<span
+							aria-hidden="true"
+							className="pointer-events-none absolute inset-px rounded-[var(--r-3xl)] border-t border-hairline"
+						/>
 						<div
 							className={cn(
 								"absolute top-0 right-3 left-3 flex h-11 items-center gap-2 whitespace-nowrap text-fg-1",
 								ZOOM_TEXT_12,
+								"leading-none",
 							)}
+							style={nudge > 0 ? { paddingBottom: nudge * 2 } : undefined}
 						>
 							{onSelect ? (
 								// 不进 Tab 顺序：画布只有画布区域一个停靠点（键盘用方向键浏览节点）。
