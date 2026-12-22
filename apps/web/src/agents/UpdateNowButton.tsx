@@ -141,11 +141,7 @@ export function UpdateNowButton({
 						<Button variant="ghost" onClick={() => setOpen(false)}>
 							取消
 						</Button>
-						<Button
-							variant="danger-solid"
-							disabled={update.isPending}
-							onClick={() => update.mutate()}
-						>
+						<Button variant="danger" disabled={update.isPending} onClick={() => update.mutate()}>
 							立即更新
 						</Button>
 					</DialogFooter>

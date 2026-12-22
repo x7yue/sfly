@@ -5,10 +5,12 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { cn } from "#/lib/cn";
 import { INLINE_LINK_CHILDREN } from "#/lib/inline-link";
 import { Button } from "@/components/ui/button";
-import { BACKDROP_MOTION, POPUP_MOTION } from "@/components/ui/overlay";
+import { DIALOG_FOOTER_BUTTONS, pickDialogInitialFocus } from "@/components/ui/dialog-focus";
+import { BACKDROP_MOTION, DIALOG_MOTION } from "@/components/ui/overlay";
 
 /**
- * 模态弹窗（Base UI Dialog）：锁定焦点、Esc 关闭、关闭后焦点回到打开前的元素。结构：
+ * 模态弹窗（Base UI Dialog，SPEC 5.8）：遮罩 scrim（58%）；玻璃 glass-72 + blur 20 + glass-border，r-2xl 16，--shadow-modal；
+ * 内边距 20 / 24。锁定焦点、Esc 关闭、关闭后焦点回到打开前的元素。结构：
  *
  *   <Dialog open={open} onOpenChange={setOpen}>
  *     <DialogContent>
@@ -20,6 +22,8 @@ import { BACKDROP_MOTION, POPUP_MOTION } from "@/components/ui/overlay";
  *     </DialogContent>
  *   </Dialog>
  *
+ * 默认焦点在**次按钮**上（「取消」「继续运行」这类，见 dialog-focus.ts）：回车不会误触主按钮或危险按钮。
+ * 调用方给了 `initialFocus` 时以它为准。
  * 点遮罩关闭（`pointerDismiss`）：默认 "pristine"，在弹窗里输入过任何东西后点遮罩不再关闭，Esc 与「取消」照常；
  * 搜索类弹窗（命令面板）用 "always"；"never" 只能用按钮或 Esc 关闭。
  */
@@ -86,6 +90,7 @@ function DialogContent({
 	children,
 	showCloseButton = true,
 	onInput,
+	initialFocus,
 	...props
 }: DialogPrimitive.Popup.Props & {
 	showCloseButton?: boolean;
@@ -101,10 +106,18 @@ function DialogContent({
 				// 只包一行字段的 form 照常排版。
 				// 水平居中用 inset-x-0 + mx-auto 而不是 translate：减少动效时进出场的 translate 会被清掉。
 				className={cn(
-					"fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border-strong bg-surface p-4.5 text-body text-fg-1 shadow-menu outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
-					POPUP_MOTION,
+					"glass-surface fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl p-5 text-body text-fg-1 shadow-modal outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
+					DIALOG_MOTION,
 					className,
 				)}
+				initialFocus={
+					initialFocus !== undefined
+						? initialFocus
+						: () =>
+								pickDialogInitialFocus(
+									document.querySelector<HTMLElement>('[data-slot="dialog-content"]'),
+								)
+				}
 				onInput={(event) => {
 					markEdited();
 					onInput?.(event);
@@ -116,7 +129,7 @@ function DialogContent({
 					<DialogPrimitive.Close
 						data-slot="dialog-close"
 						aria-label="关闭"
-						render={<Button variant="ghost" className="absolute top-3 right-3" size="icon-sm" />}
+						render={<Button variant="ghost" className="absolute top-4 right-4" size="icon-sm" />}
 					>
 						<XIcon />
 					</DialogPrimitive.Close>
@@ -146,9 +159,9 @@ function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
 			// 阴影画在主体自己的 ::before / ::after 上（sticky 贴在滚动区两端），按滚动状态显隐。
 			// 它们也是 flex 项：-mb-6 / -mt-6 抵掉自身 12px 高度和 12px 间距，不占版面。
 			className={cn(
-				"-mx-4.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4.5 [container-type:scroll-state]",
-				"before:pointer-events-none before:sticky before:top-0 before:z-1 before:-mx-4.5 before:-mb-6 before:h-3 before:shrink-0 before:bg-linear-to-b before:from-black/50 before:to-transparent before:opacity-0 before:transition-opacity",
-				"after:pointer-events-none after:sticky after:bottom-0 after:z-1 after:-mx-4.5 after:-mt-6 after:h-3 after:shrink-0 after:bg-linear-to-t after:from-black/50 after:to-transparent after:opacity-0 after:transition-opacity",
+				"-mx-5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 [container-type:scroll-state]",
+				"before:pointer-events-none before:sticky before:top-0 before:z-1 before:-mx-5 before:-mb-6 before:h-3 before:shrink-0 before:bg-linear-to-b before:from-scrim before:to-transparent before:opacity-0 before:transition-opacity",
+				"after:pointer-events-none after:sticky after:bottom-0 after:z-1 after:-mx-5 after:-mt-6 after:h-3 after:shrink-0 after:bg-linear-to-t after:from-scrim after:to-transparent after:opacity-0 after:transition-opacity",
 				"[@container_scroll-state(scrollable:top)]:before:opacity-100 [@container_scroll-state(scrollable:bottom)]:after:opacity-100",
 				className,
 			)}
@@ -170,7 +183,7 @@ function DialogFooter({
 			data-slot="dialog-footer"
 			// 铺到弹窗的左右与下边缘（负外边距抵掉弹窗内边距），sticky 贴的是弹窗的内边缘，所以 bottom 也要抵掉内边距。
 			className={cn(
-				"sticky -bottom-4.5 -mx-4.5 -mb-4.5 flex shrink-0 items-center justify-end gap-2 bg-surface px-4.5 pt-1 pb-4.5",
+				"sticky -bottom-5 -mx-5 -mb-5 flex shrink-0 items-center justify-end gap-2 px-5 pt-1 pb-5",
 				className,
 			)}
 			{...props}
@@ -187,7 +200,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
 	return (
 		<DialogPrimitive.Title
 			data-slot="dialog-title"
-			className={cn("pr-8 text-lead", className)}
+			className={cn("pr-8 text-lead text-fg-1", className)}
 			{...props}
 		/>
 	);
@@ -205,6 +218,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
 }
 
 export {
+	DIALOG_FOOTER_BUTTONS,
 	Dialog,
 	DialogBody,
 	DialogClose,

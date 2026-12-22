@@ -90,7 +90,7 @@ function CommandInput({
 			<CommandPrimitive.Input
 				data-slot="command-input"
 				className={cn(
-					"h-12 w-full bg-transparent text-lead text-fg-1 outline-none placeholder:text-fg-3 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-40",
+					"h-12 w-full bg-transparent text-lead text-fg-1 outline-none placeholder:text-fg-3 focus:outline-hidden disabled:cursor-not-allowed disabled:text-disabled-fg",
 					className,
 				)}
 				{...props}
@@ -172,7 +172,7 @@ function CommandItem({
 		<CommandPrimitive.Item
 			data-slot="command-item"
 			className={cn(
-				"group/command-item relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-body outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40 data-selected:bg-raised-2 data-selected:text-fg-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-fg-3 [&_svg:not([class*='size-'])]:size-4",
+				"group/command-item relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-body outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:bg-disabled-bg data-[disabled=true]:text-disabled-fg data-selected:bg-selection data-selected:text-fg-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-fg-3 [&_svg:not([class*='size-'])]:size-4",
 				className,
 			)}
 			{...props}

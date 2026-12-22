@@ -75,7 +75,7 @@ export function PageHeader({
 export function Panel({ className, ...props }: React.ComponentProps<"section">) {
 	return (
 		<section
-			className={cn("overflow-clip rounded-lg border border-border bg-surface", className)}
+			className={cn("overflow-clip rounded-xl border border-border bg-surface", className)}
 			{...props}
 		/>
 	);

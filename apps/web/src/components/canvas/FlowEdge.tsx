@@ -12,7 +12,7 @@ import { LOD_HIDDEN, ZOOM_TEXT_12 } from "./zoom-text";
 /** 进入要盯的节点的链连线：着那个节点的状态色（状态表的 `canvas.stroke`，和卡片描边同色）。 */
 const ENTERING: Partial<Record<EdgeDecoration, StatusKind>> = {
 	live: "running",
-	failed: "failed",
+	failed: "danger",
 	waiting: "warn",
 };
 

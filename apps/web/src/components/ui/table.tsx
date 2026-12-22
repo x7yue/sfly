@@ -2,7 +2,9 @@ import type * as React from "react";
 import { cn } from "#/lib/cn";
 
 /**
- * 表格。表头吸在最近的滚动区顶端（列表页是外壳的主区域），往下翻也看得到列名。
+ * 表格（SPEC 5.6）。表头吸在最近的滚动区顶端（列表页是外壳的主区域），往下翻也看得到列名。
+ * 行高 46 舒适（默认）/ 38 紧凑（`density="compact"`），行线 1px border，末行不画；悬浮行 `hover`，选中行 `selection` + 左侧 2px accent 竖条（`selected-row`）。
+ * 容器是 `surface` · r-xl 14 · 1px border · clip（见 `Panel` / `TableCard`）。
  *
  * - `scroll`：默认 "none"，表格不包滚动容器（包了的话表头只会吸在这个容器里，等于不吸）；
  *   可能比容器宽的内容表格（文档里的表）传 "x"，横向滚动，表头不吸顶。
@@ -12,6 +14,9 @@ import { cn } from "#/lib/cn";
  *   包名@版本、地址这类等宽标识符不在连字符处折行：放在 "fit" 列，或在 "grow" 列里用 `Truncate`。
  */
 type TableScroll = "none" | "x";
+
+/** 行密度（SPEC 5.6）：舒适 46 / 紧凑 38。 */
+type TableDensity = "comfortable" | "compact";
 
 function Table({
 	className,
@@ -56,7 +61,7 @@ function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
 	return (
 		<tbody
 			data-slot="table-body"
-			className={cn("[&>tr]:scroll-mt-10 [&_tr:last-child]:border-0", className)}
+			className={cn("[&>tr]:scroll-mt-9 [&_tr:last-child]:border-0", className)}
 			{...props}
 		/>
 	);
@@ -72,12 +77,19 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
 	);
 }
 
-function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
+/** 表格行；`density="compact"` 时行高 38（默认 46）。 */
+function TableRow({
+	className,
+	density = "comfortable",
+	...props
+}: React.ComponentProps<"tr"> & { density?: TableDensity }) {
 	return (
 		<tr
 			data-slot="table-row"
+			data-density={density}
 			className={cn(
-				"border-b border-border transition-colors hover:bg-fg-1/3 data-[state=selected]:selected-row",
+				"border-b border-border transition-colors hover:bg-hover data-[state=selected]:selected-row",
+				density === "compact" ? "h-9.5" : "h-11.5",
 				className,
 			)}
 			{...props}
@@ -86,8 +98,9 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
 }
 
 /**
- * 表头单元格：吸顶。分隔线画成单元格自己的内阴影——合并边框的表格里，边框属于表格网格，不跟着吸顶的单元格走。
- * 层级只靠 12px 与三级文字色区分，不加粗（雅黑没有 500，中文加不出中等字重）。
+ * 表头单元格：吸顶，高 36（meta 13/18 fg-2，无 500，左右 16）。
+ * 分隔线画成单元格自己的内阴影——合并边框的表格里，边框属于表格网格，不跟着吸顶的单元格走。
+ * 内阴影是描线不是投影档位（阴影档位只限投影），写在任意值里。
  */
 function TableHead({
 	className,
@@ -98,7 +111,7 @@ function TableHead({
 		<th
 			data-slot="table-head"
 			className={cn(
-				"sticky top-0 z-1 bg-surface px-3 py-2.25 text-left align-middle text-meta font-normal whitespace-nowrap text-fg-3 shadow-[inset_0_-1px_0_var(--border)] forced-colors:border-b",
+				"sticky top-0 z-1 h-9 bg-surface px-4 py-0 text-left align-middle text-meta font-normal whitespace-nowrap text-fg-2 shadow-[inset_0_-1px_0_var(--border)] forced-colors:border-b",
 				width && COLUMN_WIDTH[width],
 				className,
 			)}
@@ -107,6 +120,7 @@ function TableHead({
 	);
 }
 
+/** 数据单元格：左右 16；行高由所在的 TableRow 的 density 决定（舒适 46 / 紧凑 38）。 */
 function TableCell({
 	className,
 	width,
@@ -115,7 +129,7 @@ function TableCell({
 	return (
 		<td
 			data-slot="table-cell"
-			className={cn("px-3 py-2.5 align-middle", width && COLUMN_WIDTH[width], className)}
+			className={cn("px-4 py-0 align-middle", width && COLUMN_WIDTH[width], className)}
 			{...props}
 		/>
 	);

@@ -1,4 +1,5 @@
 import type { RunNotificationState, RunStatus } from "@sfly/schema";
+import { BanIcon, CheckIcon, ClockIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { cn } from "#/lib/cn";
 import {
 	CANCELLING_LABEL,
@@ -9,34 +10,58 @@ import {
 import { nodeStatusDisplay } from "#/lib/node-status";
 
 /**
- * 状态语法见 docs/DESIGN-SYSTEM.md §6.1。状态一律用这些组件表达，不要自己拼颜色。
+ * 状态语法见 docs/design/iris/M4-spec/SPEC.md 的 4.5 / 5.5。状态一律用这些组件表达，不要自己拼颜色。
+ *
+ * 六个状态 token（M-03）：ok / warn / danger / running / queued / skipped。
+ * 七个标签词表映射到六个 token：成功→ok；失败→danger；运行中→running；排队中→queued；已跳过→skipped；
+ * 已取消→skipped；重试→warn。`accent` 不是状态色。
  */
-export type StatusKind =
-	| "ok"
-	| "running"
-	| "failed"
-	| "warn"
-	| "pending"
-	| "queued"
-	| "skipped"
-	| "cancelled"
-	| "stopped";
+export type StatusKind = "ok" | "warn" | "danger" | "running" | "queued" | "skipped";
+
+/** 六个状态 token 的固定顺序（图例、对照表共用）。 */
+export const STATUS_KINDS: readonly StatusKind[] = [
+	"ok",
+	"warn",
+	"danger",
+	"running",
+	"queued",
+	"skipped",
+];
+
+/** 七个状态标签（SPEC 4.5 词表）。 */
+export type StatusLabel = "成功" | "失败" | "运行中" | "排队中" | "已跳过" | "已取消" | "重试";
+
+/** 七标签 → 六 token。「已取消」归 skipped（斜杠环），「重试」归 warn。 */
+export const STATUS_LABEL_KIND: Record<StatusLabel, StatusKind> = {
+	成功: "ok",
+	失败: "danger",
+	运行中: "running",
+	排队中: "queued",
+	已跳过: "skipped",
+	已取消: "skipped",
+	重试: "warn",
+};
+
+/** 按标签词表查它显示成哪个状态 token；不在七标签里的返回 undefined。 */
+export const statusKindOf = (label: string): StatusKind | undefined =>
+	Object.hasOwn(STATUS_LABEL_KIND, label) ? STATUS_LABEL_KIND[label as StatusLabel] : undefined;
+
+/** 每种状态 token 的规范标签（胶囊底、文字色、前导形状见 STATUS 与 StatusCapsule）。 */
+export const STATUS_LABEL: Record<StatusKind, StatusLabel> = {
+	ok: "成功",
+	warn: "重试",
+	danger: "失败",
+	running: "运行中",
+	queued: "排队中",
+	skipped: "已跳过",
+};
 
 /** 7–8px 的状态形状：每种状态一个，不看颜色（色觉缺陷、强制颜色模式）、不看动画（减少动效）也能分辨。 */
-type StatusMark =
-	| "disc"
-	| "ring-dot"
-	| "diamond"
-	| "triangle"
-	| "ring"
-	| "half"
-	| "slashed"
-	| "dashed"
-	| "square";
+type StatusMark = "disc" | "triangle" | "diamond" | "ring-dot" | "ring" | "slashed";
 
 export interface StatusLook {
 	tone: string;
-	/** 状态文字的颜色：彩色状态用 -fg 文字色，偏淡的灰阶用辅助文字色，在所有表面上 ≥ 4.5:1。 */
+	/** 状态文字的颜色：彩色状态用状态色，中性（已跳过）用辅助文字色，在所有表面上 ≥ 4.5:1。 */
 	text: string;
 	mark: StatusMark;
 	area: {
@@ -70,26 +95,6 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 		pulse: false,
 		canvas: { lamp: "passed" },
 	},
-	running: {
-		tone: "text-running",
-		text: "text-running",
-		mark: "ring-dot",
-		area: {
-			tall: true,
-			box: "border border-running bg-running-bg",
-			svg: "fill-running-bg stroke-running",
-		},
-		pulse: true,
-		canvas: { lamp: "watch", line: "var(--running)", stroke: "var(--running)" },
-	},
-	failed: {
-		tone: "text-danger",
-		text: "text-danger",
-		mark: "diamond",
-		area: { tall: true, box: "bg-danger-bg", svg: "fill-danger-bg" },
-		pulse: false,
-		canvas: { lamp: "watch", line: "var(--danger)", stroke: "var(--danger)" },
-	},
 	warn: {
 		tone: "text-warn",
 		text: "text-warn",
@@ -102,19 +107,31 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 		pulse: false,
 		canvas: { lamp: "watch", line: "var(--warn)", stroke: "var(--warn)" },
 	},
-	pending: {
-		tone: "text-queued",
-		text: "text-fg-3",
-		mark: "ring",
-		area: { tall: false, box: "bg-queued-bg", svg: "fill-queued-bg" },
+	danger: {
+		tone: "text-danger",
+		text: "text-danger",
+		mark: "diamond",
+		area: { tall: true, box: "bg-danger-bg", svg: "fill-danger-bg" },
 		pulse: false,
-		canvas: { lamp: "ahead" },
+		canvas: { lamp: "watch", line: "var(--danger)", stroke: "var(--danger)" },
 	},
-	// 排队是「轮到了，在等 Agent 的槽位」，不是要人处理的等待，所以是中性灰；斜纹（缩略图里是描边）与待执行的空槽区分。
+	running: {
+		tone: "text-running",
+		text: "text-running",
+		mark: "ring-dot",
+		area: {
+			tall: true,
+			box: "border border-running bg-running-bg",
+			svg: "fill-running-bg stroke-running",
+		},
+		pulse: true,
+		canvas: { lamp: "watch", line: "var(--running)", stroke: "var(--running)" },
+	},
+	// 排队是「轮到了，在等 Agent 的槽位」，不是要人处理的等待，所以是中性灰；静止时钟环（缩略图里是描边）与待执行的空槽区分。
 	queued: {
 		tone: "text-queued",
 		text: "text-fg-3",
-		mark: "half",
+		mark: "ring",
 		area: {
 			tall: false,
 			box: "bg-queued-bg bg-[repeating-linear-gradient(135deg,var(--queued)_0_1.5px,transparent_1.5px_4px)]",
@@ -123,6 +140,7 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 		pulse: false,
 		canvas: { lamp: "ahead" },
 	},
+	// 已跳过 / 已取消 / 已停止：斜杠环，多边形一律静止。
 	skipped: {
 		tone: "text-skipped",
 		text: "text-fg-3",
@@ -135,39 +153,14 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 		pulse: false,
 		canvas: { lamp: "passed" },
 	},
-	cancelled: {
-		tone: "text-skipped",
-		text: "text-skipped",
-		mark: "dashed",
-		area: {
-			tall: false,
-			box: "border border-dashed border-skipped",
-			svg: "fill-none stroke-skipped [stroke-dasharray:2_2]",
-		},
-		pulse: false,
-		canvas: { lamp: "ahead" },
-	},
-	// 停止是场景的正常流程（子流程被停止子流程节点停止），不用警示色；与成功同为矮段，靠描边区分。
-	stopped: {
-		tone: "text-skipped",
-		text: "text-skipped",
-		mark: "square",
-		area: {
-			tall: false,
-			box: "border border-skipped bg-skipped-bg",
-			svg: "fill-skipped-bg stroke-skipped",
-		},
-		pulse: false,
-		canvas: { lamp: "passed" },
-	},
 };
 
 /** 运行状态与链实例状态的显示（各页面共用这一张表）。 */
 const RUN_STATUS_KIND: Record<RunStatus, StatusKind> = {
 	running: "running",
 	success: "ok",
-	failed: "failed",
-	cancelled: "cancelled",
+	failed: "danger",
+	cancelled: "skipped",
 };
 
 export interface StatusView {
@@ -185,29 +178,27 @@ export function runStatusView(
 ): StatusView {
 	if (status === "running" && cancel?.cancelling) {
 		return {
-			kind: "cancelled",
+			kind: "skipped",
 			label: cancel.forced ? FORCE_CANCELLING_LABEL : CANCELLING_LABEL,
 		};
 	}
 	const known = status in RUN_STATUS_KIND;
 	return known
 		? { kind: RUN_STATUS_KIND[status as RunStatus], label: RUN_STATUS_LABEL[status as RunStatus] }
-		: { kind: "pending", label: status };
+		: { kind: "queued", label: status };
 }
 
 /** 节点（最后一次尝试）的状态；显示规则见 lib/node-status。 */
 export function nodeStatusView(status: string): StatusView {
 	const display = nodeStatusDisplay(status);
-	return display
-		? { kind: display.kind, label: display.label }
-		: { kind: "pending", label: status };
+	return display ? { kind: display.kind, label: display.label } : { kind: "queued", label: status };
 }
 
 /** 运行通知的状态（运行抽屉里的一行）：排队中、已送达、投递失败、已丢弃（机器人被删除）、未发送（没进队列）。 */
 const RUN_NOTIFICATION_KIND: Record<RunNotificationState["status"], StatusKind> = {
 	queued: "queued",
 	delivered: "ok",
-	failed: "failed",
+	failed: "danger",
 	discarded: "warn",
 	not_sent: "warn",
 };
@@ -229,44 +220,42 @@ const MARK: Record<StatusMark, React.ReactNode> = {
 	diamond: <path d="M4 .25 7.75 4 4 7.75 .25 4Z" />,
 	triangle: <path d="M4 .5 7.9 7.5H.1Z" />,
 	ring: RING,
-	half: (
-		<>
-			{RING}
-			<path d="M4 .75a3.25 3.25 0 0 0 0 6.5Z" />
-		</>
-	),
 	slashed: (
 		<>
 			{RING}
 			<path d="M1.7 6.3 6.3 1.7" fill="none" strokeWidth={1.5} />
+			<path d="M1.6 4h4.8" fill="none" strokeWidth={1.5} />
 		</>
 	),
-	dashed: (
-		<circle cx={4} cy={4} r={3.25} fill="none" strokeWidth={1.5} strokeDasharray="1.6 1.35" />
-	),
-	square: <rect x={0.75} y={0.75} width={6.5} height={6.5} rx={1} />,
 };
 
 /**
- * 状态形状（单独使用时自带状态色，例如时间线的行标签）；需要文字时用 StatusPill。
+ * 状态点：8px（节点卡 / 表格行），6px（胶囊 / 侧栏 / 保存态）传 `size="sm"`。
+ * 单独使用时自带状态色（例如时间线的行标签）；需要文字时用 StatusPill / StatusCapsule。
  * 默认静止；`pulse` 只对执行中生效，一屏里每个执行中的对象只在它的前沿打开一处。
+ * `label` 给出可访问名称（`role="img" aria-label`）；不给时是装饰性的，读屏跳过。
  */
 export function StatusDot({
 	kind,
 	pulse = false,
+	size = "md",
+	label,
 	className,
 }: {
 	kind: StatusKind;
 	pulse?: boolean;
+	size?: "md" | "sm";
+	label?: string;
 	className?: string;
 }) {
 	const look = STATUS[kind];
 	return (
 		<i
-			aria-hidden
+			{...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
 			data-status-dot={kind}
 			className={cn(
-				"relative inline-grid size-2 flex-none place-items-center rounded-full",
+				"relative inline-grid flex-none place-items-center rounded-full",
+				size === "sm" ? "size-1.5" : "size-2",
 				look.tone,
 				pulse && look.pulse && "pulse-ring",
 				className,
@@ -286,6 +275,7 @@ export function StatusDot({
 	);
 }
 
+/** 状态文字行：状态点 + 文字（原有各页面的行内状态写法）。新的状态胶囊见 StatusCapsule。 */
 export function StatusPill({
 	kind,
 	pulse = false,
@@ -308,6 +298,69 @@ export function StatusPill({
 		>
 			<StatusDot kind={kind} pulse={pulse} />
 			{children}
+		</span>
+	);
+}
+
+/** 胶囊的前导形状（SPEC 5.5）：✓ / ⚠ / ✕ / 6px 圆点带光晕 / 时钟 / 斜杠环，都是 11px。 */
+const CAPSULE_LEAD: Record<StatusKind, { surface: string; text: string; icon: React.ReactNode }> = {
+	ok: { surface: "bg-ok-bg", text: "text-ok", icon: <CheckIcon className="size-2.75" /> },
+	warn: {
+		surface: "bg-warn-bg",
+		text: "text-warn",
+		icon: <TriangleAlertIcon className="size-2.75" />,
+	},
+	danger: { surface: "bg-danger-bg", text: "text-danger", icon: <XIcon className="size-2.75" /> },
+	running: { surface: "bg-running-bg", text: "text-running", icon: null },
+	queued: {
+		surface: "bg-queued-bg",
+		text: "text-queued",
+		icon: <ClockIcon className="size-2.75" />,
+	},
+	skipped: {
+		surface: "bg-skipped-bg",
+		text: "text-skipped",
+		icon: <BanIcon className="size-2.75" />,
+	},
+};
+
+/**
+ * 状态胶囊（SPEC 5.5）：高 24 · r-pill · 12/16 500 · `-bg` 底 + 主色文字 + 11px 前导图标 · 左 8 右 10。
+ * 只给 `label` 时按七标签词表找 token（「已取消」→ skipped、「重试」→ warn）；也可以直接给 `kind`。
+ */
+export function StatusCapsule({
+	kind,
+	label,
+	className,
+}: {
+	kind?: StatusKind;
+	label?: string;
+	className?: string;
+}) {
+	const text = label ?? (kind ? STATUS_LABEL[kind] : "");
+	const resolved: StatusKind = kind ?? statusKindOf(text) ?? "queued";
+	const look = CAPSULE_LEAD[resolved];
+	return (
+		<span
+			role="img"
+			aria-label={text}
+			data-status={resolved}
+			data-slot="status-capsule"
+			className={cn(
+				"inline-flex h-6 flex-none items-center gap-1.5 rounded-pill pr-2.5 pl-2 text-caption font-medium whitespace-nowrap",
+				look.surface,
+				look.text,
+				className,
+			)}
+		>
+			<span aria-hidden="true" className="inline-grid size-2.75 flex-none place-items-center">
+				{resolved === "running" ? (
+					<StatusDot kind="running" size="sm" pulse className="shadow-run" />
+				) : (
+					look.icon
+				)}
+			</span>
+			{text}
 		</span>
 	);
 }

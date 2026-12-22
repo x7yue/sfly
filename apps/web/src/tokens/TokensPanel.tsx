@@ -132,7 +132,7 @@ function DateTime({ value }: { value: string }) {
 	);
 }
 
-const STATE_KIND = { active: "ok", expired: "warn", revoked: "stopped" } as const;
+const STATE_KIND = { active: "ok", expired: "warn", revoked: "skipped" } as const;
 
 /**
  * 「全部范围」的说明：个人令牌使用时还会和当时的角色取交集（同签发弹窗里的说法）；项目令牌能签的全部是除「管理」之外的五个。

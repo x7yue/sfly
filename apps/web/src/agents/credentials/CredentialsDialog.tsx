@@ -372,7 +372,7 @@ function CredentialTable({
 								{credential.prefix}…
 							</TableCell>
 							<TableCell width="fit">
-								<StatusPill kind={live ? "ok" : "stopped"}>
+								<StatusPill kind={live ? "ok" : "skipped"}>
 									{live ? AGENT_CREDENTIAL.state.active : AGENT_CREDENTIAL.state.revoked}
 								</StatusPill>
 							</TableCell>

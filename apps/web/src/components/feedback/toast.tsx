@@ -1,0 +1,50 @@
+import { InfoIcon } from "lucide-react";
+import { cn } from "#/lib/cn";
+import type { ToastPhase } from "./toast-timing";
+
+/**
+ * Toast 的外观（SPEC 5.7）：玻璃胶囊卡片 300×46 · r-lg 12 · glass-72 + blur 20 + glass-border · 距底 28 居中；
+ * 左侧 14 图标 accent-hover + 13/18 fg-1；出现 200ms translateY 8px → 0，离场 150ms；hover 暂停计时（见 toast-timing.ts）。
+ * 读屏：role="status" aria-live="polite"（容器常驻，内容替换时播报）。
+ * 减少动效时不做位移（motion-reduce:translate-y-0），停留改为 4s。
+ */
+export function Toast({
+	message,
+	phase,
+	reducedMotion = false,
+	className,
+}: {
+	message: React.ReactNode;
+	phase: ToastPhase;
+	reducedMotion?: boolean;
+	className?: string;
+}) {
+	const visible = phase !== "hidden" && phase !== "exiting";
+	return (
+		// biome-ignore lint/a11y/useSemanticElements: SPEC 5.7 明确写 role="status" aria-live="polite"（容器常驻，内容替换时播报）
+		<div
+			data-slot="toaster"
+			role="status"
+			aria-live="polite"
+			aria-atomic="true"
+			className="pointer-events-none fixed inset-x-0 bottom-7 z-50 flex justify-center"
+		>
+			{phase !== "hidden" && (
+				<div
+					data-slot="toast"
+					data-phase={phase}
+					className={cn(
+						"glass-surface pointer-events-auto flex h-11.5 w-75 max-w-[calc(100vw-32px)] items-center gap-2.5 rounded-lg px-3.5 text-meta text-fg-1 shadow-glass transition-[opacity,translate] ease-out",
+						phase === "exiting" ? "duration-(--dur-fast)" : "duration-(--dur-base) ease-pop",
+						visible || reducedMotion ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
+						reducedMotion && "transition-none translate-y-0",
+						className,
+					)}
+				>
+					<InfoIcon aria-hidden="true" className="size-3.5 shrink-0 text-(--accent-hover)" />
+					<span className="min-w-0 flex-1 truncate">{message}</span>
+				</div>
+			)}
+		</div>
+	);
+}

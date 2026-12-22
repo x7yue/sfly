@@ -69,7 +69,7 @@ const BAND_PART =
 const BAR_STATE = {
 	ended: "bg-border-strong",
 	running: STATUS.running.area.box,
-	failed: STATUS.failed.area.box,
+	failed: STATUS.danger.area.box,
 } as const;
 /** 能显示名称的最小宽度（像素）。 */
 const LABEL_PX = 72;
@@ -214,7 +214,7 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 const TICK: Record<TrackTick["tone"], string> = {
 	plain: "top-2 h-2.5 min-w-[1.5px] bg-border-strong",
 	running: cn("top-2 h-2.5 min-w-[1.5px]", STATUS.running.area.box),
-	failed: cn("top-1.25 h-4 min-w-0.5 bg-current", STATUS.failed.tone),
+	failed: cn("top-1.25 h-4 min-w-0.5 bg-current", STATUS.danger.tone),
 	rare: "top-1.5 h-3.5 min-w-0.75 bg-fg-1",
 };
 
@@ -283,7 +283,7 @@ export function ActionLegend({ tracks }: { tracks: readonly PreparedTracks[] }) 
 		],
 		[
 			FAILED,
-			<b key="f" className={cn("inline-block h-3 w-0.5 bg-current", STATUS.failed.tone)} />,
+			<b key="f" className={cn("inline-block h-3 w-0.5 bg-current", STATUS.danger.tone)} />,
 			has((o) => o.failed > 0),
 		],
 		[

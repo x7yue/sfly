@@ -181,7 +181,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 			{online && agent.preparing_since && <PreparingBadge since={agent.preparing_since} />}
 			{update?.detail && (
 				<span
-					className={cn("text-caption", update.kind === "failed" ? "text-danger" : "text-fg-3")}
+					className={cn("text-caption", update.kind === "danger" ? "text-danger" : "text-fg-3")}
 				>
 					<UntrustedText text={update.detail} />
 				</span>

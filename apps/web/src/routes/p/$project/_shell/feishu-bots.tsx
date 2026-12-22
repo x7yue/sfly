@@ -224,7 +224,7 @@ function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
 	return (
 		<div className="flex flex-col gap-0.5">
 			<div className="flex items-center gap-2">
-				<StatusPill kind={delivery.ok ? "ok" : "failed"}>
+				<StatusPill kind={delivery.ok ? "ok" : "danger"}>
 					{delivery.ok ? DELIVERY.delivered : DELIVERY.failed}
 				</StatusPill>
 				<span className="font-mono text-mono-sm text-fg-3">{formatDateTime(delivery.at)}</span>
@@ -268,7 +268,7 @@ function TestResult({ result }: { result: FeishuTestResult }) {
 	const codes = testResultCodes(result);
 	return (
 		<div className="flex flex-col gap-0.5">
-			<StatusPill kind="failed">测试失败</StatusPill>
+			<StatusPill kind="danger">测试失败</StatusPill>
 			<div className="text-fg-1">
 				<UntrustedText text={result.message} />
 			</div>

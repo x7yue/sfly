@@ -78,7 +78,7 @@ function AgentChips({
 					a.status !== "online" && "border-dashed text-fg-3",
 				)}
 			>
-				<StatusDot kind={a.status === "online" ? "ok" : "pending"} />
+				<StatusDot kind={a.status === "online" ? "ok" : "skipped"} />
 				<UntrustedText text={a.name} />
 				<span className="sr-only">
 					（{a.default ? "默认 Agent，" : ""}

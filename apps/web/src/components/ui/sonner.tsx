@@ -8,6 +8,7 @@ import {
 import type * as React from "react";
 import { useEffect } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { TOAST_HOLD_MS } from "#/components/feedback/toast-timing";
 
 /** sonner 的通知列表（`<ol>`），Alt+T 把焦点移到它上面。 */
 const TOASTER = "[data-sonner-toaster]";
@@ -74,7 +75,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
 	return (
 		<Sonner
 			theme="dark"
-			position="bottom-right"
+			position="bottom-center"
+			visibleToasts={1}
 			customAriaLabel="通知（Alt+T 跳到这里）"
 			// 右侧抽屉（运行抽屉）打开时通知挪到左下角，不盖住抽屉底部的按钮。
 			className="toaster group [body:has([data-slot=sheet-content][data-side=right])_&]:right-auto [body:has([data-slot=sheet-content][data-side=right])_&]:left-6"
@@ -95,6 +97,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
 			}
 			toastOptions={{
 				closeButtonAriaLabel: "关闭通知",
+				// SPEC 5.7：停留 2200ms，hover 暂停计时（sonner 自带）；同屏 1 条（visibleToasts=1）。
+				duration: TOAST_HOLD_MS,
 				classNames: {
 					// 进出场与其他浮层同一档节奏（sonner 默认 400ms 还过渡高度，堆叠变化时逐帧重排）；高度变化瞬时完成。
 					toast:

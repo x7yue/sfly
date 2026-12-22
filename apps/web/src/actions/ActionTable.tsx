@@ -524,8 +524,8 @@ function Result({ row }: { row: Exclude<ActionRow, { kind: "count-only" }> }) {
 			);
 		case "failed":
 			return (
-				<span className={cn("flex items-start gap-1.5", STATUS.failed.text)}>
-					<StatusDot kind="failed" className="mt-1.25" />
+				<span className={cn("flex items-start gap-1.5", STATUS.danger.text)}>
+					<StatusDot kind="danger" className="mt-1.25" />
 					<span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
 						{outcome.reason === null ? (
 							NODE_ACTIONS.results.failed

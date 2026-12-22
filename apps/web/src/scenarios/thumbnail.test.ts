@@ -77,7 +77,7 @@ describe("场景缩略图布局", () => {
 	it("节点按最近一次运行着色；没有运行时都是待执行，运行里没有的节点也是待执行", () => {
 		const s = structure([[["entry", "entry"], pkg("a"), pkg("b"), pkg("c"), pkg("d")]]);
 		expect(new Set(layoutThumbnail(s, null).nodes.map((n) => n.state))).toEqual(
-			new Set(["pending"]),
+			new Set(["queued"]),
 		);
 		const t = layoutThumbnail(s, {
 			entry: "success",
@@ -89,9 +89,9 @@ describe("场景缩略图布局", () => {
 		expect(Object.fromEntries(t.nodes.map((n) => [n.id, n.state]))).toEqual({
 			entry: "ok",
 			a: "running",
-			b: "failed",
-			c: "cancelled",
-			d: "pending",
+			b: "danger",
+			c: "skipped",
+			d: "queued",
 		});
 	});
 
@@ -106,15 +106,15 @@ describe("场景缩略图布局", () => {
 		expect(layoutThumbnail(s, all).nodes.map((n) => [n.id, n.state])).toEqual([
 			["entry", "ok"],
 			["__proto__", "running"],
-			["constructor", "failed"],
-			["toString", "cancelled"],
+			["constructor", "danger"],
+			["toString", "skipped"],
 		]);
 		// 运行里没有这几个节点（最新版本才加的）：待执行。
 		expect(layoutThumbnail(s, { entry: "success" }).nodes.map((n) => [n.id, n.state])).toEqual([
 			["entry", "ok"],
-			["__proto__", "pending"],
-			["constructor", "pending"],
-			["toString", "pending"],
+			["__proto__", "queued"],
+			["constructor", "queued"],
+			["toString", "queued"],
 		]);
 	});
 
@@ -134,17 +134,17 @@ describe("场景缩略图布局", () => {
 		const s = structure([[["entry", "entry"], ...statuses.map(pkg)]]);
 		const t = layoutThumbnail(s, Object.fromEntries(statuses.map((id) => [id, id])));
 		expect(Object.fromEntries(t.nodes.map((n) => [n.id, n.state]))).toEqual({
-			entry: "pending",
-			pending: "pending",
+			entry: "queued",
+			pending: "queued",
 			queued: "queued",
 			dispatched: "running",
 			running: "running",
 			waiting: "warn",
 			success: "ok",
-			failed: "failed",
+			failed: "danger",
 			skipped: "skipped",
-			cancelled: "cancelled",
-			stopped: "stopped",
+			cancelled: "skipped",
+			stopped: "skipped",
 		});
 	});
 

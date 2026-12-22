@@ -194,7 +194,7 @@ function NodeDurations({ run, data }: { run: RunView; data: PlatformMetrics | un
 					{nodes.map((n) => {
 						const status = statusOf.get(`${n.chain_instance_id}:${n.node_id}`) ?? "";
 						const bar =
-							STATUS[isOnAgentStatus(status) ? "running" : status === "failed" ? "failed" : "ok"]
+							STATUS[isOnAgentStatus(status) ? "running" : status === "failed" ? "danger" : "ok"]
 								.area;
 						const queued = STATUS.queued.area;
 						return (

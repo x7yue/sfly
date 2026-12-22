@@ -32,7 +32,7 @@ test("状态形状每种状态一个，默认静止；强制颜色模式下用�
 		.first();
 	const failed = page
 		.getByRole("region", { name: "最近结束", exact: true })
-		.locator('[data-status-dot="failed"]');
+		.locator('[data-status-dot="danger"]');
 	await expect(running).toBeVisible();
 	await expect(failed.first()).toBeVisible();
 	const outline = (dot: typeof running) =>

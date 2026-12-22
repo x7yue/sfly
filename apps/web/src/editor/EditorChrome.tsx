@@ -150,7 +150,7 @@ export function EditorTopRight({
 		<div className={cn(floatGroupClass, "top-3 right-3")}>
 			{conflict ? (
 				<button type="button" className="cursor-pointer px-1" onClick={() => setShowConflict(true)}>
-					<StatusPill kind="failed">保存被拦截</StatusPill>
+					<StatusPill kind="danger">保存被拦截</StatusPill>
 				</button>
 			) : unsaved ? (
 				<StatusPill kind="warn" className="px-1">

@@ -44,11 +44,11 @@ export const LABEL_W = "var(--label-w)";
 const SEGMENT_STATUS: Record<SegmentKind, StatusKind> = {
 	ok: "ok",
 	run: "running",
-	fail: "failed",
+	fail: "danger",
 	wait: "warn",
 	queue: "queued",
-	cancel: "cancelled",
-	stop: "stopped",
+	cancel: "skipped",
+	stop: "skipped",
 };
 export const segmentArea = (kind: SegmentKind) => STATUS[SEGMENT_STATUS[kind]].area;
 

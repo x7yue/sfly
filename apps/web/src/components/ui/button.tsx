@@ -3,35 +3,36 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "#/lib/cn";
 
 /**
- * 按钮（shadcn/ui base-nova 拉取后按设计体系改写）。
- * - `primary` 是白色主操作：每屏只用一次（页面的主操作，如「新建场景」）。
- * - 默认是中性按钮；`ghost` 用于工具栏和次要操作；`danger` 只放在确认弹窗等危险操作处。
- * - 实心底配深色字（白色主按钮、`danger-solid`），文字对比度 ≥ 4.5:1。
- * - 尺寸：默认 30px 高，`sm` 26px；`icon` / `icon-sm` 为正方形图标按钮（必须带 aria-label）。
- * 焦点环来自 app.css 的全局 :focus-visible（focus），这里不覆盖。
+ * 按钮（SPEC 5.2，docs/design/iris/M4-spec/SPEC.md；shadcn/ui base-nova 拉取后按设计体系改写）。
+ * - `primary` 主操作：accent 实底 + accent-fg，每屏最多一次。
+ * - 默认（secondary）中性按钮：raised 底 + border-strong 描边 + fg-1；`ghost` 用于工具栏和次要操作。
+ * - `danger` 危险操作：透明底 + danger 描边 + danger 文字，hover `danger-bg`；**不用实心红**（不再有 `danger-solid`）。
+ * - 禁用态用 disabled-bg / disabled-fg / disabled-border 三个 token，不用整块 opacity。
+ * - 尺寸：默认 36（r-md 10，14/22 500，图标 15）；`sm` 30（r-sm 8，12/16 500）；`lg` 40（r-lg 12）；
+ *   `icon` 32×32（r-sm，图标 16）；`icon-sm` 28×28（工具条 / 关闭钮，图标 15）。
+ * 焦点环来自 app.css 的全局 :focus-visible（2px focus，offset 2），这里不覆盖。
  */
 const buttonVariants = cva(
-	"inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap transition-colors select-none disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+	"inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap transition-colors select-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.75",
 	{
 		variants: {
 			variant: {
 				default:
-					"border-border bg-raised text-fg-1 hover:bg-raised-2 active:not-disabled:bg-surface aria-expanded:bg-raised-2",
+					"border-border-strong bg-raised text-fg-1 hover:bg-raised-2 active:not-disabled:bg-surface aria-expanded:bg-raised-2",
 				primary:
-					"border-accent bg-accent text-accent-fg hover:bg-accent-hover active:not-disabled:border-accent active:not-disabled:bg-accent",
+					"border-accent bg-accent text-accent-fg hover:bg-accent-hover active:not-disabled:border-accent active:not-disabled:bg-accent disabled:border-disabled-border",
 				ghost:
-					"border-transparent bg-transparent text-fg-2 hover:bg-raised hover:text-fg-1 active:not-disabled:bg-raised-2 aria-expanded:bg-raised aria-expanded:text-fg-1",
+					"border-transparent bg-transparent text-fg-2 hover:bg-hover-glass hover:text-fg-1 active:not-disabled:bg-raised-2 aria-expanded:bg-raised aria-expanded:text-fg-1 disabled:border-transparent",
 				danger:
-					"border-danger bg-transparent text-danger hover:bg-danger-bg active:not-disabled:border-danger",
-				"danger-solid":
-					"border-danger bg-danger text-accent-fg hover:border-danger hover:bg-danger active:not-disabled:border-danger active:not-disabled:bg-danger",
-				link: "h-auto! border-transparent p-0! text-fg-1 underline underline-offset-2 hover:text-accent-hover active:not-disabled:text-fg-2",
+					"border-danger bg-transparent text-danger hover:bg-danger-bg active:not-disabled:border-danger disabled:border-disabled-border",
+				link: "h-auto! border-transparent bg-transparent p-0! text-fg-1 underline underline-offset-2 hover:text-accent-hover active:not-disabled:text-fg-2 disabled:border-transparent disabled:bg-transparent",
 			},
 			size: {
-				default: "h-7.5 px-3 text-body-strong",
-				sm: "h-6.5 px-2.25 text-caption font-medium [&_svg:not([class*='size-'])]:size-3.5",
-				icon: "size-7.5",
-				"icon-sm": "size-6.5 [&_svg:not([class*='size-'])]:size-3.5",
+				default: "h-9 px-3.5 text-body",
+				sm: "h-7.5 px-3 text-caption [&_svg:not([class*='size-'])]:size-3.5",
+				lg: "h-10 rounded-lg px-4 text-body",
+				icon: "size-8 [&_svg:not([class*='size-'])]:size-4",
+				"icon-sm": "size-7 [&_svg:not([class*='size-'])]:size-3.75",
 			},
 		},
 		defaultVariants: {
