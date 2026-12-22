@@ -49,7 +49,7 @@ export function OutlinePanel({
 	return (
 		<aside
 			aria-label="大纲"
-			className="absolute top-15.5 bottom-36 left-3 z-10 flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-glass"
+			className="absolute top-3 bottom-36 left-3 z-10 flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-glass"
 			style={{ width: OUTLINE_WIDTH }}
 		>
 			<div className="flex flex-none items-center gap-1 border-b border-border py-1.5 pr-1.5 pl-3.5">

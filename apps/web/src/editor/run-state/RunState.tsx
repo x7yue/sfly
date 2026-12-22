@@ -13,7 +13,6 @@ import { currentActivity } from "#/actions/current-activity";
 import { ActionArea, CurrentActions } from "#/actions/InspectorActions";
 import { actionAttempt } from "#/actions/summary-model";
 import { useActionSummary } from "#/actions/use-task-actions";
-import { floatGroupClass } from "#/components/canvas/CanvasDock";
 import type { CanvasContextValue, CanvasInfo, NodeDecoration } from "#/components/canvas/context";
 import type { DocNode } from "#/components/canvas/flow";
 import { KIND_META } from "#/components/canvas/node-display";
@@ -246,7 +245,7 @@ export function RunTopRight({
 }) {
 	const project = useProject();
 	return (
-		<div className={cn(floatGroupClass, "top-3 right-3")}>
+		<div className="flex flex-none items-center gap-1.5">
 			<ModeSegmented mode={mode} onMode={onMode} />
 			{run && (
 				<Link
@@ -297,7 +296,7 @@ export const RunStateInspector = forwardRef<
 					onEscape();
 				}
 			}}
-			className="absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-glass"
+			className="absolute top-3 right-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-glass"
 			style={{ width }}
 		>
 			{state.status === "ready" && id !== null && node ? (

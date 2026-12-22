@@ -48,11 +48,18 @@ function subscribe(listener: () => void) {
 	};
 }
 
-/** 面板当前的宽度（px）；窗口缩小时按上限收回。min 是这个面板的默认宽度与下限，reserve 见文件开头。 */
-export function usePanelWidth(min: number = INSPECTOR_MIN_WIDTH, reserve = 0): number {
+/**
+ * 面板当前的宽度（px）；窗口或容器缩小时按上限收回。min 是这个面板的默认宽度与下限，reserve 见文件开头。
+ * `availableWidth` 是面板所在的那块区域的宽度（画布凹槽）；不给时按窗口宽度算。
+ */
+export function usePanelWidth(
+	min: number = INSPECTOR_MIN_WIDTH,
+	reserve = 0,
+	availableWidth?: number,
+): number {
 	return useSyncExternalStore(
 		subscribe,
-		() => clampPanelWidth(read(), window.innerWidth, min, reserve),
+		() => clampPanelWidth(read(), availableWidth ?? window.innerWidth, min, reserve),
 		() => min,
 	);
 }

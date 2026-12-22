@@ -1,14 +1,25 @@
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
 import type * as React from "react";
+import { createContext, useContext } from "react";
 import { cn } from "#/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, useMarkEdited } from "@/components/ui/dialog";
 import { BACKDROP_MOTION } from "@/components/ui/overlay";
 
+/** 抽屉装在哪个容器里（给了就绝对定位在容器内，遮罩只盖住容器；不给时 portal 到 body、固定定位盖住整个窗口）。 */
+const SheetContainerContext = createContext<HTMLElement | null | undefined>(undefined);
+
 /** 抽屉（Base UI Dialog）：焦点与点遮罩关闭的规则同 Dialog（输入过东西后点遮罩不关闭）。 */
-function Sheet({ ...props }: React.ComponentProps<typeof Dialog>) {
-	return <Dialog data-slot="sheet" {...props} />;
+function Sheet({
+	container,
+	...props
+}: React.ComponentProps<typeof Dialog> & { container?: HTMLElement | null }) {
+	return (
+		<SheetContainerContext.Provider value={container}>
+			<Dialog data-slot="sheet" {...props} />
+		</SheetContainerContext.Provider>
+	);
 }
 
 function SheetTrigger({ ...props }: SheetPrimitive.Trigger.Props) {
@@ -23,11 +34,20 @@ function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
 	return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />;
 }
 
-function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
+function SheetOverlay({
+	className,
+	contained = false,
+	...props
+}: SheetPrimitive.Backdrop.Props & { contained?: boolean }) {
 	return (
 		<SheetPrimitive.Backdrop
 			data-slot="sheet-overlay"
-			className={cn("fixed inset-0 z-50 bg-scrim", BACKDROP_MOTION, className)}
+			className={cn(
+				contained ? "absolute" : "fixed",
+				"inset-0 z-50 bg-scrim",
+				BACKDROP_MOTION,
+				className,
+			)}
 			{...props}
 		/>
 	);
@@ -45,14 +65,17 @@ function SheetContent({
 	showCloseButton?: boolean;
 }) {
 	const markEdited = useMarkEdited();
+	const container = useContext(SheetContainerContext);
+	const contained = container != null;
 	return (
-		<SheetPortal>
-			<SheetOverlay />
+		<SheetPortal container={container ?? undefined}>
+			<SheetOverlay contained={contained} />
 			<SheetPrimitive.Popup
 				data-slot="sheet-content"
 				data-side={side}
 				className={cn(
-					"fixed z-50 flex flex-col border-border-strong bg-surface text-body text-fg-1 shadow-menu transition-[opacity,translate] duration-(--dur-base) ease-out data-ending-style:opacity-0 data-ending-style:duration-(--dur-fast) data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:w-[460px] data-[side=left]:max-w-screen data-[side=right]:w-[460px] data-[side=right]:max-w-screen",
+					contained ? "absolute" : "fixed",
+					"z-50 flex flex-col border-border-strong bg-surface text-body text-fg-1 shadow-menu transition-[opacity,translate] duration-(--dur-base) ease-out data-ending-style:opacity-0 data-ending-style:duration-(--dur-fast) data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:w-[460px] data-[side=left]:max-w-screen data-[side=right]:w-[460px] data-[side=right]:max-w-screen",
 					className,
 				)}
 				onInput={(event) => {

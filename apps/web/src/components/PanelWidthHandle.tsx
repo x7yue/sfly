@@ -14,12 +14,15 @@ export function PanelWidthHandle({
 	label,
 	min = INSPECTOR_MIN_WIDTH,
 	reserve = 0,
+	availableWidth,
 }: {
 	label: string;
 	min?: number;
 	reserve?: number;
+	/** 面板所在区域的宽度（画布凹槽）；不给时按窗口宽度算上限。 */
+	availableWidth?: number;
 }) {
-	const width = usePanelWidth(min, reserve);
+	const width = usePanelWidth(min, reserve, availableWidth);
 	return (
 		<ResizeHandle
 			label={label}
@@ -27,7 +30,7 @@ export function PanelWidthHandle({
 			size={width}
 			measure={() => width}
 			min={min}
-			max={() => Math.max(min, maxPanelWidth(window.innerWidth, reserve))}
+			max={() => Math.max(min, maxPanelWidth(availableWidth ?? window.innerWidth, reserve))}
 			onResize={setPanelWidth}
 			onReset={() => setPanelWidth(null)}
 		/>

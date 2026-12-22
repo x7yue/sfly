@@ -38,9 +38,9 @@ import { Route as PProjectShellPackagesRouteImport } from './routes/p/$project/_
 import { Route as PProjectShellSecretsRouteImport } from './routes/p/$project/_shell/secrets'
 import { Route as PProjectShellSettingsRouteImport } from './routes/p/$project/_shell/settings'
 import { Route as PProjectShellTokensRouteImport } from './routes/p/$project/_shell/tokens'
-import { Route as PProjectOrchestrationsIdRouteImport } from './routes/p/$project/orchestrations/$id'
 import { Route as PProjectRunsIdRouteImport } from './routes/p/$project/runs/$id'
 import { Route as PProjectShellOrchestrationsIndexRouteImport } from './routes/p/$project/_shell/orchestrations/index'
+import { Route as PProjectShellOrchestrationsIdRouteImport } from './routes/p/$project/_shell/orchestrations/$id'
 import { Route as PProjectShellRunsIndexRouteImport } from './routes/p/$project/_shell/runs/index'
 import { Route as PProjectShellOrchestrationsIdVersionsRouteImport } from './routes/p/$project/_shell/orchestrations/$id_.versions'
 
@@ -188,12 +188,6 @@ const PProjectShellTokensRoute = PProjectShellTokensRouteImport.update({
   path: '/tokens',
   getParentRoute: () => PProjectShellRoute,
 } as any)
-const PProjectOrchestrationsIdRoute =
-  PProjectOrchestrationsIdRouteImport.update({
-    id: '/orchestrations/$id',
-    path: '/orchestrations/$id',
-    getParentRoute: () => PProjectRoute,
-  } as any)
 const PProjectRunsIdRoute = PProjectRunsIdRouteImport.update({
   id: '/runs/$id',
   path: '/runs/$id',
@@ -203,6 +197,12 @@ const PProjectShellOrchestrationsIndexRoute =
   PProjectShellOrchestrationsIndexRouteImport.update({
     id: '/orchestrations/',
     path: '/orchestrations/',
+    getParentRoute: () => PProjectShellRoute,
+  } as any)
+const PProjectShellOrchestrationsIdRoute =
+  PProjectShellOrchestrationsIdRouteImport.update({
+    id: '/orchestrations/$id',
+    path: '/orchestrations/$id',
     getParentRoute: () => PProjectShellRoute,
   } as any)
 const PProjectShellRunsIndexRoute = PProjectShellRunsIndexRouteImport.update({
@@ -244,9 +244,9 @@ export interface FileRoutesByFullPath {
   '/p/$project/secrets': typeof PProjectShellSecretsRoute
   '/p/$project/settings': typeof PProjectShellSettingsRoute
   '/p/$project/tokens': typeof PProjectShellTokensRoute
-  '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
   '/p/$project/runs/$id': typeof PProjectRunsIdRoute
   '/p/$project/': typeof PProjectShellIndexRoute
+  '/p/$project/orchestrations/$id': typeof PProjectShellOrchestrationsIdRoute
   '/p/$project/orchestrations/': typeof PProjectShellOrchestrationsIndexRoute
   '/p/$project/runs/': typeof PProjectShellRunsIndexRoute
   '/p/$project/orchestrations/$id/versions': typeof PProjectShellOrchestrationsIdVersionsRoute
@@ -278,8 +278,8 @@ export interface FileRoutesByTo {
   '/p/$project/secrets': typeof PProjectShellSecretsRoute
   '/p/$project/settings': typeof PProjectShellSettingsRoute
   '/p/$project/tokens': typeof PProjectShellTokensRoute
-  '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
   '/p/$project/runs/$id': typeof PProjectRunsIdRoute
+  '/p/$project/orchestrations/$id': typeof PProjectShellOrchestrationsIdRoute
   '/p/$project/orchestrations': typeof PProjectShellOrchestrationsIndexRoute
   '/p/$project/runs': typeof PProjectShellRunsIndexRoute
   '/p/$project/orchestrations/$id/versions': typeof PProjectShellOrchestrationsIdVersionsRoute
@@ -314,9 +314,9 @@ export interface FileRoutesById {
   '/p/$project/_shell/secrets': typeof PProjectShellSecretsRoute
   '/p/$project/_shell/settings': typeof PProjectShellSettingsRoute
   '/p/$project/_shell/tokens': typeof PProjectShellTokensRoute
-  '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
   '/p/$project/runs/$id': typeof PProjectRunsIdRoute
   '/p/$project/_shell/': typeof PProjectShellIndexRoute
+  '/p/$project/_shell/orchestrations/$id': typeof PProjectShellOrchestrationsIdRoute
   '/p/$project/_shell/orchestrations/': typeof PProjectShellOrchestrationsIndexRoute
   '/p/$project/_shell/runs/': typeof PProjectShellRunsIndexRoute
   '/p/$project/_shell/orchestrations/$id_/versions': typeof PProjectShellOrchestrationsIdVersionsRoute
@@ -350,9 +350,9 @@ export interface FileRouteTypes {
     | '/p/$project/secrets'
     | '/p/$project/settings'
     | '/p/$project/tokens'
-    | '/p/$project/orchestrations/$id'
     | '/p/$project/runs/$id'
     | '/p/$project/'
+    | '/p/$project/orchestrations/$id'
     | '/p/$project/orchestrations/'
     | '/p/$project/runs/'
     | '/p/$project/orchestrations/$id/versions'
@@ -384,8 +384,8 @@ export interface FileRouteTypes {
     | '/p/$project/secrets'
     | '/p/$project/settings'
     | '/p/$project/tokens'
-    | '/p/$project/orchestrations/$id'
     | '/p/$project/runs/$id'
+    | '/p/$project/orchestrations/$id'
     | '/p/$project/orchestrations'
     | '/p/$project/runs'
     | '/p/$project/orchestrations/$id/versions'
@@ -419,9 +419,9 @@ export interface FileRouteTypes {
     | '/p/$project/_shell/secrets'
     | '/p/$project/_shell/settings'
     | '/p/$project/_shell/tokens'
-    | '/p/$project/orchestrations/$id'
     | '/p/$project/runs/$id'
     | '/p/$project/_shell/'
+    | '/p/$project/_shell/orchestrations/$id'
     | '/p/$project/_shell/orchestrations/'
     | '/p/$project/_shell/runs/'
     | '/p/$project/_shell/orchestrations/$id_/versions'
@@ -650,13 +650,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PProjectShellTokensRouteImport
       parentRoute: typeof PProjectShellRoute
     }
-    '/p/$project/orchestrations/$id': {
-      id: '/p/$project/orchestrations/$id'
-      path: '/orchestrations/$id'
-      fullPath: '/p/$project/orchestrations/$id'
-      preLoaderRoute: typeof PProjectOrchestrationsIdRouteImport
-      parentRoute: typeof PProjectRoute
-    }
     '/p/$project/runs/$id': {
       id: '/p/$project/runs/$id'
       path: '/runs/$id'
@@ -669,6 +662,13 @@ declare module '@tanstack/react-router' {
       path: '/orchestrations'
       fullPath: '/p/$project/orchestrations/'
       preLoaderRoute: typeof PProjectShellOrchestrationsIndexRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/orchestrations/$id': {
+      id: '/p/$project/_shell/orchestrations/$id'
+      path: '/orchestrations/$id'
+      fullPath: '/p/$project/orchestrations/$id'
+      preLoaderRoute: typeof PProjectShellOrchestrationsIdRouteImport
       parentRoute: typeof PProjectShellRoute
     }
     '/p/$project/_shell/runs/': {
@@ -715,6 +715,7 @@ interface PProjectShellRouteChildren {
   PProjectShellSettingsRoute: typeof PProjectShellSettingsRoute
   PProjectShellTokensRoute: typeof PProjectShellTokensRoute
   PProjectShellIndexRoute: typeof PProjectShellIndexRoute
+  PProjectShellOrchestrationsIdRoute: typeof PProjectShellOrchestrationsIdRoute
   PProjectShellOrchestrationsIndexRoute: typeof PProjectShellOrchestrationsIndexRoute
   PProjectShellRunsIndexRoute: typeof PProjectShellRunsIndexRoute
   PProjectShellOrchestrationsIdVersionsRoute: typeof PProjectShellOrchestrationsIdVersionsRoute
@@ -729,6 +730,7 @@ const PProjectShellRouteChildren: PProjectShellRouteChildren = {
   PProjectShellSettingsRoute: PProjectShellSettingsRoute,
   PProjectShellTokensRoute: PProjectShellTokensRoute,
   PProjectShellIndexRoute: PProjectShellIndexRoute,
+  PProjectShellOrchestrationsIdRoute: PProjectShellOrchestrationsIdRoute,
   PProjectShellOrchestrationsIndexRoute: PProjectShellOrchestrationsIndexRoute,
   PProjectShellRunsIndexRoute: PProjectShellRunsIndexRoute,
   PProjectShellOrchestrationsIdVersionsRoute:
@@ -741,13 +743,11 @@ const PProjectShellRouteWithChildren = PProjectShellRoute._addFileChildren(
 
 interface PProjectRouteChildren {
   PProjectShellRoute: typeof PProjectShellRouteWithChildren
-  PProjectOrchestrationsIdRoute: typeof PProjectOrchestrationsIdRoute
   PProjectRunsIdRoute: typeof PProjectRunsIdRoute
 }
 
 const PProjectRouteChildren: PProjectRouteChildren = {
   PProjectShellRoute: PProjectShellRouteWithChildren,
-  PProjectOrchestrationsIdRoute: PProjectOrchestrationsIdRoute,
   PProjectRunsIdRoute: PProjectRunsIdRoute,
 }
 

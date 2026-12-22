@@ -39,6 +39,10 @@ export interface RunDrawerProps extends TriggerOptions {
 	onTriggered?: (run: RunView) => void;
 	/** 关闭后焦点回到哪里；默认回到打开前的元素（「运行」按钮）。 */
 	finalFocus?: React.RefObject<HTMLElement | null>;
+	/** 抽屉装在哪个容器里（编排画布的凹槽）：给了就绝对定位在容器内，不盖住壳层的顶栏和侧栏。 */
+	container?: HTMLElement | null;
+	/** 抽屉所在区域的宽度（画布凹槽）：宽度上限按它算；不给时按窗口宽度算。 */
+	availableWidth?: number;
 }
 
 /**
@@ -51,14 +55,25 @@ export interface RunDrawerProps extends TriggerOptions {
 /** 运行抽屉的默认宽度，也是它的下限。 */
 const DRAWER_MIN_WIDTH = 460;
 
-export function RunDrawer({ open, onOpenChange, finalFocus, ...props }: RunDrawerProps) {
-	const width = usePanelWidth(DRAWER_MIN_WIDTH);
+export function RunDrawer({
+	open,
+	onOpenChange,
+	finalFocus,
+	container,
+	availableWidth,
+	...props
+}: RunDrawerProps) {
+	const width = usePanelWidth(DRAWER_MIN_WIDTH, 0, availableWidth);
 	const body = useRef<HTMLDivElement>(null);
 	return (
-		<Sheet open={open} onOpenChange={onOpenChange}>
+		<Sheet open={open} onOpenChange={onOpenChange} container={container}>
 			<SheetContent showCloseButton finalFocus={finalFocus} initialFocus={body} style={{ width }}>
 				<DrawerBody {...props} bodyRef={body} onClose={() => onOpenChange(false)} />
-				<PanelWidthHandle label="调整运行抽屉宽度" min={DRAWER_MIN_WIDTH} />
+				<PanelWidthHandle
+					label="调整运行抽屉宽度"
+					min={DRAWER_MIN_WIDTH}
+					availableWidth={availableWidth}
+				/>
 			</SheetContent>
 		</Sheet>
 	);

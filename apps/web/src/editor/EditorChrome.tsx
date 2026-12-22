@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { MutedAvatarStack } from "#/components/app-shell/MutedAvatarStack";
-import { floatGroupClass, GroupDivider, ToolButton } from "#/components/canvas/CanvasDock";
+import { GroupDivider, ToolButton } from "#/components/canvas/CanvasDock";
 import { StatusPill } from "#/components/status";
 import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
@@ -59,7 +59,7 @@ export function EditorTopLeft({
 }) {
 	const project = useProject();
 	return (
-		<div className={cn(floatGroupClass, "top-3 left-3")}>
+		<div className="flex min-w-0 flex-1 items-center gap-1.5">
 			<Link
 				to="/p/$project/orchestrations"
 				params={{ project }}
@@ -174,7 +174,7 @@ export function EditorTopRight({
 		if (conflict) setShowConflict(true);
 	}, [conflict]);
 	return (
-		<div className={cn(floatGroupClass, "top-3 right-3")}>
+		<div className="flex flex-none items-center gap-1.5">
 			<MutedAvatarStack project={project} />
 			{readOnly ? (
 				<span className="flex items-center gap-1.5 px-1 text-[12px] leading-[16px] whitespace-nowrap text-fg-3">
