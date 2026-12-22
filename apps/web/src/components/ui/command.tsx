@@ -2,6 +2,7 @@ import { Command as CommandPrimitive } from "cmdk";
 import { SearchIcon } from "lucide-react";
 import type * as React from "react";
 import { useCallback, useRef } from "react";
+import { KeyHint } from "#/components/page";
 import { cn } from "#/lib/cn";
 import { MORE_BELOW_FADE, trackMoreBelow } from "#/lib/scroll-more";
 import {
@@ -16,7 +17,7 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
 	return (
 		<CommandPrimitive
 			data-slot="command"
-			className={cn("flex size-full flex-col overflow-hidden bg-surface text-fg-1", className)}
+			className={cn("flex size-full flex-col overflow-hidden bg-transparent text-fg-1", className)}
 			{...props}
 		/>
 	);
@@ -57,7 +58,10 @@ function CommandDialog({
 	return (
 		<Dialog pointerDismiss="always" {...props}>
 			<DialogContent
-				className={cn("w-[620px] gap-0 p-0", className)}
+				className={cn(
+					"h-[712px] max-h-[calc(100dvh-32px)] w-[520px] gap-0 overflow-hidden rounded-xl p-0",
+					className,
+				)}
 				showCloseButton={showCloseButton}
 				ref={focusSearch}
 				// 打开前页面上没有焦点时按 Base UI 的默认行为处理。
@@ -84,17 +88,20 @@ function CommandInput({
 	return (
 		<div
 			data-slot="command-input-wrapper"
-			className="flex items-center gap-2.5 border-b border-border px-4"
+			className="flex h-[52px] flex-none items-center gap-2.5 border-b border-glass-line px-4"
 		>
-			<SearchIcon className="size-4 shrink-0 text-fg-3" aria-hidden />
+			<SearchIcon className="size-4.5 shrink-0 text-fg-3" aria-hidden />
 			<CommandPrimitive.Input
 				data-slot="command-input"
 				className={cn(
-					"h-12 w-full bg-transparent text-lead text-fg-1 outline-none placeholder:text-fg-3 focus:outline-hidden disabled:cursor-not-allowed disabled:text-disabled-fg",
+					"h-full w-full bg-transparent text-[16px] leading-[22px] text-fg-1 outline-none placeholder:text-fg-3 focus:outline-hidden disabled:cursor-not-allowed disabled:text-disabled-fg",
 					className,
 				)}
 				{...props}
 			/>
+			<span className="ml-auto flex-none">
+				<KeyHint keys="Esc" />
+			</span>
 		</div>
 	);
 }
@@ -112,7 +119,7 @@ function CommandList({
 			className={cn(
 				// 下面还有内容时（trackMoreBelow 加 data-more-below）底边渐隐，切在行中间的那一行不再像被盖住；
 				// 用方向键选中的项滚到渐隐区上面（scroll-pb-9 比渐隐区高 4px）。
-				"max-h-[380px] scroll-pt-1.5 scroll-pb-9 overflow-x-hidden overflow-y-auto p-1.5 outline-none",
+				"max-h-[620px] flex-1 scroll-pt-1.5 scroll-pb-9 overflow-x-hidden overflow-y-auto p-1.5 outline-none",
 				MORE_BELOW_FADE,
 				className,
 			)}
@@ -142,7 +149,7 @@ function CommandGroup({
 		<CommandPrimitive.Group
 			data-slot="command-group"
 			className={cn(
-				"overflow-hidden text-fg-1 **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-caption **:[[cmdk-group-heading]]:text-fg-3",
+				"overflow-hidden text-fg-1 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:h-7 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:text-[12px] **:[[cmdk-group-heading]]:leading-[16px] **:[[cmdk-group-heading]]:text-fg-3",
 				className,
 			)}
 			{...props}
@@ -172,7 +179,7 @@ function CommandItem({
 		<CommandPrimitive.Item
 			data-slot="command-item"
 			className={cn(
-				"group/command-item relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-body outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:bg-disabled-bg data-[disabled=true]:text-disabled-fg data-selected:bg-selection data-selected:text-fg-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-fg-3 [&_svg:not([class*='size-'])]:size-4",
+				"group/command-item relative flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[14px] leading-[22px] outline-hidden select-none before:pointer-events-none before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-pill data-[disabled=true]:pointer-events-none data-[disabled=true]:bg-disabled-bg data-[disabled=true]:text-disabled-fg data-selected:bg-selection data-selected:text-fg-1 data-selected:before:bg-accent [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-fg-3 [&_svg:not([class*='size-'])]:size-3.75",
 				className,
 			)}
 			{...props}
@@ -186,7 +193,10 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<"span">) 
 	return (
 		<span
 			data-slot="command-shortcut"
-			className={cn("ml-auto flex gap-1 font-mono text-mono-sm text-fg-3", className)}
+			className={cn(
+				"ml-auto flex flex-none items-center gap-1 font-mono text-[12px] leading-[16px] text-fg-3",
+				className,
+			)}
 			{...props}
 		/>
 	);

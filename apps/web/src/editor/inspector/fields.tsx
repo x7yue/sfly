@@ -118,7 +118,7 @@ export function Field({
 				id={`${id}-label`}
 				htmlFor={id}
 				className={cn(
-					"row-span-2 min-w-0 pt-1.5 pr-2.5 text-body wrap-anywhere text-fg-2",
+					"row-span-2 min-w-0 pt-1.5 pr-2.5 text-meta wrap-anywhere text-fg-2",
 					mono && "font-mono",
 				)}
 			>

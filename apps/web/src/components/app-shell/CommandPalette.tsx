@@ -22,7 +22,7 @@ import {
 	WorkflowIcon,
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { KeyHint, Keys } from "#/components/page";
+import { Keys } from "#/components/page";
 import { useProjectPages } from "#/components/projects/project-pages";
 import { runShortcut, usePaletteCommands } from "#/components/shortcuts";
 import { runStatusView } from "#/components/status";
@@ -32,7 +32,7 @@ import { ACTION, PAGE } from "#/lib/copy";
 import { shortId } from "#/lib/format";
 import { toggleMotionPaused, useMotionPaused } from "#/lib/motion-pause";
 import { useProject } from "#/lib/project";
-import type { PaletteShortcutId } from "#/lib/shortcuts";
+import type { KeyLabel, PaletteShortcutId } from "#/lib/shortcuts";
 import {
 	Command,
 	CommandDialog,
@@ -43,6 +43,7 @@ import {
 	CommandList,
 	CommandShortcut,
 } from "@/components/ui/command";
+import { Kbd } from "@/components/ui/kbd";
 import { ALL_NAV_ITEMS, navLink } from "./navigation";
 import type { Overlay, ProjectOverlayApi } from "./overlays";
 import { toggleSidebar } from "./sidebar-state";
@@ -292,21 +293,7 @@ export function CommandPalette({
 						</CommandGroup>
 					)}
 				</CommandList>
-				<footer className="flex gap-3.5 border-t border-border px-3.5 py-2 text-caption text-fg-3">
-					<span className="inline-flex items-center gap-1">
-						<KeyHint keys="↑" />
-						<KeyHint keys="↓" />
-						选择
-					</span>
-					<span className="inline-flex items-center gap-1">
-						<KeyHint keys="Enter" />
-						执行
-					</span>
-					<span className="inline-flex items-center gap-1">
-						<KeyHint keys="Esc" />
-						关闭
-					</span>
-				</footer>
+				<PaletteFooter />
 			</CommandRoot>
 		</CommandDialog>
 	);
@@ -376,6 +363,33 @@ function ResultsStatus() {
 		return () => clearTimeout(timer);
 	}, [search, count]);
 	return <output className="sr-only">{text}</output>;
+}
+
+/** 底栏（#1400，SPEC 4.2）：高 40，上方 glass-line；左：↵ 打开 / ⌘↵ 重跑 / ⌘K 更多动作，右：结果数。 */
+function PaletteFooter() {
+	const count = useCommandState((state) => state.filtered.count);
+	return (
+		<footer className="flex h-10 flex-none items-center gap-3.5 border-t border-glass-line px-3.5 text-[12px] leading-[16px] text-fg-3">
+			<span className="inline-flex items-center gap-1">
+				<Kbd>{"↵" as KeyLabel}</Kbd>
+				打开
+			</span>
+			<span className="inline-flex items-center gap-1">
+				<Kbd>{"⌘↵" as KeyLabel}</Kbd>
+				重跑
+			</span>
+			<span className="inline-flex items-center gap-1">
+				<Kbd>{"⌘K" as KeyLabel}</Kbd>
+				更多动作
+			</span>
+			<span
+				className="ml-auto font-mono text-[12px] leading-[16px] text-fg-3"
+				data-testid="palette-count"
+			>
+				{count} 项结果
+			</span>
+		</footer>
+	);
 }
 
 function CommandRoot({ children }: { children: React.ReactNode }) {
