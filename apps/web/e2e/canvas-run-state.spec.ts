@@ -39,7 +39,8 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 	await expect(nodeCard(page, "verify")).toBeVisible();
 	await expect(nodeCard(page, "verify")).not.toHaveAttribute("data-run");
 
-	await modes(page).getByRole("button", { name: /只读/ }).click();
+	// 运行查看走 R 快捷键（只读分段是查看已保存版本，不带运行状态）。
+	await switchMode(page, "run");
 	await expect(modes(page).getByRole("button", { name: /只读/ })).toHaveAttribute(
 		"aria-pressed",
 		"true",
@@ -188,7 +189,7 @@ test("运行状态下 Enter 把焦点移到检查器、Esc 回到画布上的节
 	const { scenarioId } = await runningScenario(controlPlane, connectAgent, clock);
 	await withoutFollow(page);
 	await page.goto(`/orchestrations/${scenarioId}`);
-	await modes(page).getByRole("button", { name: /只读/ }).click();
+	await switchMode(page, "run");
 	await expect(nodeCard(page, "fetch")).toHaveAttribute("data-run", "done");
 	await nodeCard(page, "fetch").click();
 
