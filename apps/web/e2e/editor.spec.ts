@@ -23,14 +23,23 @@ import {
 
 // 全屏编排画布：画布与检查器。
 
-test("全屏画布：不带侧边栏，控件悬浮，打开时适配视图并避开悬浮控件，窗口变化时重新适配", async ({
+test("画布壳层：248 侧栏、60 顶栏、1156×804 画布凹槽，控件在顶栏与凹槽里，打开时适配视图并避开控件，窗口变化时重新适配", async ({
 	page,
 	controlPlane,
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 
-	await expect(page.getByRole("navigation", { name: "主导航" })).toHaveCount(0);
+	const nav = page.getByRole("navigation", { name: "主导航" });
+	await expect(nav).toBeVisible();
+	expect(Math.round((await box(page.getByRole("complementary", { name: "侧边栏" }))).width)).toBe(
+		248,
+	);
+	const well = await box(page.locator("[data-canvas-well]"));
+	expect(Math.round(well.width)).toBe(1156);
+	expect(Math.round(well.height)).toBe(804);
+	expect(Math.round(well.x)).toBe(272);
+	expect(Math.round(well.y)).toBe(84);
 	await expect(page.getByRole("heading", { name: "日终数据处理" })).toBeVisible();
 	await expect(page.getByText("v1", { exact: true })).toBeVisible();
 	await expect(page.getByRole("button", { name: "校验通过" })).toBeVisible();
@@ -174,6 +183,10 @@ test("语义缩放：缩小后卡片只留关键信息，屏幕上的文字不�
 		});
 
 	const secondLine = nodeCard(page, "fetch").locator("[data-node-subtitle]");
+	// 凹槽比整窗小，打开时的适配缩放低于 LOD 阈值（0.65），细节收起；先放大到不再只留关键信息。
+	while ((await page.locator("[data-lod]").getAttribute("data-lod")) === "true") {
+		await dock(page).getByRole("button", { name: "放大" }).click();
+	}
 	await expect(secondLine).toBeVisible();
 	expect(await smallestText()).toBeGreaterThanOrEqual(10.99);
 
@@ -205,13 +218,18 @@ test("Tab 顺序：先经过顶栏再进入画布，画布只有画布区域一�
 	await openEditor(page, id);
 	const canvas = page.getByRole("region", { name: /^编排画布/ });
 
-	// 顶栏在画布前面：「运行」是第 6 个停靠点（返回、检查状态、两个模式按钮、版本历史、运行；保存不可用时跳过）。
-	expect(await tabUntil(page, page.getByRole("button", { name: "运行", exact: true }))).toBe(6);
+	// 侧栏在画布前面（#1402 切片 3 起画布套上壳层）：主导航的停靠点先走一遍，再到顶栏的
+	// 「运行」（返回、检查状态、两个模式按钮、版本历史、运行；保存不可用时跳过）是第 18 个停靠点。
+	expect(await tabUntil(page, page.getByRole("button", { name: "运行", exact: true }))).toBe(18);
 	await page.keyboard.press("Tab");
 	await expectFocusVisible(canvas);
-	// 画布区域铺满视口，焦点环在内侧的 2px：要画在 React Flow 与悬浮控件上面才看得见。
-	await expectRingPainted(page, { x: 1, y: 450 });
-	await expectRingPainted(page, { x: 720, y: 898 });
+	// 画布区域铺满凹槽，焦点环在内侧的 2px：要画在 React Flow 与凹槽里的控件上面才看得见。
+	const region = await box(canvas);
+	await expectRingPainted(page, { x: region.x + 1, y: region.y + region.height / 2 });
+	await expectRingPainted(page, {
+		x: region.x + region.width / 2,
+		y: region.y + region.height - 2,
+	});
 	await page.keyboard.press("Tab");
 	await expect(dock(page).getByRole("button", { name: "添加节点" })).toBeFocused();
 	await page.keyboard.press("Shift+Tab");
@@ -676,11 +694,18 @@ test("本地草稿：未保存的修改刷新后还在，保存后清除；Ctrl 
 	await nodeCard(page, "sub_ping").click();
 	await inspector(page).getByRole("tab", { name: "执行" }).click();
 	await inspector(page).getByRole("switch", { name: "always" }).click();
+	const zoomPastLod = async () => {
+		while ((await page.locator("[data-lod]").getAttribute("data-lod")) === "true") {
+			await dock(page).getByRole("button", { name: "放大" }).click();
+		}
+	};
+	await zoomPastLod();
 	await expect(nodeCard(page, "sub_ping").getByText("always")).toBeVisible();
 	await expect(page.getByText("有未保存的修改")).toBeVisible();
 
 	await expect.poll(() => draftNode(page, id, "sub_ping")).toMatchObject({ always: true });
 	await page.reload();
+	await zoomPastLod();
 	await expect(nodeCard(page, "sub_ping").getByText("always")).toBeVisible();
 	await expect(page.getByText("有未保存的修改")).toBeVisible();
 
@@ -690,6 +715,7 @@ test("本地草稿：未保存的修改刷新后还在，保存后清除；Ctrl 
 	await expect(page.getByText("已保存为版本 2")).toBeVisible();
 	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	await page.reload();
+	await zoomPastLod();
 	await expect(nodeCard(page, "sub_ping").getByText("always")).toBeVisible();
 	await expect(page.getByText("v2", { exact: true })).toBeVisible();
 	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();

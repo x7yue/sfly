@@ -11,12 +11,13 @@ import { InProject } from "#/lib/in-project";
 import { inItsProject } from "#/lib/moved-route";
 
 /**
- * 编排画布：全屏页，不带侧边栏和顶栏。
+ * 编排画布：在壳层（248 侧栏 + 60 顶栏）下面的画布凹槽里（#1402），凹槽铺满 `@xyflow/react` 画布；
+ * 画布自己的顶部控件 portal 进壳层顶栏的插槽。
  * `?run=<运行 ID>` 打开时进入「运行状态」模式并叠加该运行（监控页「在画布中打开」）；
  * `?node=<节点 ID>` 打开时选中该节点（运行抽屉里预检问题的「前往」）；
  * `?settings=focus` 打开时没选中节点，场景设置停在「关注项」页（运行监控概览的「设置关注项」）。
  */
-export const Route = createFileRoute("/p/$project/orchestrations/$id")({
+export const Route = createFileRoute("/p/$project/_shell/orchestrations/$id")({
 	// 资源不在地址里的项目时，跳到它所在的项目（#499）。
 	beforeLoad: inItsProject("/p/$project/orchestrations/$id", (id) =>
 		apiQuery(orchestrationsApi.get, { params: { id } }),
@@ -38,7 +39,7 @@ function EditorPage() {
 			to="/p/$project/orchestrations/$id"
 			errorTitle={MESSAGE.loadFailed(TERM.scenario)}
 			pending={<Loading />}
-			frame={(node) => <div className="fixed inset-0 overflow-auto bg-bg p-6">{node}</div>}
+			frame={(node) => <div className="absolute inset-0 overflow-auto bg-bg p-6">{node}</div>}
 		>
 			{(scenario) => <Editor scenario={scenario} />}
 		</InProject>
@@ -49,7 +50,7 @@ function Loading() {
 	return (
 		<output
 			aria-label={MESSAGE.loading}
-			className="fixed inset-0 grid place-items-center bg-sunk text-body text-fg-3"
+			className="absolute inset-0 grid place-items-center bg-sunk text-body text-fg-3"
 		>
 			加载场景…
 		</output>
@@ -68,7 +69,7 @@ function Editor({ scenario }: { scenario: OrchestrationView }) {
 	});
 	if (head.error && !head.data) {
 		return (
-			<div className="fixed inset-0 overflow-auto bg-bg p-6">
+			<div className="absolute inset-0 overflow-auto bg-bg p-6">
 				<ErrorState
 					title={MESSAGE.loadFailed(TERM.scenario)}
 					error={head.error}

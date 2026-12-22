@@ -18,11 +18,10 @@ import { box, createScenario, expectFocusVisible, overlap, publishPackage } from
 
 // 编排画布的布局与动效：检查器最宽时的画布、新节点的落点、子流程区域标题、连线选中、视口动画、工具条的方向键。
 
-test("1280 宽检查器拖到最宽：画布留得下小地图和工具条，两者不重叠，工具条不贴着窗口边缘", async ({
+test("1440 宽检查器拖到最宽：画布留得下小地图和工具条，两者不重叠，工具条不贴着窗口边缘", async ({
 	page,
 	controlPlane,
 }) => {
-	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.addInitScript(() => localStorage.setItem("sfly.panel.width", "2000"));
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
@@ -31,8 +30,8 @@ test("1280 宽检查器拖到最宽：画布留得下小地图和工具条，两
 	await dock(page).getByRole("button", { name: "小地图" }).click();
 
 	const panel = await box(inspector(page));
-	// 上限 = 视口宽度减去给画布留的 750px（小地图 + 工具条 + 间距），不是视口的 60%（768px）。
-	expect(Math.round(panel.width)).toBe(530);
+	// 上限 = 画布凹槽宽度（1154）减去给画布留的 750px（小地图 + 工具条 + 间距）= 404，不是凹槽的 60%（692）。
+	expect(Math.round(panel.width)).toBe(404);
 	const toolbar = await box(dock(page));
 	const minimap = await box(page.locator(".react-flow__minimap"));
 	expect(toolbar.width).toBeLessThanOrEqual(542);

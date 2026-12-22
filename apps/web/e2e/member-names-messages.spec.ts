@@ -6,7 +6,14 @@ import {
 	renamePresetInDb,
 	renameSecretInDb,
 } from "../../server/test/support/legacy-artifacts.js";
-import { editorDocument, inspector, nodeCard, openEditor } from "./editor-support";
+import {
+	editorDocument,
+	inspector,
+	nodeCard,
+	openEditor,
+	revealNodes,
+	zoomPastLod,
+} from "./editor-support";
 import { type E2eFixtures, expect, test } from "./fixtures";
 import {
 	Coverage,
@@ -328,6 +335,8 @@ test("共用包写的句子：连线被拒绝的通知、节点卡片的警告�
 		doc.annotations = [{ id: "box", title: TITLE.value, nodes: ["ghost"], subflows: [] }];
 	});
 	await openEditor(page, id);
+	await zoomPastLod(page);
+	await revealNodes(page, [nodeCard(page, "fetch"), nodeCard(page, "ping")]);
 
 	// 从已有出线的 fetch 的出口拖线到 ping 的入口上松开：「节点 显示名称（fetch） 已有出线，链不能分叉」。
 	const from = await box(

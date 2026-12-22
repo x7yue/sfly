@@ -7,6 +7,7 @@ import {
 } from "./annotation-support";
 import {
 	afterKeys,
+	blankPoint,
 	dock,
 	edges,
 	editorDocument,
@@ -152,7 +153,8 @@ test("Ctrl+C、Ctrl+V、Ctrl+D 不复制、不粘贴、不创建副本：节点�
 	await expect(nodeCard(page, "fetch")).toBeFocused();
 	await page.keyboard.press("ControlOrMeta+c");
 	await page.keyboard.press("ControlOrMeta+d");
-	await page.mouse.move(200, 640);
+	const blank = await blankPoint(page);
+	await page.mouse.move(blank.x, blank.y);
 	await page.keyboard.press("ControlOrMeta+v");
 	await afterKeys(page);
 	expect(await clipboard()).toBe(copied);
@@ -177,7 +179,8 @@ test("节点菜单里没有「创建副本」「复制」「重命名」，空�
 		await expect(menu).toHaveCount(0);
 	}
 
-	await page.mouse.click(200, 640, { button: "right" });
+	const paneBlank = await blankPoint(page);
+	await page.mouse.click(paneBlank.x, paneBlank.y, { button: "right" });
 	await expect(paneMenu(page)).toBeVisible();
 	await expect(paneMenu(page).getByRole("menuitem").first()).toHaveText("整理布局AltShiftF");
 	await expect(paneMenu(page).getByRole("menuitem", { name: /粘贴/ })).toHaveCount(0);

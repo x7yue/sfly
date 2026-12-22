@@ -177,7 +177,7 @@ export const Inspector = forwardRef<
 							onEscape();
 						}
 					}}
-					className="glass-surface absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-2xl"
+					className="glass-surface absolute top-3 right-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-2xl"
 					style={{ width }}
 				>
 					{annotation ? (

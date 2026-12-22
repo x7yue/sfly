@@ -86,23 +86,24 @@ const storedFollow = (page: Page) =>
 	page.evaluate(() => localStorage.getItem("sfly.canvas.follow"));
 
 /**
- * 这些元素是不是都框在可见区域里（检查器左边、工具条上面），整体水平居中在检查器左边的那一块：
- * 检查器左边的可见区域，左右两侧的边距相同，所以中心在检查器左边缘的一半。
+ * 这些元素是不是都框在可见区域里（画布凹槽左边、检查器左边、工具条上面），
+ * 整体水平居中在凹槽左边缘到检查器左边缘的那一块：左右两侧的边距相同，所以中心在两边的中点。
  */
 async function framed(page: Page, targets: Locator[]) {
-	const [panel, toolbar, ...boxes] = await Promise.all([
+	const [region, panel, toolbar, ...boxes] = await Promise.all([
+		page.locator("[data-canvas-region]").boundingBox(),
 		inspector(page).boundingBox(),
 		dock(page).boundingBox(),
 		...targets.map((t) => t.boundingBox()),
 	]);
-	if (!panel || !toolbar || boxes.some((b) => b === null)) return false;
+	if (!region || !panel || !toolbar || boxes.some((b) => b === null)) return false;
 	const shown = boxes as NonNullable<(typeof boxes)[number]>[];
 	const left = Math.min(...shown.map((b) => b.x));
 	const right = Math.max(...shown.map((b) => b.x + b.width));
 	const top = Math.min(...shown.map((b) => b.y));
 	const bottom = Math.max(...shown.map((b) => b.y + b.height));
-	const inside = left >= 0 && right <= panel.x && top >= 0 && bottom <= toolbar.y;
-	return inside && Math.abs((left + right) / 2 - panel.x / 2) <= 2;
+	const inside = left >= region.x && right <= panel.x && top >= region.y && bottom <= toolbar.y;
+	return inside && Math.abs((left + right) / 2 - (region.x + panel.x) / 2) <= 2;
 }
 
 const region = (page: Page) => page.getByRole("region", { name: "子流程 监控" });

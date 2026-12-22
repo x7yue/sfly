@@ -73,6 +73,8 @@ async function selectTheme(page: Page, name: string) {
 	}
 	await radio(page, name).click();
 	await expect(radio(page, name)).toBeHidden();
+	// 选完整个账号菜单会关掉（closeOnClick）：等它完全卸掉，下一次才不会悬停到正在退场的「主题」上。
+	await expect(themeTrigger(page)).toHaveCount(0);
 }
 
 /** 非颜色 token 与账号按钮的几何：切换主题前后必须完全一样。 */

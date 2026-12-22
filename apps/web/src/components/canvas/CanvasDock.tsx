@@ -21,7 +21,7 @@ import { MAX_ZOOM, MIN_ZOOM } from "./geometry";
 import { viewportDuration } from "./motion";
 
 /** 悬浮控件组：半透明表面 + 浮起阴影。 */
-export const floatGroupClass =
+const floatGroupClass =
 	"absolute z-10 flex items-center gap-1.5 rounded-xl border border-border bg-surface p-1.25 shadow-glass";
 
 /**

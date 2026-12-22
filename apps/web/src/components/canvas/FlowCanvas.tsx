@@ -851,7 +851,7 @@ export function FlowCanvas({
 							position="bottom-left"
 							pannable
 							zoomable
-							className="glass-surface m-0! mb-3.5! ml-3! overflow-hidden rounded-xl"
+							className="glass-surface m-0! mb-3! ml-3! overflow-hidden rounded-xl"
 							style={{ ...MINIMAP_SIZE }}
 							bgColor={MINIMAP_VIEWPORT_FILL}
 							maskColor="var(--scrim)"

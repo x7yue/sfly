@@ -9,6 +9,7 @@ import {
 	type TestAnnotation,
 } from "./annotation-support";
 import {
+	blankPoint,
 	dock,
 	editorDocument,
 	headOf,
@@ -16,7 +17,9 @@ import {
 	nodeCard,
 	nodePosition,
 	openEditor,
+	revealNodes,
 	switchMode,
+	zoomPastLod,
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage, triggerRun } from "./support";
@@ -38,9 +41,6 @@ const WITH_SUBFLOW: TestAnnotation = {
 	nodes: ["fetch"],
 	subflows: ["sub_entry"],
 };
-
-/** 空白处：不在任何节点、注释框标题带和悬浮控件上。 */
-const BLANK = { x: 700, y: 760 };
 
 async function scenarioWith(
 	cp: Parameters<typeof createScenario>[0],
@@ -208,6 +208,7 @@ test("点一下标题带只是选中，不挪动成员也不进撤销栈；拖�
 }) => {
 	const id = await scenarioWith(controlPlane, [ENDS]);
 	await openEditor(page, id);
+	const BLANK = await blankPoint(page);
 	const before = await canvasPositions(page);
 
 	await annotationBand(page, "首尾").click();
@@ -324,6 +325,7 @@ test("悬停标题带：成员高亮，夹在框里的非成员变淡，框外�
 }) => {
 	const id = await scenarioWith(controlPlane, [ENDS]);
 	await openEditor(page, id);
+	const BLANK = await blankPoint(page);
 	const base = await settledLooks(canvasOf(page));
 
 	await annotationBand(page, "首尾").hover();
@@ -341,6 +343,7 @@ test("选中注释框：成员高亮、夹在框里的非成员变淡，鼠标�
 }) => {
 	const id = await scenarioWith(controlPlane, [WITH_SUBFLOW]);
 	await openEditor(page, id);
+	const BLANK = await blankPoint(page);
 	const base = await settledLooks(canvasOf(page));
 
 	await annotationBand(page, "拉取和对账").click();
@@ -370,6 +373,10 @@ test("选中一个注释框时悬停另一个：悬停的那个先显示，移�
 		{ id: "annotation_2", title: "对账子流程", subflows: ["sub_entry"] },
 	]);
 	await openEditor(page, id);
+	// 适配视图的缩放低于 LOD 阈值时注释框的标题带（最小 12px）会压到上面的卡片，放大到细节档位再悬停。
+	await zoomPastLod(page);
+	await revealNodes(page, [annotationBand(page, "首尾"), annotationBand(page, "对账子流程")]);
+	const BLANK = await blankPoint(page);
 	const base = await settledLooks(canvasOf(page));
 
 	await annotationBand(page, "首尾").click();
@@ -395,6 +402,7 @@ test("鼠标停在标题带上时注释框被撤销掉，再重做回来：不�
 }) => {
 	const id = await scenarioWith(controlPlane, []);
 	await openEditor(page, id);
+	const BLANK = await blankPoint(page);
 	const base = await settledLooks(canvasOf(page));
 
 	await annotateNodes(page, ["fetch", "dispatch"]);
@@ -438,6 +446,7 @@ test("运行状态模式（只读）：悬停照样高亮，拖动标题带不�
 	);
 	await triggerRun(controlPlane, id);
 	await openEditor(page, id);
+	const BLANK = await blankPoint(page);
 	await switchMode(page, "run");
 	const band = annotationFrame(page, "annotation_1").locator("[data-annotation-band]");
 	await expect(band).toBeVisible();

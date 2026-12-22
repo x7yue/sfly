@@ -8,6 +8,7 @@ import {
 	SearchIcon,
 	UsersIcon,
 } from "lucide-react";
+import { createContext, useContext, useState } from "react";
 import { agentCounts } from "#/agents/agent-status";
 import { AccountMenu } from "#/components/account/AccountMenu";
 import { OriginNotice } from "#/components/account/OriginNotice";
@@ -28,32 +29,76 @@ import { NAV_ITEMS, type NavItem, navLink } from "./navigation";
 import { useOverlays } from "./overlays";
 import { toggleSidebar, useSidebarCollapsed } from "./sidebar-state";
 
+/** 画布变体的顶栏插槽：编排画布把自己的顶部控件 portal 进来（没有外壳时是 null）。 */
+const CanvasTopbarContext = createContext<HTMLElement | null>(null);
+
+/** 画布顶部控件的落点（壳层顶栏里的插槽）；不在画布变体的壳层里时是 null。 */
+export const useCanvasTopbar = () => useContext(CanvasTopbarContext);
+
+export type ShellVariant = "default" | "canvas";
+
 /**
  * 中后台外壳（Iris 夜航玻璃舱）：12px 外留白里悬浮的玻璃侧边栏（248，收起 68）+ 玻璃顶栏（60）+ 可滚动的内容区。
  * 主导航 6 项用短名（无障碍名称和悬停提示用页面长名）；底部依次是命令面板、管理员入口（用户管理 / 项目密钥）和用户区。
  * 视口窄于 1180（`sideCollapseBelow`）时自动收成一列图标，不产生横向滚动。
- * 由 routes/_shell.tsx 使用；全屏页（编排画布、运行监控）不放在 _shell 下面，不带外壳。
+ * 由 routes/_shell.tsx 使用；`variant="canvas"` 给编排画布（#1402）：顶栏让出中间一段插槽放画布控件，
+ * 内容区换成不滚动的画布凹槽（圆角、边框、sunk，1440×900 时 1156×804），画布里的面板相对凹槽定位。
+ * 运行监控等其它全屏页不放在 _shell 下面，不带外壳。
  * 面包屑来自各路由的 `staticData.crumb`，最前面是当前项目名。
  */
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+	children,
+	variant = "default",
+}: {
+	children: React.ReactNode;
+	variant?: ShellVariant;
+}) {
 	const persisted = useSidebarCollapsed();
 	const narrow = useMediaQuery("(max-width: 1179px)");
 	const collapsed = persisted || narrow;
 	const identity = useIdentity();
+	const canvas = variant === "canvas";
+	const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
 	return (
-		<div className="fixed inset-0 flex gap-3 p-3">
-			<Sidebar collapsed={collapsed} />
-			<div className="flex min-w-0 flex-1 flex-col gap-3">
-				<Topbar />
-				{/* 只有登录着的人受影响（写请求靠登录 Cookie，地址对不上被当作没登录）；还不知道有没有登录时不提示。 */}
-				{identity.status === "user" && <OriginNotice className="mx-5" />}
-				{/* 滚动条槽始终预留：页面之间有没有滚动条，内容宽度和右上角的按钮都不跳 */}
-				{/* 不加 tabIndex：点空白处焦点落在 body 上，焦点找回（useFocusRecovery）才分得清「用户点了空白」和「元素被移走」。 */}
-				<main id="main" className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]">
-					{children}
-				</main>
+		<CanvasTopbarContext.Provider value={canvas ? topbarSlot : null}>
+			<div className="fixed inset-0 flex gap-3 p-3">
+				<Sidebar collapsed={collapsed} />
+				<div className="flex min-w-0 flex-1 flex-col gap-3">
+					{canvas ? <CanvasTopbar slotRef={setTopbarSlot} /> : <Topbar />}
+					{/* 只有登录着的人受影响（写请求靠登录 Cookie，地址对不上被当作没登录）；还不知道有没有登录时不提示。 */}
+					{/* 画布凹槽的几何固定（顶栏下 12 留白就是凹槽），不在这里插提示条。 */}
+					{identity.status === "user" && !canvas && <OriginNotice className="mx-5" />}
+					{/* 滚动条槽始终预留：页面之间有没有滚动条，内容宽度和右上角的按钮都不跳 */}
+					{/* 不加 tabIndex：点空白处焦点落在 body 上，焦点找回（useFocusRecovery）才分得清「用户点了空白」和「元素被移走」。 */}
+					{canvas ? (
+						<main
+							id="main"
+							data-canvas-well=""
+							className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-sunk"
+						>
+							{children}
+						</main>
+					) : (
+						<main id="main" className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]">
+							{children}
+						</main>
+					)}
+				</div>
 			</div>
-		</div>
+		</CanvasTopbarContext.Provider>
+	);
+}
+
+/** 画布变体的顶栏：和普通顶栏同高同材质，左右各 12 留白；中间是画布顶部控件的插槽（左侧返回 / 名称，右侧保存 / 模式 / 运行）。 */
+function CanvasTopbar({ slotRef }: { slotRef: (el: HTMLDivElement | null) => void }) {
+	return (
+		<header className="glass-surface glass-surface--topbar flex h-(--shell-topbar) flex-none items-center gap-2.5 rounded-2xl pr-3 pl-3">
+			<div
+				ref={slotRef}
+				data-canvas-topbar-slot=""
+				className="flex min-w-0 flex-1 items-center gap-2.5"
+			/>
+		</header>
 	);
 }
 
