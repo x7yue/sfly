@@ -605,7 +605,8 @@ test("表格：场景列吃掉多出来的宽度，其余列按内容收紧；�
 	};
 	const narrow = await columns(1280);
 	const wide = await columns(1920);
-	expect(wide[0]).toBeGreaterThan((narrow[0] ?? 0) + 500);
+	// Iris 内容区最大宽 1360（Iris SPEC 第 4.3 节）：1920 与 1280 之间内容宽只多出约 364px（加侧栏差异实测 379px），阈值取 300。
+	expect(wide[0]).toBeGreaterThan((narrow[0] ?? 0) + 300);
 	expect(wide.slice(1)).toEqual(narrow.slice(1));
 
 	await page.setViewportSize({ width: 1280, height: 900 });

@@ -650,7 +650,9 @@ test.describe("谁看得到这些按钮", () => {
 		await connectAgent({ name: "agent-a", agentVersion: "1.2.3" });
 		await page.goto("/packages");
 		await expect(
-			page.getByRole("banner").getByRole("button", { name: /agentadmin/ }),
+			page
+				.getByRole("complementary", { name: "侧边栏" })
+				.getByRole("button", { name: /agentadmin/ }),
 		).toBeVisible();
 		// 管理员账号被停用：他的登录立即失效。
 		await disableUser(controlPlane, "agentadmin");

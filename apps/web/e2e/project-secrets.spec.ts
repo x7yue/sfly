@@ -14,7 +14,7 @@ const VALUE = "fake-console-secret-58a1c2";
 
 /** 顶栏右上角的账号菜单：按钮的名字是登录的人的显示名。 */
 const accountMenu = (page: Page, name: string) =>
-	page.getByRole("banner").getByRole("button", { name });
+	page.getByRole("complementary", { name: "侧边栏" }).getByRole("button", { name });
 
 const rows = (page: Page) => page.getByRole("table", { name: "项目密钥列表" }).getByRole("row");
 

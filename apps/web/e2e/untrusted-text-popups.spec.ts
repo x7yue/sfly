@@ -14,7 +14,9 @@ async function signIn(page: Page) {
 	await page.getByLabel("登录名").fill(ADMIN.loginName);
 	await page.getByLabel("密码").fill(ADMIN.password);
 	await page.getByRole("button", { name: "登录" }).click();
-	await expect(page.getByRole("banner").getByRole("button", { name: /管理员/ })).toBeVisible();
+	await expect(
+		page.getByRole("complementary", { name: "侧边栏" }).getByRole("button", { name: /管理员/ }),
+	).toBeVisible();
 }
 
 const hostileText = (label: string) => `${label}${HOSTILE.bidi}gpj.exe ${HOSTILE.zeroWidth}隐藏`;
@@ -38,7 +40,7 @@ test("通知：登出失败，通知里的错误信息里的有害字符写出�
 	await signIn(page);
 	await failRequests(page, "**/api/auth/logout", "POST", hostileText("登出失败"));
 	await page
-		.getByRole("banner")
+		.getByRole("complementary", { name: "侧边栏" })
 		.getByRole("button", { name: /管理员/ })
 		.click();
 	await page.getByRole("menuitem", { name: "登出" }).click();
