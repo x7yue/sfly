@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
-import { createEditorScenario, headOf, inspector, nodeCard } from "./editor-support";
+import { createEditorScenario, headOf, inspector, nodeCard, zoomPastLod } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box } from "./support";
 import { saveSecondVersion, showCanvases, twoVersions } from "./versions-support";
@@ -206,6 +206,7 @@ async function conflictOnSave(
 ) {
 	const id = await createEditorScenario(cp);
 	await page.goto(`/orchestrations/${id}`);
+	await zoomPastLod(page);
 	await nodeCard(page, "sub_ping").click();
 	await inspector(page).getByRole("tab", { name: "执行" }).click();
 	await inspector(page).getByRole("switch", { name: "always" }).click();
@@ -270,6 +271,7 @@ test("保存冲突：把本地修改另存为新场景，原场景不受影响",
 	const copyId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
 	expect(copyId).not.toBe(id);
 	await expect(page.getByText("v1", { exact: true })).toBeVisible();
+	await zoomPastLod(page);
 	await expect(nodeCard(page, "sub_ping").getByText("always")).toBeVisible();
 	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 

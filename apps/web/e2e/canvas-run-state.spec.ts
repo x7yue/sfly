@@ -1,7 +1,16 @@
 import type { Page } from "@playwright/test";
 import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import { annotationFrame } from "./annotation-support";
-import { dock, inspector, modes, nodeCard, switchMode, withoutFollow } from "./editor-support";
+import {
+	dock,
+	inspector,
+	modes,
+	nodeCard,
+	revealNodes,
+	switchMode,
+	withoutFollow,
+	zoomPastLod,
+} from "./editor-support";
 import { expect, test } from "./fixtures";
 import {
 	MONITOR_SCENARIO,
@@ -41,6 +50,7 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 
 	// 运行查看走 R 快捷键（只读分段是查看已保存版本，不带运行状态）。
 	await switchMode(page, "run");
+	await zoomPastLod(page);
 	await expect(modes(page).getByRole("button", { name: /只读/ })).toHaveAttribute(
 		"aria-pressed",
 		"true",
@@ -72,6 +82,7 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 		`/p/default/runs/${runId}`,
 	);
 
+	await revealNodes(page, [nodeCard(page, "fetch")]);
 	await nodeCard(page, "fetch").click();
 	const panel = inspector(page);
 	await expect(panel.getByRole("heading", { level: 2 })).toBeVisible();
@@ -83,6 +94,7 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 	await expect(panel.getByRole("tab")).toHaveCount(0);
 
 	// 实时更新：verify 第 2 次失败后，卡片与检查器显示失败与错误摘要（不显示堆栈）。
+	await revealNodes(page, [nodeCard(page, "verify")]);
 	await nodeCard(page, "verify").click();
 	await expect(panel.getByTestId("run-attempts")).toHaveText("2");
 	await agent.fail(

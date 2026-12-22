@@ -1,6 +1,7 @@
 import { LAYOUT_COLUMN, NODE_SIZE, SUBFLOW_INDENT, SUBFLOW_TOP_GAP } from "@sfly/orchestration";
 import {
 	addMenu,
+	blankPoint,
 	createEditorScenario,
 	dock,
 	edge,
@@ -209,15 +210,13 @@ test("最近使用里只留还能添加的项：存的内容不对时当作没�
 	await expect(recent().getByRole("option")).toHaveText([/^停止子流程/]);
 });
 
-/** 画布空白处（主链下方、子流程区域左侧）。 */
-const BLANK = { x: 200, y: 640 };
-
 test("空白处右键菜单：各项带注册表里的快捷键，没有「添加节点」（#816）、「粘贴」（#817）；整理布局、撤销、重做", async ({
 	page,
 	controlPlane,
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
+	const BLANK = await blankPoint(page);
 
 	await page.mouse.click(BLANK.x, BLANK.y, { button: "right" });
 	const menu = paneMenu(page);
@@ -244,10 +243,12 @@ test("空白处右键菜单：各项带注册表里的快捷键，没有「添�
 	const tidied = await nodePosition(page, "sub_entry");
 
 	// 菜单里撤销、重做。
-	await page.mouse.click(BLANK.x + 300, BLANK.y + 100, { button: "right" });
+	const undoPoint = await blankPoint(page);
+	await page.mouse.click(undoPoint.x, undoPoint.y, { button: "right" });
 	await paneMenu(page).getByRole("menuitem", { name: /撤销/ }).click();
 	await expect.poll(() => nodePosition(page, "sub_entry")).toEqual(original);
-	await page.mouse.click(BLANK.x + 300, BLANK.y + 100, { button: "right" });
+	const redoPoint = await blankPoint(page);
+	await page.mouse.click(redoPoint.x, redoPoint.y, { button: "right" });
 	await expect(paneMenu(page).getByRole("menuitem", { name: /撤销/ })).toBeDisabled();
 	await paneMenu(page).getByRole("menuitem", { name: /重做/ }).click();
 	await expect.poll(() => nodePosition(page, "sub_entry")).toEqual(tidied);
@@ -259,6 +260,7 @@ test("空白处右键菜单可用键盘操作：方向键移动、Enter 执行�
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
+	const BLANK = await blankPoint(page);
 	const canvas = page.getByRole("region", { name: /^编排画布/ });
 	const menu = paneMenu(page);
 	const highlighted = menu.locator('[role="menuitem"][data-highlighted]');
@@ -280,7 +282,7 @@ test("空白处右键菜单可用键盘操作：方向键移动、Enter 执行�
 	const before = await box(nodeCard(page, "entry"));
 	await page.mouse.move(BLANK.x, BLANK.y);
 	await page.mouse.down();
-	await page.mouse.move(BLANK.x + 150, BLANK.y + 60, { steps: 4 });
+	await page.mouse.move(BLANK.x + 150, BLANK.y - 60, { steps: 4 });
 	await page.mouse.up();
 	await expect.poll(async () => (await box(nodeCard(page, "entry"))).x).not.toBe(before.x);
 	await page.mouse.click(BLANK.x, BLANK.y, { button: "right" });
@@ -323,10 +325,11 @@ test("/ 或工具条「＋」打开节点搜索，Tab 不再打开（#816）；E
 	await expect(canvas).not.toBeFocused();
 
 	// 用鼠标点过画布空白处：Tab 不打开，/ 打开（没选中节点，接在主链的链尾），Esc 后焦点回到画布。
-	await page.locator(".react-flow__pane").click({ position: BLANK });
+	const blank = await blankPoint(page);
+	await page.mouse.click(blank.x, blank.y);
 	await page.keyboard.press("Tab");
 	await expect(addMenu(page)).toHaveCount(0);
-	await page.locator(".react-flow__pane").click({ position: BLANK });
+	await page.mouse.click(blank.x, blank.y);
 	await page.keyboard.press("/");
 	await expect(addMenu(page).getByText("新节点接在 ping 之后")).toBeVisible();
 	await closeWithEscape();
@@ -587,6 +590,8 @@ test("命令面板「当前页面」列出保存和运行；没有修改时选�
 	await page.keyboard.press("Escape");
 	// 抽屉的退场动画里焦点还在它的输入框里，等它走完再按 R，免得按键写进输入框。
 	await expect(drawer).toHaveCount(0);
+	// 抽屉关闭会把焦点还给打开它的命令面板（可能还在退场动画里）；等面板整个卸掉再开新的，免得焦点落回旧的。
+	await expect(palette).toHaveCount(0);
 
 	await switchMode(page, "run");
 	await page.keyboard.press("Control+k");
@@ -600,6 +605,7 @@ test("运行状态下画布只读：工具条不显示添加、撤销 / 重做�
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
+	const BLANK = await blankPoint(page);
 	const original = await nodePosition(page, "sub_entry");
 
 	await switchMode(page, "run");

@@ -260,6 +260,7 @@ for (const viewport of VIEWPORTS) {
 			const id = await createEditorScenario(controlPlane);
 			await openEditor(page, id);
 			const dockBox = await rectOf(dock(page));
+			const regionBox = await rectOf(page.locator("[data-canvas-region]"));
 			/** 这几个点里第一个真的是画布空白处（不是节点卡片、子流程区域）的。 */
 			const blankAmong = (points: { x: number; y: number }[]) =>
 				page.evaluate(
@@ -269,7 +270,10 @@ for (const viewport of VIEWPORTS) {
 						),
 					points,
 				);
-			const left = [150, 120, 180].map((dx) => dockBox.x - dx);
+			// 工具条左边的空白处要在画布凹槽里（不能落到侧栏上）：从凹槽左缘到工具条左缘之间取几个点。
+			const leftEdge = regionBox.x + 16;
+			const rightEdge = Math.min(dockBox.x - 8, regionBox.x + regionBox.width);
+			const left = [0.25, 0.5, 0.75].map((f) => leftEdge + (rightEdge - leftEdge) * f);
 			// 先在高处打开一次，量出菜单有多高（6 项）。
 			const high = await blankAmong(
 				left.flatMap((x) => [100, 140, 180, 220].map((y) => ({ x, y }))),

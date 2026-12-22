@@ -9,6 +9,8 @@ import {
 	inspector,
 	nodeCard,
 	openEditor,
+	revealNodes,
+	zoomPastLod,
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, overlap, publishPackage } from "./support";
@@ -95,9 +97,11 @@ test("写备注：卡片第二行出现备注图标，没有备注的节点没�
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
+	await zoomPastLod(page);
 	await expect(page.locator('[data-slot="note-icon"]')).toHaveCount(0);
-	const before = await box(nodeCard(page, "fetch"));
 
+	await revealNodes(page, [nodeCard(page, "fetch")]);
+	const before = await box(nodeCard(page, "fetch"));
 	await nodeCard(page, "fetch").click();
 	await expect(noteBox(page)).toHaveValue("");
 	await noteBox(page).fill(`  ${NOTE}  `);
@@ -145,8 +149,10 @@ test("悬停图标显示备注全文，换行照样是两行，移开后消失�
 	page,
 	controlPlane,
 }) => {
+	await jumpZoom(page);
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
+	await zoomPastLod(page);
 	await writeNote(page, "fetch", NOTE);
 
 	await noteIcon(page, "fetch").hover();
@@ -190,8 +196,10 @@ test("键盘：用方向键把焦点移到节点上时显示备注，移开后�
 });
 
 test("长备注：提示放得进视口，超出的部分滚动着看全，不被截断", async ({ page, controlPlane }) => {
+	await jumpZoom(page);
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
+	await zoomPastLod(page);
 	await writeNote(page, "fetch", LONG_NOTE);
 	await expect(page.getByText("最多 2000 个字符")).toHaveCount(0);
 

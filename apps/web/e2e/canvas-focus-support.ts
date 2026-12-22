@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import type { ManualClock } from "../../server/test/support/manual-clock.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
-import { withoutFollow } from "./editor-support";
+import { withoutFollow, zoomPastLod } from "./editor-support";
 import type { E2eFixtures } from "./fixtures";
 import { advance, type Running } from "./monitor-scenario";
 import { overviewRun } from "./overview-support";
@@ -53,6 +53,8 @@ export async function openCanvasRun(
 			return settled;
 		})
 		.toBe(true);
+	// 凹槽变小后适配视图的缩放低于 LOD 阈值：放大到显示细节的档位，卡片的主指标才在。
+	await zoomPastLod(page);
 }
 
 /** 检查器里选中节点的图表：每张的标题，按显示的顺序（给 `expect.poll` 用）。 */

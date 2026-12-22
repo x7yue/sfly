@@ -307,7 +307,8 @@ test("检查器：逐个移出成员、跳到成员，删除注释框时成员�
 	await dock(page).getByRole("button", { name: "重做" }).click();
 	await expect(annotationFrame(page, "annotation_1")).toHaveCount(0);
 
-	// 添加也能撤销。
+	// 添加也能撤销。「前往 ping」把镜头移到链尾，fetch 落到了侧栏底下：先适配视图让整条链回到画布里。
+	await dock(page).getByRole("button", { name: "适配视图" }).click();
 	await annotateNodes(page, ["fetch", "dispatch"]);
 	await expect(annotationFrame(page, "annotation_1")).toBeVisible();
 	await dock(page).getByRole("button", { name: "撤销" }).click();

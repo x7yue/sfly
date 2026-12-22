@@ -292,3 +292,80 @@ export async function headOf(cp: TestControlPlane, id: string) {
 		document: { nodes: { id: string; inputs?: Record<string, unknown>; params?: unknown }[] };
 	};
 }
+
+/**
+ * 画布默认适配视图的缩放可能低于语义缩放的界限（`data-lod="true"`，卡片只留站点灯和标题）：要看到卡片第二行、徽标、
+ * 备注图标和主指标，先用工具条的「放大」放大到界限以上。
+ */
+export async function zoomPastLod(page: Page) {
+	const lod = page.locator("[data-lod]");
+	while ((await lod.getAttribute("data-lod")) === "true") {
+		await dock(page).getByRole("button", { name: "放大" }).click();
+	}
+}
+
+/**
+ * 放大后把节点挪回画布凹槽里看得见的地方（不被侧栏、检查器挡住）：在空白处按住拖动平移画布。
+ * 节点整体宽到放不下时对齐到可见区域的边，放得下时居中。
+ */
+export async function revealNodes(page: Page, targets: Locator[]) {
+	const region = page.locator("[data-canvas-region]");
+	const panel = page.getByRole("complementary", { name: "检查器" });
+	for (let i = 0; i < 4; i++) {
+		const r = await region.boundingBox();
+		if (!r) throw new Error("画布还没渲染好");
+		const p = await panel.boundingBox();
+		const left = r.x + 16;
+		const right = (p ? Math.min(p.x, r.x + r.width) : r.x + r.width) - 16;
+		const top = r.y + 16;
+		const bottom = r.y + r.height - 16;
+		let box: { x: number; y: number; width: number; height: number } | null = null;
+		for (const t of targets) {
+			const b = await t.boundingBox();
+			if (!b) throw new Error("要显示的节点不在画布上");
+			box = box
+				? {
+						x: Math.min(box.x, b.x),
+						y: Math.min(box.y, b.y),
+						width: Math.max(box.x + box.width, b.x + b.width) - Math.min(box.x, b.x),
+						height: Math.max(box.y + box.height, b.y + b.height) - Math.min(box.y, b.y),
+					}
+				: b;
+		}
+		if (!box) return;
+		let dx = 0;
+		let dy = 0;
+		if (box.width <= right - left) {
+			const shift = (left + right) / 2 - (box.x + box.width / 2);
+			if (Math.abs(shift) > 40) dx = shift;
+		} else if (box.x < left) dx = left - box.x;
+		else if (box.x + box.width > right) dx = right - (box.x + box.width);
+		if (box.y < top) dy = top - box.y;
+		else if (box.y + box.height > bottom) dy = bottom - (box.y + box.height);
+		if (!dx && !dy) return;
+		const start = await blankPoint(page);
+		await page.mouse.move(start.x, start.y);
+		await page.mouse.down();
+		await page.mouse.move(start.x + dx, start.y + dy, { steps: 8 });
+		await page.mouse.up();
+	}
+}
+
+/** 画布凹槽里的空白处（从凹槽左下角找起：工具条左边、主链下方），窗口坐标。 */
+export async function blankPoint(page: Page) {
+	const point = await page.evaluate(() => {
+		const region = document.querySelector("[data-canvas-region]");
+		if (!region) return null;
+		const r = region.getBoundingClientRect();
+		for (let y = r.bottom - 20; y > r.top + 20; y -= 16) {
+			for (let x = r.left + 20; x < r.right - 20; x += 16) {
+				if (document.elementFromPoint(x, y)?.classList.contains("react-flow__pane")) {
+					return { x, y };
+				}
+			}
+		}
+		return null;
+	});
+	if (!point) throw new Error("画布凹槽里找不到空白处");
+	return point;
+}

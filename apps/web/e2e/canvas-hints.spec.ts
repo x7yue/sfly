@@ -1,4 +1,12 @@
-import { editorDocument, inspector, nodeCard, openEditor } from "./editor-support";
+import {
+	blankPoint,
+	editorDocument,
+	inspector,
+	nodeCard,
+	openEditor,
+	revealNodes,
+	zoomPastLod,
+} from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage } from "./support";
 
@@ -72,7 +80,8 @@ test("字段错误写参数名和位置，不写内部路径", async ({ page, co
 	await expect(page.getByText("1 处字段错误")).toBeVisible();
 
 	// 场景设置的「检查」列出字段错误：节点 ID、参数名加第几个、哪一项。
-	await page.mouse.click(200, 640);
+	const blank = await blankPoint(page);
+	await page.mouse.click(blank.x, blank.y);
 	await expect(panel.getByRole("heading", { name: "场景设置" })).toBeVisible();
 	await expect(panel.getByRole("listitem").filter({ hasText: "1st" })).toContainText(
 		"entry 参数 1st（第 2 个）的名称：参数名只能包含字母、数字和下划线，不能以数字开头",
@@ -84,6 +93,8 @@ test("端口的命中范围比圆点大：从圆点外几像素按下也能拖�
 	await publishPackage(controlPlane);
 	const id = await createScenario(controlPlane, "端口", editorDocument);
 	await openEditor(page, id);
+	await zoomPastLod(page);
+	await revealNodes(page, [nodeCard(page, "ping")]);
 
 	const port = nodeCard(page, "ping").locator('.react-flow__handle[data-handleid="chain"].source');
 	// 圆点的外观不变：直径仍是 9px。

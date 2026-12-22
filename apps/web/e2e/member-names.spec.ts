@@ -4,7 +4,14 @@ import {
 	editHeadDocument,
 	renameScenarioInDb,
 } from "../../server/test/support/legacy-artifacts.js";
-import { editorDocument, inspector, nodeCard, openEditor } from "./editor-support";
+import {
+	editorDocument,
+	inspector,
+	nodeCard,
+	openEditor,
+	revealNodes,
+	zoomPastLod,
+} from "./editor-support";
 import { expect, test } from "./fixtures";
 import {
 	Coverage,
@@ -152,6 +159,7 @@ test("编辑器和画布：顶栏、卡片、子流程区域、注释框和它�
 	]);
 	const id = await hostileScenario(controlPlane);
 	await openEditor(page, id);
+	await zoomPastLod(page);
 	await expectField(
 		page,
 		coverage,
@@ -181,6 +189,7 @@ test("编辑器和画布：顶栏、卡片、子流程区域、注释框和它�
 		SUBFLOW,
 	);
 
+	await revealNodes(page, [nodeCard(page, "fetch")]);
 	await nodeCard(page, "fetch").locator('[data-slot="note-icon"]').hover();
 	await expectField(
 		page,
@@ -215,11 +224,13 @@ test("编辑器和画布：顶栏、卡片、子流程区域、注释框和它�
 	);
 	// 节点检查器的标题写节点类型，不写显示名称（显示名称只在输入框里，#820）。
 
+	await revealNodes(page, [nodeCard(page, "stop")]);
 	await nodeCard(page, "stop").click();
 	const option = inspector(page).locator("option").nth(1);
 	await expect(option).toHaveText(/^⟨U\+200D⟩子流程名/);
 	await expectField(page, coverage, region("停止子流程的下拉", option), SUBFLOW);
 
+	await revealNodes(page, [nodeCard(page, "fetch")]);
 	await nodeCard(page, "fetch").click({ button: "right" });
 	await page.getByRole("menuitem", { name: /移出注释框/ }).hover();
 	await expectField(
