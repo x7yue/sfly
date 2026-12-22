@@ -41,36 +41,36 @@ describe("整理布局：主链", () => {
 		);
 	});
 
-	it("不超过 5 个节点的主链排成一行，节点间距 300（卡片宽 256 + 间隔 44）", () => {
+	it("不超过 5 个节点的主链排成一行，节点间距 276（卡片宽 232 + 间隔 44）", () => {
 		const layout = tidyLayout(mainChain(4));
 		expect([...layout.values()]).toEqual([
 			{ x: 0, y: 0 },
-			{ x: 300, y: 0 },
-			{ x: 600, y: 0 },
-			{ x: 900, y: 0 },
+			{ x: 276, y: 0 },
+			{ x: 552, y: 0 },
+			{ x: 828, y: 0 },
 		]);
 	});
 
-	it("更长的主链折成几行，每行从左侧开始（行距 162）：每行不超过 5 个，行数最少、各行尽量一样多", () => {
+	it("更长的主链折成几行，每行从左侧开始（行距 174）：每行不超过 5 个，行数最少、各行尽量一样多", () => {
 		const layout = tidyLayout(mainChain(10));
-		expect(at(layout, "n4")).toEqual({ x: 1200, y: 0 });
-		expect(at(layout, "n5")).toEqual({ x: 0, y: 162 });
-		expect(at(layout, "n9")).toEqual({ x: 1200, y: 162 });
+		expect(at(layout, "n4")).toEqual({ x: 1104, y: 0 });
+		expect(at(layout, "n5")).toEqual({ x: 0, y: 174 });
+		expect(at(layout, "n9")).toEqual({ x: 1104, y: 174 });
 	});
 
 	it("分不平均时前面的行多一个", () => {
 		const layout = tidyLayout(mainChain(7));
-		expect(at(layout, "n3")).toEqual({ x: 900, y: 0 });
-		expect(at(layout, "n4")).toEqual({ x: 0, y: 162 });
-		expect(at(layout, "n6")).toEqual({ x: 600, y: 162 });
+		expect(at(layout, "n3")).toEqual({ x: 828, y: 0 });
+		expect(at(layout, "n4")).toEqual({ x: 0, y: 174 });
+		expect(at(layout, "n6")).toEqual({ x: 552, y: 174 });
 	});
 
 	it("超过 10 个节点时折成三行以上，每行仍不超过 5 个", () => {
 		const layout = tidyLayout(mainChain(11));
-		expect(at(layout, "n3")).toEqual({ x: 900, y: 0 });
-		expect(at(layout, "n4")).toEqual({ x: 0, y: 162 });
-		expect(at(layout, "n8")).toEqual({ x: 0, y: 324 });
-		expect(at(layout, "n10")).toEqual({ x: 600, y: 324 });
+		expect(at(layout, "n3")).toEqual({ x: 828, y: 0 });
+		expect(at(layout, "n4")).toEqual({ x: 0, y: 174 });
+		expect(at(layout, "n8")).toEqual({ x: 0, y: 348 });
+		expect(at(layout, "n10")).toEqual({ x: 552, y: 348 });
 	});
 
 	it("按连线顺序排，不按节点在文档中的顺序", () => {
@@ -79,8 +79,8 @@ describe("整理布局：主链", () => {
 			edges: [chain("entry", "a"), chain("a", "b")],
 		});
 		expect(at(layout, "entry")).toEqual({ x: 0, y: 0 });
-		expect(at(layout, "a")).toEqual({ x: 300, y: 0 });
-		expect(at(layout, "b")).toEqual({ x: 600, y: 0 });
+		expect(at(layout, "a")).toEqual({ x: 276, y: 0 });
+		expect(at(layout, "b")).toEqual({ x: 552, y: 0 });
 	});
 });
 
@@ -112,17 +112,17 @@ describe("整理布局：子流程放在主链下方", () => {
 
 	it("子流程排成一行，从触发它的异步任务节点右下方开始（调度连线先落下再水平进入）", () => {
 		const layout = tidyLayout(doc);
-		// 主链一行，底边 60；子流程第一行 y = 60 + 166。
-		expect(at(layout, "go")).toEqual({ x: 600, y: 0 });
-		expect(at(layout, "sub")).toEqual({ x: 834, y: 226 });
-		expect(at(layout, "sub_a")).toEqual({ x: 1134, y: 226 });
-		expect(at(layout, "sub_go")).toEqual({ x: 1434, y: 226 });
+		// 主链一行，底边 72；子流程第一行 y = 72 + 156。
+		expect(at(layout, "go")).toEqual({ x: 552, y: 0 });
+		expect(at(layout, "sub")).toEqual({ x: 774, y: 228 });
+		expect(at(layout, "sub_a")).toEqual({ x: 1050, y: 228 });
+		expect(at(layout, "sub_go")).toEqual({ x: 1326, y: 228 });
 	});
 
-	it("嵌套的子流程紧跟在上一层子流程下面一行（行距 186）", () => {
+	it("嵌套的子流程紧跟在上一层子流程框下面一行（行距 412 = 框高 372 + 40）", () => {
 		const layout = tidyLayout(doc);
-		expect(at(layout, "deep")).toEqual({ x: 1668, y: 412 });
-		expect(at(layout, "deep_a")).toEqual({ x: 1968, y: 412 });
+		expect(at(layout, "deep")).toEqual({ x: 1548, y: 640 });
+		expect(at(layout, "deep_a")).toEqual({ x: 1824, y: 640 });
 	});
 
 	it("子流程区域之间、子流程区域与主链之间不重叠", () => {
@@ -147,9 +147,9 @@ describe("整理布局：子流程放在主链下方", () => {
 			nodes: [...doc.nodes, node("lonely", "subflow_entry"), node("lonely_a"), node("orphan")],
 			edges: [...doc.edges, chain("lonely", "lonely_a")],
 		});
-		expect(at(layout, "lonely")).toEqual({ x: 0, y: 598 });
-		expect(at(layout, "lonely_a")).toEqual({ x: 300, y: 598 });
-		expect(at(layout, "orphan")).toEqual({ x: 0, y: 784 });
+		expect(at(layout, "lonely")).toEqual({ x: 0, y: 1052 });
+		expect(at(layout, "lonely_a")).toEqual({ x: 276, y: 1052 });
+		expect(at(layout, "orphan")).toEqual({ x: 0, y: 1464 });
 	});
 
 	it("链上有环时每个节点仍只出现一次", () => {
@@ -158,7 +158,7 @@ describe("整理布局：子流程放在主链下方", () => {
 			edges: [chain("entry", "a"), chain("a", "b"), chain("b", "a")],
 		});
 		expect(layout.size).toBe(3);
-		expect(at(layout, "b")).toEqual({ x: 600, y: 0 });
+		expect(at(layout, "b")).toEqual({ x: 552, y: 0 });
 	});
 });
 
@@ -183,8 +183,8 @@ describe("缺少布局的文档", () => {
 		};
 		expect(ensureLayout(doc).nodes.map((n) => [n.id, n.position])).toEqual([
 			["entry", { x: 0, y: 0 }],
-			["a", { x: 300, y: 0 }],
-			["b", { x: 600, y: 0 }],
+			["a", { x: 276, y: 0 }],
+			["b", { x: 552, y: 0 }],
 		]);
 	});
 });
@@ -204,8 +204,8 @@ describe("补坐标", () => {
 		expect(fillMissingPositions(doc).nodes.map((n) => [n.id, n.position])).toEqual([
 			["entry", { x: 40, y: 40 }],
 			["a", { x: 300, y: 300 }],
-			["b", { x: 600, y: 0 }],
-			["c", { x: 900, y: 0 }],
+			["b", { x: 552, y: 0 }],
+			["c", { x: 828, y: 0 }],
 		]);
 	});
 
@@ -265,11 +265,11 @@ describe("补坐标", () => {
 });
 
 describe("没有来源的新节点落在哪（视口中心或右键位置）", () => {
-	// 节点卡片 256 × 60。
+	// 节点卡片 232 × 72。
 	it("落点空着就用它", () => {
 		expect(freePosition({ x: 400, y: 300 }, [{ x: 0, y: 0 }])).toEqual({ x: 400, y: 300 });
 		// 贴边不算重叠。
-		expect(freePosition({ x: 256, y: 0 }, [{ x: 0, y: 0 }])).toEqual({ x: 256, y: 0 });
+		expect(freePosition({ x: 232, y: 0 }, [{ x: 0, y: 0 }])).toEqual({ x: 232, y: 0 });
 	});
 
 	it("与已有节点重叠时按固定步长往右下错开，直到不压住任何节点", () => {
@@ -280,14 +280,14 @@ describe("没有来源的新节点落在哪（视口中心或右键位置）", (
 				{ x: 0, y: 0 },
 				{ x: 100, y: 100 },
 			]),
-		).toEqual({ x: 160, y: 160 });
+		).toEqual({ x: 192, y: 192 });
 	});
 });
 
 describe("按卡片中心放置（视口中心）", () => {
 	it("卡片中心落在给定的点上，坐标取整；压住已有节点时同样错开", () => {
-		expect(freeCardAt({ x: 128.4, y: 30.6 }, [])).toEqual({ x: 0, y: 1 });
-		expect(freeCardAt({ x: 128, y: 30 }, [{ x: 0, y: 0 }])).toEqual({ x: 64, y: 64 });
+		expect(freeCardAt({ x: 116.4, y: 36.6 }, [])).toEqual({ x: 0, y: 1 });
+		expect(freeCardAt({ x: 116, y: 36 }, [{ x: 0, y: 0 }])).toEqual({ x: 96, y: 96 });
 	});
 });
 
@@ -360,8 +360,8 @@ describe("整理布局：按注释框分段", () => {
 		const rowOf = (id: string) => at(layout, id)?.y;
 		expect(["entry", "u1", "u2", "o1"].map(rowOf)).toEqual([0, 0, 0, 0]);
 		// 两行之间有注释框时行距多 40。
-		expect(["r1", "r2", "r3"].map(rowOf)).toEqual([202, 202, 202]);
-		expect(["c1", "c2", "c3", "c4"].map(rowOf)).toEqual([404, 404, 404, 404]);
+		expect(["r1", "r2", "r3"].map(rowOf)).toEqual([214, 214, 214]);
+		expect(["c1", "c2", "c3", "c4"].map(rowOf)).toEqual([428, 428, 428, 428]);
 		// 每段都从左侧开始。
 		expect(at(layout, "r1")?.x).toBe(0);
 		expect(at(layout, "c1")?.x).toBe(0);
@@ -369,7 +369,7 @@ describe("整理布局：按注释框分段", () => {
 
 	it("相邻的两个节点不在同一组注释框里时多留 40 的间距，注释框互不重叠", () => {
 		const layout = tidyLayout(phases);
-		expect(["entry", "u1", "u2", "o1"].map((id) => at(layout, id)?.x)).toEqual([0, 340, 640, 980]);
+		expect(["entry", "u1", "u2", "o1"].map((id) => at(layout, id)?.x)).toEqual([0, 316, 592, 908]);
 		const boxes = annotationBoxes(laidOut(phases, layout)).map((b) => b.box);
 		boxes.forEach((a, i) => {
 			for (const b of boxes.slice(i + 1)) expect(overlap(a, b)).toBe(false);
@@ -384,8 +384,8 @@ describe("整理布局：按注释框分段", () => {
 			),
 		};
 		const layout = tidyLayout(noted);
-		expect(at(layout, "r1")?.y).toBe(202 + 68);
-		expect(at(layout, "c1")?.y).toBe(202 + 68 + 202);
+		expect(at(layout, "r1")?.y).toBe(214 + 68);
+		expect(at(layout, "c1")?.y).toBe(214 + 68 + 214);
 		const boxes = annotationBoxes(laidOut(noted, layout));
 		const above = (id: string) => boxes.find((b) => b.annotation.id === id)?.box as never;
 		const order = ["upgrade", "running", "closing"].map(above) as { y: number; h: number }[];
@@ -419,9 +419,9 @@ describe("整理布局：按注释框分段", () => {
 		const layout = tidyLayout(doc);
 		expect(at(layout, "n1")?.y).toBe(0);
 		// 7 个成员分两行：4 + 3。
-		expect(at(layout, "n2")).toEqual({ x: 0, y: 202 });
-		expect(at(layout, "n6")).toEqual({ x: 0, y: 404 });
-		expect(at(layout, "n9")).toEqual({ x: 0, y: 606 });
+		expect(at(layout, "n2")).toEqual({ x: 0, y: 214 });
+		expect(at(layout, "n6")).toEqual({ x: 0, y: 428 });
+		expect(at(layout, "n9")).toEqual({ x: 0, y: 642 });
 		const laid = laidOut(doc, layout);
 		for (const box of annotationBoxes(laid)) expect(nonMembersInside(laid, box)).toEqual([]);
 	});
@@ -440,8 +440,8 @@ describe("整理布局：子流程排在触发它的那一行下面", () => {
 			edges: [...base.edges, dispatch("n2", "sub"), chain("sub", "sub_a")],
 		};
 		const layout = tidyLayout(doc);
-		expect(at(layout, "sub")).toEqual({ x: 834, y: 226 });
-		expect(at(layout, "n4")).toEqual({ x: 0, y: 412 });
+		expect(at(layout, "sub")).toEqual({ x: 774, y: 228 });
+		expect(at(layout, "n4")).toEqual({ x: 0, y: 640 });
 		expect(dispatchCrossings(doc, layout)).toEqual([]);
 	});
 

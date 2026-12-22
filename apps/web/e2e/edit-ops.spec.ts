@@ -379,7 +379,7 @@ test("/ 或工具条「＋」打开节点搜索，Tab 不再打开（#816）；E
 	await expect(addMenu(page)).toHaveCount(0);
 	await expect(edge(page, "chain:ping->stop_subflow_1")).toHaveCount(1);
 	await expect(nodeCard(page, "stop_subflow_1")).toBeFocused();
-	expect(await nodePosition(page, "stop_subflow_1")).toEqual({ x: 1200, y: 0 });
+	expect(await nodePosition(page, "stop_subflow_1")).toEqual({ x: 900 + LAYOUT_COLUMN, y: 0 });
 
 	// 子流程的链尾同理。
 	await nodeCard(page, "sub_ping").click();
@@ -486,14 +486,14 @@ test("整理布局（Alt Shift F）：主链在上、子流程放在下方区域
 
 	await page.keyboard.press("Alt+Shift+F");
 	await expect(page.getByText("已整理布局")).toBeVisible();
-	// dispatch 在主链第 3 位（x 600），子流程从它右下方开始。
-	await expect.poll(() => nodePosition(page, "dispatch")).toEqual({ x: 600, y: 0 });
+	// dispatch 在主链第 3 位（x = 2 × LAYOUT_COLUMN），子流程从它右下方开始。
+	await expect.poll(() => nodePosition(page, "dispatch")).toEqual({ x: 2 * LAYOUT_COLUMN, y: 0 });
 	expect(await nodePosition(page, "sub_entry")).toEqual({
-		x: 600 + SUBFLOW_INDENT,
+		x: 2 * LAYOUT_COLUMN + SUBFLOW_INDENT,
 		y: NODE_SIZE.height + SUBFLOW_TOP_GAP,
 	});
 	expect(await nodePosition(page, "sub_ping")).toEqual({
-		x: 600 + SUBFLOW_INDENT + LAYOUT_COLUMN,
+		x: 2 * LAYOUT_COLUMN + SUBFLOW_INDENT + LAYOUT_COLUMN,
 		y: NODE_SIZE.height + SUBFLOW_TOP_GAP,
 	});
 
@@ -503,7 +503,7 @@ test("整理布局（Alt Shift F）：主链在上、子流程放在下方区域
 	await dock(page).getByRole("button", { name: "整理布局" }).click();
 	await expect
 		.poll(() => nodePosition(page, "sub_entry"))
-		.toEqual({ x: 600 + SUBFLOW_INDENT, y: NODE_SIZE.height + SUBFLOW_TOP_GAP });
+		.toEqual({ x: 2 * LAYOUT_COLUMN + SUBFLOW_INDENT, y: NODE_SIZE.height + SUBFLOW_TOP_GAP });
 	await dock(page).getByRole("button", { name: "撤销" }).click();
 	await expect.poll(() => nodePosition(page, "sub_entry")).toEqual(original);
 });
@@ -531,9 +531,12 @@ test("通过 API 创建、缺少布局的场景打开时用整理布局得到初
 
 	// 6 个节点的主链按两行折返：每行 3 个。
 	expect(await nodePosition(page, "entry")).toEqual({ x: 0, y: 0 });
-	expect(await nodePosition(page, "b")).toEqual({ x: 600, y: 0 });
+	expect(await nodePosition(page, "b")).toEqual({ x: 2 * LAYOUT_COLUMN, y: 0 });
 	expect(await nodePosition(page, "c")).toEqual({ x: 0, y: NODE_SIZE.height + 102 });
-	expect(await nodePosition(page, "e")).toEqual({ x: 600, y: NODE_SIZE.height + 102 });
+	expect(await nodePosition(page, "e")).toEqual({
+		x: 2 * LAYOUT_COLUMN,
+		y: NODE_SIZE.height + 102,
+	});
 	// 补齐布局不算修改。
 	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 });

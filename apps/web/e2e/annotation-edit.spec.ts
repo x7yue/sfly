@@ -86,7 +86,9 @@ test("选中注释框：标题后面出现工具条，只有颜色；换颜色�
 		"gray",
 	);
 
-	await annotationBand(page, "汇报").click();
+	// 适配缩放下标题带随语义缩放变大，中心落在上方 dispatch 卡片的底边下；点它露出来的下半截。
+	const reportBand = await box(annotationBand(page, "汇报"));
+	await page.mouse.click(reportBand.x + reportBand.width / 2, reportBand.y + reportBand.height - 4);
 	await expect(annotationToolbar(page, "汇报")).toBeVisible();
 	const subEntry = await nodePosition(page, "sub_entry");
 	await deleteAnnotationButton(page).click();

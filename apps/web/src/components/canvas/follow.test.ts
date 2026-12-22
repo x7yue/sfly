@@ -43,12 +43,15 @@ const layout: LayoutDocument = {
 	],
 };
 
-/** 子流程 sub 的区域：成员 sub、s1 的外接框加上四周留白。 */
+/** 子流程 sub 的区域：成员 sub、s1 的外接框加上四周留白，最小 568×372（从左上角起）。 */
 const region: Rect = {
 	x: 660 - REGION_PADDING.left,
 	y: 230 - REGION_PADDING.top,
-	width: 912 + NODE_SIZE.width + REGION_PADDING.right - (660 - REGION_PADDING.left),
-	height: 230 + NODE_SIZE.height + REGION_PADDING.bottom - (230 - REGION_PADDING.top),
+	width: Math.max(912 + NODE_SIZE.width + REGION_PADDING.right - (660 - REGION_PADDING.left), 568),
+	height: Math.max(
+		230 + NODE_SIZE.height + REGION_PADDING.bottom - (230 - REGION_PADDING.top),
+		372,
+	),
 };
 
 const SIZE = { width: 1440, height: 900 };
@@ -147,10 +150,8 @@ describe("跟随执行的镜头框选", () => {
 		const area = visible(AREA);
 		const tallCard = onScreen(at(["c"]), { ...card(756, 0), height: 180 });
 		expect(center(tallCard).y).toBeCloseTo(center(area).y, 6);
-		const tallRegion = onScreen(at(["s1"]), {
-			...region,
-			height: region.height + 180 - NODE_SIZE.height,
-		});
+		// 卡片长高后仍在最小框 568×372 之内，区域不跟着变。
+		const tallRegion = onScreen(at(["s1"]), region);
 		expect(inside(tallRegion, area)).toBe(true);
 		expect(center(tallRegion).y).toBeCloseTo(center(area).y, 6);
 	});

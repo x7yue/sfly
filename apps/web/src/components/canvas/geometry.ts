@@ -14,11 +14,11 @@ import type { Rect } from "@xyflow/react";
  */
 export const NODE_WIDTH = NODE_SIZE.width;
 export const NODE_HEIGHT = NODE_SIZE.height;
-/** 卡片圆角：设计体系的 `rounded-2xl`（20px），和注释框同一档，矮卡片读起来是一枚胶囊。 */
-export const NODE_RADIUS = 20;
+/** 卡片圆角：Iris 的 `r-lg`（12px，docs/design/iris/M4-spec/pages-core.md 的第 2.1 节 节点卡 232×72）。 */
+export const NODE_RADIUS = 12;
 
-/** 端口直径（圆点；调度端口是旋转 45° 的方块，外接框同宽）。 */
-export const PORT_SIZE = 9;
+/** 端口直径 6px（圆点；调度端口是旋转 45° 的方块，外接框同宽；docs/design/iris/M4-spec/pages-core.md 的第 2.1 节 连线）。 */
+export const PORT_SIZE = 6;
 
 /** 端口中心相对节点左上角的位置。 */
 export const PORTS = {
@@ -31,7 +31,7 @@ export const PORTS = {
 } as const;
 
 /**
- * 缩放范围。下限 0.3：卡片高 60，再小时语义缩放后的标题（屏幕上 12px、行高 1.45）在卡片里放不下；
+ * 缩放范围。下限 0.3：卡片高 72（232×72），再小时语义缩放后的标题（屏幕上 12px、行高 1.45）在卡片里放不下；
  * 打开时自动适配视图最多放大到 1。
  */
 export const MIN_ZOOM = 0.3;
@@ -41,7 +41,7 @@ export const FIT_MAX_ZOOM = 1;
 /**
  * 语义缩放阈值：缩放比例低于它时卡片只留站点灯、标题和底边的进度线（右侧的数字、第二行收起，
  * 一行只够放标题）。高于它时文字也会随缩小而在世界坐标里放大（zoom-text.ts），屏幕上不小于 11px（数字与拉丁字母）、
- * 12px（中文）；阈值取在两行放大后的文字还放得进 60 高的卡片的位置（标题 1.45 倍行高加第二行 1.35 倍行高，
+ * 12px（中文）；阈值取在两行放大后的文字还放得进 72 高的卡片的位置（标题 1.45 倍行高加第二行 1.35 倍行高，
  * 0.65 时约 54）。一行 5 个节点的主链开着检查器适配视图时约在 0.68–0.72，打开时就能看到完整的卡片。
  */
 export const LOD_THRESHOLD = 0.65;

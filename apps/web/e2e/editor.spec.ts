@@ -8,6 +8,7 @@ import {
 	nodeCard,
 	nodeMenu,
 	openEditor,
+	revealNodes,
 	typedDocument,
 	typedNodes,
 	zoomLevel,
@@ -93,7 +94,7 @@ test("画布壳层：248 侧栏、60 顶栏、1156×804 画布凹槽，控件在
 	await expect(inspector(page)).toHaveCount(0);
 });
 
-test("选中是中性高亮，只有相连的连线流动；端口常显：已连接实心，链尾虚线", async ({
+test("选中是中性高亮，相连的连线是静态虚线；端口常显：已连接实心，链尾虚线", async ({
 	page,
 	controlPlane,
 }) => {
@@ -102,11 +103,18 @@ test("选中是中性高亮，只有相连的连线流动；端口常显：已�
 
 	await nodeCard(page, "fetch").click();
 	await expect(nodeCard(page, "fetch")).toHaveAttribute("aria-pressed", "true");
-	// --accent（选中描边）：卡片外隔开一圈 2px 描边（先垫 3px 画布底色），卡片自己的描边不变；
+	// 选中：accent 1.5px 描边 + --shadow-sel（4px 光晕、24px -6px 选中光）；卡片自己的描边不变；
 	// 有 150ms 过渡，用会重试的断言等过渡结束。
+	await expect(nodeCard(page, "fetch")).toHaveCSS("border-top-color", "rgb(250, 250, 250)");
+	// 选中描边宽度用 --sw-select（1.5px）；Chromium 的 border-width 用值是整数像素，1.5px 取整到 1px，所以核对 token 本身。
+	expect(
+		await nodeCard(page, "fetch").evaluate((el) =>
+			getComputedStyle(el).getPropertyValue("--sw-select").trim(),
+		),
+	).toBe("1.5px");
 	await expect(nodeCard(page, "fetch")).toHaveCSS(
 		"box-shadow",
-		/ 0px 0px 0px 3px, rgb\(250, 250, 250\) 0px 0px 0px 5px$/,
+		/rgba\(250, 250, 250, 0\.18\) 0px 0px 0px 4px, rgb\(250, 250, 250\) 0px 0px 24px -6px$/,
 	);
 
 	const highlighted = page.locator('[data-edge][data-highlighted="true"]');
@@ -119,8 +127,13 @@ test("选中是中性高亮，只有相连的连线流动；端口常显：已�
 		"data-highlighted",
 		"false",
 	);
-	const animation = await highlighted.first().evaluate((el) => getComputedStyle(el).animationName);
-	expect(animation).toBe("edge-flow");
+	// 选中的连线是静态的 accent 虚线，不流动（只有运行中的连线流动）。
+	const selectedEdge = await highlighted.first().evaluate((el) => {
+		const s = getComputedStyle(el);
+		return { animation: s.animationName, dash: s.strokeDasharray };
+	});
+	expect(selectedEdge.animation).toBe("none");
+	expect(selectedEdge.dash).toMatch(/^6px[, ]+5px$/);
 
 	const port = (nodeId: string, type: "source" | "target", handle = "chain") =>
 		nodeCard(page, nodeId).locator(`.react-flow__handle[data-handleid="${handle}"].${type}`);
@@ -700,12 +713,14 @@ test("本地草稿：未保存的修改刷新后还在，保存后清除；Ctrl 
 		}
 	};
 	await zoomPastLod();
+	await revealNodes(page, [nodeCard(page, "sub_ping")]);
 	await expect(nodeCard(page, "sub_ping").getByText("always")).toBeVisible();
 	await expect(page.getByText("有未保存的修改")).toBeVisible();
 
 	await expect.poll(() => draftNode(page, id, "sub_ping")).toMatchObject({ always: true });
 	await page.reload();
 	await zoomPastLod();
+	await revealNodes(page, [nodeCard(page, "sub_ping")]);
 	await expect(nodeCard(page, "sub_ping").getByText("always")).toBeVisible();
 	await expect(page.getByText("有未保存的修改")).toBeVisible();
 
@@ -716,6 +731,7 @@ test("本地草稿：未保存的修改刷新后还在，保存后清除；Ctrl 
 	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 	await page.reload();
 	await zoomPastLod();
+	await revealNodes(page, [nodeCard(page, "sub_ping")]);
 	await expect(nodeCard(page, "sub_ping").getByText("always")).toBeVisible();
 	await expect(page.getByText("v2", { exact: true })).toBeVisible();
 	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();

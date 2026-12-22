@@ -82,12 +82,12 @@ test("不连线的新节点不盖住子流程区域：视口中心落在区域�
 	}
 });
 
-test("子流程区域标题栏：窄的区域先去掉「由谁触发」，名字完整留着；宽的区域两段都在", async ({
+test("子流程区域标题栏：默认只写节点数（12/16 fg-3），不再写触发方式；名字完整留着", async ({
 	page,
 	controlPlane,
 }) => {
 	await publishPackage(controlPlane);
-	const narrow = await createScenario(controlPlane, "窄区域", {
+	const narrow = await createScenario(controlPlane, "单节点子流程", {
 		...editorDocument,
 		nodes: editorDocument.nodes
 			.filter((n) => n.id !== "sub_ping")
@@ -103,16 +103,17 @@ test("子流程区域标题栏：窄的区域先去掉「由谁触发」，名�
 			.getByText("回显", { exact: true })
 			.evaluate((el) => el.scrollWidth <= el.clientWidth),
 	).toBe(true);
-	await expect(region.getByText(/由 dispatch 触发/)).toBeHidden();
+	await expect(region.getByText("1 个节点", { exact: true })).toBeVisible();
+	await expect(region.getByText(/触发/)).toHaveCount(0);
 
 	const wide = await createScenario(controlPlane, "宽区域", editorDocument);
 	await openEditor(page, wide);
-	await expect(
-		page.getByRole("region", { name: "子流程 sub_entry" }).getByText(/由 dispatch 触发 · 2 个节点/),
-	).toBeVisible();
+	const wideRegion = page.getByRole("region", { name: "子流程 sub_entry" });
+	await expect(wideRegion.getByText("2 个节点", { exact: true })).toBeVisible();
+	await expect(wideRegion.getByText(/触发/)).toHaveCount(0);
 });
 
-test("运行状态里选中执行中的节点：进入它的连线仍是青色实线，不被选中的虚线流动顶替", async ({
+test("运行状态里选中执行中的节点：进入它的连线仍是青色 2px 虚线（6 6）流动，选中只加粗", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -136,35 +137,44 @@ test("运行状态里选中执行中的节点：进入它的连线仍是青色�
 			};
 		});
 	const before = await read();
-	expect(before.dash).toBe("none");
+	expect(before.dash).toMatch(/^6px[, ]+6px$/);
+	expect(before.animation).toBe("edge-flow");
 
 	await nodeCard(page, "verify").click();
 	await expect(live).toHaveAttribute("data-highlighted", "true");
 	const after = await read();
 	expect(after.stroke).toBe(before.stroke);
-	expect(after.dash).toBe("none");
-	expect(after.animation).toBe("none");
+	expect(after.dash).toBe(before.dash);
+	expect(after.animation).toBe("edge-flow");
 	expect(after.width).toBeGreaterThan(before.width);
 });
 
-test("编辑时选中节点：相关连线的虚线流动两个周期后停住；开启「减少动效」时不流动", async ({
+test("编辑时选中节点：相关连线是静态的选中色虚线，不流动；开启「减少动效」时也不流动", async ({
 	page,
 	controlPlane,
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 	const link = page.locator('[data-edge="chain:fetch->dispatch"]');
-	const motion = () =>
+	const look = () =>
 		link.evaluate((el) => {
 			const s = getComputedStyle(el);
-			return { name: s.animationName, count: s.animationIterationCount };
+			return {
+				name: s.animationName,
+				dash: s.strokeDasharray,
+				animations: el.getAnimations().length,
+			};
 		});
-	expect((await motion()).name).toBe("none");
+	const idle = await look();
+	expect(idle).toEqual({ name: "none", dash: "none", animations: 0 });
 	await nodeCard(page, "fetch").click();
-	expect(await motion()).toEqual({ name: "edge-flow", count: "2" });
+	const selected = await look();
+	expect(selected.name).toBe("none");
+	expect(selected.dash).toMatch(/^6px[, ]+5px$/);
+	expect(selected.animations).toBe(0);
 
 	await page.emulateMedia({ reducedMotion: "reduce" });
-	expect((await motion()).name).toBe("none");
+	expect(await look()).toEqual(selected);
 });
 
 /** 点一下工具条上的按钮，看这之后 0.5 秒里视口的变换一共出现过几个不同的值（包含点之前的那个）。 */

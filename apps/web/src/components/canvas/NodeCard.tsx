@@ -111,6 +111,8 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 	const noteId = useId();
 	const activityId = useId();
 	const activity = decoration?.activity;
+	// 端口点亮：选中的节点是 accent，运行中的节点是 running（docs/design/iris/M4-spec/pages-core.md 的第 2.1 节）。
+	const lit = selected ? "selected" : running ? "running" : undefined;
 	// 「正在做」写在第二行的类型标题后面；第二行已经有失败原因、主指标时另起一行，卡片按内容长高
 	// （缩小视图时这一行隐藏，卡片回到原高度）。
 	const grows = activity !== undefined && decoration?.detail !== undefined;
@@ -148,11 +150,11 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				} as CSSProperties
 			}
 			className={cn(
-				"flex items-center gap-3 pr-4 pl-3.25 hover:border-border-field",
+				"flex items-center gap-3 px-3 hover:border-border-field",
 				"in-data-[lod=true]:gap-2.5 in-data-[lod-far=true]:pl-3",
-				// 长高时灯和前两行留在原来的位置（端口按原高度放）：灯的中心仍在 30px。
-				grows && "items-start py-[13px] in-data-[lod=true]:items-center in-data-[lod=true]:py-0",
-				// 键盘焦点环在选中描边（3px 底色加 2px 描边，BaseNode）的外面，两圈不重叠：键盘只会把焦点放在刚选中的节点上。
+				// 长高时灯和前两行留在原来的位置（端口按原高度放）：灯的中心仍在 36px（72 高的一半）。
+				grows && "items-start py-[19px] in-data-[lod=true]:items-center in-data-[lod=true]:py-0",
+				// 键盘焦点环在选中描边（BaseNode 的 accent 1.5px 描边加 4px 光晕）的外面，两圈不重叠：键盘只会把焦点放在刚选中的节点上。
 				"focus-visible:outline-offset-9",
 				// 要盯的状态画在描边上（颜色见上面的 stroke）；看全图时描边加粗到屏幕上 2px。写在 data-[run] 下面：
 				// 和悬停的描边一样的优先级、排在它后面，悬停不会盖掉状态色。
@@ -188,8 +190,10 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 							// Agent 名和控制台自己的标签可以同名（Agent 叫 always）。
 							key={`${tag.untrusted ? "agent" : "own"}:${tag.text}`}
 							className={cn(
-								"rounded-md border border-border-strong bg-raised-2 px-1.5 leading-[1.4] text-fg-2",
+								"rounded-md border border-border-strong bg-raised-2 px-1.5 text-fg-2",
 								ZOOM_TEXT_12,
+								// 放在 ZOOM_TEXT_12 后面：cn 合并时字号类会吃掉前面写的行高。
+								"leading-[1.4]",
 							)}
 						>
 							{tag.untrusted ? <UntrustedText text={tag.text} /> : tag.text}
@@ -354,6 +358,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					id="chain"
 					isConnectableStart={false}
 					state={port.in ? "connected" : "idle"}
+					lit={lit}
 					style={portStyle(PORTS.in)}
 				/>
 			)}
@@ -366,6 +371,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					variant="dispatch"
 					isConnectableStart={false}
 					state={port.in ? "connected" : "idle"}
+					lit={lit}
 					style={portStyle(PORTS.in, true)}
 				/>
 			)}
@@ -376,6 +382,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				id="chain"
 				isConnectableEnd={false}
 				state={port.out ? "connected" : "open"}
+				lit={lit}
 				title={port.out ? undefined : "链尾：可以从这里拖线连到另一个节点"}
 				style={portStyle(PORTS.out)}
 			/>
@@ -387,6 +394,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					variant="dispatch"
 					isConnectableEnd={false}
 					state={port.dispatch ? "connected" : "idle"}
+					lit={lit}
 					style={portStyle(PORTS.dispatch, true)}
 				/>
 			)}

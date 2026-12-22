@@ -190,19 +190,9 @@
 	--default-transition-duration: var(--dur-base);
 	--default-transition-timing-function: ease-out;
 
+	/* 运行中连线的流动虚线：dash 6 6（周期 12），900ms linear infinite（--dur-flow）。 */
 	@keyframes edge-flow {
 		to {
-			stroke-dashoffset: -11;
-		}
-	}
-	/* 刚变成执行中的连线：实线先变成虚线流动一个周期（7 + 5），播完回到实线。 */
-	@keyframes edge-enter {
-		from {
-			stroke-dasharray: 7 5;
-			stroke-dashoffset: 0;
-		}
-		to {
-			stroke-dasharray: 7 5;
 			stroke-dashoffset: -12;
 		}
 	}
