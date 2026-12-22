@@ -19,7 +19,7 @@ describe("命令面板外壳（#1400）", () => {
 
 	it("顶栏高 52、搜索图标 18、输入 16/22，带 esc 按键", () => {
 		expect(command).toMatch(/command-input-wrapper[\s\S]*h-\[52px\]/);
-		expect(command).toMatch(/<SearchIcon className="size-\[18px\]/);
+		expect(command).toMatch(/<SearchIcon className="size-4\.5/);
 		expect(command).toMatch(/text-\[16px\] leading-\[22px\]/);
 		expect(command).toMatch(/<KeyHint keys="Esc" \/>/);
 	});
@@ -29,7 +29,7 @@ describe("命令面板外壳（#1400）", () => {
 		expect(command).toMatch(/data-selected:bg-selection/);
 		expect(command).toMatch(/data-selected:before:bg-accent/);
 		expect(command).toMatch(/w-0\.5/);
-		expect(command).toMatch(/\[&_svg:not\(\[class\*='size-'\]\)\]:size-\[15px\]/);
+		expect(command).toMatch(/\[&_svg:not\(\[class\*='size-'\]\)\]:size-3\.75/);
 		expect(command).toMatch(/text-\[14px\] leading-\[22px\]/);
 		expect(command).toMatch(/text-\[12px\] leading-\[16px\]/);
 		expect(command).toMatch(/cmdk-group-heading[\s\S]*h-7/);

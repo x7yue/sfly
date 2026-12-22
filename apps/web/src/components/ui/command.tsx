@@ -90,7 +90,7 @@ function CommandInput({
 			data-slot="command-input-wrapper"
 			className="flex h-[52px] flex-none items-center gap-2.5 border-b border-glass-line px-4"
 		>
-			<SearchIcon className="size-[18px] shrink-0 text-fg-3" aria-hidden />
+			<SearchIcon className="size-4.5 shrink-0 text-fg-3" aria-hidden />
 			<CommandPrimitive.Input
 				data-slot="command-input"
 				className={cn(
@@ -179,7 +179,7 @@ function CommandItem({
 		<CommandPrimitive.Item
 			data-slot="command-item"
 			className={cn(
-				"group/command-item relative flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[14px] leading-[22px] outline-hidden select-none before:pointer-events-none before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-pill data-[disabled=true]:pointer-events-none data-[disabled=true]:bg-disabled-bg data-[disabled=true]:text-disabled-fg data-selected:bg-selection data-selected:text-fg-1 data-selected:before:bg-accent [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-fg-3 [&_svg:not([class*='size-'])]:size-[15px]",
+				"group/command-item relative flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[14px] leading-[22px] outline-hidden select-none before:pointer-events-none before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-pill data-[disabled=true]:pointer-events-none data-[disabled=true]:bg-disabled-bg data-[disabled=true]:text-disabled-fg data-selected:bg-selection data-selected:text-fg-1 data-selected:before:bg-accent [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-fg-3 [&_svg:not([class*='size-'])]:size-3.75",
 				className,
 			)}
 			{...props}
