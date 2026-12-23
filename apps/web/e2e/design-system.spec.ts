@@ -241,8 +241,9 @@ test("小标题用 caption 档的 500 字重（Noto Sans SC Medium）：快捷�
 	const id = await twoVersions(controlPlane, clock);
 	await page.goto(`/orchestrations/${id}/versions`);
 	await expect(page.getByRole("region", { name: "差异" })).toBeVisible();
+	// 04-G 的版本差异面板标题是 h2（text-lead，16/24 500）。
 	await expect(
-		page.getByRole("region", { name: "差异" }).getByRole("heading", { level: 4 }).first(),
+		page.getByRole("region", { name: "差异" }).getByRole("heading", { level: 2 }),
 	).toHaveCSS("font-weight", "500");
 
 	await openEditor(page, id, "report");

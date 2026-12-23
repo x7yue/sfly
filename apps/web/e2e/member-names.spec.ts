@@ -320,16 +320,21 @@ test("版本历史的页头和对比、保存冲突的弹窗：差异行的改�
 	await renameScenarioInDb(controlPlane.database.url, id, SCENARIO.value);
 
 	await page.goto(`/orchestrations/${id}/versions`);
+	// 页头标题固定「版本历史」，场景名在标题旁的副题里。
+	const header = page.getByRole("heading", { level: 1, name: "版本历史" });
+	await expect(header).toBeVisible();
 	await expectField(
 		page,
 		coverage,
-		region("版本历史的页头", page.getByRole("heading", { level: 1 })),
+		region("版本历史的页头", header.locator("xpath=following-sibling::span[1]")),
 		SCENARIO,
 	);
-	const nodes = region("节点", page.getByRole("region", { name: "节点", exact: true }));
+	// 04-G 的字段级 diff：每一行是「节点名 · 字段名」，旧值在 del、新值在 ins。
+	const rows = page.getByRole("region", { name: "差异" }).getByRole("list", { name: "字段差异" });
+	const nodes = region("节点", rows);
 	await expectDiffRow(page, coverage, nodes, "显示名称", { before: OLD_DISPLAY, after: DISPLAY });
 	await expectDiffRow(page, coverage, nodes, "备注", { before: OLD_NOTE, after: NODE_NOTE });
-	// 参数的说明在字段表里是多行的正文，版本对比现在按单行的值显示它（换行也写出来），这里按页面现在的写法断言。
+	// 参数的说明在字段表里是多行的正文，版本对比按单行的值显示它（换行也写出来），这里按页面现在的写法断言。
 	await expectDiffRow(
 		page,
 		coverage,
@@ -343,11 +348,14 @@ test("版本历史的页头和对比、保存冲突的弹窗：差异行的改�
 		coverage,
 		region(
 			"新增的参数 extra 的默认值",
-			nodes.locator.getByText("参数 extra", { exact: true }).locator("xpath=..").locator("ins"),
+			rows
+				.locator("li")
+				.filter({ has: page.getByText(/ · 参数 extra$/) })
+				.locator("ins"),
 		),
 		DEFAULT,
 	);
-	const boxes = region("注释框", page.getByRole("region", { name: "注释框", exact: true }));
+	const boxes = region("注释框", rows);
 	await expectDiffRow(page, coverage, boxes, "标题", { before: OLD_TITLE, after: TITLE });
 
 	// 保存冲突：编辑器里基于第 2 版改了 ping 的 always，别人又保存了第 3 版（库里把注释框的标题换成另一个旧值）。

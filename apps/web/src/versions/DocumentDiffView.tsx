@@ -226,7 +226,13 @@ const Line = ({ value }: { value: unknown }) => <UntrustedParts parts={valuePart
  * 一个值怎么写，按字段种类穷尽地分支（加了新种类没处理，类型检查不过）。值都是别人写的（成员写的，或者节点包、Agent 报的）：
  * 多行的只有正文（备注）和节点输入里的字符串（换行、制表符是排版）；其余是单行的，制表符、换行也写出来。
  */
-function FieldValue({ change, value }: { change: FieldChange; value: unknown }): React.ReactNode {
+export function FieldValue({
+	change,
+	value,
+}: {
+	change: FieldChange;
+	value: unknown;
+}): React.ReactNode {
 	switch (change.kind) {
 		case "text":
 		case "input":
@@ -303,7 +309,7 @@ function tableLabel(table: Readonly<Record<string, string>>, key: string): React
 }
 
 /** 节点的种类：表里有的写中文名，认不出来的种类原样当别人写的文字。 */
-function KindLabel({ kind }: { kind: string }) {
+export function KindLabel({ kind }: { kind: string }) {
 	return Object.hasOwn(KIND_META, kind) ? (
 		KIND_META[kind as keyof typeof KIND_META].label
 	) : (
@@ -312,7 +318,7 @@ function KindLabel({ kind }: { kind: string }) {
 }
 
 /** 字段名：动态的键（包名、输入键、参数名）是起的名字，各自经 `UntrustedText`；结构上的键查文案表。 */
-function FieldLabel({ change, scope }: { change: FieldChange; scope: Scope }) {
+export function FieldLabel({ change, scope }: { change: FieldChange; scope: Scope }) {
 	const key = <UntrustedText text={valueText(change.key ?? change.path)} />;
 	switch (change.kind) {
 		case "package_version":
@@ -344,4 +350,4 @@ function FieldLabel({ change, scope }: { change: FieldChange; scope: Scope }) {
 }
 
 /** 节点写成「显示名称（节点 ID）」，没有显示名称时只写节点 ID（#341，和运行监控一致）。 */
-const nodeName = (n: NodeRef) => ({ node_id: n.id, display_name: n.display_name });
+export const nodeName = (n: NodeRef) => ({ node_id: n.id, display_name: n.display_name });

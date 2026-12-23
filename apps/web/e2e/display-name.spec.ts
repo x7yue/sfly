@@ -228,10 +228,16 @@ test("版本对比：列出显示名称的变化，字段标签是「显示名�
 	const older = page.getByRole("region", { name: "版本 2（只读）" });
 	await expect(titleOf(older.locator('[data-node-id="fetch"]'))).toHaveText(NAME);
 
-	// 和第 1 版（没有显示名称）比：新增了这个字段。
-	await page.getByRole("button", { name: "把版本 1 放在左侧（A）" }).click();
+	// 和第 1 版（没有显示名称）比：选中时间线里的版本 2（与它的上一个版本 1 对比），新增了这个字段（旧值框是「—」）。
+	await page
+		.getByRole("list", { name: "版本" })
+		.getByRole("listitem")
+		.filter({ has: page.getByText("v2", { exact: true }) })
+		.getByRole("button")
+		.click();
 	await expect(changes).toContainText("显示名称");
-	await expect(changes).toContainText("（新增）");
+	await expect(changes.locator("del")).toHaveText("—");
+	await expect(changes.locator("ins")).toHaveText(NAME);
 });
 
 test("引用补全和引用选择器里的上游节点写成「显示名称（节点 ID）」，没有显示名称的只写节点 ID", async ({

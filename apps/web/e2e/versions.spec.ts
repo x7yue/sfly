@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
-import { createEditorScenario, headOf, inspector, nodeCard, zoomPastLod } from "./editor-support";
+import {
+	createEditorScenario,
+	headOf,
+	inspector,
+	nodeCard,
+	revealNodes,
+	zoomPastLod,
+} from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box } from "./support";
 import { saveSecondVersion, showCanvases, twoVersions } from "./versions-support";
@@ -14,7 +21,7 @@ const versionRow = (page: Page, n: number) =>
 		.filter({ has: page.getByText(`v${n}`, { exact: true }) });
 const pane = (page: Page, n: number) => page.getByRole("region", { name: `版本 ${n}（只读）` });
 
-test("版本历史：版本号、作者、时间；默认对比最新两个版本，展开画布后并排只读、显示子流程区域，差异节点有标记", async ({
+test("版本历史：时间线列出草稿 / 已发布、作者与时间；默认对比 已发布 v1 → 草稿 v2（字段级并排 diff）；展开画布后并排只读、显示子流程区域，差异节点有标记", async ({
 	page,
 	controlPlane,
 	clock,
@@ -25,16 +32,70 @@ test("版本历史：版本号、作者、时间；默认对比最新两个版�
 	await expect(versionList(page).getByRole("listitem")).toHaveCount(2);
 	await expect(versionRow(page, 2)).toContainText("bob");
 	await expect(versionRow(page, 2)).toContainText("01-01 08:05");
-	await expect(versionRow(page, 2)).toContainText("最新");
+	await expect(versionRow(page, 2)).toContainText("草稿");
+	await expect(versionRow(page, 2)).toContainText("5 处变更待发布");
 	await expect(versionRow(page, 1)).toContainText("tester");
 	await expect(versionRow(page, 1)).toContainText("01-01 08:00");
+	await expect(versionRow(page, 1)).toContainText("已发布");
+	await expect(versionRow(page, 1)).toContainText("首个版本");
 
-	// 选中态是中性高亮（selected-row：--selection 实底 #27272A）；按下的 A / B 小按钮用 border-strong 底（#3F3F46），在选中行上看得出按下。
-	const pickedB = versionRow(page, 2).getByRole("button", { name: "把版本 2 放在右侧（B）" });
-	await expect(pickedB).toHaveAttribute("aria-pressed", "true");
-	await expect(versionRow(page, 2)).toHaveCSS("background-color", "rgb(39, 39, 42)");
-	await expect(pickedB).toHaveCSS("background-color", "rgb(63, 63, 70)");
-	await expect(versionRow(page, 2)).not.toHaveCSS("background-color", "rgb(250, 250, 250)");
+	// 选中最新草稿：selection 实底 + accent 描边，卡片 352×76（设计稿）；未选中的是 surface 底。
+	const card2 = versionRow(page, 2).getByRole("button");
+	await expect(card2).toHaveAttribute("aria-current", "true");
+	await expect(card2).toHaveCSS("background-color", "rgb(39, 39, 42)");
+	await expect(card2).toHaveCSS("border-top-color", "rgb(250, 250, 250)");
+	const card1 = versionRow(page, 1).getByRole("button");
+	await expect(card1).not.toHaveAttribute("aria-current", /.*/);
+	await expect(card1).toHaveCSS("background-color", "rgb(17, 17, 19)");
+	const card = await box(card2);
+	expect(Math.round(card.width)).toBe(352);
+	expect(Math.round(card.height)).toBe(76);
+
+	// 页头：标题固定「版本历史」，副题写场景名、草稿、已发布与总数；主按钮「发布 v2」。
+	await expect(page.getByRole("heading", { level: 1, name: "版本历史" })).toBeVisible();
+	await expect(
+		page.getByText("日终数据处理 · 当前 v2 草稿 · 已发布 v1 · 共 2 个版本"),
+	).toBeVisible();
+	const publish = page.getByRole("button", { name: "发布 v2" });
+	await expect(publish).toBeEnabled();
+	await publish.click();
+	const publishDialog = page.getByRole("dialog", { name: "发布 v2" });
+	await expect(publishDialog).toContainText("控制面没有单独的发布动作");
+	await expect(publishDialog).toContainText("v2 已经是当前最新版本，运行会直接使用它。");
+	await publishDialog
+		.locator('[data-slot="dialog-footer"]')
+		.getByRole("button", { name: "关闭" })
+		.click();
+	await expect(publishDialog).toHaveCount(0);
+
+	const diff = page.getByRole("region", { name: "差异" });
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v1 已发布 → v2 草稿");
+	await expect(diff).toContainText("5 处变更 · 3 个节点 · 由 bob 保存于 01-01 08:05");
+	await expect(diff).toContainText("v1 已发布");
+	await expect(diff).toContainText("v2 草稿");
+	const rows = diff.getByRole("list", { name: "字段差异" }).getByRole("listitem");
+	await expect(rows).toHaveCount(5);
+	const row = (label: string) => rows.filter({ has: page.getByText(label, { exact: true }) });
+	// 字段级并排 diff：旧值在 del 里（raised 底），新值在 ins 里（selection 底 + accent 描边 + accent-hover 字），两个值框 30 高。
+	const url = row("fetch · 参数 url");
+	await expect(url.locator("del")).toHaveText("https://example.test/snap");
+	await expect(url.locator("ins")).toHaveText("https://example.test/v2");
+	await expect(url.locator("del")).toHaveCSS("height", "30px");
+	await expect(url.locator("ins")).toHaveCSS("height", "30px");
+	await expect(url.locator("del")).toHaveCSS("background-color", "rgb(24, 24, 27)");
+	await expect(url.locator("ins")).toHaveCSS("background-color", "rgb(39, 39, 42)");
+	await expect(url.locator("ins")).toHaveCSS("border-top-color", "rgb(250, 250, 250)");
+	await expect(url.locator("ins")).toHaveCSS("color", "rgb(228, 228, 231)");
+	await expect(row("新增节点").locator("ins")).toHaveText("report（包节点）");
+	await expect(row("新增节点").locator("del")).toHaveText("—");
+	await expect(row("删除节点").locator("del")).toHaveText("sub_ping（包节点）");
+	await expect(row("删除节点").locator("ins")).toHaveText("—");
+	await expect(row("新增连线").locator("ins")).toHaveText("ping → report");
+	await expect(row("删除连线").locator("del")).toHaveText("sub_entry → sub_ping");
+
+	// 回滚入口在 diff 面板底部：「回滚到 v1」，旁边的提示说明会新建版本、不覆盖当前版本。
+	await expect(diff.getByRole("button", { name: "回滚到 v1" })).toBeVisible();
+	await expect(diff).toContainText("回滚会以 v1 为基准新建 v3 草稿，不覆盖 v2。");
 
 	await showCanvases(page);
 	const a = pane(page, 1);
@@ -71,27 +132,34 @@ test("版本历史：版本号、作者、时间；默认对比最新两个版�
 	await page.mouse.up();
 	expect(await offset()).toEqual(before);
 
-	const diff = page.getByRole("region", { name: "差异" });
-	await expect(diff).toContainText("− 版本 1 → + 版本 2");
-	await expect(diff).toContainText("+ report");
-	await expect(diff).toContainText("− sub_ping");
-	await expect(diff).toContainText("https://example.test/v2");
-
-	// 任选两个版本：把版本 1 也放到右侧后两边是同一个版本，只显示一个画布。
-	await versionRow(page, 1).getByRole("button", { name: "把版本 1 放在右侧（B）" }).click();
-	await expect(page).toHaveURL(/a=1&b=1/);
+	// 点时间线里的版本 1：它是最早的版本，没有更早的可对比，只显示它自己（URL 记 ?b=1）。
+	await card1.click();
+	await expect(page).toHaveURL(new RegExp(`/orchestrations/${id}/versions\\?b=1$`));
+	await expect(card1).toHaveAttribute("aria-current", "true");
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v1 已发布");
+	await expect(diff).toContainText("由 tester 保存于 01-01 08:00");
+	await expect(diff).toContainText("这是最早的版本，没有更早的版本可以对比。");
+	await expect(diff.getByRole("list", { name: "字段差异" })).toHaveCount(0);
+	await expect(diff.getByRole("button", { name: /回滚到/ })).toHaveCount(0);
 	await expect(pane(page, 2)).toHaveCount(0);
 	await expect(pane(page, 1)).toBeVisible();
-	await expect(page.getByRole("region", { name: "差异" })).toContainText("选择两个版本");
-	await versionRow(page, 2).getByRole("button", { name: "把版本 2 放在左侧（A）" }).click();
-	await expect(page.getByRole("region", { name: "差异" })).toContainText("− 版本 2 → + 版本 1");
+	await expect(page.getByRole("button", { name: "查看画布" })).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
+
+	// 任意两个版本仍可直接打开：?a=2&b=1 对比 v2 → v1。
+	await page.goto(`/orchestrations/${id}/versions?a=2&b=1`);
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v2 草稿 → v1 已发布");
+	await expect(diff.getByRole("list", { name: "字段差异" })).toBeVisible();
+	await showCanvases(page);
 	await expect(pane(page, 1).locator('[data-node-id="sub_ping"]')).toHaveAttribute(
 		"data-mark",
 		"added",
 	);
 });
 
-test("打开版本页：首屏是版本列表和完整的差异，画布收起；键盘能展开、收起画布（#813）", async ({
+test("打开版本页：首屏是版本时间线和完整的字段差异，画布收起；面板固定 522 高、小差异不在里面滚；键盘能展开、收起画布（#813）", async ({
 	page,
 	controlPlane,
 	clock,
@@ -101,11 +169,18 @@ test("打开版本页：首屏是版本列表和完整的差异，画布收起�
 	await page.goto(`/orchestrations/${id}/versions`);
 
 	const diff = page.getByRole("region", { name: "差异" });
-	await expect(diff).toContainText("https://example.test/v2");
-	// 差异按内容高，不在自己里面滚，整块都在首屏里。
-	expect(await diff.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+	const list = diff.getByRole("list", { name: "字段差异" });
+	await expect(list).toContainText("https://example.test/v2");
+	// diff 面板固定 522 高（设计稿）；5 行小差异不出现内部滚动，整块都在首屏里。
+	expect(Math.round((await box(diff)).height)).toBe(522);
 	const shown = await box(diff);
 	expect(shown.y + shown.height).toBeLessThanOrEqual(800);
+	expect(
+		await list.evaluate((el) => {
+			const scroller = el.parentElement;
+			return scroller ? scroller.scrollHeight - scroller.clientHeight : -1;
+		}),
+	).toBe(0);
 	await expect(page.locator(".react-flow")).toHaveCount(0);
 	await expect(pane(page, 1)).toHaveCount(0);
 
@@ -161,31 +236,46 @@ test("展开对照画布后，改动的节点在缩小视图里也有醒目的�
 	await expect(b.locator('[data-node-id="ping"] [data-diff-mark]')).toHaveCount(0);
 });
 
-test("恢复旧版本：确认后用它的内容生成一个新版本，历史版本不变", async ({
+test("回滚旧版本：确认后用它的内容生成一个新版本，历史版本不变", async ({
 	page,
 	controlPlane,
 	clock,
 }) => {
 	const id = await twoVersions(controlPlane, clock);
 	await page.goto(`/orchestrations/${id}/versions`);
-	await expect(versionRow(page, 2).getByRole("button", { name: "恢复" })).toHaveCount(0);
+	// 旧的「恢复版本」收进了 diff 面板底部：时间线卡片里没有行内按钮。
+	await expect(versionList(page).getByRole("button", { name: /恢复|回滚/ })).toHaveCount(0);
 
-	await versionRow(page, 1).getByRole("button", { name: "恢复" }).click();
-	const dialog = page.getByRole("dialog", { name: "恢复版本 1" });
-	await expect(dialog).toContainText("生成新的版本 3");
+	const diff = page.getByRole("region", { name: "差异" });
+	await diff.getByRole("button", { name: "回滚到 v1" }).click();
+	const dialog = page.getByRole("dialog", { name: "回滚到版本 1" });
+	await expect(dialog).toContainText(
+		"用版本 1（tester · 01-01 08:00）的内容生成新的版本 3。历史版本保持不变。",
+	);
+	// 危险操作是描边样式：透明底 + danger 描边和文字，不用实心红（docs/design/iris/M4-spec/SPEC.md 的 5.8「Modal 与危险确认」）。
+	const confirm = dialog.getByRole("button", { name: "回滚为版本 3" });
+	await expect(confirm).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	await expect(confirm).toHaveCSS("border-top-color", "rgb(255, 69, 58)");
+	await expect(confirm).toHaveCSS("color", "rgb(255, 69, 58)");
 	await dialog.getByRole("button", { name: "取消" }).click();
 	await expect(dialog).toHaveCount(0);
 	await expect(versionList(page).getByRole("listitem")).toHaveCount(2);
 
-	await versionRow(page, 1).getByRole("button", { name: "恢复" }).click();
-	await dialog.getByRole("button", { name: "恢复为版本 3" }).click();
+	await diff.getByRole("button", { name: "回滚到 v1" }).click();
+	await dialog.getByRole("button", { name: "回滚为版本 3" }).click();
 	await expect(page.getByText("已用版本 1 的内容生成版本 3")).toBeVisible();
 	await expect(versionList(page).getByRole("listitem")).toHaveCount(3);
 	await expect(versionRow(page, 3)).toContainText("tester");
-	await expect(versionRow(page, 3)).toContainText("最新");
-	// 恢复后对比恢复出的版本与原版本：内容相同。
+	await expect(versionRow(page, 3)).toContainText("草稿");
+	// v3 是草稿，相对已发布的 v2 有 5 处变更待发布。
+	await expect(versionRow(page, 3)).toContainText("5 处变更待发布");
+	await expect(versionRow(page, 2)).toContainText("已发布");
+	// 回滚后对比回滚出的版本与原版本：内容相同。
 	await expect(page).toHaveURL(/a=1&b=3/);
-	await expect(page.getByRole("region", { name: "差异" })).toContainText("两边内容相同");
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v1 已发布 → v3 草稿");
+	await expect(diff).toContainText("与 v1 内容相同");
+	// v3 和已发布的 v2 不同，所以「发布 v3」可用（虽然它和被回滚的 v1 内容相同）。
+	await expect(page.getByRole("button", { name: "发布 v3" })).toBeEnabled();
 
 	const v2 = (await (await controlPlane.fetch(`/orchestrations/${id}/versions/2`)).json()) as {
 		author: string;
@@ -207,6 +297,8 @@ async function conflictOnSave(
 	const id = await createEditorScenario(cp);
 	await page.goto(`/orchestrations/${id}`);
 	await zoomPastLod(page);
+	// 放大后把节点挪出检查器面板，免得点击被检查器挡住。
+	await revealNodes(page, [nodeCard(page, "sub_ping")]);
 	await nodeCard(page, "sub_ping").click();
 	await inspector(page).getByRole("tab", { name: "执行" }).click();
 	await inspector(page).getByRole("switch", { name: "always" }).click();

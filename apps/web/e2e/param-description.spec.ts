@@ -210,9 +210,14 @@ test("版本对比列出参数说明的变化", async ({ page, controlPlane }) =
 	expect(res.status).toBe(201);
 
 	await page.goto(`/orchestrations/${id}/versions`);
-	const changes = page.getByRole("region", { name: "节点" });
-	// 两边都有的参数只写变了的字段（#341）。
-	await expect(changes).toContainText("参数 biz_date 的说明 业务日期（新增）");
+	const diff = page.getByRole("region", { name: "差异" });
+	const row = diff
+		.getByRole("list", { name: "字段差异" })
+		.getByRole("listitem")
+		.filter({ has: page.getByText(/ · 参数 biz_date 的说明$/) });
+	// 两边都有的参数只写变了的字段（#341）：旧值框是「—」，新值框是加上的说明。
+	await expect(row.locator("del")).toHaveText("—");
+	await expect(row.locator("ins")).toHaveText("业务日期");
 });
 
 test("运行预设固定的参数也显示说明：抽屉里说明在「由预设 … 固定」前面，预设的编辑表单里同样显示说明", async ({

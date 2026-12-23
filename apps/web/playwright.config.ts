@@ -29,7 +29,6 @@ export const PENDING_VISUAL = [
 	"visual-scenarios",
 	"visual-shell",
 	"visual-users",
-	"visual-versions",
 ] as const;
 
 const visual = process.env.SFLY_VISUAL === "1";
