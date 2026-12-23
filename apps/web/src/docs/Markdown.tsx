@@ -2,9 +2,9 @@ import { useRouter } from "@tanstack/react-router";
 import { isValidElement } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { CodeBlock } from "#/components/page";
 import { cn } from "#/lib/cn";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { CodeBlock } from "@/components/ui/code-block";
 import {
 	Table,
 	TableBody,
@@ -13,10 +13,11 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { docHref } from "./docs-model";
 
 /**
  * 用户文档的 Markdown 渲染（ADR 0013）：标题、段落、列表、表格（GFM）、引用、行内代码、链接和代码块。
- * 代码块用 CodeBlock（带复制按钮）；不渲染原始 HTML。
+ * 代码块用 #1399 的 CodeBlock（语法着色、按行数定高、不换行横向滚动、带复制按钮）；不渲染原始 HTML。
  *
  * 链接：文档之间写相对的 `<slug>.md`（curl 读原文时也能按相对地址找到），这里换成文档页 `/docs/<slug>`；
  * 以 `/` 开头的是前端页面，在应用内跳转；其余（http 等）在新窗口打开。
@@ -27,12 +28,6 @@ export function Markdown({ source }: { source: string }) {
 			{source}
 		</ReactMarkdown>
 	);
-}
-
-/** 文档链接 → 前端地址；不是文档链接时为 undefined。 */
-function docHref(href: string): string | undefined {
-	const match = /^(?:\.\/|\/docs\/)?([a-z0-9][a-z0-9-]*)\.md(#.*)?$/.exec(href);
-	return match ? `/docs/${match[1]}${match[2] ?? ""}` : undefined;
 }
 
 function DocLink({ href = "", children }: { href?: string; children?: React.ReactNode }) {
