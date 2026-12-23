@@ -208,6 +208,13 @@ describe("#1399 代码块：语法着色与高度", () => {
 		]);
 		const num = tokenizeCodeLine('"count": 42,');
 		expect(num.find((t) => t.kind === "number")).toEqual({ kind: "number", text: "42" });
+		// URL 里的 `//` 和 `#片段` 不是注释：后面的 `--version 1.2.3` 仍要着成数字，不能被吞进注释。
+		const sh = tokenizeCodeLine("sfly init --server http://127.0.0.1:21060 --version 1.2.3 # 注释");
+		expect(sh.some((t) => t.kind === "number" && t.text === "1.2")).toBe(true);
+		expect(sh.find((t) => t.kind === "comment")?.text).toBe("# 注释");
+		expect(sh.some((t) => t.kind === "comment" && t.text.includes("http"))).toBe(false);
+		// 连在词里的数字（agent-1）不单独着色。
+		expect(tokenizeCodeLine("--name agent-1").some((t) => t.kind === "number")).toBe(false);
 		const key = tokenizeCodeLine('{"url": 1}');
 		expect(key.find((t) => t.text === '"url"')?.kind).toBe("string");
 		expect(tokenizeCodeLine("abc: 1")[0]).toEqual({ kind: "key", text: "abc" });
