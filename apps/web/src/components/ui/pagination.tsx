@@ -11,8 +11,8 @@ export interface PaginationProps {
 	pageSize: number;
 	total: number;
 	onChange: (page: number) => void;
-	/** 他处已写出「共 N 条」时用「每页 M 条 · 第 a–b 条」的格式。 */
-	summary?: "total" | "range";
+	/** 他处已写出「共 N 条」时用「每页 M 条 · 第 a–b 条」的格式；runs 是运行记录页的「共 N 条运行 · 每页 M 条 · 第 a–b 条」。 */
+	summary?: "total" | "range" | "runs";
 	className?: string;
 }
 
@@ -48,8 +48,14 @@ export function paginationSummary(
 	page: number,
 	pageSize: number,
 	total: number,
-	summary: "total" | "range" = "total",
+	summary: "total" | "range" | "runs" = "total",
 ): string {
+	if (summary === "runs") {
+		if (total === 0) return `共 0 条运行 · 每页 ${pageSize} 条`;
+		const from = (page - 1) * pageSize + 1;
+		const to = Math.min(total, page * pageSize);
+		return `共 ${total} 条运行 · 每页 ${pageSize} 条 · 第 ${from}–${to} 条`;
+	}
 	if (summary === "range") {
 		if (total === 0) return `每页 ${pageSize} 条 · 第 0–0 条`;
 		const from = (page - 1) * pageSize + 1;

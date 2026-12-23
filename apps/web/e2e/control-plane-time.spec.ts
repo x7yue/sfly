@@ -62,11 +62,13 @@ test("浏览器时间比控制面快 613 天：运行记录、场景列表和运
 	await browserAhead(page, clock.now());
 
 	await page.goto("/runs");
-	const card = page.getByRole("article", { name: `运行 ${runId.slice(0, 8)}` });
-	await expect(card).toContainText("14s");
-	await expect(card).not.toContainText("613d");
+	const row = page
+		.getByRole("table", { name: "历史运行" })
+		.getByRole("row", { name: new RegExp(runId.slice(0, 8)) });
+	await expect(row).toContainText("14s");
+	await expect(row).not.toContainText("613d");
 	// 开始时间与控制面的"今年"同年，省略年份。
-	await expect(card).toContainText("开始 01-01 08:00");
+	await expect(row).toContainText("01-01 08:00");
 
 	await page.goto("/orchestrations");
 	const scenario = page.getByRole("article", { name: "日终数据处理" });

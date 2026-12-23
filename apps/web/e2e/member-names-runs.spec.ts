@@ -88,8 +88,8 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 		[SUBFLOW, "时间线的链行"],
 		[PRESET, "顶栏的运行预设"],
 		[SUB_NODE, "取消运行的弹窗"],
-		[NAME, "运行记录的卡片"],
-		[SUBFLOW, "运行记录的卡片"],
+		[NAME, "运行记录的单表"],
+		[SUB_NODE, "运行记录的单表"],
 		[NAME, "运行记录的场景筛选"],
 		[SUB_NODE, "Agent 页的任务格"],
 		[NAME, "Agent 页的任务格"],
@@ -257,10 +257,12 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 	await page.keyboard.press("Escape");
 
 	await page.goto("/runs");
-	const card = page.getByLabel(`运行 ${runId.slice(0, 8)}`).first();
-	await expect(card).toBeVisible();
-	await expectField(page, coverage, region("运行记录的卡片", card), NAME);
-	await expectField(page, coverage, region("运行记录的卡片", card), SUBFLOW);
+	const row = page
+		.getByRole("table", { name: "历史运行" })
+		.getByRole("row", { name: new RegExp(runId.slice(0, 8)) });
+	await expect(row).toBeVisible();
+	await expectField(page, coverage, region("运行记录的单表", row), NAME);
+	await expectField(page, coverage, region("运行记录的单表", row), SUB_NODE);
 	await expectField(
 		page,
 		coverage,

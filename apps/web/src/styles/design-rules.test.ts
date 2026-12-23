@@ -475,7 +475,6 @@ const STATUS_TEXT_DEBT: Record<string, number> = {
 	"run-drawer/ParamField.tsx": 1,
 	"run-drawer/RunSummary.tsx": 3,
 	"run-drawer/TriggerForm.tsx": 5,
-	"run-records/RunCard.tsx": 1,
 	"scenarios/RunNotificationDialog.tsx": 1,
 	"scenarios/ScenarioList.tsx": 1,
 	"secrets/dialogs.tsx": 2,

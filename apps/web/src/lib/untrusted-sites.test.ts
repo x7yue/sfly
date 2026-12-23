@@ -440,10 +440,11 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "运行记录：卡片、历史表格、按场景筛选",
+		region: "运行记录：单表、详情面板、按场景筛选",
 		files: [
-			"run-records/RunCard.tsx",
-			"run-records/RunHistoryTable.tsx",
+			"run-records/RunRecordsTable.tsx",
+			"run-records/RunDetailPanel.tsx",
+			"run-records/records-model.ts",
 			"routes/p/$project/_shell/runs/index.tsx",
 		],
 		fields: ["scenario.name", "subflow.name", "node.display_name", "node.id"],

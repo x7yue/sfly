@@ -188,6 +188,11 @@ describe("#1399 分页页码与摘要", () => {
 		expect(paginationSummary(1, 10, 128, "range")).toBe("每页 10 条 · 第 1–10 条");
 		expect(paginationSummary(13, 10, 128, "range")).toBe("每页 10 条 · 第 121–128 条");
 		expect(paginationSummary(1, 10, 0, "range")).toBe("每页 10 条 · 第 0–0 条");
+		expect(paginationSummary(1, 10, 128, "runs")).toBe("共 128 条运行 · 每页 10 条 · 第 1–10 条");
+		expect(paginationSummary(13, 10, 128, "runs")).toBe(
+			"共 128 条运行 · 每页 10 条 · 第 121–128 条",
+		);
+		expect(paginationSummary(1, 10, 0, "runs")).toBe("共 0 条运行 · 每页 10 条");
 	});
 });
 
