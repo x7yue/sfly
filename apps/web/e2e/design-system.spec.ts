@@ -1,6 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { openEditor } from "./editor-support";
 import { expect, test } from "./fixtures";
+import { openFailedOverview } from "./monitor-failure-scenario";
 import { openMonitor, runningScenario } from "./monitor-scenario";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
 import { createScenario, publishPackage } from "./support";
@@ -24,36 +25,33 @@ test("状态形状每种状态一个，默认静止；强制颜色模式下用�
 	connectAgent,
 	clock,
 }) => {
-	await seedWall({ page, controlPlane, connectAgent, clock });
+	const { failed } = await seedWall({ page, controlPlane, connectAgent, clock });
 	await page.goto("/p/default");
-	const running = page
-		.getByRole("region", { name: "正在运行", exact: true })
-		.locator('[data-status-dot="running"]')
-		.first();
-	const failed = page
-		.getByRole("region", { name: "最近结束", exact: true })
-		.locator('[data-status-dot="danger"]');
+	const table = page.getByTestId("run-summary");
+	const running = table.locator('[data-status-dot="running"]').first();
 	await expect(running).toBeVisible();
-	await expect(failed.first()).toBeVisible();
-	const outline = (dot: typeof running) =>
+	const outline = (dot: Locator) =>
 		dot.locator("svg").evaluate((svg) => svg.innerHTML.replaceAll(/\s+/g, ""));
-	expect(await outline(running)).not.toBe(await outline(failed.first()));
-	// 每个正在运行的运行只在运行块的状态标签上脉冲一处。
+	const runningOutline = await outline(running);
+	// 每个正在运行的运行只在最近运行表的状态胶囊上脉冲一处。
 	expect(await pulses(page)).toBe(2);
 
 	await page.emulateMedia({ forcedColors: "active" });
-	const forced = await failed
-		.first()
-		.locator("svg")
-		.evaluate((svg) => {
-			const style = getComputedStyle(svg);
-			return { fill: style.fill, color: style.color };
-		});
-	expect(forced.fill).toBe(forced.color);
-	expect(forced.color).not.toBe("rgba(0, 0, 0, 0)");
-
 	const current = page.getByRole("navigation", { name: "主导航" }).locator('[aria-current="page"]');
 	await expect(current).toHaveCSS("outline-style", "solid");
+
+	// 失败的运行：运行监控概览的失败区域里，失败节点前的菱形用 StatusDot 的 danger 形状，和运行中的圆点不一样。
+	await openFailedOverview(page, clock, failed);
+	const diamond = page.getByTestId("failure-area").locator('[data-status-dot="danger"]').first();
+	await expect(diamond).toBeVisible();
+	expect(await outline(diamond)).not.toBe(runningOutline);
+
+	const forced = await diamond.locator("svg").evaluate((svg) => {
+		const style = getComputedStyle(svg);
+		return { fill: style.fill, color: style.color };
+	});
+	expect(forced.fill).toBe(forced.color);
+	expect(forced.color).not.toBe("rgba(0, 0, 0, 0)");
 });
 
 test("执行中的脉冲只动 scale 与 opacity，后出现的脉冲与已有的同一相位；减少动效时不脉冲", async ({
@@ -149,11 +147,8 @@ test("暂停动效是全站的：命令面板里切换，控制台与列表页�
 }) => {
 	await runningScenario(controlPlane, connectAgent, clock);
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
-	const running = page
-		.getByRole("region", { name: "正在运行", exact: true })
-		.getByText("运行中")
-		.first();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
+	const running = page.getByTestId("run-summary").getByText("运行中").first();
 	await expect(running).toBeVisible();
 	await expect.poll(() => pulses(page)).toBeGreaterThan(0);
 	const html = page.locator("html");

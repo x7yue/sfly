@@ -72,7 +72,7 @@ test("侧边栏可以折叠成一列图标，刷新后保持", async ({ page }) 
 test("命令面板：Ctrl K 打开，搜索并跳转到页面或场景", async ({ page, controlPlane }) => {
 	const scenarioId = await createScenario(controlPlane, "日终数据处理");
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 
 	await page.keyboard.press("Control+k");
 	const palette = page.getByRole("dialog", { name: "命令面板" });
@@ -121,7 +121,7 @@ test("命令面板刚打开时，输入框的 aria-activedescendant 就指向高
 	page,
 }) => {
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 	await page.keyboard.press("Control+k");
 	const palette = page.getByRole("dialog", { name: "命令面板" });
 	const input = palette.getByRole("combobox", { name: "命令" });
@@ -213,7 +213,7 @@ test("命令面板执行命令：打开快捷键面板", async ({ page }) => {
 
 test("快捷键面板（?）列出注册表里的快捷键，列出的跳转快捷键都生效", async ({ page }) => {
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 	await page.keyboard.press("?");
 	const panel = page.getByRole("dialog", { name: "快捷键" });
 	await expect(panel).toBeVisible();

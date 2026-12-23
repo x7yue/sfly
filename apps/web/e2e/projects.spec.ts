@@ -89,7 +89,7 @@ test.describe("项目", () => {
 		await expect(page).toHaveURL(/\/p\/alpha$/);
 	});
 
-	test("控制台的计数、节点包、飞书机器人也只显示当前项目的（验收第 4 条）", async ({
+	test("工作台的最近运行、节点包、飞书机器人也只显示当前项目的（验收第 4 条）", async ({
 		page,
 		controlPlane,
 		feishu,
@@ -127,16 +127,19 @@ test.describe("项目", () => {
 				`登记 ${BOT[project]}`,
 			);
 		}
-		const counts = page.getByRole("list", { name: "运行计数" });
+		const runs = page.getByTestId("run-summary").getByRole("table");
 		const other = (project: "default" | "alpha") => (project === "default" ? "alpha" : "default");
 
-		// 旧的地址跳到项目首页（控制台）。
+		// 旧的地址跳到项目首页（工作台），最近运行表只有当前项目的运行。
 		await page.goto("/p/default/dashboard");
 		await expect(page).toHaveURL(/\/p\/default$/);
-		await expect(counts).toContainText("成功 1 ·");
+		await expect(runs).toContainText(SCENARIO.default);
+		await expect(runs).not.toContainText(SCENARIO.alpha);
 		await switchTo(page, "alpha");
 		await expect(page).toHaveURL(/\/p\/alpha$/);
-		await expect(counts).toContainText("成功 2 ·");
+		await expect(runs.locator("tbody tr")).toHaveCount(2);
+		await expect(runs).toContainText(SCENARIO.alpha);
+		await expect(runs).not.toContainText(SCENARIO.default);
 
 		for (const project of ["alpha", "default"] as const) {
 			if (project === "default") await switchTo(page, "default");
@@ -295,15 +298,17 @@ test.describe("项目", () => {
 		await expect(page.getByRole("dialog", { name: "新建场景" }).getByLabel("名称")).toHaveValue("");
 		await page.keyboard.press("Escape");
 
-		// 运行抽屉：在 default 的控制台用「运行场景」打开 default 的场景，后退回 alpha，抽屉没了。
-		await page.goto("/p/alpha/dashboard");
+		// 运行抽屉：在 default 的场景编排页打开 default 场景的运行抽屉，后退回 alpha，抽屉没了。
+		await page.goto("/p/alpha/orchestrations");
 		await switchTo(page, "default");
-		await expect(page).toHaveURL(/\/p\/default$/);
-		await page.getByRole("button", { name: "运行场景" }).first().click();
-		await page.getByRole("option", { name: new RegExp(SCENARIO.default) }).click();
+		await expect(page).toHaveURL(/\/p\/default\/orchestrations$/);
+		await page
+			.getByRole("article", { name: SCENARIO.default })
+			.getByRole("button", { name: "运行" })
+			.click();
 		await expect(page.getByRole("dialog", { name: `运行 · ${SCENARIO.default}` })).toBeVisible();
 		await page.goBack();
-		await expect(page).toHaveURL(/\/p\/alpha$/);
+		await expect(page).toHaveURL(/\/p\/alpha\/orchestrations$/);
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 	});
 
