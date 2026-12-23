@@ -69,7 +69,7 @@ Release 附件 `sfly-std-X.Y.Z.sflypkg` 与 `SHA256SUMS`，部署者下载后以
 - 镜像（ADR 0012，`SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`）、单台机器覆盖镜像、`file://` 写法、私有索引的凭据、下载用的 User-Agent：见用户文档「安装 Agent」的「镜像」。
 - 飞书通知（ADR 0020）：控制面直接访问飞书机器人的 Webhook 地址，**控制面所在的机器要能直接访问飞书**（不支持代理），Agent 不需要出网。IP 白名单、「查看运行」按钮要的 `SFLY_PUBLIC_URL`、Webhook 地址的保管见用户文档「飞书通知」的「部署时的出网要求」；投递的规则（顺序、重试、限速、积压、截断）见 `docs/SEMANTICS.md §4.2`。
 - 跨域（ADR 0022，`SFLY_CORS_ORIGINS`）：见用户文档「用 API 客户端做自己的页面」的「跨域」。
-- Agent 凭据：每台 Agent 必须用管理员按台签发的 Agent 凭据连接；共享令牌 `SFLY_AGENT_TOKEN` 和不带凭据的连接不再接受（#848），升级前先给每台 Agent 签发并换好凭据，见用户文档「部署控制面」的「升级」和「安装 Agent」的「Agent 凭据」。
+- Agent 凭据：每台 Agent 必须用管理员按台签发的 Agent 凭据连接；共享令牌 `SFLY_AGENT_TOKEN` 和不带凭据的连接不再接受（#848）。已经在用按台凭据的版本，升级前先给每台 Agent 签发并换好凭据；从 v0.5.0 这类还没有签发命令的版本升级，先起新版控制面再给旧 Agent 签发并换凭据，步骤见用户文档「从 v0.5.0 升级到 0.6.0 测试版」（[docs/guide/migrate-0-6.md](./docs/guide/migrate-0-6.md)）和「部署控制面」的「升级」、「安装 Agent」的「Agent 凭据」。
 
 Agent：用控制面提供的安装脚本装；安装命令、目录和 `agent.env`、Agent 凭据、准备环境（uv、共享 venv、退出码 78）、被控制面拒绝时的重试、镜像，都见用户文档「安装 Agent」。
 
