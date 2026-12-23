@@ -172,7 +172,7 @@ export function useRunDecorations(
 					<span className="inline-flex items-center gap-1.5">
 						{instances.length > 1 && <span>{instances.length} 个实例 ·</span>}
 						{shown && (
-							<StatusPill kind={shown.kind} className={ZOOM_TEXT_12}>
+							<StatusPill kind={shown.kind} className={cn(ZOOM_TEXT_12, "leading-none")}>
 								{shown.label}
 							</StatusPill>
 						)}
