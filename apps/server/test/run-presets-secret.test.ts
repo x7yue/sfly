@@ -232,7 +232,7 @@ describe("运行预设引用项目密钥", () => {
 		}
 	});
 
-	it("声明是普通参数的也能引用密钥：节点拿到值，运行里参数打码，触发时锁定", async () => {
+	it("声明是普通参数的也能引用密钥：未覆盖时按 secret 打码，也允许本次运行临时覆盖", async () => {
 		const id = await api.orchestrationWith(scenario());
 		await api.setSecret("cluster-host", "fake-host-9f1e.example");
 		const preset = await createPresetOk(api, id, {
@@ -240,32 +240,116 @@ describe("运行预设引用项目密钥", () => {
 			params: [{ name: "host", secret_ref: "cluster-host" }],
 		});
 		expect(preset.params).toEqual([{ name: "host", secret: true, secret_ref: "cluster-host" }]);
-		const locked = await triggerWithPreset(api, id, preset.id, { host: "fake-host-9f1e.example" });
-		expect(locked.status).toBe(400);
-		expect(await locked.clone().text()).not.toContain("fake-host-9f1e");
-		expect((await errorOf(locked)).code).toBe("preset_param_locked");
+
+		// 不覆盖时沿用预设引用的密钥，参数打码，overridden_params 为空。
 		const { runId, task } = await triggered(id, preset.id);
 		expect(task.inputs).toMatchObject({ host: "fake-host-9f1e.example" });
 		const run = runsApi.get.response.parse(await api.getJson(`/runs/${runId}`));
 		expect(run.params).toMatchObject({ host: MASK });
+		expect(run.preset?.overridden_params).toEqual([]);
+
+		// 临时传入普通值覆盖（即使碰巧与密钥原值相同也记为已临时覆盖，不泄露是否猜中）：仅本次生效，预设不变。
+		const { runId: overriddenId, task: overriddenTask } = await triggered(id, preset.id, {
+			host: "temp-host.example",
+		});
+		expect(overriddenTask.inputs).toMatchObject({ host: "temp-host.example" });
+		const overriddenRun = runsApi.get.response.parse(await api.getJson(`/runs/${overriddenId}`));
+		expect(overriddenRun.secret_refs).toEqual({});
+		expect(overriddenRun.preset?.overridden_params).toEqual(["host"]);
 	});
 
-	it("触发时锁定：请求里给引用的参数传值（相同的值也一样）、给它引用别的密钥，都拒绝，不创建运行", async () => {
+	it("声明是普通参数但在预设里引用密钥时，触发请求传 ****** 同样按占位符拒绝", async () => {
+		const id = await api.orchestrationWith(scenario());
+		await api.setSecret("cluster-host", "fake-host-9f1e.example");
+		const preset = await createPresetOk(api, id, {
+			name: "p",
+			params: [{ name: "host", secret_ref: "cluster-host" }],
+		});
+
+		const refused = await api.post(`/orchestrations/${id}/runs`, {
+			preset: preset.id,
+			params: { host: MASK },
+		});
+		expect(refused.status).toBe(400);
+		expect((await errorOf(refused)).code).toBe("invalid_params");
+		expect((await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`)).runs).toEqual([]);
+
+		// 不带这个预设时，声明为普通参数的 host 仍允许直接传字面 ******。
+		const plain = await api.post(`/orchestrations/${id}/runs`, {
+			params: { host: MASK, token: "plain-token-1" },
+		});
+		expect(plain.status, await plain.clone().text()).toBe(201);
+		expect((await (await agentA()).nextAssign()).inputs).toMatchObject({ host: MASK });
+	});
+
+	it("触发时允许临时覆盖 secret 预设参数（临时值或换用项目密钥）：仅本次生效、不暴露原值；传 ****** 仍拒绝", async () => {
 		const { id, preset } = await sceneWithRefPreset();
 		await api.setSecret("other-token", "fake-other-token-77aa");
-		for (const body of [
-			{ preset: preset.id, params: { token: SECRET } },
-			{ preset: preset.id, params: { token: "tok-guess" } },
-			{ preset: preset.id, params: {}, secret_refs: { token: "other-token" } },
-		]) {
-			const res = await api.post(`/orchestrations/${id}/runs`, body);
-			expect(res.status).toBe(400);
-			const text = await res.clone().text();
-			expect((await errorOf(res)).code).toBe("preset_param_locked");
-			expect(text).not.toContain(SECRET);
-			expect(text).not.toContain("tok-guess");
-		}
+
+		// 1. 传掩码占位符 ******：按 placeholderParams 拒绝，不创建运行。
+		const placeholder = await api.post(`/orchestrations/${id}/runs`, {
+			preset: preset.id,
+			params: { token: MASK },
+		});
+		expect(placeholder.status).toBe(400);
+		expect((await errorOf(placeholder)).code).toBe("invalid_params");
 		expect((await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`)).runs).toEqual([]);
+
+		// 2. 传临时值（即使碰巧与密钥原值相同）：成功触发，记入 overridden_params（绝不通过与原值比对暴露是否猜中），
+		// 运行参数打码，secret_refs 不再保留预设旧引用。
+		for (const tempVal of [SECRET, "fake-temp-override-88bb"]) {
+			const res = await api.post(`/orchestrations/${id}/runs`, {
+				preset: preset.id,
+				params: { token: tempVal },
+			});
+			expect(res.status, await res.clone().text()).toBe(201);
+			const text = await res.clone().text();
+			expect(text).not.toContain(SECRET);
+			expect(text).not.toContain(tempVal);
+			const run = runsApi.trigger.response.parse(await res.json());
+			expect(run.params).toMatchObject({ host: "a.example", token: MASK });
+			expect(run.secret_refs).toEqual({});
+			expect(run.preset).toEqual({
+				id: preset.id,
+				name: "压测 A 集群",
+				params: ["host", "token"],
+				overridden_params: ["token"],
+			});
+			expect((await (await agentA()).nextAssign()).inputs).toMatchObject({ token: tempVal });
+		}
+
+		// 3. 传不同的 secret_ref：用新密钥的值，记入 overridden_params，预设本身不变。
+		const swapped = await api.post(`/orchestrations/${id}/runs`, {
+			preset: preset.id,
+			params: {},
+			secret_refs: { token: "other-token" },
+		});
+		expect(swapped.status, await swapped.clone().text()).toBe(201);
+		const swappedRun = runsApi.trigger.response.parse(await swapped.json());
+		expect(swappedRun.params).toMatchObject({ host: "a.example", token: MASK });
+		expect(swappedRun.secret_refs).toEqual({ token: "other-token" });
+		expect(swappedRun.preset?.overridden_params).toEqual(["token"]);
+		expect((await (await agentA()).nextAssign()).inputs).toMatchObject({
+			token: "fake-other-token-77aa",
+		});
+
+		// 4. 传与预设相同的 secret_ref：不算覆盖（密钥名本身公开可见），overridden_params 为空。
+		const sameRef = await api.post(`/orchestrations/${id}/runs`, {
+			preset: preset.id,
+			params: {},
+			secret_refs: { token: "cluster-token" },
+		});
+		expect(sameRef.status, await sameRef.clone().text()).toBe(201);
+		const sameRefRun = runsApi.trigger.response.parse(await sameRef.json());
+		expect(sameRefRun.secret_refs).toEqual({ token: "cluster-token" });
+		expect(sameRefRun.preset?.overridden_params).toEqual([]);
+		expect((await (await agentA()).nextAssign()).inputs).toMatchObject({ token: SECRET });
+
+		// 5. 预设本身未受任何影响。
+		expect((await listPresets(api, id))[0]?.params).toEqual([
+			{ name: "host", secret: false, value: "a.example" },
+			{ name: "token", secret: true, secret_ref: "cluster-token" },
+		]);
 	});
 
 	it("替换密钥的值之后，用预设触发拿到新值，预设不用改", async () => {
@@ -275,7 +359,7 @@ describe("运行预设引用项目密钥", () => {
 		expect((await triggered(id, preset.id)).task.inputs).toMatchObject({ token: REPLACED });
 	});
 
-	it("声明从 secret 改成普通参数：引用照样是引用，打码、锁定；参数删掉之后预设失效", async () => {
+	it("声明从 secret 改成普通参数：引用照样是引用，未覆盖时仍打码；也允许临时覆盖；参数删掉之后预设失效", async () => {
 		const { id, preset } = await sceneWithRefPreset();
 		await api.saveVersion(
 			id,
@@ -284,13 +368,20 @@ describe("运行预设引用项目密钥", () => {
 		const [listed] = await listPresets(api, id);
 		expect(listed?.params[1]).toEqual({ name: "token", secret: true, secret_ref: "cluster-token" });
 		expect(listed?.status).toBe("ok");
-		const locked = await triggerWithPreset(api, id, preset.id, { token: SECRET });
-		expect((await errorOf(locked)).code).toBe("preset_param_locked");
 		const { runId, task } = await triggered(id, preset.id);
 		expect(task.inputs).toMatchObject({ token: SECRET });
 		expect(runsApi.get.response.parse(await api.getJson(`/runs/${runId}`)).params).toMatchObject({
 			token: MASK,
 		});
+		// 即使声明已改为普通参数，传临时值覆盖预设的密钥引用仍计入 overridden_params（即使与原密钥值相同也不比较原值）。
+		const { runId: overriddenId, task: overriddenTask } = await triggered(id, preset.id, {
+			token: SECRET,
+		});
+		expect(overriddenTask.inputs).toMatchObject({ token: SECRET });
+		expect(
+			runsApi.get.response.parse(await api.getJson(`/runs/${overriddenId}`)).preset
+				?.overridden_params,
+		).toEqual(["token"]);
 
 		await api.saveVersion(id, scenario(PRESET_PARAMS.filter((p) => p.name !== "token")));
 		const [gone] = await listPresets(api, id);
@@ -341,8 +432,9 @@ describe("运行预设引用项目密钥", () => {
 		expect((await api.delete("/projects/default/secrets/cluster-token")).status).toBe(204);
 	});
 
-	it("引用的密钥不在了（绕过删除的检查，直接从库里删）：用预设触发 400 secret_not_found，写明预设和参数，不创建运行", async () => {
+	it("引用的密钥不在了（绕过删除的检查，直接从库里删）：未覆盖时 400 secret_not_found；本次显式用新值或新密钥覆盖时允许触发", async () => {
 		const { id, preset } = await sceneWithRefPreset();
+		await api.setSecret("backup-token", REPLACED);
 		await query("delete from project_secrets where name = 'cluster-token'");
 		const res = await triggerWithPreset(api, id, preset.id, {});
 		expect(res.status).toBe(400);
@@ -352,5 +444,26 @@ describe("运行预设引用项目密钥", () => {
 			"这个项目里没有密钥 cluster-token（运行预设「压测 A 集群」的参数 token 引用它）",
 		);
 		expect((await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`)).runs).toEqual([]);
+
+		// 显式用临时值覆盖缺失密钥的参数：本次运行不依赖缺失的密钥，成功触发。
+		const byValue = await triggerWithPreset(api, id, preset.id, { token: "temp-recovery-val" });
+		expect(byValue.status, await byValue.clone().text()).toBe(201);
+		const byValueRun = runsApi.trigger.response.parse(await byValue.json());
+		expect(byValueRun.preset?.overridden_params).toEqual(["token"]);
+		expect((await (await agentA()).nextAssign()).inputs).toMatchObject({
+			token: "temp-recovery-val",
+		});
+
+		// 显式用存在的新密钥覆盖缺失密钥的参数：成功触发并取新密钥的值。
+		const byRef = await api.post(`/orchestrations/${id}/runs`, {
+			preset: preset.id,
+			params: {},
+			secret_refs: { token: "backup-token" },
+		});
+		expect(byRef.status, await byRef.clone().text()).toBe(201);
+		const byRefRun = runsApi.trigger.response.parse(await byRef.json());
+		expect(byRefRun.secret_refs).toEqual({ token: "backup-token" });
+		expect(byRefRun.preset?.overridden_params).toEqual(["token"]);
+		expect((await (await agentA()).nextAssign()).inputs).toMatchObject({ token: REPLACED });
 	});
 });

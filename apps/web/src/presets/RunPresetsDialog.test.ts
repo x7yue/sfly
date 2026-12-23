@@ -7,8 +7,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { untrustedPartsPlain } from "#/lib/untrusted-text";
 import { ParamField } from "#/run-drawer/ParamField";
+import { presetFieldValue } from "#/run-drawer/trigger-form";
 import { Dialog } from "@/components/ui/dialog";
-import { lockedText, presetParamParts } from "./preset-form";
+import { presetParamParts } from "./preset-form";
 import { PresetForm } from "./RunPresetsDialog";
 
 // 表单按页面所在的项目取范围（地址里的项目，#499）：这里没有路由，项目固定成 default、还没读到范围。
@@ -133,31 +134,30 @@ describe("预设参数的值：对象和数组里的字符串在自己的边界�
 	});
 });
 
-describe("运行抽屉里锁定的值：已知是 JSON 的值写成 JSON", () => {
+describe("运行抽屉里预设参数预填与临时修改显示", () => {
 	const json: ParamDeclView = { name: "cfg", type: "json", required: false, secret: false };
-	const locked = (value: unknown) => lockedText({ name: "cfg", secret: false, value }, json);
-	/** 锁定的控件本身（只读的输入框）显示的文字。 */
-	const shown = (value: unknown) => {
-		const html = renderToStaticMarkup(
-			createElement(ParamField, {
-				param: json,
-				value: "",
-				refText: locked(value),
-				lockedBy: "预设",
-			}),
-		);
-		return /value="([^"]*)"/.exec(html.replaceAll("&quot;", "'"))?.[1];
-	};
+	const secret: ParamDeclView = { name: "token", type: "string", required: true, secret: true };
 
-	it("字符串「false」和布尔值 false、字符串「[]」和空数组显示得不一样", () => {
-		expect(shown("false")).toBe("'false'");
-		expect(shown(false)).toBe("false");
-		expect(shown("[]")).toBe("'[]'");
-		expect(shown([])).toBe("[]");
+	it("JSON 预设参数预填进可编辑文本框：字符串「false」和布尔值 false、字符串「[]」和空数组分得开", () => {
+		expect(presetFieldValue(json, { name: "cfg", secret: false, value: "false" })).toBe('"false"');
+		expect(presetFieldValue(json, { name: "cfg", secret: false, value: false })).toBe("false");
+		expect(presetFieldValue(json, { name: "cfg", secret: false, value: "[]" })).toBe('"[]"');
+		expect(presetFieldValue(json, { name: "cfg", secret: false, value: [] })).toBe("[]");
 	});
 
-	it("字符串参数的值是它自己（不加引号）", () => {
-		const text: ParamDeclView = { name: "host", type: "string", required: false, secret: false };
-		expect(lockedText({ name: "host", secret: false, value: "false" }, text)).toBe("false");
+	it("修改过的预设参数显示「已临时修改」与「恢复预设值」按钮，引用密钥参数留空提示沿用预设密钥", () => {
+		const html = renderToStaticMarkup(
+			createElement(ParamField, {
+				param: secret,
+				value: "",
+				presetRef: "prod-token",
+				overridden: true,
+				onResetPreset: () => {},
+			}),
+		);
+		expect(html).toContain("留空沿用预设密钥 prod-token");
+		expect(html).toContain("已临时修改");
+		expect(html).toContain("恢复预设值");
+		expect(html).not.toContain("readonly");
 	});
 });

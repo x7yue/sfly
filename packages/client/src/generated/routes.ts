@@ -1246,9 +1246,11 @@ export interface Api {
 		 * invalid_params）的 message 和 details 只列前 10 条，message 末尾写明总数和未列出的条数（#1232）；
 		 * invalid_orchestration 和参数检查返回的问题列表来自场景文档，已经有各自的条数上限，原样返回。
 		 *
-		 * 带上 `preset`（运行预设的 ID）时，预设参数取预设保存的值，`params` 只需要给其余的参数；预设在触发的事务里读取，
-		 * 之后修改预设不影响这次运行。`params` 里给 secret 预设参数传了任何值（即使和预设相同，以免调用方猜测原值），或给其他预设参数传了不同的值
-		 * （按 JSON 深比较）时 400 `preset_param_locked`（details 是 `{ param, preset }`：参数名和预设名），其他预设参数传相同的值照常触发。预设不存在或不属于这个场景时 404 `preset_not_found`；预设已失效（对照最新版本，见 PresetView 的 `status`）
+		 * 带上 `preset`（运行预设的 ID）时，未在请求里给出的预设参数沿用预设保存的值；通过 `params` 或 `secret_refs`
+		 * 给预设参数传入新值或项目密钥引用时，视为本次运行临时覆盖（仅本次运行生效，不改动保存的预设），运行详情的
+		 * `preset.overridden_params` 记下被临时修改的预设参数（普通参数传与预设相同的值、引用密钥的参数传与预设相同的密钥名
+		 * 都不算覆盖；引用密钥的预设参数传临时值或不同的密钥名计为已覆盖，不与原密钥值比对）。预设在触发的事务里读取，
+		 * 之后修改预设不影响这次运行。预设不存在或不属于这个场景时 404 `preset_not_found`；预设已失效（对照最新版本，见 PresetView 的 `status`）
 		 * 时 409 `preset_invalid`（details 是问题清单，每项 `{ param, reason }`），不产生运行。
 		 */
 		trigger: Endpoint<
@@ -1262,7 +1264,7 @@ export interface Api {
 					preset?: string;
 					/**
 					 * 入口参数引用的项目密钥（#503）：参数名 → 密钥名（`/projects/:project/secrets` 里的名字，按场景所在的项目找）。这次运行用密钥
-					 * 的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；运行预设固定了的参数不能引用（`preset_param_locked`）；
+					 * 的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；给运行预设参数指定密钥会覆盖该参数在本次运行中的预设值；
 					 * 没有这个密钥 400 `secret_not_found`。
 					 */
 					secret_refs?: Record<string, string>;

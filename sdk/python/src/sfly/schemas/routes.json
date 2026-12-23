@@ -18461,7 +18461,7 @@
         "list"
       ],
       "kind": "endpoint",
-      "summary": "列出一个场景的运行预设（固定的入口参数取值，含失效的）",
+      "summary": "列出一个场景的运行预设（保存的入口参数取值，含失效的）",
       "effect": "read",
       "resource": {
         "kind": "scenario",
@@ -18671,7 +18671,7 @@
                   "description": "入口参数的名称。"
                 },
                 "value": {
-                  "description": "固定的值（预设参数取它保存的值，触发时不能改）。和 `secret_ref` 二选一。"
+                  "description": "预设保存的值（未在触发请求里覆盖时沿用它）。和 `secret_ref` 二选一。"
                 },
                 "secret_ref": {
                   "type": "string",
@@ -18847,7 +18847,7 @@
         "update"
       ],
       "kind": "endpoint",
-      "summary": "修改一个运行预设（一组固定的入口参数取值）",
+      "summary": "修改一个运行预设（一组保存的入口参数取值）",
       "effect": "write",
       "resource": {
         "kind": "scenario",
@@ -18896,7 +18896,7 @@
                   "description": "入口参数的名称。"
                 },
                 "value": {
-                  "description": "固定的值（预设参数取它保存的值，触发时不能改）。和 `secret_ref` 二选一。"
+                  "description": "预设保存的值（未在触发请求里覆盖时沿用它）。和 `secret_ref` 二选一。"
                 },
                 "secret_ref": {
                   "type": "string",
@@ -23055,7 +23055,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "入口参数引用的项目密钥（#503）：参数名 → 密钥名（`/projects/:project/secrets` 里的名字，按场景所在的项目找）。这次运行用密钥\n的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；运行预设固定了的参数不能引用（`preset_param_locked`）；\n没有这个密钥 400 `secret_not_found`。"
+            "description": "入口参数引用的项目密钥（#503）：参数名 → 密钥名（`/projects/:project/secrets` 里的名字，按场景所在的项目找）。这次运行用密钥\n的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；给运行预设参数指定密钥会覆盖该参数在本次运行中的预设值；\n没有这个密钥 400 `secret_not_found`。"
           }
         },
         "additionalProperties": false
@@ -23117,6 +23117,12 @@
                     "type": "string"
                   },
                   "params": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "overridden_params": {
                     "type": "array",
                     "items": {
                       "type": "string"
@@ -24131,6 +24137,12 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "overridden_params": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -25018,6 +25030,12 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "overridden_params": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -25899,6 +25917,12 @@
                       "type": "string"
                     },
                     "params": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "overridden_params": {
                       "type": "array",
                       "items": {
                         "type": "string"

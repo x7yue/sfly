@@ -47,7 +47,7 @@ async function openPresets(page: Page) {
 	return page.getByRole("dialog", { name: "运行预设" });
 }
 
-/** 打开运行抽屉，选中预设；预设参数都锁定，直接触发。 */
+/** 打开运行抽屉并选中预设。 */
 async function triggerWith(page: Page, preset: string) {
 	await page
 		.getByRole("article", { name: "巡检" })
@@ -121,12 +121,12 @@ test("新建预设时 secret 参数填项目密钥的名字，编辑时沿用，
 	await expect(list).toContainText("api_token = 密钥 prod-token");
 	await dialog.getByRole("button", { name: "关闭" }).click();
 
-	// 运行抽屉：引用锁定，显示「密钥 名字」；触发后运行用的是密钥当时的值，运行上的参数是打码的。
+	// 运行抽屉：引用密钥的参数留空沿用预设密钥（不暴露原值）；不修改直接触发，运行用的是密钥当时的值，运行上的参数是打码的。
 	const drawer = await triggerWith(page, "生产环境");
-	const locked = drawer.getByRole("textbox", { name: /^api_token / });
-	await expect(locked).toHaveValue("密钥 prod-token");
-	await expect(locked).toHaveAttribute("readonly", "");
-	await expect(locked).toHaveAccessibleDescription("由预设 生产环境 固定");
+	const secretInput = drawer.getByRole("textbox", { name: /^api_token / });
+	await expect(secretInput).toHaveValue("");
+	await expect(secretInput).toHaveAttribute("placeholder", "留空沿用预设密钥 prod-token");
+	await expect(secretInput).not.toHaveAttribute("readonly", "");
 	await expect(drawer).not.toContainText(TOKEN);
 	await drawer.getByRole("button", { name: "触发运行" }).click();
 
@@ -137,7 +137,85 @@ test("新建预设时 secret 参数填项目密钥的名字，编辑时沿用，
 	};
 	const run = await (await controlPlane.fetch(`/runs/${runs.runs[0]?.id}`)).json();
 	expect(run.params).toEqual({ host: "10.0.0.9", api_token: "******" });
-	expect(run.preset).toMatchObject({ name: "生产环境", params: ["host", "api_token"] });
+	expect(run.preset).toMatchObject({
+		name: "生产环境",
+		params: ["host", "api_token"],
+		overridden_params: [],
+	});
+});
+
+test("运行抽屉里可直接临时覆盖 secret 预设参数（填临时值或改用其他项目密钥），仅本次生效且不改预设", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	const agent = await connectAgent({ name: "agent-a", slots: 4 });
+	await publishPackage(controlPlane);
+	await setProjectSecret(controlPlane, "prod-token", TOKEN);
+	await setProjectSecret(controlPlane, "other-token", OTHER_TOKEN);
+	const id = await createScenario(controlPlane, "巡检", SCENARIO);
+	await createRunPreset(controlPlane, id, {
+		name: "生产环境",
+		params: [
+			{ name: "host", value: "10.0.0.8" },
+			{ name: "api_token", secret_ref: "prod-token" },
+		],
+	});
+	await page.goto("/orchestrations");
+
+	// 1. 填临时值覆盖 secret 预设参数，点「恢复预设值」后恢复沿用，再填临时值触发。
+	let drawer = await triggerWith(page, "生产环境");
+	const secretInput = drawer.getByRole("textbox", { name: /^api_token / });
+	await secretInput.fill("fake-temp-secret-override");
+	await expect(drawer.getByText("已临时修改", { exact: true })).toBeVisible();
+	await drawer.getByRole("button", { name: /恢复预设值.*api_token/ }).click();
+	await expect(secretInput).toHaveValue("");
+	await expect(drawer.getByText("已临时修改", { exact: true })).toHaveCount(0);
+
+	await secretInput.fill("fake-temp-secret-override");
+	await drawer.getByRole("button", { name: "触发运行" }).click();
+	expect((await agent.nextAssign()).inputs).toEqual({ url: "fake-temp-secret-override" });
+	await expect(drawer.getByTestId("summary-status")).toHaveText("运行中");
+	await page.keyboard.press("Escape");
+	await expect(drawer).toBeHidden();
+
+	// 推进手动时钟，保证第二次运行的 started_at 严格晚于第一次（列表排序稳定）。
+	await clock.advance(1_000);
+
+	// 2. 勾选「改用其他项目密钥」临时换用 other-token。
+	drawer = await triggerWith(page, "生产环境");
+	await drawer.getByRole("checkbox", { name: "改用其他项目密钥 api_token" }).check();
+	const refInput = drawer.getByRole("combobox", { name: /^api_token / });
+	await refInput.fill("other-token");
+	await expect(drawer.getByText("已临时修改", { exact: true })).toBeVisible();
+	await drawer.getByRole("button", { name: "触发运行" }).click();
+	expect((await agent.nextAssign()).inputs).toEqual({ url: OTHER_TOKEN });
+	await expect(drawer.getByTestId("summary-status")).toHaveText("运行中");
+
+	// 两次运行分别记录 overridden_params，且预设本身依然引用 prod-token。
+	const runs = (await (await controlPlane.fetch(`/orchestrations/${id}/runs`)).json()) as {
+		runs: Array<{ id: string }>;
+	};
+	expect(runs.runs).toHaveLength(2);
+	const latest = await (await controlPlane.fetch(`/runs/${runs.runs[0]?.id}`)).json();
+	expect(latest.secret_refs).toEqual({ api_token: "other-token" });
+	expect(latest.preset).toMatchObject({
+		name: "生产环境",
+		params: ["host", "api_token"],
+		overridden_params: ["api_token"],
+	});
+	const first = await (await controlPlane.fetch(`/runs/${runs.runs[1]?.id}`)).json();
+	expect(first.secret_refs).toEqual({});
+	expect(first.preset).toMatchObject({
+		name: "生产环境",
+		params: ["host", "api_token"],
+		overridden_params: ["api_token"],
+	});
+	expect((await listRunPresets(controlPlane, id))[0]?.params).toEqual([
+		{ name: "host", secret: false, value: "10.0.0.8" },
+		{ name: "api_token", secret: true, secret_ref: "prod-token" },
+	]);
 });
 
 test("编辑时把引用改成别的密钥：运行用新密钥的值；取消勾选后它不再是预设参数", async ({
@@ -189,7 +267,7 @@ test("编辑时把引用改成别的密钥：运行用新密钥的值；取消�
 	expect((await listRunPresets(controlPlane, id))[0]?.params.map((p) => p.name)).toEqual(["host"]);
 });
 
-test("普通参数打开「引用项目密钥」：这一行改填密钥名，保存后打码、触发时锁定；关掉回到固定一个值", async ({
+test("普通参数打开「引用项目密钥」：这一行改填密钥名，保存后按密钥引用展示；关掉回到填写普通值", async ({
 	page,
 	controlPlane,
 }) => {
@@ -220,7 +298,7 @@ test("普通参数打开「引用项目密钥」：这一行改填密钥名，�
 		"host = 密钥 host-secret",
 	);
 
-	// 编辑：开关是打开的；关掉以后回到固定一个值（空，要填）。
+	// 编辑：开关是打开的；关掉以后回到填写普通值（空，要填）。
 	await dialog.getByRole("button", { name: "编辑 引用主机" }).click();
 	const edit = page.getByRole("dialog", { name: "编辑运行预设" });
 	const toggle = edit.getByRole("checkbox", { name: "引用项目密钥 host" });

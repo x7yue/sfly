@@ -283,7 +283,7 @@ describe("字段说明和按用途找接口", () => {
 		expect(prop(update.body, "params", "[]", "secret_ref").description).toContain(
 			"引用的项目密钥的名字",
 		);
-		expect(prop(update.body, "params", "[]", "value").description).toContain("固定的值");
+		expect(prop(update.body, "params", "[]", "value").description).toContain("预设保存的值");
 		const logs = entry("GET", "/runs/:id/logs");
 		expect(prop(logs.query, "level").description).toContain("逗号分隔");
 		expect(prop(logs.query, "nodes").description).toContain("链路实例 ID:节点 ID");

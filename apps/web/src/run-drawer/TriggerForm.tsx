@@ -26,19 +26,27 @@ import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { member } from "#/lib/member-fields";
 import { shownParts } from "#/lib/message-parts";
-import { own } from "#/lib/own";
+import { copyTable, own, table, withOwn } from "#/lib/own";
 import { useProject } from "#/lib/project";
 import { fixed, joinParts, partsText, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { writeRunView } from "#/monitor/live-run";
 import { unusablePresetNotice } from "#/presets/invalid-preset";
-import { declsForPreset, draftFromFormValues, lockedText } from "#/presets/preset-form";
+import { declsForPreset, draftFromFormValues } from "#/presets/preset-form";
 import {
+	initialFormValues,
 	initialPresetId,
+	initialRefOverrides,
 	type RerunSource,
 	switchPreset,
 	usablePreset,
 } from "#/presets/preset-selection";
 import { type OpeningView, RunPresetsDialog } from "#/presets/RunPresetsDialog";
+import {
+	RefToggle,
+	SECRET_NAME_HELP,
+	SecretNameInput,
+	useCanListSecrets,
+} from "#/presets/SecretNameInput";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type CheckRow, type LocalState, type Preflight, preflightChecks } from "./checks";
@@ -47,14 +55,17 @@ import { ParamField } from "./ParamField";
 import { PresetSelect } from "./PresetSelect";
 import { SectionTitle } from "./SectionTitle";
 import {
+	defaultFieldValue,
 	fromParamFields,
 	initialValues,
-	lockedValue,
+	isPresetParamOverridden,
 	maskedRerunParams,
 	paramField,
 	paramsSchema,
+	presetFieldValue,
+	refOverrideError,
 	toParamFields,
-	toParams,
+	toTriggerBody,
 } from "./trigger-form";
 
 export interface TriggerOptions extends LocalState {
@@ -69,7 +80,7 @@ export interface TriggerOptions extends LocalState {
 
 /**
  * 运行抽屉的表单阶段：已有运行中的提示、「再次运行」原来的预设用不了的提示、运行预设（场景有预设时）、入口参数（按入口节点的声明生成，
- * TanStack Form + zod 校验；选中预设时预设参数只读）、触发前检查清单、触发人。底部的「取消」「触发运行」由 RunDrawer 渲染，
+ * TanStack Form + zod 校验；选中预设时预设参数预填并可直接临时修改，仅本次运行生效）、触发前检查清单、触发人。底部的「取消」「触发运行」由 RunDrawer 渲染，
  * 通过 formId 提交。触发成功后调用 onTriggered。
  */
 export function TriggerForm({
@@ -174,30 +185,35 @@ function ParamsForm({
 	onManage: (view: OpeningView) => void;
 	/** 预设选择框；对话框关闭后焦点回到它。 */
 	presetSelect: React.RefObject<HTMLSelectElement | null>;
-	/** 「存为预设」刚新建的预设：选上它（参数随之固定），写一句「已存为预设」，然后 `onCreatedApplied`（#1086）。 */
+	/** 「存为预设」刚新建的预设：选上它（预填预设参数），写一句「已存为预设」，然后 `onCreatedApplied`（#1086）。 */
 	created: PresetView | null;
 	onCreatedApplied: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const identity = useIdentity();
+	const canListSecrets = useCanListSecrets();
 	const decls = preflight.params;
 	const [presetId, setPresetId] = useState<string | null>(() =>
 		initialPresetId(preflight.presets, readLastPreset(orchestrationId), options.rerunOf),
 	);
 	// 失效的运行预设不能用：选中之后预设才失效（预检刷新）或被删除时，当作没有选。
 	const preset = usablePreset(preflight.presets, presetId);
+	// 预设里引用了项目密钥的参数，本次运行切到「改用其他项目密钥」时记在这里：参数名 → 密钥名。
+	const [refOverrides, setRefOverrides] = useState<Record<string, string>>(() =>
+		initialRefOverrides(preset, options.rerunOf),
+	);
+	const [submitted, setSubmitted] = useState(false);
 	// 检查清单按现在的选择显示（默认值或选中的预设有没有 secret 参数太大的问题）。
 	const checks = preflightChecks(preflight, options, { presetId: preset?.id ?? null });
-	// 选中预设时，预设参数取预设的值、不能修改，只提交其余参数和预设（控制面填入预设的值）。
-	const lockedParams = (p: PresetView | undefined) => new Map(p?.params.map((q) => [q.name, q]));
-	const locked = lockedParams(preset);
-	// 预设锁定的参数按预设视图标的 secret 显示（ADR 0033）：引用、参数现在是 secret 而存的是普通值的，都按 secret 显示；
-	// 引用写成「密钥 名字」，普通值是 ******。
+	const presetParams = new Map(preset?.params.map((q) => [q.name, q]));
+	// 预设里引用了项目密钥的参数按 secret 显示（普通参数在预设里引用密钥时同样留空沿用预设密钥、布尔用三态下拉）。
 	const shown = preset ? declsForPreset(decls, preset) : decls;
-	const editable = decls.filter((p) => !locked.has(p.name));
 	const trigger = useMutation({
-		mutationFn: (body: { params: Record<string, unknown>; preset?: string }) =>
-			callApi(runsApi.trigger, { params: { id: orchestrationId }, body }),
+		mutationFn: (body: {
+			params: Record<string, unknown>;
+			preset?: string;
+			secret_refs?: Record<string, string>;
+		}) => callApi(runsApi.trigger, { params: { id: orchestrationId }, body }),
 		onSuccess: (run, body) => {
 			rememberPreset(orchestrationId, body.preset ?? null);
 			writeRunView(queryClient, run);
@@ -211,14 +227,22 @@ function ParamsForm({
 	const formElement = useRef<HTMLFormElement>(null);
 	const form = useForm({
 		// 字段名是加了前缀的参数名（paramField，#917），进出表单时换回参数名。
-		defaultValues: toParamFields(initialValues(decls, options.rerunOf?.params)),
+		defaultValues: toParamFields(initialFormValues(decls, preset, options.rerunOf)),
 		// 第一次提交之前不打扰；提交过一次之后随输入重新校验。
 		validationLogic: revalidateLogic(),
-		validators: { onDynamic: paramsSchema(editable, paramField) },
+		validators: { onDynamic: paramsSchema(decls, paramField, preset, refOverrides) },
 		onSubmit: ({ value }) => {
 			if (checks.blocked) return;
-			const params = toParams(editable, fromParamFields(value));
-			trigger.mutate(preset ? { params, preset: preset.id } : { params });
+			const hasRefErr = Object.values(refOverrides).some(
+				(ref) => refOverrideError(ref) !== undefined,
+			);
+			if (hasRefErr) {
+				requestAnimationFrame(() =>
+					formElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+				);
+				return;
+			}
+			trigger.mutate(toTriggerBody(decls, fromParamFields(value), preset, refOverrides));
 		},
 		// 校验没通过：把焦点放到第一个出错的字段（等错误渲染出来再找），读屏用户知道错在哪里。
 		onSubmitInvalid: () => {
@@ -228,19 +252,66 @@ function ParamsForm({
 		},
 	});
 
-	// 换预设：前后都能编辑的字段保留已经填的值，其余回到默认值（见 switchPreset）。
+	// 换预设：新预设的参数预填新预设的值，离开旧预设的参数回到默认值，其余非预设参数保留已经填的值（见 switchPreset）。
+	const prevPresetRef = useRef<PresetView | undefined>(preset);
 	const selectPreset = (id: string | null) => {
 		const next = usablePreset(preflight.presets, id);
 		const current = fromParamFields(form.state.values);
-		const values = switchPreset(decls, current, locked, lockedParams(next));
+		const values = switchPreset(decls, current, preset, next);
 		for (const p of decls) {
 			const value = own(values, p.name);
 			if (value !== undefined && value !== own(current, p.name)) {
 				form.setFieldValue(paramField(p.name), value);
 			}
 		}
+		prevPresetRef.current = next;
+		setRefOverrides(table());
 		setPresetId(next?.id ?? null);
 	};
+
+	// 抽屉开着时如果选中的预设被外部删除/失效或在「管理预设…」里被编辑（非用户主动切换选择框）：同步表单字段。
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 只在当前生效的预设对象变化（删除/失效/刷新）时同步表单字段。
+	useEffect(() => {
+		const prev = prevPresetRef.current;
+		prevPresetRef.current = preset;
+		if (prev === preset) return;
+		if (prev && !preset) {
+			// 之前选中的预设被删除或失效：若是再次运行且它正是上次运行用的预设，回到上次运行的值；否则回到默认值。
+			const fallback =
+				options.rerunOf?.preset?.id === prev.id
+					? initialValues(decls, options.rerunOf.params)
+					: null;
+			const prevNames = new Set(prev.params.map((q) => q.name));
+			for (const p of decls) {
+				if (!prevNames.has(p.name)) continue;
+				form.setFieldValue(
+					paramField(p.name),
+					fallback ? (own(fallback, p.name) ?? defaultFieldValue(p)) : defaultFieldValue(p),
+				);
+			}
+			setRefOverrides(table());
+			return;
+		}
+		if (prev && preset && prev.id === preset.id) {
+			// 同一个预设在管理弹窗里被编辑：未曾被用户改过的预设参数同步为新预设的值。
+			const current = fromParamFields(form.state.values);
+			const prevMap = new Map(prev.params.map((q) => [q.name, q]));
+			const nextMap = new Map(preset.params.map((q) => [q.name, q]));
+			for (const p of decls) {
+				const oldQ = prevMap.get(p.name);
+				const newQ = nextMap.get(p.name);
+				if (
+					newQ &&
+					(!oldQ ||
+						!isPresetParamOverridden(p, oldQ, own(current, p.name), own(refOverrides, p.name)))
+				) {
+					form.setFieldValue(paramField(p.name), presetFieldValue(p, newQ));
+				} else if (oldQ && !newQ) {
+					form.setFieldValue(paramField(p.name), defaultFieldValue(p));
+				}
+			}
+		}
+	}, [preset]);
 
 	// 新建的预设到了预检结果里就选上它：新建时已经等预检重新读完，一般第一次渲染就在。
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 只跟着新建的预设和预检里的预设走；selectPreset 每次渲染都是新的。
@@ -266,6 +337,7 @@ function ParamsForm({
 			noValidate
 			onSubmit={(e) => {
 				e.preventDefault();
+				setSubmitted(true);
 				void form.handleSubmit();
 			}}
 		>
@@ -274,37 +346,65 @@ function ParamsForm({
 				// 句子里拼着运行预设的名称（成员写的）：标题和读屏名称都是纯文字，写成看得见的样子。
 				<Banner tone="warn" title={untrustedPartsPlain(rerunNotice)} announce className="mb-3" />
 			)}
-			{(decls.length > 0 || preflight.presets.length > 0) && (
-				<PresetSelect
-					presets={preflight.presets}
-					value={preset?.id ?? null}
-					onChange={selectPreset}
-					onManage={() => onManage({ kind: "list" })}
-					onSaveAs={() =>
-						onManage({
-							kind: "form",
-							draft: draftFromFormValues(decls, fromParamFields(form.state.values)),
-						})
-					}
-					selectRef={presetSelect}
-				/>
-			)}
-			{preset && locked.size > 0 && (
-				// 预设固定了哪几个参数写一次（#1086）；每个参数只在标签旁带锁，读屏另读「由预设 X 固定」。
-				<p data-testid="preset-fixed" className="m-0 -mt-1 mb-3 text-xs text-fg-3">
-					<UntrustedParts
-						parts={[
-							fixed`固定了 `,
-							untrusted(String(locked.size)),
-							fixed` 个参数：`,
-							...joinParts(
-								[...locked.keys()].map((name) => [member("param.name", name)]),
-								fixed`、`,
-							),
-						]}
-					/>
-				</p>
-			)}
+			<form.Subscribe selector={(state) => state.values}>
+				{(rawValues) => {
+					const currentValues = fromParamFields(rawValues);
+					const overriddenCount = preset
+						? decls.filter((p) => {
+								const q = presetParams.get(p.name);
+								return (
+									q !== undefined &&
+									isPresetParamOverridden(
+										p,
+										q,
+										own(currentValues, p.name),
+										own(refOverrides, p.name),
+									)
+								);
+							}).length
+						: 0;
+					return (
+						<>
+							{(decls.length > 0 || preflight.presets.length > 0) && (
+								<PresetSelect
+									presets={preflight.presets}
+									value={preset?.id ?? null}
+									hasOverrides={overriddenCount > 0}
+									onChange={selectPreset}
+									onManage={() => onManage({ kind: "list" })}
+									onSaveAs={() =>
+										onManage({
+											kind: "form",
+											draft: draftFromFormValues(decls, currentValues, preset, refOverrides),
+										})
+									}
+									selectRef={presetSelect}
+								/>
+							)}
+							{preset && presetParams.size > 0 && (
+								<p data-testid="preset-summary" className="m-0 -mt-1 mb-3 text-xs text-fg-3">
+									<UntrustedParts
+										parts={[
+											fixed`已预填 `,
+											untrusted(String(presetParams.size)),
+											fixed` 个预设参数：`,
+											...joinParts(
+												[...presetParams.keys()].map((name) => [member("param.name", name)]),
+												fixed`、`,
+											),
+											fixed`（可直接修改，仅本次运行生效`,
+											...(overriddenCount > 0
+												? [fixed`；已临时修改 `, untrusted(String(overriddenCount)), fixed` 个`]
+												: []),
+											fixed`）`,
+										]}
+									/>
+								</p>
+							)}
+						</>
+					);
+				}}
+			</form.Subscribe>
 			<SectionTitle first>
 				入口参数
 				{decls.length > 0 && (
@@ -315,31 +415,96 @@ function ParamsForm({
 			{decls.length === 0 && <p className="m-0 mb-3 text-xs text-fg-3">这个场景没有入口参数。</p>}
 			{/* 标签列的宽度在这里定一次，所有参数共用：输入框的左右沿对齐 */}
 			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
-				{shown.map((p) =>
-					preset && locked.has(p.name) ? (
-						<ParamField
-							key={p.name}
-							param={p}
-							value={lockedValue(p, fixedValue(locked.get(p.name)))}
-							refText={lockedText(locked.get(p.name), p)}
-							lockedBy={preset.name}
-						/>
-					) : (
+				{shown.map((p) => {
+					const presetParam = presetParams.get(p.name);
+					const presetRef =
+						presetParam && "secret_ref" in presetParam ? presetParam.secret_ref : undefined;
+					const refOverride = own(refOverrides, p.name);
+					const usingRefOverride = presetRef !== undefined && refOverride !== undefined;
+					const refError =
+						submitted && usingRefOverride ? refOverrideError(refOverride) : undefined;
+					return (
 						<form.Field key={p.name} name={paramField(p.name)}>
-							{(field) => (
-								<ParamField
-									param={p}
-									value={field.state.value}
-									error={errorText(field.state.meta.errors)}
-									onChange={(v) => field.handleChange(v)}
-									onBlur={field.handleBlur}
-									blankUsesDefault
-									{...(masked.has(p.name) ? { help: MASKED_RERUN_HELP } : {})}
-								/>
-							)}
+							{(field) => {
+								const overridden =
+									presetParam !== undefined &&
+									isPresetParamOverridden(p, presetParam, field.state.value, refOverride);
+								const resetPreset = presetParam
+									? () => {
+											field.handleChange(presetFieldValue(p, presetParam));
+											if (usingRefOverride) {
+												setRefOverrides((prev) => copyTable(prev, p.name));
+											}
+										}
+									: undefined;
+								const help = usingRefOverride
+									? SECRET_NAME_HELP[canListSecrets ? "manage" : "other"]
+									: masked.has(p.name)
+										? MASKED_RERUN_HELP
+										: presetRef !== undefined
+											? [
+													fixed`来自预设「`,
+													member("preset.name", preset?.name ?? ""),
+													fixed`」（密钥 `,
+													member("secret.name", presetRef),
+													fixed`）；留空沿用预设，输入临时值或改用其他项目密钥仅本次生效`,
+												]
+											: presetParam !== undefined
+												? [
+														fixed`来自预设「`,
+														member("preset.name", preset?.name ?? ""),
+														fixed`」，修改仅本次运行生效`,
+													]
+												: undefined;
+								return (
+									<ParamField
+										param={p}
+										value={field.state.value}
+										error={usingRefOverride ? refError : errorText(field.state.meta.errors)}
+										onChange={(v) => field.handleChange(v)}
+										onBlur={field.handleBlur}
+										blankUsesDefault
+										presetRef={usingRefOverride ? undefined : presetRef}
+										overridden={overridden}
+										onResetPreset={resetPreset}
+										help={help}
+										refControl={
+											usingRefOverride
+												? (aria) => (
+														<SecretNameInput
+															aria={aria}
+															value={refOverride}
+															canList={canListSecrets}
+															onChange={(name) =>
+																setRefOverrides((prev) => withOwn(prev, p.name, name))
+															}
+														/>
+													)
+												: undefined
+										}
+										extra={
+											presetRef !== undefined ? (
+												<RefToggle
+													name={p.name}
+													label="改用其他项目密钥"
+													checked={usingRefOverride}
+													onChange={(on) => {
+														if (on) {
+															field.handleChange("");
+															setRefOverrides((prev) => withOwn(prev, p.name, ""));
+														} else {
+															setRefOverrides((prev) => copyTable(prev, p.name));
+														}
+													}}
+												/>
+											) : undefined
+										}
+									/>
+								);
+							}}
 						</form.Field>
-					),
-				)}
+					);
+				})}
 			</div>
 			<SectionTitle>触发前检查</SectionTitle>
 			<ul
@@ -374,10 +539,6 @@ function ParamsForm({
 		</form>
 	);
 }
-
-/** 预设固定的值（引用没有值）；锁定的普通 secret 值是 `******`。 */
-const fixedValue = (q: PresetView["params"][number] | undefined): unknown =>
-	q && "value" in q ? q.value : undefined;
 
 const MASKED_RERUN_HELP = "上一次的值里含有 secret 值，读不回来，请重新填写";
 

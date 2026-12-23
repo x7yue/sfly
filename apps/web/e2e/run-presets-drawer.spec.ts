@@ -57,7 +57,7 @@ test("触发时用了某个预设，重新打开这个场景的抽屉默认选�
 	drawer = await openDrawer(page);
 	await expect(presetSelect(drawer)).toHaveValue("");
 
-	// 用预设触发：下次打开默认选中它，预设参数已经锁定。
+	// 用预设触发：下次打开默认选中它，预设参数已预填且可直接编辑。
 	await presetSelect(drawer).selectOption({ label: "压测 A 集群" });
 	await field(drawer, "api_token").fill("tok-live");
 	await drawer.getByRole("button", { name: "触发运行" }).click();
@@ -69,7 +69,7 @@ test("触发时用了某个预设，重新打开这个场景的抽屉默认选�
 	drawer = await openDrawer(page);
 	await expect(presetSelect(drawer)).toHaveValue(presetA);
 	await expect(field(drawer, "host")).toHaveValue("10.0.0.8");
-	await expect(field(drawer, "host")).toHaveAttribute("readonly", "");
+	await expect(field(drawer, "host")).not.toHaveAttribute("readonly", "");
 	await page.keyboard.press("Escape");
 	await expect(drawer).toBeHidden();
 
@@ -193,15 +193,15 @@ test("切换预设时，前后都能编辑的字段保留已经填的值，原�
 	await dryRun.click();
 	await token.fill("tok-typed");
 
-	// 选预设 A：它固定 host 与 steps；没固定的 dry_run 与 api_token 还是刚才填的。
+	// 选预设 A：它预填 host 与 steps（直接可编辑）；其余 dry_run 与 api_token 还是刚才填的。
 	await select.selectOption({ label: "压测 A 集群" });
 	await expect(host).toHaveValue("10.0.0.8");
-	await expect(host).toHaveAttribute("readonly", "");
+	await expect(host).not.toHaveAttribute("readonly", "");
 	await expect(steps).toHaveValue("50");
 	await expect(dryRun).toBeChecked();
 	await expect(token).toHaveValue("tok-typed");
 
-	// 切回不使用预设：原来锁定的参数解锁，显示默认值（host 没有默认值，steps 默认 3）；其余保留。
+	// 切回不使用预设：离开旧预设的参数回到默认值（host 没有默认值，steps 默认 3）；其余保留。
 	await select.selectOption({ label: "不使用预设" });
 	await expect(host).toHaveValue("");
 	await expect(host).not.toHaveAttribute("readonly", "");
@@ -209,7 +209,7 @@ test("切换预设时，前后都能编辑的字段保留已经填的值，原�
 	await expect(dryRun).toBeChecked();
 	await expect(token).toHaveValue("tok-typed");
 
-	// host 在预设 B 里能编辑：从不使用预设换到 B 保留已填的值，从固定了它的预设 A 换到 B 回到默认值。
+	// host 不在预设 B 里：从不使用预设换到 B 保留已填的值，从包含它的预设 A 换到 B 回到默认值。
 	await host.fill("typed-again");
 	await select.selectOption({ label: "压测 B 集群" });
 	await expect(host).toHaveValue("typed-again");
@@ -222,13 +222,13 @@ test("切换预设时，前后都能编辑的字段保留已经填的值，原�
 	await expect(dryRun).toBeChecked();
 	await expect(token).toHaveValue("tok-typed");
 
-	// 引用锁定时只显示「密钥 名字」；解锁以后是空的、可以填写，不会把它当成内容。
+	// 引用密钥的预设参数：选中时留空（占位符提示沿用预设密钥），不会暴露原值；切回不使用预设时仍为空、可填。
 	await select.selectOption({ label: "带密钥" });
-	await expect(token).toHaveValue("密钥 prod-token");
-	await expect(token).toHaveAttribute("readonly", "");
+	await expect(token).toHaveValue("");
+	await expect(token).toHaveAttribute("placeholder", "留空沿用预设密钥 prod-token");
+	await expect(token).not.toHaveAttribute("readonly", "");
 	await select.selectOption({ label: "不使用预设" });
 	await expect(token).toHaveValue("");
-	await expect(token).not.toHaveAttribute("readonly", "");
 	await token.fill("tok-new");
 	await expect(token).toHaveValue("tok-new");
 });
@@ -271,7 +271,7 @@ test("用「存为预设」保存抽屉里填的值：填了值的参数默认�
 	await form.getByRole("button", { name: "保存" }).click();
 	await expect(form).toBeHidden();
 
-	// 存完回到抽屉、选上新预设（#1086）：不落到管理对话框，参数随之锁定，写一句「已存为预设」。
+	// 存完回到抽屉、选上新预设（#1086）：不落到管理对话框，预填参数，写一句「已存为预设」。
 	await expect(page.getByRole("dialog", { name: "运行预设" })).toHaveCount(0);
 	await expect(page.getByText("已存为预设「压测 A 集群」")).toBeVisible();
 	await expect(presetSelect(drawer).getByRole("option")).toHaveText([
@@ -280,13 +280,31 @@ test("用「存为预设」保存抽屉里填的值：填了值的参数默认�
 		"管理预设…",
 	]);
 	await expect(presetSelect(drawer).locator("option:checked")).toHaveText("压测 A 集群");
-	await expect(drawer.getByTestId("preset-fixed")).toHaveText(
-		"固定了 4 个参数：host、steps、dry_run、api_token",
+	await expect(drawer.getByTestId("preset-summary")).toContainText(
+		"已预填 4 个预设参数：host、steps、dry_run、api_token",
 	);
 	await expect(field(drawer, "host")).toHaveValue("10.0.0.8");
 	await expect(field(drawer, "steps")).toHaveValue("50");
-	await expect(field(drawer, "api_token")).toHaveValue("密钥 prod-token");
+	await expect(field(drawer, "api_token")).toHaveValue("");
+	await expect(field(drawer, "api_token")).toHaveAttribute(
+		"placeholder",
+		"留空沿用预设密钥 prod-token",
+	);
 	await expect(drawer.getByRole("button", { name: "存为预设" })).toBeHidden();
+	await expect(drawer.getByRole("button", { name: "另存为预设" })).toBeHidden();
+
+	// 临时修改一个预设参数后出现「另存为预设」，点开新建表单带着新值与原有项目密钥引用。
+	await field(drawer, "host").fill("10.0.0.99");
+	await expect(drawer.getByRole("button", { name: "另存为预设" })).toBeVisible();
+	await drawer.getByRole("button", { name: "另存为预设" }).click();
+	const saveAsForm = page.getByRole("dialog", { name: "新建运行预设" });
+	await expect(field(saveAsForm, "host")).toHaveValue("10.0.0.99");
+	await expect(saveAsForm.getByRole("combobox", { name: /^api_token / })).toHaveValue("prod-token");
+	await saveAsForm.getByRole("button", { name: "取消" }).click();
+	await page
+		.getByRole("dialog", { name: "运行预设" })
+		.getByRole("button", { name: "关闭" })
+		.click();
 
 	const [saved] = await listRunPresets(controlPlane, id);
 	expect(saved?.params).toEqual([

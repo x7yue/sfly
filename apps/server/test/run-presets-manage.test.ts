@@ -430,7 +430,12 @@ describe("运行预设的维护", () => {
 				[secondRun, "改过的名字"],
 			] as const) {
 				const run = runsApi.get.response.parse(await api.getJson(`/runs/${runId}`));
-				expect(run.preset, runId).toEqual({ id: preset.id, name, params: ["host", "port"] });
+				expect(run.preset, runId).toEqual({
+					id: preset.id,
+					name,
+					params: ["host", "port"],
+					overridden_params: [],
+				});
 				expect(run.params).toMatchObject({ host: "a.example", port: 9000 });
 			}
 		});
@@ -505,6 +510,7 @@ describe("运行预设的维护", () => {
 				id: bPreset?.id,
 				name: "压测 B 集群",
 				params: ["host", "options"],
+				overridden_params: [],
 			});
 
 			// 原场景的预设 ID 不能用在新场景上。

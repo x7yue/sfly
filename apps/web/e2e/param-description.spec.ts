@@ -215,7 +215,7 @@ test("版本对比列出参数说明的变化", async ({ page, controlPlane }) =
 	await expect(changes).toContainText("参数 biz_date 的说明 业务日期（新增）");
 });
 
-test("运行预设固定的参数也显示说明：抽屉里说明在「由预设 … 固定」前面，预设的编辑表单里同样显示说明", async ({
+test("运行预设的参数也显示说明：抽屉里说明在预设来源提示前面，预设的编辑表单里同样显示说明", async ({
 	page,
 	controlPlane,
 }) => {
@@ -249,7 +249,7 @@ test("运行预设固定的参数也显示说明：抽屉里说明在「由预�
 	const drawer = page.getByRole("dialog", { name: "运行 · 巡检" });
 	await drawer.getByRole("combobox", { name: "运行预设" }).selectOption({ label: "A 集群" });
 	await expect(drawer.getByRole("textbox", { name: /^host / })).toHaveAccessibleDescription(
-		"被巡检的主机 由预设 A 集群 固定",
+		"被巡检的主机 来自预设「A 集群」，修改仅本次运行生效",
 	);
 	await expect(drawer.getByRole("textbox", { name: /^steps / })).toHaveAccessibleDescription(
 		"每次最多处理的步数",

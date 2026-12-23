@@ -285,7 +285,7 @@ describe("触发请求引用项目密钥", () => {
 		expect(await query("select id from runs")).toEqual([]);
 	});
 
-	it("没有声明的参数、同时给了值、预设固定的参数、值的类型不对：400，说明里不回显值", async () => {
+	it("没有声明的参数、同时给了值、值的类型不对：400，说明里不回显值", async () => {
 		await setSecret("db-password", VALUE);
 		const id = await scenario(document());
 		const undeclared = await json<{ error: Problem }>(
@@ -298,18 +298,6 @@ describe("触发请求引用项目密钥", () => {
 			400,
 		);
 		expect(both.error.message).toContain("不能同时在 params 里给值、又在 secret_refs 里引用密钥");
-		const preset = await json<{ id: string }>(
-			await send(admin, "POST", `/orchestrations/${id}/presets`, {
-				name: "固定 host",
-				params: [{ name: "host", value: "h-1" }],
-			}),
-			201,
-		);
-		const locked = await json<{ error: Problem }>(
-			await trigger(id, { preset: preset.id, secret_refs: { host: "db-password" } }),
-			400,
-		);
-		expect(locked.error.code).toBe("preset_param_locked");
 
 		const typed = await scenario(
 			orchestration(
@@ -358,6 +346,28 @@ describe("触发请求引用项目密钥", () => {
 		expect(plainText).toContain(MASK);
 		expect(plainText).not.toContain(VALUE);
 		expect(await query("select id from runs")).toEqual([]);
+	});
+
+	it("触发时可用 secret_refs 临时覆盖普通预设参数：参数打码、记入 secret_refs 与 overridden_params，仅本次生效", async () => {
+		await setSecret("db-password", VALUE);
+		const id = await scenario(document());
+		const preset = await json<{ id: string }>(
+			await send(admin, "POST", `/orchestrations/${id}/presets`, {
+				name: "固定 host",
+				params: [{ name: "host", value: "h-1" }],
+			}),
+			201,
+		);
+		const overridden = await json<{
+			id: string;
+			params: Record<string, unknown>;
+			secret_refs?: Record<string, string>;
+			preset?: { overridden_params?: string[] } | null;
+		}>(await trigger(id, { preset: preset.id, secret_refs: { host: "db-password" } }), 201);
+		expect(overridden.params.host).toBe(MASK);
+		expect(overridden.secret_refs).toEqual({ host: "db-password" });
+		expect(overridden.preset?.overridden_params).toEqual(["host"]);
+		await agent.succeed(await agent.nextAssign());
 	});
 
 	it("经整值引用传给子流程的 secret 参数：子流程创建时取密钥当时的值，子流程里的节点拿到它", async () => {

@@ -1,6 +1,12 @@
 import type { ParamDeclView, PresetView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { initialPresetId, switchPreset, usablePreset } from "./preset-selection";
+import {
+	initialFormValues,
+	initialPresetId,
+	initialRefOverrides,
+	switchPreset,
+	usablePreset,
+} from "./preset-selection";
 
 const decls: ParamDeclView[] = [
 	{ name: "biz_date", type: "string", required: true },
@@ -9,6 +15,17 @@ const decls: ParamDeclView[] = [
 	{ name: "options", type: "json" },
 	{ name: "api_token", type: "string", required: true, secret: true },
 ];
+
+const mkPreset = (id: string, params: PresetView["params"]): PresetView => ({
+	id,
+	name: id,
+	description: "",
+	params,
+	status: "ok",
+	problems: [],
+	updated_by: "tester",
+	updated_at: "2026-11-05T08:00:00.000Z",
+});
 
 describe("切换运行预设时的字段", () => {
 	/** 用户已经填过的表单（steps 和 options 的默认值都被改掉了）。 */
@@ -19,29 +36,36 @@ describe("切换运行预设时的字段", () => {
 		options: '{"mode":"slow"}',
 		api_token: "tok-typed",
 	};
-	const none = new Set<string>();
 
-	it("原来锁定的 secret 参数回到默认值时留空：默认值引用密钥、读不到值，不预填", () => {
+	it("原来在预设里的 secret 参数切回不使用预设时留空：默认值引用密钥、读不到值，不预填", () => {
 		const withDefault: ParamDeclView[] = [
 			{ name: "api_token", type: "string", secret: true, secret_ref: "default_secret" },
 		];
-		expect(switchPreset(withDefault, { api_token: "x" }, new Set(["api_token"]), none)).toEqual({
+		const withRef = mkPreset("p", [{ name: "api_token", secret: true, secret_ref: "prod-token" }]);
+		expect(switchPreset(withDefault, { api_token: "x" }, withRef, undefined)).toEqual({
 			api_token: "",
 		});
 	});
 
-	it("不使用预设改选预设：预设参数以外的字段保留已经填的值", () => {
-		const next = switchPreset(decls, typed, none, new Set(["steps"]));
-		expect(next).toMatchObject({
+	it("不使用预设改选预设：预设参数预填新预设的值，其余字段保留已经填的值", () => {
+		const presetSteps = mkPreset("a", [{ name: "steps", secret: false, value: 50 }]);
+		const next = switchPreset(decls, typed, undefined, presetSteps);
+		expect(next).toEqual({
 			biz_date: "2026-11-05",
+			steps: "50",
 			validate_ok: false,
 			options: '{"mode":"slow"}',
 			api_token: "tok-typed",
 		});
 	});
 
-	it("预设改回不使用预设：原来锁定的字段回到默认值，secret 参数留空，其余保留", () => {
-		const next = switchPreset(decls, typed, new Set(["biz_date", "steps", "api_token"]), none);
+	it("预设改回不使用预设：原来在预设里的字段回到默认值，secret 参数留空，其余保留", () => {
+		const presetA = mkPreset("a", [
+			{ name: "biz_date", secret: false, value: "2026-12-01" },
+			{ name: "steps", secret: false, value: 50 },
+			{ name: "api_token", secret: true, secret_ref: "prod-token" },
+		]);
+		const next = switchPreset(decls, typed, presetA, undefined);
 		expect(next).toEqual({
 			biz_date: "",
 			steps: "3",
@@ -51,27 +75,82 @@ describe("切换运行预设时的字段", () => {
 		});
 	});
 
-	it("换成另一个预设：新旧预设都没有固定的字段保留，原来固定、现在解锁的字段回到默认值", () => {
-		const next = switchPreset(
-			decls,
-			typed,
-			new Set(["biz_date", "steps"]),
-			new Set(["steps", "options"]),
-		);
-		expect(next.biz_date).toBe("");
-		expect(next.validate_ok).toBe(false);
-		expect(next.api_token).toBe("tok-typed");
+	it("换成另一个预设：新预设参数预填新值，离开旧预设的参数回到默认值，新旧预设都没有的保留", () => {
+		const presetA = mkPreset("a", [
+			{ name: "biz_date", secret: false, value: "2026-12-01" },
+			{ name: "steps", secret: false, value: 50 },
+		]);
+		const presetB = mkPreset("b", [
+			{ name: "steps", secret: false, value: 7 },
+			{ name: "options", secret: false, value: { mode: "fast" } },
+		]);
+		const next = switchPreset(decls, typed, presetA, presetB);
+		expect(next).toEqual({
+			biz_date: "",
+			steps: "7",
+			validate_ok: false,
+			options: '{"mode":"fast"}',
+			api_token: "tok-typed",
+		});
 	});
 
-	it("锁定的字段在表单里始终是默认值，之后预设消失也不会露出以前填的值", () => {
-		const locked = switchPreset(decls, typed, none, new Set(["steps", "options"]));
-		expect(locked).toMatchObject({ steps: "3", options: "" });
-		const unlocked = switchPreset(decls, locked, new Set(["steps", "options"]), none);
-		expect(unlocked).toMatchObject({ steps: "3", options: "" });
+	it("引用密钥的预设参数在切入预设时留空（绝不带入用户之前填的明文），切出后仍为空", () => {
+		const withRef = mkPreset("s", [{ name: "api_token", secret: true, secret_ref: "prod-token" }]);
+		const selected = switchPreset(decls, typed, undefined, withRef);
+		expect(selected.api_token).toBe("");
+		const cleared = switchPreset(decls, selected, withRef, undefined);
+		expect(cleared.api_token).toBe("");
 	});
 
-	it("预设没有变化时原样返回", () => {
-		expect(switchPreset(decls, typed, none, none)).toEqual(typed);
+	it("预设没有变化（都不选预设）时原样返回", () => {
+		expect(switchPreset(decls, typed, undefined, undefined)).toEqual(typed);
+	});
+});
+
+describe("打开抽屉时的初始表单值与密钥覆盖", () => {
+	const presetA = mkPreset("a", [
+		{ name: "biz_date", secret: false, value: "2026-12-01" },
+		{ name: "steps", secret: false, value: 50 },
+		{ name: "api_token", secret: true, secret_ref: "prod-token" },
+	]);
+
+	it("直接运行并初始选中预设：普通预设参数预填预设值，引用密钥留空，其余用默认值", () => {
+		expect(initialFormValues(decls, presetA)).toEqual({
+			biz_date: "2026-12-01",
+			steps: "50",
+			validate_ok: true,
+			options: "",
+			api_token: "",
+		});
+	});
+
+	it("再次运行且原预设可用：上次沿用的取预设当前值，上次临时修改的普通参数保留上次值，上次换用的密钥名也保留", () => {
+		const rerun = {
+			params: {
+				biz_date: "2026-11-01",
+				steps: 99,
+				validate_ok: false,
+				options: { mode: "custom" },
+				api_token: "******",
+			},
+			preset: {
+				id: "a",
+				name: "a",
+				params: ["biz_date", "steps", "api_token"],
+				overridden_params: ["steps", "api_token"],
+			},
+			secret_refs: { api_token: "staging-token" },
+		};
+		expect(initialFormValues(decls, presetA, rerun)).toEqual({
+			biz_date: "2026-12-01", // 未覆盖，用预设最新值
+			steps: "99", // 上次临时修改过，保留上次值
+			validate_ok: false, // 非预设参数，沿用上次值
+			options: '{"mode":"custom"}',
+			api_token: "", // secret 绝不填 ******
+		});
+		expect(initialRefOverrides(presetA, rerun)).toEqual({
+			api_token: "staging-token",
+		});
 	});
 });
 
