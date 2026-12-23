@@ -32,7 +32,7 @@ import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./sup
 const timeline = (page: import("@playwright/test").Page) =>
 	page.getByRole("region", { name: "链路时间线" });
 
-test("默认打开概览，地址跟着视图变，刷新后停在上次的视图；链接里写明的视图优先于记住的视图", async ({
+test("旧入口（带 view）打开概览，地址跟着视图变，刷新后停在原视图；不带 view 打开新的运行监控画布", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -41,8 +41,8 @@ test("默认打开概览，地址跟着视图变，刷新后停在上次的视�
 	const { runId } = await runningScenario(controlPlane, connectAgent, clock);
 	await page.clock.setFixedTime(clock.now());
 
-	// 第一次打开：概览，当前视图写进地址。
-	await page.goto(`/runs/${runId}`);
+	// 旧入口：带 view=overview 打开概览。
+	await page.goto(`/runs/${runId}?view=overview`);
 	await expect(viewTab(page, "概览")).toHaveAttribute("aria-selected", "true");
 	await expect(page).toHaveURL(new RegExp(`/runs/${runId}\\?view=overview$`));
 	await expect(page.getByRole("heading", { name: "链路", level: 2, exact: true })).toBeVisible();
@@ -55,22 +55,22 @@ test("默认打开概览，地址跟着视图变，刷新后停在上次的视�
 	await expect(timeline(page)).toBeVisible();
 	await expect(page.getByRole("heading", { name: "链路", level: 2, exact: true })).toHaveCount(0);
 
-	// 刷新停在详情；不带视图打开同一个运行，浏览器记住的上次视图是详情。
+	// 刷新停在详情；不带视图打开同一个运行，是新的只读运行监控画布（不再自动改写地址）。
 	await page.reload();
 	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
 	await page.goto(`/runs/${runId}`);
-	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
-	await expect(page).toHaveURL(new RegExp(`/runs/${runId}\\?view=detail$`));
+	await expect(page.getByRole("region", { name: /运行监控画布/ })).toBeVisible();
+	await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`));
 
-	// 链接里写明的视图优先：发给同事的链接停在同一处，不看对方记住了什么。
+	// 链接里写明的视图优先：发给同事的链接停在同一处。
 	await page.goto(`/runs/${runId}?view=overview`);
 	await expect(viewTab(page, "概览")).toHaveAttribute("aria-selected", "true");
 	await expect(page.getByRole("heading", { name: "链路", level: 2, exact: true })).toBeVisible();
 
-	// 切回概览之后，不带视图再打开，回到概览。
+	// 切回概览之后刷新，停在概览。
 	await viewTab(page, "详情").click();
 	await viewTab(page, "概览").click();
-	await page.goto(`/runs/${runId}`);
+	await page.reload();
 	await expect(viewTab(page, "概览")).toHaveAttribute("aria-selected", "true");
 });
 
@@ -178,7 +178,7 @@ test("标签页是 tablist：方向键、Home、End 切换并移动焦点，只�
 	await expect(page.getByRole("tabpanel", { name: "详情", exact: true })).toBeVisible();
 });
 
-test("失败和取消的运行总是先打开详情：失败的运行定位到失败的节点，记住概览也一样", async ({
+test("失败的运行：不带视图打开新的运行监控画布并定位到失败的节点；显式 view=overview 仍打开概览", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -195,21 +195,25 @@ test("失败和取消的运行总是先打开详情：失败的运行定位到�
 	await page.addInitScript(() => window.localStorage.setItem("sfly.monitor.view", "overview"));
 
 	await page.goto(`/runs/${runId}`);
-	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
-	await expect(page).toHaveURL(new RegExp(`/runs/${runId}\\?view=detail$`));
-	await expect(timeline(page).locator('[data-node-row="verify"] button')).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
+	await expect(page.getByRole("banner").getByTestId("run-status")).toContainText("失败");
+	await expect(page.getByRole("region", { name: /运行监控画布/ })).toBeVisible();
+	await expect(
+		page.getByRole("complementary", { name: "检查器" }).getByTestId("failure-area"),
+	).toContainText("AssertionError");
 
-	// 用户自己切到概览，地址里写明的视图被尊重。
-	await viewTab(page, "概览").click();
+	// 旧入口里地址写明的视图被尊重。
+	await page.goto(`/runs/${runId}?view=overview`);
 	await expect(page.getByRole("heading", { name: "链路", level: 2, exact: true })).toBeVisible();
 	await page.reload();
 	await expect(viewTab(page, "概览")).toHaveAttribute("aria-selected", "true");
 });
 
-test("取消的运行也先打开详情", async ({ page, controlPlane, connectAgent, clock }) => {
+test("取消的运行：不带视图打开新的运行监控画布，顶栏胶囊是已取消；旧入口显式 view=detail 仍可打开详情", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
 	const { runId, agent, tasks } = await runningScenario(controlPlane, connectAgent, clock);
 	const res = await controlPlane.fetch(`/runs/${runId}/cancel`, {
 		method: "POST",
@@ -226,10 +230,12 @@ test("取消的运行也先打开详情", async ({ page, controlPlane, connectAg
 	await page.clock.setFixedTime(clock.now());
 	await page.goto(`/runs/${runId}`);
 	await expect(page.getByRole("banner").getByTestId("run-status")).toHaveText("已取消");
+	await page.goto(`/runs/${runId}?view=detail`);
+	await expect(page.getByRole("banner").getByTestId("run-status")).toHaveText("已取消");
 	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
 });
 
-test("成功的运行第一次打开详情（#811）；手动切到概览之后浏览器记住概览；没有其他警告时概览只在链路下面写一行小字", async ({
+test("成功的运行：不带视图打开新的运行监控画布；旧入口带 view 时按写明的视图打开并记住手动切换；没有其他警告时概览只在链路下面写一行小字", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -242,11 +248,15 @@ test("成功的运行第一次打开详情（#811）；手动切到概览之后�
 	await agent.succeed(await agent.nextAssign());
 	await page.clock.setFixedTime(clock.now());
 
-	// 第一次打开：详情，自动打开的不算用户的选择，浏览器里不记。
+	// 不带视图：新的运行监控画布，顶栏是成功。
 	await page.goto(`/runs/${runId}`);
 	await expect(page.getByTestId("run-status")).toHaveText("成功");
+	await expect(page.getByRole("region", { name: /运行监控画布/ })).toBeVisible();
+	expect(await page.evaluate(() => window.localStorage.getItem("sfly.monitor.view"))).toBeNull();
+
+	// 旧入口显式打开详情：自动打开的不算用户的选择，浏览器里不记。
+	await page.goto(`/runs/${runId}?view=detail`);
 	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
-	await expect(page).toHaveURL(new RegExp(`/runs/${runId}\\?view=detail$`));
 	await expect(timeline(page)).toBeVisible();
 	expect(await page.evaluate(() => window.localStorage.getItem("sfly.monitor.view"))).toBeNull();
 
@@ -267,11 +277,6 @@ test("成功的运行第一次打开详情（#811）；手动切到概览之后�
 		.boundingBox();
 	expect(line?.y ?? 0).toBeGreaterThan(chain?.y ?? 0);
 	expect(line?.y ?? 0).toBeLessThan(focusHeading?.y ?? 0);
-
-	// 不带视图再打开这个成功的运行：用记住的概览。
-	await page.goto(`/runs/${runId}`);
-	await expect(viewTab(page, "概览")).toHaveAttribute("aria-selected", "true");
-	await expect(page).toHaveURL(new RegExp(`/runs/${runId}\\?view=overview$`));
 });
 
 test("读数：数值类的关注项排成一条，写状态形状、名称、最新值、来源节点和多久前；累计值就是当前累计，成功的节点是最终值", async ({

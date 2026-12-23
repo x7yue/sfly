@@ -263,18 +263,18 @@ test("画布的运行状态与运行监控之间的入口有定向的页面过�
 	});
 
 	await page.getByRole("link", { name: "打开运行监控" }).click();
-	await expect(page).toHaveURL(`/p/default/runs/${runId}?view=overview`);
+	await expect(page).toHaveURL(`/p/default/runs/${runId}`);
 	await expect(pill("run-status")).toHaveCSS("view-transition-name", "run-state");
 	expect(await transitions()).toEqual([["to-monitor"]]);
 
-	await page.getByRole("banner").getByRole("link", { name: "在画布中打开" }).click();
+	await page.getByRole("banner").getByRole("link", { name: "打开场景" }).click();
 	await expect(page).toHaveURL(`/p/default/orchestrations/${scenarioId}?run=${runId}`);
 	await expect(page.getByTestId("canvas-run")).toContainText(runId.slice(0, 8));
 	expect(await transitions()).toEqual([["to-canvas"]]);
 
 	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.getByRole("link", { name: "打开运行监控" }).click();
-	await expect(page).toHaveURL(`/p/default/runs/${runId}?view=overview`);
+	await expect(page).toHaveURL(`/p/default/runs/${runId}`);
 	expect(await transitions()).toEqual([]);
 });
 

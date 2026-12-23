@@ -71,10 +71,11 @@ export function SubflowRegions({
 	const fontPx = Math.max(0.75 * rem, (0.75 * rem) / zoom);
 	// 标题行行高取 1（leading-none）：字形仍在 44 高的标题栏里垂直居中，行盒不再按 22/14 撑高。
 	// 卡片上的标签缩小时字号有下限（屏幕 12px），世界高度按 1/zoom 变高，会顶到居中的标题行：
-	// 缩小时把标题行往上让出正好 TAG_MIN_GAP 的屏幕距离；缩放 ≥ 1 时不让。
+	// 缩小时把标题行往上让出 TAG_MIN_GAP 的屏幕距离，另留 0.5px 余量给浏览器按 1/64px 取整字号和坐标；
+	// 缩放 ≥ 1 时不让。标题行右侧的容器是 flex（高度 = 行内状态的高度 = fontPx），行盒不会再按基线多撑高。
 	const tagTop = REGION_PADDING.top + TAG_OVERLAP - (TAG_LEADING * fontPx + 2 * TAG_BORDER);
 	const headerBottom = SUBFLOW_BOX.header / 2 + fontPx / 2;
-	const nudge = Math.max(0, headerBottom - tagTop + TAG_MIN_GAP / zoom);
+	const nudge = Math.max(0, headerBottom - tagTop + (TAG_MIN_GAP + 0.5) / zoom);
 	return (
 		<ViewportPortal>
 			{regions.map((r) => {
@@ -124,7 +125,7 @@ export function SubflowRegions({
 							{meta && (
 								<span
 									className={cn(
-										"pointer-events-auto ml-auto min-w-0 shrink-100 truncate",
+										"pointer-events-auto ml-auto flex min-w-0 shrink-100 items-center truncate",
 										framed ? "text-canvas-annotation-fg-2" : "text-fg-3",
 										// 看全图时，区域里要盯的站自己挂着站外一行（标题加数字或原因），标题行右侧的运行状态和它重复：
 										// 藏起来，给上面一个区域伸下来的站外一行让出位置（invisible 保留位置，名字不重新排）。

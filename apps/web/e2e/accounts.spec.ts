@@ -298,7 +298,7 @@ test.describe("登录失效之后回到登录页", () => {
 		await page.goto("/login");
 		await login(page);
 		await expect(accountMenu(page)).toBeVisible();
-		await page.goto(`/runs/${runId}`);
+		await page.goto(`/runs/${runId}?view=overview`);
 		await expect(page).toHaveURL(new RegExp(`/runs/${runId}(\\?view=overview)?$`));
 		await expect(page.getByRole("tablist", { name: "运行监控视图" })).toBeVisible();
 
@@ -380,7 +380,7 @@ test.describe("登录失效之后回到登录页", () => {
 		const scenario = await createScenario(controlPlane, "巡检", scenarioUsing("agent-a"));
 		const runId = await triggerRun(controlPlane, scenario);
 
-		await page.goto(`/runs/${runId}`);
+		await page.goto(`/runs/${runId}?view=overview`);
 		await expect(page).toHaveURL(/\/login\?/);
 		// 监控页可能已经在地址后面带上了 ?view=overview：两种都行，原样带回去。
 		expect(new URL(page.url()).searchParams.get("redirect")).toMatch(
