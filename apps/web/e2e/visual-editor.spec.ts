@@ -7,6 +7,7 @@ import {
 	editorDocument,
 	inspector,
 	nodeCard,
+	settleViewport,
 	typedDocument,
 	typedNodes,
 	zoomOut,
@@ -661,6 +662,8 @@ test("编排画布：运行状态（子流程被停止）", async ({ page, contr
 	await page.clock.setFixedTime(clock.now());
 	await page.goto(`/orchestrations/${scenarioId}?run=${runId}`);
 	await expect(nodeCard(page, "watch")).toHaveAttribute("data-run", "stopped");
+	// 等打开画布后的适配视图动画停下再点节点：点击会打断还在进行的平移，镜头会停在差半个像素的位置。
+	await settleViewport(page);
 	await nodeCard(page, "watch").click();
 	await expect(page.getByTestId("run-summary")).toContainText("agent-a");
 	await page.mouse.move(700, 760);
