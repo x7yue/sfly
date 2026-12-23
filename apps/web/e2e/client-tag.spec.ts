@@ -53,17 +53,16 @@ test("运行记录：经 AI 编程助手触发的运行，卡片、历史表格�
 	const byHandRunning = await triggerAs(controlPlane, scenario);
 
 	await page.goto("/runs");
-	const card = (id: string) => page.getByRole("article", { name: `运行 ${id.slice(0, 8)}` });
-	await expect(card(viaRunning)).toContainText("tester 经 Codex 触发");
-	await expect(card(byHandRunning)).toContainText("tester 触发");
-	await expect(card(byHandRunning)).not.toContainText("经");
-
 	const table = page.getByRole("table", { name: "历史运行" });
 	const triggeredBy = (id: string) =>
 		table
 			.getByRole("row", { name: new RegExp(id.slice(0, 8)) })
 			.getByRole("cell")
 			.nth(5);
+	// 进行中的运行和结束的运行在同一张表里，触发人一列都带「经 <客户端>」。
+	await expect(triggeredBy(viaRunning)).toHaveText("tester 经 Codex");
+	await expect(triggeredBy(byHandRunning)).toHaveText("tester");
+	await expect(triggeredBy(byHandRunning)).not.toContainText("经");
 	await expect(triggeredBy(viaDone)).toHaveText("tester 经 Claude Code");
 	await expect(triggeredBy(byHandDone)).toHaveText("tester");
 

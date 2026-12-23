@@ -16,10 +16,11 @@ test("运行记录", async ({ page, controlPlane, connectAgent, clock }) => {
 	await seedRunRecords(controlPlane, clock, agent);
 	await advance(clock, agent, 42_000);
 	await page.goto("/runs");
-	await expect(page.getByRole("article")).toHaveCount(2);
-	await expect(page.getByRole("table", { name: "历史运行" }).getByRole("row")).toHaveCount(5);
-	await expect(page.getByRole("article").nth(1).getByRole("listitem")).toContainText("37 / 120");
-	await expect(page.getByRole("article").first().locator("[data-sparkline]")).toBeVisible();
+	// 进行中的 2 次和已结束的 5 次在同一张表里（加上表头一行）。
+	const table = page.getByRole("table", { name: "历史运行" });
+	await expect(table.getByRole("row")).toHaveCount(8);
+	await expect(table.getByRole("cell").nth(7)).toContainText("37 / 120");
+	await expect(table.locator("[data-sparkline]").first()).toBeVisible();
 	// 运行 ID 是随机的，遮住。
 	await expect(page).toHaveScreenshot("runs.png", {
 		fullPage: true,
@@ -29,7 +30,7 @@ test("运行记录", async ({ page, controlPlane, connectAgent, clock }) => {
 
 test("运行记录为空", async ({ page }) => {
 	await page.goto("/runs");
-	await expect(page.getByRole("region", { name: "没有运行记录" })).toBeVisible();
+	await expect(page.getByRole("region", { name: "还没有运行记录" })).toBeVisible();
 	await expect(page).toHaveScreenshot("runs-empty.png");
 });
 

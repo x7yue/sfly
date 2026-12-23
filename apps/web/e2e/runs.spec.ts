@@ -1,3 +1,4 @@
+import type { Locator, Page } from "@playwright/test";
 import { actAs } from "../../server/test/support/credentials.js";
 import { expect, test } from "./fixtures";
 import { advance, runDocument as document } from "./run-records";
@@ -10,11 +11,17 @@ import {
 	triggerRun,
 } from "./support";
 
-// 运行记录页：进行中的运行是卡片，历史运行是表格。
+// 运行记录页（04-C / 04-D）：单表（进行中与历史都在一张表里）、分页底卡、选中运行后的右侧详情面板。
 
 const MINUTE = 60_000;
 
-test("进行中的运行显示为卡片：场景、版本、时长、各链进度、失败的子流程、当前节点与进度", async ({
+const table = (page: Page) => page.getByRole("table", { name: "历史运行" });
+const rowOf = (page: Page, id: string): Locator =>
+	table(page).getByRole("row", { name: new RegExp(id.slice(0, 8)) });
+const panelOf = (page: Page, id: string): Locator =>
+	page.getByRole("region", { name: `运行 #${id.slice(0, 8)} 详情` });
+
+test("进行中的运行在单表里：场景、版本、状态胶囊、触发人、当前节点与进度；「详情」进入运行监控", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -35,21 +42,24 @@ test("进行中的运行显示为卡片：场景、版本、时长、各链进�
 	await advance(clock, agent, 5 * MINUTE + 3_000);
 
 	await page.goto("/runs");
-	const card = page.getByRole("article", { name: `运行 ${runId.slice(0, 8)}` });
-	await expect(card).toContainText("日终数据处理");
-	await expect(card).toContainText("v1");
-	await expect(card).toContainText("5m 03s");
-	await expect(card).toContainText("tester 触发");
-	await expect(card).toContainText("子流程 sub 失败");
-	await expect(card.getByRole("img", { name: "主链 3/4" })).toBeVisible();
-	await expect(card.getByRole("img", { name: "子流程 sub 1/2" })).toBeVisible();
-	await expect(card.getByRole("listitem")).toHaveText([/verify.*执行中.*3 \/ 10/]);
+	const row = rowOf(page, runId);
+	await expect(row).toContainText("日终数据处理");
+	await expect(row).toContainText("v1");
+	await expect(row).toContainText("5m 03s");
+	await expect(row).toContainText("tester");
+	// 状态列只用状态胶囊。
+	await expect(row.locator('[data-status="running"]').first()).toHaveText("运行中");
+	// 当前节点列：节点名 + 状态 + 进度。
+	const current = row.getByRole("cell").nth(7);
+	await expect(current).toContainText("verify");
+	await expect(current).toContainText("执行中");
+	await expect(current).toContainText("3 / 10");
 
-	await card.getByRole("link", { name: "打开运行监控" }).click();
+	await row.getByRole("link", { name: "详情" }).click();
 	await expect(page).toHaveURL(new RegExp(`/runs/${runId}(\\?|$)`));
 });
 
-test("历史运行显示为表格：编号、场景、状态与失败节点、进度、版本、触发人、开始时间、耗时", async ({
+test("单表显示历史运行：运行号、场景、版本、状态胶囊、耗时、触发人、开始时间、当前节点、操作", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -68,25 +78,40 @@ test("历史运行显示为表格：编号、场景、状态与失败节点、�
 	await agent.fail(await agent.nextAssign());
 
 	await page.goto("/runs");
-	const table = page.getByRole("table", { name: "历史运行" });
-	await expect(
-		table.getByRole("row", { name: new RegExp(ok.slice(0, 8)) }).getByRole("cell"),
-	).toHaveText([ok.slice(0, 8), "撮合压测", "成功", "", "v1", "tester", "01-01 08:00", "1m 30s"]);
-	const failedRow = table.getByRole("row", { name: new RegExp(failed.slice(0, 8)) });
-	// 状态单元格两行：状态，下面是失败原因的一行（#812，假 Agent 报的失败信息）。
-	const failedStatus = failedRow.getByRole("cell").nth(2);
-	await expect(failedStatus.locator("[data-status]")).toHaveText("失败 · check");
-	await expect(failedStatus.locator("[data-failure-reason]")).toHaveText("boom");
-	// 入口成功、check 失败、最后一个节点被跳过：被跳过的不算已完成，单独计数。
-	await expect(failedRow.getByRole("img", { name: "主链 1/3，跳过 1" })).toBeVisible();
+	const okRow = rowOf(page, ok);
+	await expect(okRow.getByRole("cell")).toHaveText([
+		ok.slice(0, 8),
+		"撮合压测",
+		"v1",
+		"成功",
+		"1m 30s",
+		"tester",
+		"01-01 08:00",
+		/节点全部通过|已完成/,
+		"查看",
+	]);
+	const failedRow = rowOf(page, failed);
+	await expect(failedRow.locator('[data-status="failed"]').first()).toHaveText("失败");
+	// 当前节点列：失败的节点名；失败原因在属性里（04-D 面板里显示全文）。
+	const current = failedRow.getByRole("cell").nth(7);
+	await expect(current).toContainText("check");
+	await expect(current.locator("[data-failure-reason]")).toHaveAttribute(
+		"data-failure-reason",
+		"boom",
+	);
 	// 从新到旧。
-	await expect(table.getByRole("row").nth(1)).toContainText(failed.slice(0, 8));
+	await expect(table(page).getByRole("row").nth(1)).toContainText(failed.slice(0, 8));
 
-	await failedRow.click();
+	// 点整行打开右侧详情面板（04-D），不离开列表页。
+	await failedRow.getByRole("cell").nth(1).click();
+	await expect(panelOf(page, failed)).toBeVisible();
+	await expect(failedRow).toHaveAttribute("aria-selected", "true");
+	await expect(page).toHaveURL(/\/runs(\?|$)/);
+	await panelOf(page, failed).getByRole("link", { name: "打开运行监控" }).click();
 	await expect(page).toHaveURL(new RegExp(`/runs/${failed}(\\?|$)`));
 });
 
-test("按状态、场景、编号或触发人筛选，筛选条件放在地址里", async ({
+test("按状态、场景、关键字和时间筛选，筛选条件放在地址里", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -99,48 +124,39 @@ test("按状态、场景、编号或触发人筛选，筛选条件放在地址�
 	await agent.fail(await agent.nextAssign());
 	const running = await triggerRun(controlPlane, login);
 	await agent.nextAssign();
-	const other = await triggerRun(controlPlane, login);
+	await triggerRun(controlPlane, login);
 	await agent.nextAssign();
 
 	await page.goto("/runs");
-	const history = page.getByRole("table", { name: "历史运行" });
-	const cards = page.getByRole("article");
-	await expect(cards).toHaveCount(2);
-	await expect(history.getByRole("row")).toHaveCount(2);
+	await expect(table(page).getByRole("row")).toHaveCount(4);
 
-	const status = page.getByRole("group", { name: "状态" });
-	await expect(status.getByRole("button", { name: "运行中 2" })).toBeVisible();
-	// 四个状态都给计数，0 也写（#812）。
-	await expect(status.getByRole("button", { name: "失败 1" })).toBeVisible();
-	await expect(status.getByRole("button", { name: "成功 0" })).toBeVisible();
-	await expect(status.getByRole("button", { name: "已取消 0" })).toBeVisible();
-	await status.getByRole("button", { name: /失败/ }).click();
+	const status = page.getByRole("combobox", { name: "状态" });
+	await status.selectOption("failed");
 	await expect(page).toHaveURL(/status=failed/);
-	await expect(cards).toHaveCount(0);
-	await expect(history.getByRole("row")).toHaveCount(2);
-	await expect(history).toContainText(failed.slice(0, 8));
+	await expect(table(page).getByRole("row")).toHaveCount(2);
+	await expect(table(page)).toContainText(failed.slice(0, 8));
 
-	await status.getByRole("button", { name: "全部" }).click();
+	await status.selectOption("");
 	await page.getByRole("combobox", { name: "场景" }).selectOption({ label: "登录巡检" });
 	await expect(page).toHaveURL(new RegExp(`scenario=${login}`));
-	await expect(cards).toHaveCount(2);
-	await expect(history).toHaveCount(0);
+	await expect(table(page).getByRole("row")).toHaveCount(3);
+	await expect(table(page)).toContainText(running.slice(0, 8));
+	await expect(table(page)).not.toContainText(failed.slice(0, 8));
 
 	await page.getByRole("searchbox", { name: "搜索运行编号或触发人" }).fill(running.slice(0, 6));
-	await expect(cards).toHaveCount(1);
-	await expect(cards.first()).toContainText(running.slice(0, 8));
+	await expect(table(page).getByRole("row")).toHaveCount(2);
+	await expect(table(page)).toContainText(running.slice(0, 8));
 	// 全是数字的关键字在地址里按 JSON 字符串编码（带引号），所以只检查包含。
 	await expect.poll(() => new URL(page.url()).searchParams.get("q")).toContain(running.slice(0, 6));
 
 	await page.reload();
-	await expect(cards).toHaveCount(1);
+	await expect(table(page).getByRole("row")).toHaveCount(2);
 	await expect(page.getByRole("searchbox", { name: "搜索运行编号或触发人" })).toHaveValue(
 		running.slice(0, 6),
 	);
 
 	await page.getByRole("searchbox", { name: "搜索运行编号或触发人" }).fill("nobody");
-	await expect(page.getByRole("region", { name: "没有符合条件的运行" })).toBeVisible();
-	expect(other).not.toBe(running);
+	await expect(page.getByRole("region", { name: "没有匹配的运行" })).toBeVisible();
 });
 
 test("地址里的关键字被清掉时搜索框跟着清空，不会把旧关键字写回地址", async ({ page }) => {
@@ -161,7 +177,11 @@ test("地址里的关键字被清掉时搜索框跟着清空，不会把旧关�
 	await expect(box).toHaveValue("");
 });
 
-test("实时更新：运行结束后从卡片移到历史表格", async ({ page, controlPlane, connectAgent }) => {
+test("实时更新：运行中的行随轮询更新当前节点，结束后同一行显示成功", async ({
+	page,
+	controlPlane,
+	connectAgent,
+}) => {
 	const agent = await connectAgent({ name: "agent", slots: 4 });
 	await publishPackage(controlPlane);
 	const scenario = await createScenario(controlPlane, "巡检", document());
@@ -169,55 +189,14 @@ test("实时更新：运行结束后从卡片移到历史表格", async ({ page,
 	const check = await agent.nextAssign();
 
 	await page.goto("/runs");
-	const card = page.getByRole("article", { name: `运行 ${runId.slice(0, 8)}` });
-	await expect(card.getByRole("listitem")).toHaveText([/check/]);
+	const current = () => rowOf(page, runId).getByRole("cell").nth(7);
+	await expect(current()).toContainText("check");
 
 	await agent.succeed(check);
-	await expect(card.getByRole("listitem")).toHaveText([/verify/]);
+	await expect(current()).toContainText("verify");
 	await agent.succeed(await agent.nextAssign());
-	await expect(card).toHaveCount(0);
-	await expect(
-		page
-			.getByRole("table", { name: "历史运行" })
-			.getByRole("row", { name: new RegExp(runId.slice(0, 8)) }),
-	).toContainText("成功");
-});
-
-test("取消运行：确认框列出影响、点「取消运行」确认，运行进入取消中；Esc 关闭确认框时焦点回到按钮", async ({
-	page,
-	controlPlane,
-	connectAgent,
-}) => {
-	const agent = await connectAgent({ name: "agent", slots: 4 });
-	await publishPackage(controlPlane);
-	const scenario = await createScenario(controlPlane, "巡检", document());
-	const runId = await triggerRun(controlPlane, scenario);
-	await agent.nextAssign();
-
-	await page.goto("/runs");
-	const card = page.getByRole("article", { name: `运行 ${runId.slice(0, 8)}` });
-	const cancel = card.getByRole("button", { name: "取消运行" });
-	await expect(cancel).toHaveAttribute("data-variant", "ghost");
-	await expect(card.getByRole("link", { name: "打开运行监控" })).toBeVisible();
-	await cancel.click();
-	const dialog = page.getByRole("dialog", { name: `取消运行 ${runId.slice(0, 8)}？` });
-	await expect(dialog).toBeVisible();
-	await page.keyboard.press("Escape");
-	await expect(dialog).toBeHidden();
-	await expect(cancel).toBeFocused();
-
-	await cancel.click();
-	await expect(dialog.getByRole("list", { name: "取消的影响" })).toContainText("check");
-	await expect(dialog.getByRole("list", { name: "取消的影响" })).not.toContainText("0 个");
-	await expect(dialog.getByRole("list", { name: "取消的影响" })).not.toContainText("always");
-	// 打开时焦点在「继续运行」（安全的默认项），点「取消运行」确认。
-	await expect(dialog.getByRole("button", { name: "继续运行" })).toBeFocused();
-	await dialog.getByRole("button", { name: "取消运行" }).click();
-	await expect(dialog).toBeHidden();
-	await expect(page.getByText("已请求取消运行")).toBeVisible();
-	await expect(card).toContainText("取消中");
-	await expect(card.getByRole("button", { name: "强制终止" })).toBeVisible();
-	expect((await agent.nextCancel()).force).toBe(false);
+	await expect(rowOf(page, runId).locator('[data-status="success"]').first()).toHaveText("成功");
+	await expect(current()).toContainText(/节点全部通过|已完成/);
 });
 
 test("没有运行时显示空状态，加载时显示骨架", async ({ page }) => {
@@ -225,16 +204,18 @@ test("没有运行时显示空状态，加载时显示骨架", async ({ page }) 
 	await page.goto("/runs");
 	await expect(page.getByRole("status", { name: "加载中" })).toBeVisible();
 	release();
-	const empty = page.getByRole("region", { name: "没有运行记录" });
+	const empty = page.getByRole("region", { name: "还没有运行记录" });
 	await expect(empty).toBeVisible();
+	await expect(empty).not.toContainText("暂无数据");
 	await empty.getByRole("link", { name: "去场景编排" }).click();
 	await expect(page).toHaveURL("/p/default/orchestrations");
 });
 
-test("列表页的键盘：/ 聚焦搜索框，↓ 与 J / K 从进行中的卡片走到历史表格的行，Enter 进入监控页", async ({
+test("列表页的键盘：/ 聚焦搜索框，↓ 与 J / K 在行间移动焦点，Enter 进入监控页", async ({
 	page,
 	controlPlane,
 	connectAgent,
+	clock,
 }) => {
 	const agent = await connectAgent({ name: "agent", slots: 4 });
 	await publishPackage(controlPlane);
@@ -242,33 +223,33 @@ test("列表页的键盘：/ 聚焦搜索框，↓ 与 J / K 从进行中的卡�
 	const done = await triggerRun(controlPlane, scenario);
 	await agent.succeed(await agent.nextAssign());
 	await agent.succeed(await agent.nextAssign());
+	// 两次运行的开始时间错开：单表从新到旧排，先到的是后触发的运行中这一行。
+	clock.advance(1_000);
 	const live = await triggerRun(controlPlane, scenario);
 	await agent.nextAssign();
 
 	await page.goto("/runs");
-	const card = page.getByRole("article", { name: `运行 ${live.slice(0, 8)}` });
-	const row = page
-		.getByRole("table", { name: "历史运行" })
-		.getByRole("row", { name: new RegExp(done.slice(0, 8)) });
-	await expect(card).toBeVisible();
-	await expect(row).toBeVisible();
+	const liveLink = rowOf(page, live).getByRole("link", { name: live.slice(0, 8) });
+	const doneLink = rowOf(page, done).getByRole("link", { name: done.slice(0, 8) });
+	await expect(liveLink).toBeVisible();
+	await expect(doneLink).toBeVisible();
 
 	await page.keyboard.press("/");
 	await expect(page.getByRole("searchbox", { name: "搜索运行编号或触发人" })).toBeFocused();
 	await page.keyboard.press("ArrowDown");
-	await expectFocusVisible(card.getByRole("link", { name: "打开运行监控" }));
+	await expectFocusVisible(liveLink);
 	await page.keyboard.press("j");
-	await expectFocusVisible(row.getByRole("link", { name: done.slice(0, 8) }));
+	await expectFocusVisible(doneLink);
 	await page.keyboard.press("k");
-	await expectFocusVisible(card.getByRole("link", { name: "打开运行监控" }));
+	await expectFocusVisible(liveLink);
 	await page.keyboard.press("j");
 	await page.keyboard.press("j");
-	await expectFocusVisible(row.getByRole("link", { name: done.slice(0, 8) }));
+	await expectFocusVisible(doneLink);
 	await page.keyboard.press("Enter");
 	await expect(page).toHaveURL(new RegExp(`/runs/${done}(\\?|$)`));
 });
 
-test("历史运行表：场景列按内容定宽，最宽 20rem（太长时截断，悬停显示全文）；状态列吃掉多出来的宽度，其余列按内容收紧（#812）", async ({
+test("单表列宽：场景列最宽 15rem（太长时截断，悬停显示全文）；当前节点列吃掉多出来的宽度，其余列按内容收紧", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -284,23 +265,19 @@ test("历史运行表：场景列按内容定宽，最宽 20rem（太长时截�
 	const columns = async (width: number) => {
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto("/runs");
-		const table = page.getByRole("table", { name: "历史运行" });
-		await expect(table.getByRole("row")).toHaveCount(2);
-		return table
+		await expect(table(page).getByRole("row")).toHaveCount(2);
+		return table(page)
 			.getByRole("columnheader")
 			.evaluateAll((all) => all.map((th) => Math.round(th.getBoundingClientRect().width)));
 	};
 	const narrow = await columns(1280);
 	const wide = await columns(1920);
-	// 状态列（第 3 列）吃掉多出来的宽度，别的列宽度不随窗口变。
-	// Iris 内容区最大宽 1360（Iris SPEC 第 4.3 节）：1920 与 1280 之间内容宽只多出约 364px（加侧栏差异实测 379px），阈值取 300。
-	expect(wide[2]).toBeGreaterThan((narrow[2] ?? 0) + 300);
-	expect([...wide.slice(0, 2), ...wide.slice(3)]).toEqual([
-		...narrow.slice(0, 2),
-		...narrow.slice(3),
-	]);
-	// 场景列最宽 20rem（320px）加单元格左右各 16px 的内边距（SPEC 5.6：单元左右内边距 16；原来 12 是 344）。
-	expect(narrow[1]).toBeLessThanOrEqual(352);
+	// 当前节点列（第 8 列，index 7）吃掉多出来的宽度，别的列宽度不随窗口变。
+	// Iris 内容区最大宽 1360：1920 与 1280 之间内容宽只多出约 364px（实测 379px），阈值取 300。
+	expect(wide[7]).toBeGreaterThan((narrow[7] ?? 0) + 300);
+	expect([...wide.slice(0, 7), wide[8]]).toEqual([...narrow.slice(0, 7), narrow[8]]);
+	// 场景列最宽 15rem（240px）加单元格左右各 16px 的内边距（SPEC 5.6：单元左右内边距 16）。
+	expect(narrow[1]).toBeLessThanOrEqual(272);
 
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.goto("/runs");
@@ -310,7 +287,7 @@ test("历史运行表：场景列按内容定宽，最宽 20rem（太长时截�
 	await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(longName);
 });
 
-test("失败的行下面一行是失败原因：错误信息的第一行，secret 值是掩码，不带堆栈；放不下时截断，悬停看这一行的全文（#812）", async ({
+test("失败原因：secret 值是掩码，不带堆栈；当前节点列带失败原因属性，详情面板显示全文", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -338,18 +315,25 @@ test("失败的行下面一行是失败原因：错误信息的第一行，secre
 	);
 
 	await page.goto("/runs");
-	const row = page.getByRole("table", { name: "历史运行" }).getByRole("row").nth(1);
-	const reason = row.locator("[data-failure-reason]");
-	await expect(reason).toContainText("下单被拒：token=****** 无效");
+	const row = table(page).getByRole("row").nth(1);
 	await expect(row).not.toContainText(SECRET);
 	await expect(row).not.toContainText("Traceback");
-	const line = reason.locator('[data-slot="truncate"]');
-	await expect(line).toHaveAttribute("data-truncated", "true");
-	await line.hover();
-	await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(tail.slice(0, 40));
+	const reason = row.locator("[data-failure-reason]");
+	const attr = (await reason.getAttribute("data-failure-reason")) ?? "";
+	expect(attr).toContain("下单被拒：token=****** 无效");
+	expect(attr).not.toContain(SECRET);
+	expect(attr).not.toContain("Traceback");
+
+	// 选中后右侧面板的摘要写失败原因全文（掩码、不带堆栈）。
+	await row.getByRole("cell").nth(1).click();
+	const panel = page.getByRole("region", { name: /详情$/ });
+	await expect(panel).toContainText("下单被拒：token=****** 无效");
+	await expect(panel).toContainText(tail.slice(0, 40));
+	await expect(panel).not.toContainText(SECRET);
+	await expect(panel).not.toContainText("Traceback");
 });
 
-test("有子流程的运行：进度列每行方块前面写链名（主链、子流程名称）；只有主链一行时不写（#812）", async ({
+test("有子流程的运行：失败在当前节点列写成「子流程 <名称> / 节点」", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -360,29 +344,25 @@ test("有子流程的运行：进度列每行方块前面写链名（主链、�
 	const smoke = await createScenario(controlPlane, "冒烟", document());
 	const withSubflow = await triggerRun(controlPlane, daily);
 	await agent.succeed(await agent.nextAssign());
-	// check 成功之后派发子流程：主链的 verify 和子流程的 probe 都派过来。
-	await agent.succeed(await agent.nextAssign());
-	await agent.succeed(await agent.nextAssign());
+	const tasks = [await agent.nextAssign(), await agent.nextAssign()];
+	const probe = tasks.find((t) => t.nodeId === "probe");
+	const verify = tasks.find((t) => t.nodeId === "verify");
+	if (!probe || !verify) throw new Error("没有派发 verify 与 probe");
+	await agent.fail(probe);
+	await agent.succeed(verify);
 	const mainOnly = await triggerRun(controlPlane, smoke);
 	await agent.succeed(await agent.nextAssign());
 	await agent.succeed(await agent.nextAssign());
 
 	await page.goto("/runs");
-	const table = page.getByRole("table", { name: "历史运行" });
-	await expect(table.getByRole("row")).toHaveCount(3);
-	const labelled = table.getByRole("row", { name: new RegExp(withSubflow.slice(0, 8)) });
-	await expect(labelled.locator("[data-chain-label]")).toHaveText(["主链", "sub"]);
-	// 进度列按内容收紧（fit）：链名要占住自己的宽度，不能被挤成 0 宽、也不截断这么短的名字。
-	for (const label of await labelled.locator("[data-chain-label]").all()) {
-		await expect(label).toBeVisible();
-		await expect(label.locator('[data-truncated="true"]')).toHaveCount(0);
-	}
-	await expect(labelled.getByRole("img", { name: "子流程 sub 2/2" })).toBeVisible();
-	const plain = table.getByRole("row", { name: new RegExp(mainOnly.slice(0, 8)) });
-	await expect(plain.locator("[data-chain-label]")).toHaveCount(0);
+	await expect(table(page).getByRole("row")).toHaveCount(3);
+	const labelled = rowOf(page, withSubflow).getByRole("cell").nth(7);
+	await expect(labelled).toContainText("子流程 sub / probe");
+	const plain = rowOf(page, mainOnly).getByRole("cell").nth(7);
+	await expect(plain).toContainText(/节点全部通过|已完成/);
 });
 
-test("进行中的卡片：运行的状态标签脉冲一处，当前节点的状态点静止，排队中的节点是灰色半实心圈（不是琥珀）", async ({
+test("进行中的行：状态胶囊的圆点脉冲；排队中的节点在当前节点列写「排队中」", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -395,38 +375,14 @@ test("进行中的卡片：运行的状态标签脉冲一处，当前节点的�
 	const queued = await triggerRun(controlPlane, scenario);
 
 	await page.goto("/runs");
-	const runningCard = page.getByRole("article", { name: `运行 ${running.slice(0, 8)}` });
-	const queuedCard = page.getByRole("article", { name: `运行 ${queued.slice(0, 8)}` });
-	await expect(runningCard.getByRole("listitem")).toContainText("执行中");
-	await expect(queuedCard.getByRole("listitem")).toContainText("排队中");
-
-	await expect(runningCard.getByRole("listitem").locator("[data-status-dot]")).toHaveAttribute(
-		"data-status-dot",
-		"running",
-	);
-	await expect(queuedCard.getByRole("listitem").locator("[data-status-dot]")).toHaveAttribute(
-		"data-status-dot",
-		"queued",
-	);
-	const dots = (card: typeof runningCard) =>
-		card.locator("li [data-status-dot]").evaluateAll((all) =>
-			all.map((dot) => ({
-				kind: dot.getAttribute("data-status-dot"),
-				color: getComputedStyle(dot).color,
-				pulses: dot.getAnimations({ subtree: true }).length,
-			})),
-		);
-	const [queuedDot] = await dots(queuedCard);
-	expect(queuedDot?.pulses).toBe(0);
-	const grey = await page.evaluate(() => {
-		const probe = window.document.createElement("i");
-		probe.className = "text-queued";
-		window.document.body.append(probe);
-		const color = getComputedStyle(probe).color;
-		probe.remove();
-		return color;
-	});
-	expect(queuedDot?.color).toBe(grey);
+	const runningRow = rowOf(page, running);
+	const queuedRow = rowOf(page, queued);
+	const dot = runningRow.locator('[data-status="running"] [data-status-dot="running"]').first();
+	await expect(dot).toHaveAttribute("data-status-dot", "running");
+	// 排队中的运行：状态胶囊仍是「运行中」，当前节点列写节点的「排队中」。
+	await expect(queuedRow.locator('[data-status="running"]').first()).toHaveText("运行中");
+	await expect(queuedRow.getByRole("cell").nth(7)).toContainText("ping");
+	await expect(queuedRow.getByRole("cell").nth(7)).toContainText("排队中");
 
 	const pulses = await page.evaluate(
 		() =>
@@ -434,6 +390,152 @@ test("进行中的卡片：运行的状态标签脉冲一处，当前节点的�
 				.getAnimations()
 				.filter((a) => a instanceof CSSAnimation && a.animationName === "status-pulse").length,
 	);
+	// 两行都是运行中：每行的状态胶囊一处脉冲（运行中、排队中）。
 	expect(pulses).toBe(2);
-	expect((await dots(runningCard))[0]?.pulses).toBe(0);
+});
+
+test("分页底卡：每页 10 条，翻页写进地址并滚到表格顶部，筛选后回到第 1 页", async ({
+	page,
+	controlPlane,
+	connectAgent,
+}) => {
+	const agent = await connectAgent({ name: "agent", slots: 4 });
+	await publishPackage(controlPlane);
+	const scenario = await createScenario(controlPlane, "巡检", document());
+	const ids: string[] = [];
+	for (let i = 0; i < 11; i++) {
+		const id = await triggerRun(controlPlane, scenario);
+		await agent.succeed(await agent.nextAssign());
+		await agent.succeed(await agent.nextAssign());
+		ids.push(id);
+	}
+
+	await page.goto("/runs");
+	const nav = page.getByRole("navigation", { name: "分页" });
+	await expect(nav).toContainText("共 11 条运行 · 每页 10 条 · 第 1–10 条");
+	await expect(table(page).getByRole("row")).toHaveCount(11);
+	await expect(nav.getByRole("button", { name: "上一页" })).toBeDisabled();
+	await expect(nav.getByRole("button", { name: "下一页" })).toBeEnabled();
+	await expect(nav.getByRole("button", { name: "1", exact: true })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+
+	await nav.getByRole("button", { name: "下一页" }).click();
+	await expect(page).toHaveURL(/page=2/);
+	await expect(nav).toContainText("共 11 条运行 · 每页 10 条 · 第 11–11 条");
+	await expect(table(page).getByRole("row")).toHaveCount(2);
+	await expect(nav.getByRole("button", { name: "下一页" })).toBeDisabled();
+	await expect(nav.getByRole("button", { name: "上一页" })).toBeEnabled();
+	// 翻页后表格在视口里（第 2 页只剩一行，页面不再滚动，表格回到页头下方）。
+	await expect(table(page)).toBeInViewport();
+	const top = await table(page).evaluate((el) => el.getBoundingClientRect().top);
+	expect(top).toBeGreaterThanOrEqual(0);
+
+	// 换筛选回到第 1 页。
+	await page.getByRole("combobox", { name: "状态" }).selectOption("success");
+	await expect(page).not.toHaveURL(/page=2/);
+	await expect(nav).toContainText("第 1–10 条");
+});
+
+test("04-D 详情面板：点行选中、键盘空格开关、Esc 与关闭按钮关面板并把焦点还回那一行，↑/↓ 换选中", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	const agent = await connectAgent({ name: "agent", slots: 4 });
+	await publishPackage(controlPlane);
+	const scenario = await createScenario(controlPlane, "混合压测", document());
+	const ok = await triggerRun(controlPlane, scenario);
+	await agent.succeed(await agent.nextAssign());
+	await agent.succeed(await agent.nextAssign());
+	// 两次运行的开始时间错开：单表从新到旧排，失败的一行在前，↓ 从它移到成功的一行。
+	clock.advance(1_000);
+	const failed = await triggerRun(controlPlane, scenario);
+	await agent.fail(await agent.nextAssign());
+
+	await page.goto("/runs");
+	const failedRow = rowOf(page, failed);
+	const okRow = rowOf(page, ok);
+	const failedLink = failedRow.getByRole("link", { name: failed.slice(0, 8) });
+
+	// 点行（非链接）选中并打开面板；选中行有 aria-selected 和左侧 2px accent 竖条。
+	await failedRow.getByRole("cell").nth(1).click();
+	const panel = panelOf(page, failed);
+	await expect(panel).toBeVisible();
+	await expect(failedRow).toHaveAttribute("aria-selected", "true");
+	await expect(okRow).toHaveAttribute("aria-selected", "false");
+	await expect(panel.getByRole("img", { name: "失败" })).toBeVisible();
+	await expect(panel).toContainText("失败于 check");
+	await expect(panel).toContainText("boom");
+	await expect(panel.getByRole("button", { name: "复制错误" })).toBeVisible();
+	await expect(panel.getByRole("link", { name: "在画布中查看" })).toHaveAttribute(
+		"href",
+		`/p/default/orchestrations/${scenario}`,
+	);
+	// 面板打开时左表收成 5 列（运行号、场景、状态、耗时、开始时间）。
+	await expect(table(page).getByRole("columnheader")).toHaveCount(5);
+
+	// Esc 关面板，焦点回到打开它的那一行。
+	await page.keyboard.press("Escape");
+	await expect(panel).toBeHidden();
+	await expect(failedLink).toBeFocused();
+
+	// 键盘：空格打开，再按空格关闭（焦点留在行上）。
+	await page.keyboard.press("Space");
+	await expect(panelOf(page, failed)).toBeVisible();
+	await expect(failedRow).toHaveAttribute("aria-selected", "true");
+	await page.keyboard.press("Space");
+	await expect(panelOf(page, failed)).toBeHidden();
+	await expect(failedLink).toBeFocused();
+
+	// 再打开，↓ 移到下一行（换选中、换面板内容）。
+	await page.keyboard.press("Space");
+	await expect(panelOf(page, failed)).toBeVisible();
+	await page.keyboard.press("ArrowDown");
+	await expect(panelOf(page, ok)).toBeVisible();
+	await expect(okRow).toHaveAttribute("aria-selected", "true");
+	await expect(okRow.getByRole("link", { name: ok.slice(0, 8) })).toBeFocused();
+	await expect(panelOf(page, ok).getByRole("img", { name: "成功" })).toBeVisible();
+
+	// 关闭按钮关面板，焦点还回那一行。
+	await panelOf(page, ok).getByRole("button", { name: "关闭详情" }).click();
+	await expect(panelOf(page, ok)).toBeHidden();
+	await expect(okRow.getByRole("link", { name: ok.slice(0, 8) })).toBeFocused();
+	await expect(table(page).getByRole("columnheader")).toHaveCount(9);
+});
+
+test("04-D 面板：复制错误写入剪贴板并提示；成功运行不显示复制错误", async ({
+	page,
+	context,
+	controlPlane,
+	connectAgent,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	const agent = await connectAgent({ name: "agent", slots: 4 });
+	await publishPackage(controlPlane);
+	const scenario = await createScenario(controlPlane, "混合压测", document());
+	const ok = await triggerRun(controlPlane, scenario);
+	await agent.succeed(await agent.nextAssign());
+	await agent.succeed(await agent.nextAssign());
+	const failed = await triggerRun(controlPlane, scenario);
+	await agent.fail(await agent.nextAssign());
+
+	await page.goto("/runs");
+	await rowOf(page, failed).getByRole("cell").nth(1).click();
+	const panel = panelOf(page, failed);
+	await panel.getByRole("button", { name: "复制错误" }).click();
+	await expect(page.locator("[data-sonner-toast]")).toContainText("已复制错误");
+	await expect
+		.poll(async () => JSON.parse(await page.evaluate(() => navigator.clipboard.readText())))
+		.toMatchObject({
+			error: "boom",
+			node: "check",
+			chain: "main",
+		});
+
+	await rowOf(page, ok).getByRole("cell").nth(1).click();
+	await expect(panelOf(page, ok)).toBeVisible();
+	await expect(panelOf(page, ok).getByRole("button", { name: "复制错误" })).toHaveCount(0);
 });

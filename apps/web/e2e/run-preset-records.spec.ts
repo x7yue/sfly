@@ -79,7 +79,7 @@ test("运行监控：顶栏显示用的预设，悬停或点击能看到哪些�
 	await expect(header).not.toContainText("预设");
 });
 
-test("运行记录：用了预设的运行在场景名旁边显示预设名（进行中的卡片和历史表格），没用预设的运行和以前一样", async ({
+test("运行记录：用了预设的运行在场景名旁边显示预设名（进行中和已结束的行都一样），没用预设的运行和以前一样", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -106,7 +106,6 @@ test("运行记录：用了预设的运行在场景名旁边显示预设名（�
 	await expect(scenarioCell(done)).toContainText("预设：压测 A 集群");
 	await expect(scenarioCell(plain)).toHaveText("巡检");
 
-	const card = page.getByRole("article", { name: `运行 ${running.slice(0, 8)}` });
-	await expect(card).toContainText("巡检");
-	await expect(card).toContainText("预设：压测 A 集群");
+	await expect(scenarioCell(running)).toContainText("巡检");
+	await expect(scenarioCell(running)).toContainText("预设：压测 A 集群");
 });
