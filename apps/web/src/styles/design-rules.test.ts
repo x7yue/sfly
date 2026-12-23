@@ -82,8 +82,8 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "shadcn 默认色名换成 Iris token（改⑭）",
 		pattern:
-			/\b(?:bg|text|border|ring|from|via|to|fill|stroke|divide|decoration|placeholder|caret|accent)-(?:background|foreground|card|card-foreground|popover|popover-foreground|secondary|secondary-foreground|muted|muted-foreground|destructive|destructive-foreground|input|ring)(?![-\w])/,
-		fix: "换成 Iris token（docs/design/iris/M4-spec/SPEC.md 的 2 / 8.7 改⑭）：bg-background → bg、text-foreground → text-fg-1、bg-card → bg-surface、bg-popover → bg-raised、bg-muted → bg-raised-2、text-muted-foreground → text-fg-3、bg-destructive → bg-danger、border-input → border-field、ring-ring → ring-focus。accent / accent-fg 是 Iris 主操作色，不再是 shadcn 的悬停色（shadcn 的中性悬停色改名 --ui-accent / --ui-accent-foreground）。",
+			/\b(?:bg|text|border|ring|ring-offset|outline|from|via|to|fill|stroke|divide|decoration|placeholder|caret|accent)-(?:background|foreground|card|card-foreground|popover|popover-foreground|secondary|secondary-foreground|muted|muted-foreground|destructive|destructive-foreground|input|ring)(?![-\w])/,
+		fix: "换成 Iris token（docs/design/iris/M4-spec/SPEC.md 的 2 / 8.7 改⑭）：bg-background → bg、text-foreground → text-fg-1、bg-card → bg-surface、bg-popover → bg-raised、bg-muted → bg-raised-2、text-muted-foreground → text-fg-3、bg-destructive → bg-danger、border-input → border-field、ring-ring → ring-focus、outline-ring → outline-focus。accent / accent-fg 是 Iris 主操作色，不再是 shadcn 的悬停色（shadcn 的中性悬停色改名 --ui-accent / --ui-accent-foreground）。",
 		blocked: {
 			at: "components/ui/popover.tsx",
 			line: '<div className="bg-popover text-foreground ring-foreground/10" />',
@@ -96,6 +96,10 @@ const LINE_RULES: LineRule[] = [
 			{
 				at: "components/panel.tsx",
 				line: '<div className="bg-raised text-accent bg-accent text-accent-fg" />',
+			},
+			{
+				at: "components/canvas/FlowCanvas.tsx",
+				line: '<div className="focus-visible:after:outline-2 focus-visible:after:outline-focus" />',
 			},
 		],
 	},
@@ -200,6 +204,20 @@ describe("设计规则（docs/design/iris/M4-spec/SPEC.md 的 8.7 改：按行�
 			).toEqual([]);
 		});
 	}
+
+	it("改⑭ 覆盖 outline- / ring-offset- 前缀（已退役的 --ring 等别名不得作为工具类出现）", () => {
+		const rule = LINE_RULES.find((r) => r.name.includes("改⑭"));
+		expect(rule).toBeDefined();
+		for (const line of [
+			'<div className="focus-visible:after:outline-ring" />',
+			'<div className="outline-background" />',
+			'<div className="ring-offset-ring" />',
+			'<div className="outline-2 outline-offset-2" />',
+		]) {
+			const hit = hitsLine(rule!, { at: "sample.tsx", line });
+			expect(hit, line).toBe(line.includes("outline-2 outline-offset-2") ? false : true);
+		}
+	});
 });
 // ───────────────────────── 设计规范 ─────────────────────────
 
