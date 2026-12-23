@@ -1,6 +1,6 @@
 import type { LogLineView } from "@sfly/schema";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { cn } from "#/lib/cn";
 import { LOG_LEVEL_LABEL, MESSAGE } from "#/lib/copy";
@@ -115,6 +115,7 @@ export function LogList<L extends LogLineView>({
 	onPick,
 	timeKind,
 	day,
+	onFollow,
 }: {
 	lines: L[];
 	/** 行的唯一键：单个任务用序号，合并时用任务加序号。 */
@@ -144,6 +145,8 @@ export function LogList<L extends LogLineView>({
 	timeKind: LogTimeKind;
 	/** 运行开始的时刻（控制面时间）：时间列要不要带日期按它那一天判断。 */
 	day: string;
+	/** 跟随状态变化时报告（日志抽屉头写「跟随末尾 / 已停读 · 新增 N 行」）。传稳定的回调（setState 本身）。 */
+	onFollow?: (state: { following: boolean; unseen: number }) => void;
 }) {
 	const {
 		hasOlder,
@@ -194,6 +197,10 @@ export function LogList<L extends LogLineView>({
 	const anchor = useRef<{ key: string; offset: number } | null>(null);
 	/** 上一次贴底后的 scrollTop。 */
 	const pinnedTop = useRef<number | null>(null);
+	// 抽屉头的状态跟着跟随 / 停读走（onFollow 要稳定，见它的说明）。
+	useEffect(() => {
+		onFollow?.({ following: !paused, unseen });
+	}, [onFollow, paused, unseen]);
 	/**
 	 * 跟随时贴底。虚拟列表的 onChange（测量、滚动）可能在用户滚动之后、滚动事件还没派发时调用，
 	 * 这时 follow 还是旧值：上次贴底后视口被移开、又不在底部，就是用户在向上滚动，不再跟随，

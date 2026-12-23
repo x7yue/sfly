@@ -1,12 +1,10 @@
-import { type RunView, runsApi } from "@sfly/schema";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { RunView } from "@sfly/schema";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, CopyIcon, PlayIcon } from "lucide-react";
 import { useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { StatusPill } from "#/components/status";
 import { TriggeredAt } from "#/components/via-tag";
-import { callApi } from "#/lib/api";
 import { shortId } from "#/lib/format";
 import { member } from "#/lib/member-fields";
 import { useProject } from "#/lib/project";
@@ -15,6 +13,7 @@ import { RunDrawer } from "#/run-drawer/RunDrawer";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Truncate } from "@/components/ui/truncate";
+import { CancelQueueButton } from "./CancelQueueButton";
 import { RunPresetInfo } from "./RunPresetInfo";
 import {
 	formatQueueWait,
@@ -42,20 +41,10 @@ export function RunMonitorTopBar({
 }) {
 	const project = useProject();
 	const navigate = useNavigate();
-	const queryClient = useQueryClient();
 	const [rerunOpen, setRerunOpen] = useState(false);
 	const model = runMonitorTopbar(phase);
 	const elapsed = (run.ended_at ? Date.parse(run.ended_at) : now) - Date.parse(run.started_at);
 	const elapsedText = phase === "queued" ? formatQueueWait(elapsed) : formatRunElapsed(elapsed);
-	const cancel = useMutation({
-		mutationFn: () => callApi(runsApi.cancel, { params: { id: run.id } }),
-		onSuccess: () => {
-			void queryClient.invalidateQueries();
-			notify.info("已请求取消运行");
-		},
-		onError: (error) => notify.error("取消失败", { description: error.message }),
-	});
-
 	return (
 		<>
 			<Link
@@ -129,16 +118,7 @@ export function RunMonitorTopBar({
 							{b.label}
 						</Button>
 					);
-				return (
-					<Button
-						key={b.id}
-						variant="danger"
-						disabled={cancel.isPending}
-						onClick={() => cancel.mutate()}
-					>
-						{b.label}
-					</Button>
-				);
+				return <CancelQueueButton key={b.id} run={run} />;
 			})}
 			<RunDrawer
 				open={rerunOpen}
