@@ -232,7 +232,7 @@ export async function expectFocusVisible(locator: Locator): Promise<void> {
 }
 
 /**
- * 断言屏幕上 (x, y) 这一像素是焦点环的颜色（`--ring`）：计算样式里有轮廓，不等于它没被上面的元素盖住。
+ * 断言屏幕上 (x, y) 这一像素是焦点环的颜色（`--focus`）：计算样式里有轮廓，不等于它没被上面的元素盖住。
  */
 export async function expectRingPainted(page: Page, at: { x: number; y: number }): Promise<void> {
 	const png = await page.screenshot({ clip: { ...at, width: 1, height: 1 } });
@@ -245,7 +245,7 @@ export async function expectRingPainted(page: Page, at: { x: number; y: number }
 		ctx.drawImage(img, 0, 0);
 		const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
 		const probe = document.createElement("i");
-		probe.style.color = "var(--ring)";
+		probe.style.color = "var(--focus)";
 		document.body.append(probe);
 		const ring = getComputedStyle(probe).color;
 		probe.remove();

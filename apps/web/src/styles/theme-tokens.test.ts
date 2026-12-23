@@ -688,11 +688,29 @@ describe("旧 token 清理与 @theme inline 映射", () => {
 		}
 	});
 
-	it("--accent 不再被 shadcn 语义占用：没有 --accent: var(--raised-2)，shadcn 别名为 --ui-accent", () => {
+	it("--accent 不被 shadcn 语义占用，旧 shadcn 兼容别名已退役（#1415）", () => {
 		expect(tokensCss).not.toMatch(/--accent\s*:\s*var\(--raised-2\)/);
 		expect(tokensCss).not.toMatch(/--accent-foreground\s*:/);
-		expect(tokensCss).toMatch(/--ui-accent\s*:\s*var\(--raised-2\)/);
-		expect(tokensCss).toMatch(/--ui-accent-foreground\s*:\s*var\(--fg-1\)/);
+		for (const retired of [
+			"--background:",
+			"--foreground:",
+			"--card:",
+			"--card-foreground:",
+			"--popover:",
+			"--popover-foreground:",
+			"--secondary:",
+			"--secondary-foreground:",
+			"--muted:",
+			"--muted-foreground:",
+			"--ui-accent:",
+			"--ui-accent-foreground:",
+			"--destructive:",
+			"--input:",
+			"--ring:",
+		]) {
+			expect(tokensCss, `tokens.css 仍含旧别名 ${retired}`).not.toContain(retired);
+			expect(appCss, `app.css 仍含旧别名 ${retired}`).not.toContain(`--color-${retired.slice(2)}`);
+		}
 		expect(appCss).toMatch(/--color-accent\s*:\s*var\(--accent\);/);
 		expect(appCss).toMatch(/--color-accent-fg\s*:\s*var\(--accent-fg\);/);
 	});
