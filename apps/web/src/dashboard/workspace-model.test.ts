@@ -44,7 +44,7 @@ const run = (over: Partial<RunListItem> = {}): RunListItem => ({
 	triggered_by: "林知远",
 	triggered_via: null,
 	preset: null,
-	started_at: "2026-12-23T06:00:04.000Z",
+	started_at: "2026-12-23T14:00:04",
 	ended_at: null,
 	chains: [],
 	active_nodes: [],
@@ -67,7 +67,7 @@ describe("03 工作台：两态与页头", () => {
 	});
 
 	it("页头副题：03-A「<项目> · 最近更新 14:02」，03-B「<项目> · 首次使用」", () => {
-		const overview = headerSubtitleParts("overview", "default", "2026-12-23T06:02:00.000Z");
+		const overview = headerSubtitleParts("overview", "default", "2026-12-23T14:02:00");
 		expect(overview.map((p) => ("fixed" in p ? p.fixed : p.untrusted)).join("")).toBe(
 			"default · 最近更新 14:02",
 		);
@@ -121,7 +121,7 @@ describe("03 工作台：KPI 卡（D-15 未拍板时为占位，不接假数据�
 });
 
 describe("03 工作台：最近运行表", () => {
-	const now = Date.parse("2026-12-23T06:02:18.000Z");
+	const now = Date.parse("2026-12-23T14:02:18");
 
 	it("表格规格：表头 36、行 46、舒适密度、末行不画线", () => {
 		expect(WORKSPACE_TABLE).toEqual({
@@ -147,8 +147,8 @@ describe("03 工作台：最近运行表", () => {
 			runRowModel(
 				run({
 					status,
-					started_at: "2026-12-23T05:52:10.000Z",
-					ended_at: "2026-12-23T05:56:12.000Z",
+					started_at: "2026-12-23T13:52:10",
+					ended_at: "2026-12-23T13:56:12",
 					...over,
 				}),
 				now,

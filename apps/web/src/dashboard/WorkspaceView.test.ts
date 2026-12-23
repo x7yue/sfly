@@ -59,13 +59,13 @@ const rows = [
 			triggered_by: "林知远",
 			triggered_via: null,
 			preset: null,
-			started_at: "2026-12-23T06:00:04.000Z",
+			started_at: "2026-12-23T14:00:04",
 			ended_at: null,
 			chains: [],
 			active_nodes: [],
 			failures: [],
 		},
-		Date.parse("2026-12-23T06:02:18.000Z"),
+		Date.parse("2026-12-23T14:02:18"),
 	),
 	runRowModel(
 		{
@@ -78,20 +78,20 @@ const rows = [
 			triggered_by: "陈默",
 			triggered_via: null,
 			preset: null,
-			started_at: "2026-12-23T05:47:30.000Z",
-			ended_at: "2026-12-23T05:49:06.000Z",
+			started_at: "2026-12-23T13:47:30",
+			ended_at: "2026-12-23T13:49:06",
 			chains: [],
 			active_nodes: [],
 			failures: [],
 		},
-		Date.parse("2026-12-23T06:02:18.000Z"),
+		Date.parse("2026-12-23T14:02:18"),
 	),
 ];
 
 describe("03-A 工作台 · 运行概览（渲染）", () => {
 	const html = render({
 		phase: "overview",
-		generatedAt: "2026-12-23T06:02:00.000Z",
+		generatedAt: "2026-12-23T14:02:00",
 		kpis: kpiCards({ running: 1, runningLabel: "#4821 · 混合压测" }),
 		rows,
 		setup: { ...setup, run: { done: true } },

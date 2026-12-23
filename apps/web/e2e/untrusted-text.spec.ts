@@ -15,7 +15,7 @@ import {
 	writtenOutOn,
 } from "./untrusted-support";
 
-// 控制台里显示「别人写的、平台不保证内容」的文字（#699）：Agent 报的、节点写的、节点包的元信息里带着改变文字方向的控制字符、
+// 工作台等页面里显示「别人写的、平台不保证内容」的文字（#699）：Agent 报的、节点写的、节点包的元信息里带着改变文字方向的控制字符、
 // 零宽字符、转义字符，页面上不能有任何一个原样留下（文字节点和属性值里都不能有），都写成看得见的样子；正常的中文、表情、
 // 从右到左的文字显示不变。每个区域一条：逐页、逐个页签查整页（`expectNoUnsafeText`），不只是查某一处。
 
@@ -49,7 +49,7 @@ async function openPanelTab(page: Page, name: string | RegExp) {
 	await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
-test("失败原因、出错位置、日志里的警告：概览、详情的各个页签、顶栏、控制台，都写出来而不是原样留下", async ({
+test("失败原因、出错位置、日志里的警告：概览、详情的各个页签、顶栏、工作台，都写出来而不是原样留下", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -97,10 +97,10 @@ test("失败原因、出错位置、日志里的警告：概览、详情的各�
 	await expect(summary).toBeVisible();
 	await expectNoUnsafeText(page, page.getByRole("banner"), "顶栏：");
 
-	// 控制台：运行块里正在做的节点。
+	// 工作台：最近运行表里的场景名。
 	await page.goto("/p/default");
-	await expect(page.getByRole("region", { name: "正在运行" })).toBeVisible();
-	await expectNoUnsafeText(page, undefined, "控制台：");
+	await expect(page.getByTestId("run-summary")).toBeVisible();
+	await expectNoUnsafeText(page, undefined, "工作台：");
 });
 
 test("任务的进度说明、动作的名称和字段和原因、日志、输入输出、产物的名称：详情的各个页签和概览", async ({
@@ -254,7 +254,7 @@ test("正常的中文、表情、从右到左的文字显示不变，只多一�
 	expect(await row.evaluate((element) => getComputedStyle(element).direction)).toBe("ltr");
 });
 
-test("Agent 的名称、版本、系统：控制台的 Agent 列、Agent 管理页（库里的旧值）", async ({
+test("Agent 的名称、版本、系统：Agent 管理页与工作台首次使用空态（库里的旧值）", async ({
 	page,
 	connectAgent,
 }) => {
@@ -272,8 +272,8 @@ test("Agent 的名称、版本、系统：控制台的 Agent 列、Agent 管理�
 						? hostile(inner)
 						: key === "name" &&
 								typeof inner === "string" &&
-								typeof object.status === "string" &&
-								"info" in object
+								((typeof object.status === "string" && "info" in object) ||
+									(typeof object.done === "boolean" && "online" in object))
 							? hostile(inner)
 							: taint(inner);
 			}
@@ -292,8 +292,9 @@ test("Agent 的名称、版本、系统：控制台的 Agent 列、Agent 管理�
 	await expectWrittenOut(page, BIDI);
 	await expectNoUnsafeText(page, undefined, "Agent 管理页：");
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "Agent", exact: false }).first()).toBeVisible();
-	await expectNoUnsafeText(page, undefined, "控制台：");
+	await expect(page.getByTestId("getting-started")).toBeVisible();
+	await expectWrittenOut(page, BIDI);
+	await expectNoUnsafeText(page, undefined, "工作台：");
 });
 
 test("节点包的元信息：节点包页、添加节点的菜单、检查器里节点类型的标题、说明、输入输出的名称和说明", async ({
