@@ -148,6 +148,7 @@ test("运行抽屉里可直接临时覆盖 secret 预设参数（填临时值或
 	page,
 	controlPlane,
 	connectAgent,
+	clock,
 }) => {
 	const agent = await connectAgent({ name: "agent-a", slots: 4 });
 	await publishPackage(controlPlane);
@@ -179,6 +180,9 @@ test("运行抽屉里可直接临时覆盖 secret 预设参数（填临时值或
 	await page.keyboard.press("Escape");
 	await expect(drawer).toBeHidden();
 
+	// 推进手动时钟，保证第二次运行的 started_at 严格晚于第一次（列表排序稳定）。
+	await clock.advance(1_000);
+
 	// 2. 勾选「改用其他项目密钥」临时换用 other-token。
 	drawer = await triggerWith(page, "生产环境");
 	await drawer.getByRole("checkbox", { name: "改用其他项目密钥 api_token" }).check();
@@ -193,9 +197,17 @@ test("运行抽屉里可直接临时覆盖 secret 预设参数（填临时值或
 	const runs = (await (await controlPlane.fetch(`/orchestrations/${id}/runs`)).json()) as {
 		runs: Array<{ id: string }>;
 	};
+	expect(runs.runs).toHaveLength(2);
 	const latest = await (await controlPlane.fetch(`/runs/${runs.runs[0]?.id}`)).json();
 	expect(latest.secret_refs).toEqual({ api_token: "other-token" });
 	expect(latest.preset).toMatchObject({
+		name: "生产环境",
+		params: ["host", "api_token"],
+		overridden_params: ["api_token"],
+	});
+	const first = await (await controlPlane.fetch(`/runs/${runs.runs[1]?.id}`)).json();
+	expect(first.secret_refs).toEqual({});
+	expect(first.preset).toMatchObject({
 		name: "生产环境",
 		params: ["host", "api_token"],
 		overridden_params: ["api_token"],

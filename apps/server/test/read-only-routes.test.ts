@@ -791,13 +791,22 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		text: string,
 		{
 			presetId,
+			params,
 			bulkLogs = false,
 			running = false,
-		}: { presetId?: string; bulkLogs?: boolean; running?: boolean } = {},
+		}: {
+			presetId?: string;
+			params?: Record<string, unknown>;
+			bulkLogs?: boolean;
+			running?: boolean;
+		} = {},
 	) => {
 		const runId = presetId
 			? await (async () => {
-					const res = await api.post(`/orchestrations/${scenarioId}/runs`, { preset: presetId });
+					const res = await api.post(`/orchestrations/${scenarioId}/runs`, {
+						preset: presetId,
+						...(params ? { params } : {}),
+					});
 					expect(res.status, await res.clone().text()).toBe(201);
 					return ((await res.json()) as { id: string }).id;
 				})()
@@ -893,8 +902,11 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 	const settle = (runId: string, status: string) =>
 		eventually(async () => expect((await api.run(runId)).status).toBe(status));
 
-	// 已结束的：用预设触发
-	const done = await start(checked, LogLevel.INFO, "巡检通过", { presetId: preset.id });
+	// 已结束的：用预设触发并临时修改一个预设参数（让 preset.overridden_params 非空，元素能对照响应 schema）
+	const done = await start(checked, LogLevel.INFO, "巡检通过", {
+		presetId: preset.id,
+		params: { env: "canary" },
+	});
 	await agent.succeed(done.task, { ok: true });
 	await settle(done.runId, "success");
 
