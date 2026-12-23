@@ -1,10 +1,6 @@
 import { isActiveStatus } from "@sfly/schema";
 import type { CSSProperties } from "react";
-import {
-	chainProgressName,
-	chainProgressText,
-	chainSkippedText,
-} from "#/components/chain-progress";
+import { chainProgressText, chainSkippedText } from "#/components/chain-progress";
 import { nodeStatusView, StatusDot } from "#/components/status";
 import { cn } from "#/lib/cn";
 import { FOLDED_LABEL, LIST_LABEL, moreLabel } from "#/lib/copy";
@@ -192,7 +188,7 @@ const labelRem = (text: string) =>
  * 的 `labelWidth`，各块的线路才从同一个横坐标开始（每块自己取链名的宽度，「主链」和「子流程 监控」的块就错开了）。
  * 是估算（见 {@link labelRem}）：估多了只是多一点空白，估少了链名的末尾省略（悬停看全名）；最宽 10rem。
  */
-export function labelColumnWidth(labels: readonly string[]): string {
+function labelColumnWidth(labels: readonly string[]): string {
 	const widest = Math.max(0, ...labels.map(labelRem));
 	// 加上名称右边的 0.75rem 间距和 0.375rem 余量。
 	return `min(${LABEL_COLUMN_MAX}, ${(widest + 1.125).toFixed(3)}rem)`;
@@ -371,42 +367,5 @@ function StationCell({
 				/>
 			)}
 		</li>
-	);
-}
-
-/**
- * 线路缩略（控制台的紧凑行）：一条链的各站只画点和线，折叠规则同 {@link foldStations}，折起来的一段画成一截虚线。
- * 读屏读作「主链 5/10」。
- */
-export function RunLineThumb({ chain }: { chain: LineChain }) {
-	const stations = foldStations(chain.nodes);
-	const text = untrustedPartsPlain(chainProgressName(chain.label, chain.nodes));
-	return (
-		<span
-			role="img"
-			aria-label={text}
-			title={text}
-			data-viz
-			className="inline-flex flex-none items-center"
-		>
-			{stations.map((station, k) => (
-				<span
-					key={station.kind === "node" ? station.node.node_id : `fold-${station.start}`}
-					className="inline-flex items-center"
-				>
-					{k > 0 && (
-						<span
-							aria-hidden
-							className={cn("h-px w-2", isRunning(station) ? "bg-running" : "bg-border-strong")}
-						/>
-					)}
-					{station.kind === "node" ? (
-						<StatusDot kind={nodeStatusView(station.node.status).kind} />
-					) : (
-						<span aria-hidden className="w-3 border-t border-dashed border-border-strong" />
-					)}
-				</span>
-			))}
-		</span>
 	);
 }

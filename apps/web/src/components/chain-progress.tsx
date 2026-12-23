@@ -50,7 +50,7 @@ export function ChainProgressCount({
  * 一条链的进度条、线路缩略的读屏名称与提示：「主链 1/4」，有被跳过的节点时接上「，跳过 2」。
  * 链名里的子流程名称是成员写的一段（{@link listChainLabel}）；放进属性时过 `untrustedPartsPlain`。
  */
-export function chainProgressName(
+function chainProgressName(
 	label: readonly TextPart[],
 	nodes: readonly { status: string }[],
 ): TextPart[] {
