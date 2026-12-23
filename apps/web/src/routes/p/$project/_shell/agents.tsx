@@ -1,7 +1,7 @@
 import { agentsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AgentRack } from "#/agents/AgentRack";
 import { AgentsView } from "#/agents/AgentsView";
 import { ConnectDialog } from "#/agents/ConnectDialog";
@@ -33,6 +33,16 @@ function AgentsPage() {
 		refetchInterval: STATUS_POLL_MS,
 	});
 	const data = agents.data;
+	const hasAgents = (data?.agents.length ?? 0) > 0;
+	// 从运行页点 Agent 名称跳来（/agents#agent-<name>）时，数据到之前锚点还不存在，浏览器不会滚动；
+	// 槽位表与接入面板把机架面板推到首屏之外，所以列表渲染出来后补一次滚动。
+	useEffect(() => {
+		if (!hasAgents) return;
+		const hash = window.location.hash;
+		if (!hash.startsWith("#agent-")) return;
+		const target = document.getElementById(decodeURIComponent(hash.slice(1)));
+		if (target) target.scrollIntoView();
+	}, [hasAgents]);
 	return (
 		<>
 			<AgentsView
