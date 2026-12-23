@@ -1,10 +1,11 @@
 import { subflowLabels } from "@sfly/orchestration";
 import { orchestrationsApi, type RunView, type StoredOrchestrationDocument } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ReactFlowProvider } from "@xyflow/react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { type ActionFilter, NO_FILTER } from "#/actions/action-details";
 import { useCanvasTopbar } from "#/components/app-shell/AppShell";
 import type { CanvasInfo } from "#/components/canvas/context";
 import { FlowCanvas } from "#/components/canvas/FlowCanvas";
@@ -13,20 +14,21 @@ import { INSPECTOR_MARGIN, INSPECTOR_SIZE } from "#/components/canvas/geometry";
 import { usePackageTitles } from "#/components/canvas/package-titles";
 import { NO_SELECTION, selectNode } from "#/components/canvas/selection";
 import { Banner } from "#/components/feedback/banner";
-import { StatusPill } from "#/components/status";
+import { nodeStatusView, StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { useRunDecorations } from "#/editor/run-state/RunState";
 import { runOverlay } from "#/editor/run-state/run-overlay";
 import { useRunMotion } from "#/editor/run-state/use-run-motion";
 import { apiQuery } from "#/lib/api";
-import { ACTION, MESSAGE } from "#/lib/copy";
+import { ACTION, attemptLabel, MESSAGE } from "#/lib/copy";
 import { shortId } from "#/lib/format";
 import { useProject } from "#/lib/project";
 import { useNow } from "#/lib/use-now";
+import { ActionsTab } from "#/monitor/ActionsTab";
+import { ArtifactsTab, IoTab, noAttempt } from "#/monitor/AttemptTabs";
 import { CancelRunButton } from "#/monitor/CancelRunDialog";
-import { LogDrawerFrame } from "#/monitor/LogDrawerFrame";
 import { useLiveRun } from "#/monitor/live-run";
-import { runMonitorLink } from "#/monitor/run-link";
+import { type MonitorSearch, runMonitorLink } from "#/monitor/run-link";
 import {
 	autoSelectedNode,
 	nodeStatusVisual,
@@ -36,8 +38,10 @@ import {
 import { attemptsSignature, useMetricCatalog } from "#/monitor/use-run-metrics";
 import { versionQuery } from "#/versions/queries";
 import { buttonVariants } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { INSPECTOR_TABS, type InspectorTab } from "./inspector-tabs";
+import { RunLogDrawer } from "./RunLogDrawer";
 import { RunMonitorTopBar } from "./RunMonitorTopBar";
-import type { MonitorSearch } from "./run-link";
 
 /**
  * 运行监控页（#1403 切片 1）：套壳层的画布凹槽，顶栏三态（02-A 运行中 / 02-B 失败定位 / 02-C 等待 Agent 槽位），
@@ -132,6 +136,26 @@ function Loaded({
 	const errorKind = error?.kind ?? "";
 	const errorMessage = error?.message ?? "";
 	const errorDetail = error ? `${error.kind}: ${errorMessage}` : "";
+	const [tab, setTab] = useState<InspectorTab>("run");
+	const [actionFilter, setActionFilter] = useState<ActionFilter>(NO_FILTER);
+	const drawer = useRef<HTMLDivElement>(null);
+	const focusDrawer = useCallback(() => {
+		const log = drawer.current?.querySelector<HTMLElement>('[role="log"]');
+		log?.scrollIntoView({ block: "nearest" });
+		log?.focus();
+	}, []);
+	const chain = summary?.chain;
+	const logScope = useMemo(
+		() =>
+			chain && summary
+				? [{ chain_instance_id: chain.id, node_id: summary.node.node_id }]
+				: undefined,
+		[chain, summary],
+	);
+	const drawerNode = summary?.node.display_name ?? selectedId;
+	const lastAttempt = summary?.node.attempts.at(-1);
+	const drawerSubtitle = `#${shortId(run.id)} · ${drawerNode ?? name ?? "场景"}`;
+	const navigate = useNavigate();
 
 	return (
 		<>
@@ -187,30 +211,116 @@ function Loaded({
 											</span>
 										)}
 									</div>
-									<div className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-fg-2">
-										{summary && failed && error && (
-											<div
-												data-testid="failure-area"
-												className="mb-3 rounded-lg border border-danger/40 p-3"
-											>
-												<StatusPill kind="danger">
-													<UntrustedText text={errorKind} />
-												</StatusPill>
-												<div className="mt-1 whitespace-pre-wrap break-words text-meta">
-													<UntrustedText text={errorMessage} />
+									<Tabs
+										value={tab}
+										onValueChange={(v) => setTab(v as InspectorTab)}
+										className="min-h-0 flex-1"
+									>
+										<TabsList aria-label="检查器页签" className="gap-0 border-b-0 px-5">
+											{INSPECTOR_TABS.map((t) => (
+												<TabsTrigger key={t.id} value={t.id}>
+													{t.label}
+												</TabsTrigger>
+											))}
+										</TabsList>
+										<TabsContent
+											value="run"
+											className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-fg-2"
+										>
+											{summary && failed && error && (
+												<div
+													data-testid="failure-area"
+													className="mb-3 rounded-lg border border-danger/40 p-3"
+												>
+													<StatusPill kind="danger">
+														<UntrustedText text={errorKind} />
+													</StatusPill>
+													<div className="mt-1 whitespace-pre-wrap break-words text-meta">
+														<UntrustedText text={errorMessage} />
+													</div>
 												</div>
-											</div>
-										)}
-										{summary ? (
-											<p className="m-0 text-meta text-fg-3">
-												Agent：{summary.node.agent ?? "—"} · 尝试 {summary.node.attempts.length} 次
-											</p>
-										) : (
-											<p className="m-0 text-meta text-fg-3">
-												运行 #{shortId(run.id)} · {model.capsule.label}
-											</p>
-										)}
-									</div>
+											)}
+											{summary ? (
+												<>
+													<p className="m-0 text-meta text-fg-3">
+														Agent：{summary.node.agent ?? "—"} · 尝试 {summary.node.attempts.length}{" "}
+														次
+													</p>
+													<div
+														data-testid="inspector-attempts"
+														className="mt-3 flex flex-col gap-1.5"
+													>
+														{summary.node.attempts.length === 0 ? (
+															<p className="m-0 text-meta text-fg-3">{noAttempt(summary.node)}</p>
+														) : (
+															summary.node.attempts.map((a) => {
+																const status = nodeStatusView(a.status);
+																const attemptError = a.error?.message ?? "";
+																return (
+																	<div
+																		key={a.task_id}
+																		className="rounded-lg border border-border p-2 text-meta"
+																	>
+																		<span className="font-semibold">{attemptLabel(a.attempt)}</span>
+																		<span className="ml-2">
+																			<StatusPill kind={status.kind}>{status.label}</StatusPill>
+																		</span>
+																		{attemptError && (
+																			<div className="mt-1 whitespace-pre-wrap break-words text-fg-3">
+																				<UntrustedText text={attemptError} />
+																			</div>
+																		)}
+																	</div>
+																);
+															})
+														)}
+													</div>
+													{lastAttempt && (
+														<div className="mt-3" data-testid="inspector-actions">
+															<ActionsTab
+																key={summary.node.attempts.at(-1)?.task_id}
+																node={summary.node}
+																attempt={lastAttempt}
+																day={run.started_at}
+																filter={actionFilter}
+																onFilter={setActionFilter}
+																onLocate={(at) =>
+																	navigate(
+																		runMonitorLink(run.id, {
+																			view: "detail",
+																			node: selectedId ?? undefined,
+																			tab: "logs",
+																			at: new Date(at).toISOString(),
+																		}),
+																	)
+																}
+															/>
+														</div>
+													)}
+												</>
+											) : (
+												<p className="m-0 text-meta text-fg-3">
+													运行 #{shortId(run.id)} · {model.capsule.label}
+												</p>
+											)}
+										</TabsContent>
+										<TabsContent
+											value="io"
+											className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-fg-2"
+										>
+											<IoTab
+												node={summary?.node}
+												attempt={summary?.node.attempts.at(-1)}
+												doc={doc}
+											/>
+											{lastAttempt ? (
+												<div className="mt-4" data-testid="inspector-artifacts">
+													<h3 className="m-0 mb-2 text-meta font-medium text-fg-1">产物</h3>
+													<ArtifactsTab attempt={lastAttempt} />
+												</div>
+											) : null}
+										</TabsContent>
+									</Tabs>
 									<div className="flex flex-none gap-2 border-t border-border px-5 py-3">
 										{failed && summary && error ? (
 											<>
@@ -238,19 +348,16 @@ function Loaded({
 											</>
 										) : (
 											<>
-												<Link
-													{...runMonitorLink(run.id, {
-														view: "detail",
-														node: selectedId ?? undefined,
-														tab: "logs",
-													})}
+												<button
+													type="button"
+													onClick={() => focusDrawer()}
 													className={buttonVariants({
 														variant: "default",
 														className: "h-9 flex-1",
 													})}
 												>
 													查看节点日志
-												</Link>
+												</button>
 												{run.status === "running" && (
 													<CancelRunButton
 														runId={run.id}
@@ -265,29 +372,14 @@ function Loaded({
 									</div>
 								</aside>
 							)}
-							<div className="absolute bottom-3 left-3 z-10">
-								<LogDrawerFrame
-									title="运行日志"
-									subtitle={`#${shortId(run.id)} · ${name ?? "场景"}`}
-									status={
-										<Link
-											{...runMonitorLink(run.id, {
-												view: "detail",
-												node: selectedId ?? undefined,
-												tab: "logs",
-											})}
-											className="underline"
-										>
-											查看完整日志
-										</Link>
-									}
-								>
-									<p className="m-0 text-fg-3">
-										{phase === "queued"
-											? "尚无新日志"
-											: "日志抽屉接入留待切片 2；完整日志在详情页。"}
-									</p>
-								</LogDrawerFrame>
+							<div ref={drawer} className="absolute bottom-3 left-3 z-10">
+								<RunLogDrawer
+									run={run}
+									scope={logScope}
+									nodeId={selectedId ?? undefined}
+									subtitle={drawerSubtitle}
+									emptyText={phase === "queued" ? "尚无新日志" : undefined}
+								/>
 							</div>
 						</FlowCanvas>
 					</ReactFlowProvider>

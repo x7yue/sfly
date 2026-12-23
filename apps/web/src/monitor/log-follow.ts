@@ -99,3 +99,23 @@ export function resumeFollow(): { follow: true; unseen: 0 } {
 export function logPaddingEnd(following: boolean): number {
 	return following ? FOLLOW_PADDING : CAPSULE_CLEARANCE;
 }
+
+/** 日志抽屉头右侧的状态：「跟随末尾」或「已停读 · 新增 N 行」（02-A 的「已停读 · 新增 24 行」）。 */
+export interface DrawerHead {
+	following: boolean;
+	unseen: number;
+	text: string;
+}
+
+/** 抽屉头的状态文字；跟随时计数归零，停读时数出停读期间新增的行。 */
+export function logDrawerHead({
+	following,
+	unseen,
+}: {
+	following: boolean;
+	unseen: number;
+}): DrawerHead {
+	if (following) return { following: true, unseen: 0, text: "跟随末尾" };
+	const n = Math.max(0, unseen);
+	return { following: false, unseen: n, text: n > 0 ? `已停读 · 新增 ${n} 行` : "已停读" };
+}

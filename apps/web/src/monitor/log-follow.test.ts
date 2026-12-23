@@ -5,6 +5,7 @@ import {
 	countUnseen,
 	followAfterScroll,
 	followView,
+	logDrawerHead,
 	logPaddingEnd,
 	movedAway,
 	resumeFollow,
@@ -200,5 +201,34 @@ describe("日志抽屉停读胶囊（三态）", () => {
 		expect(logPaddingEnd(false)).toBe(44);
 		// 胶囊高 34（7:800 的 162×34）：底部留白比胶囊高，最后一行在胶囊上面
 		expect(logPaddingEnd(false)).toBeGreaterThan(34);
+	});
+});
+
+// #1403 切片 2：抽屉头右侧的状态文字（02-A「已停读 · 新增 24 行」，跟随时「跟随末尾」）。
+describe("日志抽屉头状态", () => {
+	it("跟随时写「跟随末尾」，计数清零", () => {
+		expect(logDrawerHead({ following: true, unseen: 24 })).toEqual({
+			following: true,
+			unseen: 0,
+			text: "跟随末尾",
+		});
+	});
+
+	it("停读且有新行：写「已停读 · 新增 N 行」", () => {
+		expect(logDrawerHead({ following: false, unseen: 24 })).toEqual({
+			following: false,
+			unseen: 24,
+			text: "已停读 · 新增 24 行",
+		});
+	});
+
+	it("停读但还没有新行：只写「已停读」", () => {
+		expect(logDrawerHead({ following: false, unseen: 0 }).text).toBe("已停读");
+		// 负数不当成新行
+		expect(logDrawerHead({ following: false, unseen: -3 })).toEqual({
+			following: false,
+			unseen: 0,
+			text: "已停读",
+		});
 	});
 });
