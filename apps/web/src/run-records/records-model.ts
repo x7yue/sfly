@@ -1,4 +1,3 @@
-import type { RunListItem } from "@sfly/schema";
 import { runStatusView } from "#/components/status";
 import { formatDateTime } from "#/lib/format";
 import { nodeStatusDisplay } from "#/lib/node-status";
@@ -13,7 +12,7 @@ import { type PaginationItem, paginationItems } from "@/components/ui/pagination
 
 /** 运行记录每页条数（04-C：10 行/页）。 */
 export const RECORDS_PAGE_SIZE = 10;
-export const RECORDS_RANGE_DAYS = 7;
+const RECORDS_RANGE_DAYS = 7;
 export const RECORDS_RANGE_OPTIONS = [
 	{ value: "all", label: "全部时间" },
 	{ value: "7d", label: "近 7 天" },
@@ -143,7 +142,7 @@ export function panelCloseFocusTarget(
 }
 
 /** 运行记录的最小形状（RunListItem 结构上满足它；单测用最小的行）。 */
-export interface RecordRunFailure {
+interface RecordRunFailure {
 	chain_instance_id: string;
 	chain_id: string;
 	subflow: boolean;
@@ -153,7 +152,7 @@ export interface RecordRunFailure {
 	headline: string | null;
 }
 
-export interface RecordRunActiveNode {
+interface RecordRunActiveNode {
 	chain_instance_id: string;
 	node_id: string;
 	display_name?: string | undefined;
@@ -164,7 +163,7 @@ export interface RecordRunActiveNode {
 	progress: { current: number; total: number | null } | null;
 }
 
-export interface RecordRunChain {
+interface RecordRunChain {
 	id: string;
 	chain_id: string;
 	subflow: boolean;
@@ -189,9 +188,6 @@ export interface RecordRun {
 	active_nodes: readonly RecordRunActiveNode[];
 	failures: readonly RecordRunFailure[];
 }
-
-/** RunListItem 能当 RecordRun 用（字段只多不少）。 */
-export type AssertRunListItemIsRecordRun = RunListItem extends RecordRun ? true : never;
 
 /** 运行号（短）—— #4819 这样的显示取前 8 位。 */
 export function runShortId(run: Pick<RecordRun, "id">): string {

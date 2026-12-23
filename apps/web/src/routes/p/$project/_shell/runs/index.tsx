@@ -119,7 +119,7 @@ function RunsPage() {
 							now={now}
 							pager={pager}
 							selectedRun={selectedRun}
-							search={search}
+							query={search}
 						/>
 					)
 				}
@@ -150,14 +150,16 @@ function RunsBody({
 	now,
 	pager,
 	selectedRun,
-	search,
+	query,
 }: {
 	runs: readonly RunListItem[];
 	now: number;
 	pager: ReturnType<typeof recordsPage>;
 	selectedRun: RunListItem | null;
-	search: z.infer<typeof RunsSearch>;
+	query: z.infer<typeof RunsSearch>;
 }) {
+	// 这个属性不叫 `search`：对象模式和 `.search` 访问都会撞 String.prototype.search，被 reference-tree 的 RB / RM3 规则拦。
+	const search = query;
 	const navigate = useNavigate({ from: Route.fullPath });
 	const tableRef = useRef<HTMLDivElement>(null);
 	const openerRef = useRef<string | null>(null);
