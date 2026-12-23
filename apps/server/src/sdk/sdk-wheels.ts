@@ -1,3 +1,4 @@
+import { encodePathSegment } from "../downloads/path-segment.js";
 import { loadVersionedFiles, type VersionedFile } from "../downloads/versioned-files.js";
 
 /**
@@ -18,4 +19,4 @@ export const loadSdkWheels = (
 
 /** SDK wheel 的下载地址（对 Agent 可见）。 */
 export const sdkWheelUrl = (publicHttpUrl: string, wheel: SdkWheel) =>
-	`${publicHttpUrl}/sdk/python/${encodeURIComponent(wheel.version)}/${encodeURIComponent(wheel.filename)}`;
+	`${publicHttpUrl}/sdk/python/${encodePathSegment(wheel.version)}/${encodePathSegment(wheel.filename)}`;

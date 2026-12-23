@@ -177,3 +177,38 @@ describe("最低 SDK 版本", () => {
 		expect(problems.map((p) => p.code)).toEqual(ok ? [] : ["sdk_version_unsatisfied"]);
 	});
 });
+
+describe("测试版的本地版本段（+beta.N）", () => {
+	// 测试版控制面的版本是 0.6.0+beta.1（docs/agents/branching-and-release.md「测试版发布」）：
+	// 版本要求比较时只看 + 之前的基础版本；在测试版上用 sfly build 打出的节点包默认声明 >=0.6.0+beta.1。
+	it.each([
+		[">=0.6.0+beta.1", true],
+		[">=0.6.0", true],
+		["==0.6.0", true],
+		[">0.6.0", false],
+		["<0.6.0", false],
+		[">=0.4.0", true],
+		["!=0.6.0", false],
+		[">=0.6.0+beta.1, <0.7", true],
+	])("要求 %s 时测试版 0.6.0+beta.1 是否满足：%s", async (requirement, ok) => {
+		const beta = await startTestControlPlane({ version: "0.6.0+beta.1" });
+		const local = new ApiClient(beta);
+		try {
+			const archive = packageArchive(packageMetadata({ requires_sdk: requirement }));
+			expect((await beta.fetch("/projects/default/packages", publishInit(archive))).status).toBe(
+				201,
+			);
+			await FakeAgent.connect(beta.grpcUrl, {
+				name: "agent-a",
+				agentVersion: "0.6.0+beta.1",
+			});
+			const id = await local.orchestrationWith(document("demo-checks", "1.2.0"));
+			const { problems } = await local.getJson<{ problems: Problem[] }>(
+				`/orchestrations/${id}/preflight`,
+			);
+			expect(problems.map((p) => p.code)).toEqual(ok ? [] : ["sdk_version_unsatisfied"]);
+		} finally {
+			await beta.close();
+		}
+	});
+});

@@ -58,6 +58,7 @@ describe("SDK 运行时 wheel", () => {
 		});
 		agents.push(matching);
 		expect(matching.welcome).toMatchObject({
+			// URL 里的版本号和文件名保留 +（不写成 %2B）：Agent 把它当本地 wheel 文件名交给 uv。
 			sdkWheelUrl: `${cp.httpUrl}/sdk/python/${wheel.version}/${wheel.name}`,
 			sdkWheelSha256: wheel.sha256,
 		});

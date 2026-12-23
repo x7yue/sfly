@@ -179,6 +179,7 @@ def test_an_unreadable_row_does_not_block_pushing_a_tag(repo: Path) -> None:
         "fix/430-typo",
         "chore/small-checks",
         "release/0.6.0",
+        "release/0.6.0+beta.1",
         "release/std-0.2.0",
         "main",
         "dev",

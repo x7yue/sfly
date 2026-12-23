@@ -143,7 +143,7 @@ export const ALLOW: AllowEntry[] = [
 	},
 	{
 		file: "scripts/release/notes.sh",
-		text: "- **不再接受不带凭据的 Agent 和共享令牌（#848，先换好凭据、再升级控制面）**：控制面只接受管理员按台签发的 Agent 凭据。还没有凭据的 Agent、配了 \\`SFLY_AGENT_TOKEN\\` 共享令牌的 Agent 连不上，被拒绝的说明里写明怎么签发和换成 Agent 凭据。**顺序是先签发并换好凭据，再升级控制面**：给每台 Agent 签发凭据（\\`sfly agent credentials issue <名称> --token-only\\` 或控制台 Agent 页面），把原值写进那台机器 \\`agent.env\\` 的 \\`SFLY_TOKEN\\`（重启前换好，否则重连被拒绝），再重启 Agent；控制面配了 \\`SFLY_AGENT_TOKEN\\`（非空）启动直接报错失败，升级前删掉这个环境变量（\\`deploy/docker-compose.yml\\` 和 \\`.env.example\\` 已去掉它）；库里旧的共享令牌记录启动时删掉。升级控制面时，上一版的 Agent 即使用 Agent 凭据连接，它正在排空的任务下载归档、上传产物、任务里下载产物仍照常（三条 HTTP 过渡通道只留给版本不一致的排空连接，ADR 0014）；跨域允许的 \\`x-sfly-nickname\\` 已删除。用 \\`install.sh\\` 装的老 Agent 如果不带凭据，先按提示签发并重新运行安装脚本。",
+		text: "- **不再接受不带凭据的 Agent 和共享令牌（#848）**：控制面只接受管理员按台签发的 Agent 凭据。还没有凭据的 Agent、配了 \\`SFLY_AGENT_TOKEN\\` 共享令牌的 Agent 连不上，被拒绝的说明里写明怎么签发和换成 Agent 凭据。控制面配了 \\`SFLY_AGENT_TOKEN\\`（非空）启动直接报错失败，升级前删掉这个环境变量（\\`deploy/docker-compose.yml\\` 和 \\`.env.example\\` 已去掉它）；库里旧的共享令牌记录启动时删掉。**从没有按台凭据的版本（如 0.5.0）升级的顺序**：那时没有管理员也没有签发凭据的命令，按台凭据只能由新版控制面签发。先停旧控制面、起新版控制面（启动时自动迁移，旧 Agent 记录都归到 \\`default\\` 项目、名字不变），建好第一个平台管理员，在 \\`default\\` 项目为每台旧 Agent 用旧名称签发凭据（\\`sfly agent credentials issue <名称> --project default --token-only\\` 或控制台 Agent 页面），把原值写进那台机器 \\`agent.env\\` 的 \\`SFLY_TOKEN\\` 后重启 Agent（0.5.0 的 Agent 认证通过后会因版本不一致自动更新到这一版；低于 0.5.0 的 Agent 被拒绝，要手动重跑安装命令）；已经是带按台凭据的版本时，先签发并换好凭据再升级。升级控制面时，上一版的 Agent 即使用 Agent 凭据连接，它正在排空的任务下载归档、上传产物、任务里下载产物仍照常（三条 HTTP 过渡通道只留给版本不一致的排空连接，ADR 0014）；跨域允许的 \\`x-sfly-nickname\\` 已删除。${guide_sentence}",
 		count: 1,
 	},
 	{

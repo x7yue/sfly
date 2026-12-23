@@ -2,14 +2,19 @@
 # 发布版本号：Agent、SDK 运行时、控制面和 API 客户端共用一个版本号（控制面按「Agent 版本 == SDK wheel 版本」
 # 给 Agent 下发 SDK，见 apps/server/src/sdk/sdk-wheels.ts；API 客户端和控制面同版本，ADR 0022）。
 #
-#   version.sh show            列出各文件里的版本号
-#   version.sh check [vX.Y.Z]  各文件版本号一致（给出 tag 时还要与 tag 一致，并且发版性能报告
-#                              docs/perf/X.Y.Z/report.json 已提交、版本号与 tag 一致，控制面最低支持的 Agent 版本
-#                              是这次发版的上一个 Release），否则失败
-#   version.sh set X.Y.Z       改写全部版本号，并刷新 Cargo.lock 和 uv.lock
+#   version.sh show                         列出各文件里的版本号
+#   version.sh check [vX.Y.Z | vX.Y.Z+beta.N]
+#                                           各文件版本号一致（给出 tag 时还要与 tag 一致，并且正式版要求发版性能报告
+#                                           docs/perf/X.Y.Z/report.json 已提交、版本号与 tag 一致；控制面最低支持的
+#                                           Agent 版本总是上一个稳定 Release），否则失败
+#   version.sh set X.Y.Z | X.Y.Z+beta.N     改写全部版本号，并刷新 Cargo.lock 和 uv.lock
+#   version.sh image-tag [版本]             输出镜像标签：X.Y.Z 原样，X.Y.Z+beta.N 写成 X.Y.Z-beta.N（docker tag
+#                                           不能含 +）。不给版本时取当前版本号
 #
-# 只支持 X.Y.Z：预发布版本在 Cargo（0.2.0-rc.1）和 Python（0.2.0rc1）里的写法不同，
-# 控制面匹配不上，Agent 会拿不到 SDK。
+# 支持正式版 X.Y.Z 和测试版 X.Y.Z+beta.N（docs/agents/branching-and-release.md「测试版发布」）。
+# 测试版用 + 本地版本段：Cargo、uv build（sfly-0.6.0+beta.1-py3-none-any.whl）和 npm pack
+# （sfly-client-0.6.0+beta.1.tgz）都原样保留；用 - 的话 Python 会规范成 0.6.0b1，控制面的精确版本比较对不上，
+# Agent 拿不到 SDK。其他预发布写法（0.2.0-rc.1 / 0.2.0rc1 等）在 Cargo 和 Python 里写法不同，不支持。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -20,6 +25,8 @@ SERVER=apps/server/package.json
 CLIENT=packages/client/package.json
 CLIENT_TS=packages/client/src/version.ts
 SEMVER='^[0-9]+\.[0-9]+\.[0-9]+$'
+BETA='^[0-9]+\.[0-9]+\.[0-9]+\+beta\.[0-9]+$'
+RELEASE='^[0-9]+\.[0-9]+\.[0-9]+(\+beta\.[0-9]+)?$'
 MIN_AGENT=apps/server/src/agents/min-agent-version.ts
 
 # 花括号里的命令以分号结尾、不用 sed -i：这样 GNU sed 和 macOS 的 BSD sed 都能用。
@@ -61,16 +68,17 @@ check_perf_report() {
 	fi
 }
 
-# 控制面最低支持的 Agent 版本是上一个 Release（#436，docs/ARCHITECTURE.md §5.5「最低支持的 Agent 版本」）：发 X.Y.Z 时它要等于低于 X.Y.Z 的
-# 最高的 vA.B.C tag（发版工作流 checkout 时带全部 tag）。还没有更早的 Release 时不查。
+# 控制面最低支持的 Agent 版本是上一个 Release（#436，docs/ARCHITECTURE.md §5.5「最低支持的 Agent 版本」）：发 X.Y.Z（或测试版
+# X.Y.Z+beta.N）时它要等于低于 X.Y.Z 的最高的稳定 Release tag vA.B.C（测试版按基础版本 X.Y.Z 找，测试版 tag 不算；
+# 发版工作流 checkout 时带全部 tag）。还没有更早的 Release 时不查。
 check_min_agent_version() {
-	local version=$1 tags previous min
+	local version=$1 base=${1%%+*} tags previous min
 	if ! tags=$(git tag -l 'v*' 2>/dev/null); then
 		echo "读不到 git tag：发版检查要找上一个 Release（checkout 时带上全部 tag，fetch-depth: 0）" >&2
 		exit 1
 	fi
-	previous=$(printf '%s\n%s\n' "$version" "$tags" | sed 's/^v//' | grep -E "$SEMVER" | sort -uV | grep -x -B1 "$version" | head -n1)
-	[[ $previous == "$version" ]] && return 0
+	previous=$(printf '%s\n%s\n' "$base" "$tags" | sed 's/^v//' | grep -E "$SEMVER" | sort -uV | grep -x -B1 "$base" | head -n1)
+	[[ $previous == "$base" ]] && return 0
 	min=$(sed -nE 's/^export const MIN_AGENT_VERSION = "([^"]*)";$/\1/p' "$MIN_AGENT")
 	if [[ $min != "$previous" ]]; then
 		echo "$MIN_AGENT 的 MIN_AGENT_VERSION 是 '$min'，应为上一个 Release '$previous'：控制面最低支持上一个 Release 起的 Agent。" >&2
@@ -85,8 +93,8 @@ cmd_check() {
 	if (($#)); then
 		tagged=1
 		expected=${expected#refs/tags/}
-		if [[ ! ${expected#v} =~ $SEMVER || $expected != v* ]]; then
-			echo "tag 必须是 vX.Y.Z：$expected" >&2
+		if [[ ! ${expected#v} =~ $RELEASE || $expected != v* ]]; then
+			echo "tag 必须是 vX.Y.Z 或 vX.Y.Z+beta.N：$expected" >&2
 			exit 1
 		fi
 		expected=${expected#v}
@@ -103,21 +111,24 @@ cmd_check() {
 		echo "用 'pnpm release:version set X.Y.Z' 统一版本号" >&2
 		exit 1
 	fi
-	if [[ ! $expected =~ $SEMVER ]]; then
-		echo "版本号必须是 X.Y.Z：$expected" >&2
+	if [[ ! $expected =~ $RELEASE ]]; then
+		echo "版本号必须是 X.Y.Z 或 X.Y.Z+beta.N：$expected" >&2
 		exit 1
 	fi
 	if [[ -n $tagged ]]; then
-		check_perf_report "$expected"
+		# 测试版不要求发版性能报告（docs/agents/branching-and-release.md「测试版发布」）。
+		if [[ ! $expected =~ $BETA ]]; then
+			check_perf_report "$expected"
+		fi
 		check_min_agent_version "$expected"
 	fi
 	echo "$expected"
 }
 
 cmd_set() {
-	local version=${1:?用法：version.sh set X.Y.Z}
-	if [[ ! $version =~ $SEMVER ]]; then
-		echo "版本号必须是 X.Y.Z（不支持预发布版本）：$version" >&2
+	local version=${1:?用法：version.sh set X.Y.Z | X.Y.Z+beta.N}
+	if [[ ! $version =~ $RELEASE ]]; then
+		echo "版本号必须是 X.Y.Z 或 X.Y.Z+beta.N（其他预发布写法不支持）：$version" >&2
 		exit 1
 	fi
 	edit "$CARGO" '/^\[package\]/,/^\[/{s/^version = "[^"]*"/version = "'"$version"'"/;}'
@@ -141,12 +152,26 @@ cmd_set() {
 	read_versions
 }
 
+# 镜像标签：docker tag 不能含 +，测试版 X.Y.Z+beta.N 写成 X.Y.Z-beta.N，正式版原样。
+cmd_image_tag() {
+	local version=${1:-}
+	if [[ -z $version ]]; then
+		version=$(cmd_check)
+	fi
+	if [[ ! $version =~ $RELEASE ]]; then
+		echo "版本号必须是 X.Y.Z 或 X.Y.Z+beta.N：$version" >&2
+		exit 1
+	fi
+	echo "${version//+/-}"
+}
+
 case ${1:-} in
 show) cmd_show ;;
 check) shift; cmd_check "$@" ;;
 set) cmd_set "${2:-}" ;;
+image-tag) cmd_image_tag "${2:-}" ;;
 *)
-	echo "用法：version.sh show | check [vX.Y.Z] | set X.Y.Z" >&2
+	echo "用法：version.sh show | check [vX.Y.Z | vX.Y.Z+beta.N] | set X.Y.Z | X.Y.Z+beta.N | image-tag [版本]" >&2
 	exit 2
 	;;
 esac

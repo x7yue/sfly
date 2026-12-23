@@ -4,6 +4,7 @@
 import { MAX_AGENT_INPUTS } from "@sfly/orchestration";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MIN_AGENT_VERSION } from "../src/agents/min-agent-version.js";
 import { ApiClient } from "./support/api-client.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { packageMetadata } from "./support/package-archive.js";
@@ -46,8 +47,9 @@ describe("场景用到的节点类型的「Agent」类型的输入超过上限",
 		cp = await startTestControlPlane();
 		api = new ApiClient(cp);
 		runner = await FakeAgent.connect(cp.grpcUrl, { name: "runner" });
+		// 版本太旧的已注册 Agent：能连上控制面（不低于 MIN_AGENT_VERSION），但不满足 strict-wide 的 requires_agent。
 		await (
-			await FakeAgent.connect(cp.grpcUrl, { name: "old-agent", agentVersion: "0.4.0" })
+			await FakeAgent.connect(cp.grpcUrl, { name: "old-agent", agentVersion: MIN_AGENT_VERSION })
 		).close();
 		const client = new pg.Client({ connectionString: cp.database.url });
 		await client.connect();
@@ -66,7 +68,7 @@ describe("场景用到的节点类型的「Agent」类型的输入超过上限",
 							packageMetadata({
 								name,
 								version: "1.0.0",
-								...(name === "strict-wide" && { requires_agent: ">=0.5" }),
+								...(name === "strict-wide" && { requires_agent: ">0.5.0" }),
 								nodes: [wide(count)],
 							}),
 						),
