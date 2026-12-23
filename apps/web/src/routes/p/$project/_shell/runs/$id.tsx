@@ -10,8 +10,8 @@ import { MonitorSearch } from "#/monitor/run-link";
 
 /**
  * 运行监控页（#1403 切片 1）：在壳层的画布凹槽里（`_shell.tsx` 的画布变体），顶栏三态 + 只读画布 + 检查器。
- * 旧版全屏监控（时间线 + logs/actions/attempts/io/artifacts 五个页签）仍可达：地址带 `?view=`、`?tab=` 或 `?at=`
- * 时渲染原来的 MonitorPage（它自己处理这些参数）；`?node=` 在新页里选中节点。
+ * 旧版全屏监控（时间线 + logs/actions/attempts/io/artifacts 五个页签）仍可达：地址带 `?view=`、`?node=`、`?tab=`
+ * 或 `?at=` 时渲染原来的 MonitorPage（它自己处理这些参数）。
  * 地址参数 `node`、`tab`、`at` 见 run-link.ts：`runMonitorLink` 生成这样的链接。
  */
 export const Route = createFileRoute("/p/$project/_shell/runs/$id")({
@@ -27,7 +27,10 @@ function MonitorRoute() {
 	// 运行属于地址里的项目才挂运行监控（它再开事件流）；这里只读运行视图，不订阅。
 	const run = useQuery(runViewQuery(id));
 	const legacy =
-		address.view !== undefined || address.tab !== undefined || address.at !== undefined;
+		address.view !== undefined ||
+		address.node !== undefined ||
+		address.tab !== undefined ||
+		address.at !== undefined;
 	return (
 		<InProject
 			query={run}

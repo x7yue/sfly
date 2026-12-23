@@ -322,6 +322,8 @@ const REGIONS: Region[] = [
 		files: [
 			"monitor/MonitorPage.tsx",
 			"monitor/MonitorTopBar.tsx",
+			"monitor/RunMonitorTopBar.tsx",
+			"monitor/RunMonitorPage.tsx",
 			"monitor/Overview.tsx",
 			"monitor/FailureArea.tsx",
 			"monitor/Timeline.tsx",

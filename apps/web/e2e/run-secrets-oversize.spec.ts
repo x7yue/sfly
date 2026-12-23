@@ -69,7 +69,8 @@ test("secret 参数的值太多：运行抽屉的摘要和运行监控页都写�
 		await expect(banner).toContainText("secret 参数的值太多或太长");
 		await expect(banner).toContainText("整段显示为 ******");
 		await expect(banner).not.toContainText("tok-live");
-		await page.getByRole("tab", { name: "详情", exact: true }).click();
+		// 旧入口显式打开详情，同样写明原因。
+		await page.goto(`/runs/${assign.runId}?view=detail`);
 		await expect(banner).toBeVisible();
 	});
 });
@@ -86,8 +87,8 @@ test("正常的运行（secret 参数的值不多）：运行抽屉的摘要和�
 		.getByRole("dialog", { name: "运行 · 巡检" })
 		.getByRole("link", { name: "打开运行监控" })
 		.click();
-	// 监控页已经画出来了（有顶栏的运行状态），再断言没有，不会在加载之前就当作「没有」
-	await expect(page.getByRole("tab", { name: "详情", exact: true })).toBeVisible();
+	// 新的运行监控画布页已经画出来了（有顶栏的运行状态），再断言没有，不会在加载之前就当作「没有」
+	await expect(page.getByTestId("run-status")).toBeVisible();
 	await expect(page.getByTestId("secrets-oversize")).toHaveCount(0);
 });
 

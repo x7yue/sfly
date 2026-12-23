@@ -12,6 +12,7 @@ import { type SfNode, toFlow } from "#/components/canvas/flow";
 import { INSPECTOR_MARGIN, INSPECTOR_SIZE } from "#/components/canvas/geometry";
 import { usePackageTitles } from "#/components/canvas/package-titles";
 import { NO_SELECTION, selectNode } from "#/components/canvas/selection";
+import { Banner } from "#/components/feedback/banner";
 import { StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { useRunDecorations } from "#/editor/run-state/RunState";
@@ -128,12 +129,23 @@ function Loaded({
 	const inspectorSpace = inspectorOpen ? INSPECTOR_SIZE.width + INSPECTOR_MARGIN : 0;
 	const failed = phase === "failed";
 	const error = summary?.node.error ?? summary?.node.attempts.at(-1)?.error ?? null;
+	const errorKind = error?.kind ?? "";
+	const errorMessage = error?.message ?? "";
+	const errorDetail = error ? `${error.kind}: ${errorMessage}` : "";
 
 	return (
 		<>
 			{topbar &&
 				createPortal(<RunMonitorTopBar run={run} name={name} phase={phase} now={now} />, topbar)}
 			<div className="absolute inset-0 overflow-hidden bg-sunk">
+				{run.secrets_oversize && (
+					<div
+						data-testid="secrets-oversize"
+						className="absolute top-3 right-3 left-3 z-20 mx-auto max-w-xl"
+					>
+						<Banner tone="warn" title={MESSAGE.secretsOversize} />
+					</div>
+				)}
 				{flow && doc ? (
 					<ReactFlowProvider>
 						<FlowCanvas
@@ -182,10 +194,10 @@ function Loaded({
 												className="mb-3 rounded-lg border border-danger/40 p-3"
 											>
 												<StatusPill kind="danger">
-													<UntrustedText text={error.kind} />
+													<UntrustedText text={errorKind} />
 												</StatusPill>
 												<div className="mt-1 whitespace-pre-wrap break-words text-meta">
-													<UntrustedText text={error.message} />
+													<UntrustedText text={errorMessage} />
 												</div>
 											</div>
 										)}
@@ -208,9 +220,7 @@ function Loaded({
 														variant: "default",
 														className: "h-9 flex-1",
 													})}
-													onClick={() =>
-														void navigator.clipboard?.writeText(`${error.kind}: ${error.message}`)
-													}
+													onClick={() => void navigator.clipboard?.writeText(errorDetail)}
 												>
 													{ACTION.copyErrorDetails}
 												</button>

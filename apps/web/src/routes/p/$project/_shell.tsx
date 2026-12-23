@@ -14,15 +14,19 @@ export const Route = createFileRoute("/p/$project/_shell")({
 function ShellLayout() {
 	const matches = useMatches();
 	const runMonitor = matches.some((m) => m.routeId === RUN_MONITOR_ROUTE);
-	// 旧版全屏监控（时间线 + 五页签）保留在 `?view=`、`?tab=` 或 `?at=` 入口下：它不带外壳，和以前一样铺满视口。
+	// 旧版全屏监控（时间线 + 五页签）保留在 `?view=`、`?node=`、`?tab=` 或 `?at=` 入口下：它不带外壳，和以前一样铺满视口。
 	const search = useSearch({ strict: false }) as {
 		view?: unknown;
+		node?: unknown;
 		tab?: unknown;
 		at?: unknown;
 	};
 	if (
 		runMonitor &&
-		(search.view !== undefined || search.tab !== undefined || search.at !== undefined)
+		(search.view !== undefined ||
+			search.node !== undefined ||
+			search.tab !== undefined ||
+			search.at !== undefined)
 	) {
 		return <Outlet />;
 	}
