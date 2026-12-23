@@ -39,6 +39,16 @@ export async function saveSecondVersion(cp: TestControlPlane, id: string, author
 	if (res.status !== 201) throw new Error(`保存失败：${res.status} ${await res.text()}`);
 }
 
+/** 以第 1 版为编辑起点保存一份内容完全相同的第 2 版（diff 为空）。 */
+export async function saveSameVersion(cp: TestControlPlane, id: string, author: string) {
+	const res = await cp.fetch(`/orchestrations/${id}/versions`, {
+		method: "POST",
+		headers: { "content-type": "application/json", ...actAs(author) },
+		body: JSON.stringify({ base_version: 1, document: editorDocument }),
+	});
+	if (res.status !== 201) throw new Error(`保存失败：${res.status} ${await res.text()}`);
+}
+
 /** 第 1 版（tester，08:00）与第 2 版（bob，08:05）。 */
 export async function twoVersions(cp: TestControlPlane, clock: { advance(ms: number): void }) {
 	const id = await createEditorScenario(cp);
