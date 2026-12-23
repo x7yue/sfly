@@ -55,7 +55,7 @@ export async function startBundledServer(options: {
 		await exited;
 	};
 	const started = new RegExp(
-		`^sfly control plane ${packageJson.version}: http (\\S+), grpc (\\S+)$`,
+		`^sfly control plane ${packageJson.version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: http (\\S+), grpc (\\S+)$`,
 	);
 	return new Promise<BundledServer>((resolve, reject) => {
 		const timer = setTimeout(

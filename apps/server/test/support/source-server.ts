@@ -140,7 +140,7 @@ export async function startSourceServer(options: {
 		if (ownsDataDir) await rm(dataDir, { recursive: true, force: true });
 	};
 	const started = new RegExp(
-		`^sfly control plane ${packageJson.version}: http (\\S+), grpc (\\S+)$`,
+		`^sfly control plane ${packageJson.version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: http (\\S+), grpc (\\S+)$`,
 	);
 	const urls = await new Promise<{ http: string; grpc: string }>((resolve, reject) => {
 		const timer = setTimeout(
