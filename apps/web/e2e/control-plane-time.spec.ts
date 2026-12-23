@@ -105,6 +105,6 @@ test("拿不到控制面时间时按浏览器时间显示", async ({ page, contr
 	});
 	await page.clock.setFixedTime(new Date(clock.now().getTime() + 60_000));
 
-	await page.goto(`/runs/${runId}`);
+	await page.goto(`/runs/${runId}?view=detail`);
 	await expect(page.getByRole("banner").getByTestId("run-elapsed")).toHaveText("已运行 1m 14s");
 });

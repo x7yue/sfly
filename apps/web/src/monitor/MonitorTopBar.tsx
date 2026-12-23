@@ -267,7 +267,12 @@ export function MonitorTopBar({
 				name={name ?? "场景"}
 				rerunOf={run}
 				onTriggered={(next) =>
-					navigate({ to: "/p/$project/runs/$id", params: { project, id: next.id } })
+					navigate({
+						to: "/p/$project/runs/$id",
+						params: { project, id: next.id },
+						// 旧版全屏监控里再次运行：留在旧版入口（带视图），不跳到新的画布监控页。
+						search: { view },
+					})
 				}
 			/>
 		</header>
