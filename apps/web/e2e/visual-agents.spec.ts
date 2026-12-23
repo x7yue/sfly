@@ -301,9 +301,14 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 		mask: [page.getByText(run.slice(0, 8))],
 	});
 
-	// 320：折叠侧边栏后读数条要能换行、不横向溢出（整条侧栏展开时内容列只剩几十像素，不是这一条的问题）。
+	// 320：侧栏在这个宽度会自动收起成 68 轨道；若仍展开就点按钮收起。读数条要能换行、不横向溢出。
 	await page.setViewportSize({ width: 320, height: 900 });
-	await page.getByRole("button", { name: "折叠侧边栏" }).click();
+	const toggle = page.getByRole("button", { name: /^(折叠|展开)侧边栏$/ });
+	if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+	await expect(page.getByRole("button", { name: "展开侧边栏" })).toHaveAttribute(
+		"aria-expanded",
+		"false",
+	);
 	const bar = page.locator('[data-slot="host-readings"]').first();
 	await expect(bar).toBeVisible();
 	const overflow = await bar.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
@@ -365,8 +370,8 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	clock.advance(90_000);
 	await setAgentDisabled(controlPlane, "agent-stopped", true);
 
-	// 四个机架一屏放下：只有深色主题，没有浅色。机架多了一条主机读数（#287），视口相应放高一点。
-	const viewportHeight = 1060;
+	// 四个机架一屏放下：只有深色主题，没有浅色。页头 KPI 卡 + 槽位表比旧列表高，视口相应放高。
+	const viewportHeight = 1700;
 	await page.setViewportSize({ width: 1440, height: viewportHeight });
 	await page.goto("/agents");
 	await expect(page.getByRole("region", { name: "agent-stopped", exact: true })).toContainText(
@@ -430,15 +435,23 @@ test.describe("Agent 凭据和停用", () => {
 		return agent;
 	}
 
-	test("Agent 页：管理员看到页头的「为新 Agent 签发凭据」和机架上的「凭据」「停用」", async ({
+	test("Agent 页：管理员看到页头的「接入 Agent」（弹窗里有「为新 Agent 签发凭据」）和机架上的「凭据」「停用」", async ({
 		page,
 		context,
 		controlPlane,
 		connectAgent,
 	}) => {
 		await openAdmin(page, context, controlPlane, connectAgent);
-		await expect(page.getByRole("button", { name: "为新 Agent 签发凭据" })).toBeVisible();
+		// 04-E：页头唯一主按钮是「接入 Agent」，机架上有「凭据」「停用」。
+		await expect(page.getByRole("button", { name: "接入 Agent" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "agent-a 的凭据" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "停用 agent-a" })).toBeVisible();
+		await page.mouse.move(8, 8);
 		await expect(page).toHaveScreenshot("agents-admin.png");
+		// 「为新 Agent 签发凭据」在「接入 Agent」弹窗里。
+		await page.getByRole("button", { name: "接入 Agent" }).click();
+		await expect(dialog(page)).toContainText("接入一个新的 Agent");
+		await expect(dialog(page).getByRole("button", { name: "为新 Agent 签发凭据" })).toBeVisible();
 	});
 
 	test("凭据弹窗：列表（一个用过的有效凭据、一个新的、一个已吊销的）和轮换的三步", async ({
@@ -550,10 +563,14 @@ test.describe("Agent 凭据和停用", () => {
 		connectAgent,
 	}) => {
 		await openAdmin(page, context, controlPlane, connectAgent);
-		await page.getByRole("button", { name: "为新 Agent 签发凭据" }).click();
+		await page.getByRole("button", { name: "接入 Agent" }).click();
+		await dialog(page).getByRole("button", { name: "为新 Agent 签发凭据" }).click();
 		await dialog(page).getByLabel("Agent 名称").fill("x".repeat(65));
 		await dialog(page).getByRole("button", { name: "签发凭据" }).click();
 		await expect(dialog(page)).toContainText("不能超过 64 个字符");
+		// 校验失败后焦点会落在名称输入框，焦点环是否出现取决于浏览器对上次输入方式的判断；
+		// 这张基线只录表单与校验提示，截图前先移走焦点，焦点环由 iris-a11y.spec.ts 覆盖。
+		await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 		await fits(page);
 		await page.mouse.move(8, 8);
 		await expect(page).toHaveScreenshot("agent-credentials-new.png");

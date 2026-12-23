@@ -2,13 +2,16 @@ import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import { loadSummary } from "./actions-support";
 import { annotated, annotationBand } from "./annotation-support";
 import {
+	blankPoint,
 	createEditorScenario,
 	editorDocument,
 	inspector,
 	nodeCard,
+	settleViewport,
 	typedDocument,
 	typedNodes,
 	zoomOut,
+	zoomPastLod,
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import {
@@ -62,14 +65,16 @@ test.describe("编排画布", () => {
 		const handle = page.getByRole("separator", { name: "调整检查器宽度" });
 		await handle.focus();
 		for (let i = 0; i < 14; i++) await page.keyboard.press("ArrowLeft");
-		await expect(handle).toHaveAttribute("aria-valuenow", "596");
+		// 1440 宽时上限是 404（凹槽 1154 减给画布留的 750，见 panel-resize.spec.ts）。
+		await expect(handle).toHaveAttribute("aria-valuemax", "404");
+		await expect(handle).toHaveAttribute("aria-valuenow", "404");
 		// 刷新后保存的宽度仍然生效，打开时的适配视图让到拖宽后的检查器左边。
 		// 不点工具条的「适配视图」再截图：它有缩放动画，画布文字的字号随缩放逐帧变化（语义缩放），
 		// Chromium 的字体缓存会留下中间帧的字号，最终画面里文字的抗锯齿取决于动画碰巧经过了哪些帧，
 		// 截图不稳定。打开时的适配视图没有动画。点击的效果由 panel-resize.spec.ts 的功能用例检查。
 		await page.reload();
 		await nodeCard(page, "fetch").click();
-		await expect(handle).toHaveAttribute("aria-valuenow", "596");
+		await expect(handle).toHaveAttribute("aria-valuenow", "404");
 		await idle(page);
 		await expect(page).toHaveScreenshot("editor-inspector-wide.png");
 	});
@@ -145,7 +150,9 @@ test.describe("编排画布", () => {
 	});
 
 	test("空白处右键菜单", async ({ page }) => {
-		await page.mouse.click(200, 640, { button: "right" });
+		// 左侧 248 是侧边栏：在画布凹槽里找一块真正的空白处右键。
+		const blank = await blankPoint(page);
+		await page.mouse.click(blank.x, blank.y, { button: "right" });
 		const menu = page.getByRole("menu", { name: "画布菜单" });
 		// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则方向键会落在画布上（选中入口节点、关掉菜单）。
 		await expect(menu).toBeFocused();
@@ -365,8 +372,13 @@ test.describe("编排画布：节点的备注", () => {
 	});
 
 	test("悬停备注图标显示全文", async ({ page }) => {
+		// 打开时的适配视图在新壳层里缩到 51%，处于只留关键信息的 LOD 档，备注图标被藏起来：放大到 LOD 档以上再悬停。
+		// 缩放按钮的视口动画会移动图标，先开减少动效让缩放直接跳到终点（同 node-note.spec.ts）。
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await zoomPastLod(page);
 		await nodeCard(page, "fetch").locator('[data-slot="note-icon"]').hover();
 		await expect(page.getByRole("tooltip")).toHaveText(notes.fetch);
+		await page.mouse.move(700, 760);
 		await expect(page).toHaveScreenshot("editor-node-note-tooltip.png");
 	});
 
@@ -650,6 +662,8 @@ test("编排画布：运行状态（子流程被停止）", async ({ page, contr
 	await page.clock.setFixedTime(clock.now());
 	await page.goto(`/orchestrations/${scenarioId}?run=${runId}`);
 	await expect(nodeCard(page, "watch")).toHaveAttribute("data-run", "stopped");
+	// 等打开画布后的适配视图动画停下再点节点：点击会打断还在进行的平移，镜头会停在差半个像素的位置。
+	await settleViewport(page);
 	await nodeCard(page, "watch").click();
 	await expect(page.getByTestId("run-summary")).toContainText("agent-a");
 	await page.mouse.move(700, 760);
