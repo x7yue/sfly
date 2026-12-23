@@ -1,4 +1,4 @@
-// Agent 管理页的接入命令：空状态和「如何接入 Agent」弹窗里填好控制面地址的 install.sh。
+// Agent 管理页的接入命令：空状态和「接入 Agent」弹窗里填好控制面地址的 install.sh。
 
 // 控制面版本固定为 1.2.3：与它一致的 Agent 才会被派任务（ADR 0014）。
 
@@ -19,14 +19,11 @@ test.describe("接入命令", () => {
 		await expect(empty.locator('[data-slot="code-block"]')).toHaveText(command);
 	});
 
-	test("「如何接入 Agent」弹窗显示填好控制面地址的 install.sh 命令", async ({
-		page,
-		connectAgent,
-	}) => {
+	test("「接入 Agent」弹窗显示填好控制面地址的 install.sh 命令", async ({ page, connectAgent }) => {
 		await connectAgent({ name: "agent-a" });
 		await page.goto("/agents");
-		await page.getByRole("button", { name: "如何接入 Agent" }).click();
-		const dialog = page.getByRole("dialog", { name: "接入 Agent" });
+		await page.getByRole("button", { name: "接入 Agent" }).click();
+		const dialog = page.getByRole("dialog", { name: "接入一个新的 Agent" });
 		await expect(dialog.locator('[data-slot="code-block"]')).toHaveText(command);
 
 		await dialog.getByRole("link", { name: "安装 Agent" }).click();
@@ -35,12 +32,12 @@ test.describe("接入命令", () => {
 	});
 });
 
-test("「如何接入 Agent」弹窗：Esc 关闭后焦点回到按钮", async ({ page, connectAgent }) => {
+test("「接入 Agent」弹窗：Esc 关闭后焦点回到按钮", async ({ page, connectAgent }) => {
 	await connectAgent({ name: "agent-a" });
 	await page.goto("/agents");
-	const help = page.getByRole("button", { name: "如何接入 Agent" });
+	const help = page.getByRole("button", { name: "接入 Agent" });
 	await help.click();
-	const dialog = page.getByRole("dialog", { name: "接入 Agent" });
+	const dialog = page.getByRole("dialog", { name: "接入一个新的 Agent" });
 	await expect(dialog).toContainText("install.sh");
 	await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 	await page.keyboard.press("Escape");
