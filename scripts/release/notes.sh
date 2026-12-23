@@ -1,9 +1,28 @@
 #!/usr/bin/env bash
 # 输出 Release 说明的固定部分（安装方式）；变更列表由 GitHub 自动生成，接在后面。
 #   scripts/release/notes.sh <版本> <镜像名，例如 ghcr.io/x7yue/sfly-server>
+# 镜像标签用 version.sh image-tag 映射：测试版 X.Y.Z+beta.N 写成 X.Y.Z-beta.N（docker tag 不能含 +）；
+# 附件名、SDK 与 API 客户端的下载路径用版本号原样（含 +）。
 set -euo pipefail
 version=${1:?用法：notes.sh <版本> <镜像名>}
 image=${2:?用法：notes.sh <版本> <镜像名>}
+here=$(cd "$(dirname "$0")" && pwd)
+image_tag=$(bash "$here/version.sh" image-tag "$version")
+
+# 测试版（docs/agents/branching-and-release.md「测试版发布」）：开头说明这是测试版、不要用于生产，并链接迁移指南。
+if [[ $version == *+beta.* ]]; then
+	base=${version%%+*}
+	minor=${base%.*}
+	minor=${minor//./-}
+	cat <<EOF
+## 测试版
+
+这是 **sfly ${version} 测试版**（${base} 系列的开发预览，来自 \`dev\` 分支的全部改动），**不要用于生产环境**。从 v0.5.0 升级的步骤、数据库迁移和破坏性变更见迁移指南：[v0.5.0 → ${base}](https://github.com/x7yue/sfly/blob/dev/docs/guide/migrate-${minor}.md)。
+
+正式版以之后发布的 \`v${base}\` 为准；测试版不占 Latest，也不进正式版的变更列表。
+
+EOF
+fi
 
 cat <<EOF
 ## 安装
@@ -13,11 +32,11 @@ cat <<EOF
 **控制面**（Docker 镜像，linux/amd64 与 linux/arm64）
 
 \`\`\`sh
-docker pull ${image}:${version}
+docker pull ${image}:${image_tag}
 \`\`\`
 
-无法访问 ghcr.io 时，下载附件 \`sfly-server-${version}-linux-<amd64|arm64>.tar.gz\`，然后执行：
-\`gunzip -c sfly-server-${version}-linux-amd64.tar.gz | docker load\`。
+无法访问 ghcr.io 时，下载附件 \`sfly-server-${image_tag}-linux-<amd64|arm64>.tar.gz\`，然后执行：
+\`gunzip -c sfly-server-${image_tag}-linux-amd64.tar.gz | docker load\`。
 部署方式见仓库中的 \`deploy/docker-compose.yml\`。
 
 **Agent**（musl 静态链接，不依赖 glibc 版本）：控制面镜像带着同版本的 x86_64 / aarch64 Agent，在测试机上运行
