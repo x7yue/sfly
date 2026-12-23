@@ -6,8 +6,8 @@ import { endpoint, Timestamp } from "./contract.js";
  * 运行预设（GLOSSARY「运行预设」，ADR 0024）相关接口的契约（约定见 ./contract.ts）。
  *
  * 运行预设是场景的设置，和运行通知一样不属于场景版本：增删改立即生效，不产生新版本。
- * 每个预设固定入口节点的一部分参数（预设参数），按参数名称对照场景最新版本的入口参数声明。
- * 触发时带上预设的 ID（runsApi.trigger 的 `preset`），预设参数由控制面填入预设的值。
+ * 每个预设保存入口节点的一部分参数（预设参数），按参数名称对照场景最新版本的入口参数声明。
+ * 触发时带上预设的 ID（runsApi.trigger 的 `preset`），未覆盖的预设参数由控制面填入预设的值，也可在本次运行时临时覆盖。
  */
 
 /** 预设名称的长度上限（Unicode 字符数，去掉首尾空白之后）。 */
@@ -47,7 +47,7 @@ export const PRESET_INVALIDATED_WARNING = "preset_invalidated";
  *   改成 secret 的，预设失效 `secret_value`，要改成引用），或者参数已不在最新版本里（预设失效 `missing`；它之前可能声明过 secret，
  *   遮住过的值不因删掉声明露出来）。
  *
- * 用这个预设触发时，请求里给这些参数传值、引用密钥都被拒绝（预设固定了它们）。
+ * 用这个预设触发时，未在请求里给出的预设参数沿用预设的值；也可以在请求的 `params` 或 `secret_refs` 中为本次运行临时覆盖。
  */
 export const PresetParamView = z.union([
 	z.object({
@@ -119,14 +119,14 @@ export const PresetView = z.object({
 });
 
 /**
- * 请求体里的一个预设参数：`{name, value}` 固定一个普通的值，`{name, secret_ref}` 引用项目密钥（#503，ADR 0034），两者只能给一个。
- * 参数现在声明为 secret 时只能引用密钥，给 `value` 被拒绝；声明是普通参数的也可以引用密钥，它的值同样按 secret 打码、触发时锁定。
+ * 请求体里的一个预设参数：`{name, value}` 保存一个普通的值，`{name, secret_ref}` 引用项目密钥（#503，ADR 0034），两者只能给一个。
+ * 参数现在声明为 secret 时只能引用密钥，给 `value` 被拒绝；声明是普通参数的也可以引用密钥，它的值同样按 secret 打码。
  * 引用的密钥要在场景所在的项目里存在。都没有给、两个都给时 400 `invalid_preset`。
  */
 export const PresetParamInput = z.strictObject({
 	/** 入口参数的名称。 */
 	name: z.string(),
-	/** 固定的值（预设参数取它保存的值，触发时不能改）。和 `secret_ref` 二选一。 */
+	/** 预设保存的值（未在触发请求里覆盖时沿用它）。和 `secret_ref` 二选一。 */
 	value: z.unknown().optional(),
 	/** 引用的项目密钥的名字（规则见 `SecretName`，不合规则时 400 `invalid_preset`）。和 `value` 二选一。 */
 	secret_ref: z.string().min(1).optional(),
@@ -168,7 +168,7 @@ export const presetsApi = {
 	list: endpoint({
 		method: "GET",
 		path: "/orchestrations/:id/presets",
-		summary: "列出一个场景的运行预设（固定的入口参数取值，含失效的）",
+		summary: "列出一个场景的运行预设（保存的入口参数取值，含失效的）",
 		effect: "read",
 		resource: { kind: "scenario", target: { params: "id" } },
 		client: true,
@@ -215,7 +215,7 @@ export const presetsApi = {
 	update: endpoint({
 		method: "PATCH",
 		path: "/orchestrations/:id/presets/:presetId",
-		summary: "修改一个运行预设（一组固定的入口参数取值）",
+		summary: "修改一个运行预设（一组保存的入口参数取值）",
 		effect: "write",
 		resource: { kind: "scenario", target: { params: "id" } },
 		client: true,

@@ -42,7 +42,7 @@ description: 用 sfly 命令行操作 sfly 平台：联调节点包（在本机 
    完成：联调副本存在，`uv run sfly scenario show <联调副本>` 列出了要联调的节点，「说明：」第一行是「联调 <包名>，由 <登录名> 的 AI 编程助手创建」。
 4. **读说明，改成开发版本和本机 Agent**（复制来的副本）：先 `uv run sfly scenario show <副本>`，读显示名称、备注和注释框，弄清每一步的意图；要做的改动和它们矛盾时，先问用户。再 `uv run sfly scenario pull <副本> -o <文件>`，在文件的 `document` 里把 `packages["<包名>"]` 改成 `"dev"`，`default_agent` 和节点上单独写了的 `agent` 改成本机 Agent；说明按「给场景留下说明」写。先 `uv run sfly scenario check <文件>`，再 `uv run sfly scenario push --strict <文件>`。要新增节点时，push 之后用 `uv run sfly scenario edit <副本> add …`（见「编辑场景」）。
    完成：check 退出码 0（退出码 4 是这次改动带进来了警告，按警告改完再 check；「改动之前就有的警告」不是这次要改的，不要自己改，要改先问用户），列出的改动就是你要做的；push 输出新版本号。新增和改动的节点都有显示名称。
-5. **运行**：`uv run sfly run start <联调副本> --wait --timeout 90s`，入口参数用 `--param 名=值`；场景有运行预设时（`uv run sfly scenario show <联调副本>` 列出），`--preset 名称` 选用用户维护好的运行预设，预设参数不用再给。进度写在 stderr，运行结束后 stdout 是摘要。`--timeout` 取比你的命令工具的超时更短的值。
+5. **运行**：`uv run sfly run start <联调副本> --wait --timeout 90s`，入口参数用 `--param 名=值`；场景有运行预设时（`uv run sfly scenario show <联调副本>` 列出），`--preset 名称` 选用用户维护好的运行预设，未给出的预设参数沿用预设值，也可配合 `--param` / `--params` / `--secret` 临时覆盖（仅本次生效）。进度写在 stderr，运行结束后 stdout 是摘要。`--timeout` 取比你的命令工具的超时更短的值。
    完成：命令退出，按下表处理退出码。
 6. **按退出码决定下一步**：
 

@@ -75,6 +75,7 @@ v0.5.0 的迁移文件是 `0000`–`0026`，然后是 `0028_log_issues.sql`、`0
 | `0059_feishu_signature_sealed` | `feishu_bots` 加可空 `signature_sealed bytea` | 已有行 NULL（未开签名校验）；只改目录 | #1289 |
 | `0060_talented_virginia_dare` | `agents` 加 `host_snapshot jsonb`、`host_measured_at` | 已有行 NULL；只改目录（自动生成的迁移名） | #1354 |
 | `0061_task_metric_agent_seq` | `tasks` 加可空 `metric_agent_seq bigint` | 已有行 NULL；只改目录 | #1364 |
+| `0062_run_preset_overridden_params` | `runs` 加可空 `preset_overridden_params jsonb` | 已有行 NULL（读出为空数组）；只改目录 | #1448 |
 
 迁移里没有 `CREATE INDEX CONCURRENTLY`：`0031`、`0046`–`0049`、`0056`、`0058` 的建索引，以及 `0047`、`0048` 的全表回填和外键校验，都在同一个事务里对相关表持锁。数据量大（`tasks`、`runs`、`feishu_messages` 行数多）时停机时间会长，升级前先在数据库副本上估算一次。
 

@@ -217,7 +217,7 @@ function PresetList({
 				<DialogTitle>{TERM.runPreset}</DialogTitle>
 				<DialogDescription>
 					「<MemberText field="scenario.name" text={scenarioName} />
-					」保存的几套入口参数。触发运行时选用一套，预设参数取它保存的值、不能修改，
+					」保存的几套入口参数。触发运行时选用一套，预设参数预填它保存的值并可直接临时修改（仅本次运行生效），
 					其余参数照常填写。预设不属于场景版本，修改后不会生成新版本，立即生效。
 					{archived && "场景已归档：运行预设原样保留，也能修改；恢复场景后照常使用。"}
 				</DialogDescription>
@@ -445,7 +445,7 @@ export function PresetForm({
 					{TERM.runPreset}
 				</DialogTitle>
 				<DialogDescription>
-					勾选「预设」的参数由预设固定，触发时不能修改；没勾选的参数触发时照常填写。secret
+					勾选「预设」的参数由预设保存，触发时自动预填并允许临时修改（仅本次运行生效）；没勾选的参数触发时照常填写。secret
 					参数和引用项目密钥的参数，这里填密钥名，预设里不存 secret 的值。
 				</DialogDescription>
 			</DialogHeader>
@@ -491,7 +491,7 @@ export function PresetForm({
 					<div className="col-span-full grid grid-cols-subgrid text-xs text-fg-3">
 						<span>预设</span>
 						<span>入口参数</span>
-						<span>固定的值</span>
+						<span>预设的值</span>
 					</div>
 					{decls.map((p) => {
 						const checked = isChecked(draft, p);

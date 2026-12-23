@@ -8,14 +8,7 @@ import {
 } from "@sfly/schema";
 import { member } from "#/lib/member-fields";
 import { copyTable, own, setOwn, table, withOwn } from "#/lib/own";
-import {
-	fixed,
-	jsonParts,
-	type TextPart,
-	untrusted,
-	untrustedPartsPlain,
-	valueParts,
-} from "#/lib/untrusted-text";
+import { fixed, type TextPart, untrusted, valueParts } from "#/lib/untrusted-text";
 import {
 	defaultFieldValue,
 	type FieldValue,
@@ -66,8 +59,8 @@ export const presetParamParts = (p: PresetView["params"][number]): TextPart[] =>
 	"secret_ref" in p ? [fixed`密钥 `, member("secret.name", p.secret_ref)] : valueParts(p.value);
 
 /**
- * 运行抽屉里预设锁定的参数（只看不改）的声明：预设视图里标成 secret 的参数（引用，或参数现在是 secret 而存的是普通值，ADR 0033）
- * 按 secret 参数显示。引用的显示见 {@link presetParamParts}；要输入新值的地方按入口参数现在的声明。
+ * 运行抽屉里选中预设时各参数的显示声明：预设视图里标成 secret 的参数（引用项目密钥，或参数现在是 secret，ADR 0033）
+ * 按 secret 参数显示（例如普通参数在预设里引用了项目密钥时，留空沿用预设密钥、布尔用三态下拉）。
  */
 export function declsForPreset(decls: ParamDeclView[], preset: PresetView): ParamDeclView[] {
 	const secret = new Set(preset.params.filter((q) => q.secret).map((q) => q.name));
@@ -93,14 +86,34 @@ export function draftFromPreset(preset: PresetView, decls: ParamDeclView[]): Pre
 }
 
 /**
- * 把运行抽屉里（不使用预设时）填的值存为预设：填了值的参数默认勾上、值带过来，还是默认值、没动过的也算；
- * 布尔参数的开关总有一个值（开或关），也勾上。留空的参数不勾。secret 参数填了值也勾上，但预设里不存 secret 的值：
- * 这一行改成填项目密钥的名字（留空，不填保存不了）。名称和说明由用户来写。
+ * 把运行抽屉里填的值存为预设（未使用预设时「存为预设」，或选中预设并临时修改后「另存为预设」）：
+ * - 填了值的普通参数默认勾上、值带过来（还是默认值、没动过的也算，布尔参数总有一个值也勾上）；留空的不勾；
+ * - 预设里原本引用了项目密钥的参数：若本次临时换用了另一个密钥，带上新密钥名；若填了临时值（预设里不存 secret 值），
+ *   勾上但密钥名留空待填；若沿用预设密钥，带上原密钥名；
+ * - 其他填了值的 secret 参数勾上但密钥名留空待填。名称和说明由用户来写。
  */
-export function draftFromFormValues(decls: ParamDeclView[], values: FormValues): PresetDraft {
-	const filled = decls.filter((p) => toParamValue(p, own(values, p.name)) !== undefined);
+export function draftFromFormValues(
+	decls: ParamDeclView[],
+	values: FormValues,
+	preset?: PresetView,
+	refOverrides: Readonly<Record<string, string>> = {},
+): PresetDraft {
+	const presetMap = new Map(preset?.params.map((q) => [q.name, q]) ?? []);
 	const draft = emptyDraft();
-	for (const p of filled) {
+	for (const p of decls) {
+		const q = presetMap.get(p.name);
+		const refOverride = own(refOverrides, p.name)?.trim();
+		if (refOverride) {
+			setOwn(draft.refs, p.name, refOverride);
+			continue;
+		}
+		const val = toParamValue(p, own(values, p.name));
+		if (q && "secret_ref" in q) {
+			// 沿用预设密钥时带上原密钥名；填了临时值时预设不存明文，留空待填密钥名。
+			setOwn(draft.refs, p.name, val === undefined ? q.secret_ref : "");
+			continue;
+		}
+		if (val === undefined) continue;
 		if (p.secret) setOwn(draft.refs, p.name, "");
 		else setOwn(draft.values, p.name, own(values, p.name) ?? fieldValue(p, undefined));
 	}
@@ -215,21 +228,4 @@ export function paramIssues(
 			setOwn(result, name, [untrusted(issue.message)]);
 	}
 	return result;
-}
-
-/**
- * 运行抽屉里预设锁定的值的只读文字（只能放纯文字的输入框）；没有时（数字、开关）控件照常显示自己的值（没有可以藏东西的地方）。
- * 引用写「密钥 名字」；`json` 参数的值写成 JSON（`jsonParts`：字符串带引号，字符串 `"false"` 和布尔值 `false`、字符串 `"[]"` 和空数组分得开），
- * 字符串参数的值是它自己（`valueParts`）；看不见的字符都在各自的边界上写出来。secret 参数的打码值照原样。可编辑的值和触发的数据不经这里。
- */
-export function lockedText(
-	q: PresetView["params"][number] | undefined,
-	p: ParamDeclView,
-): string | undefined {
-	if (!q) return undefined;
-	if ("secret_ref" in q) return untrustedPartsPlain(presetParamParts(q));
-	if (p.type === "json" && !q.secret) return untrustedPartsPlain(jsonParts(q.value));
-	return p.type === "string" || p.type === "json"
-		? untrustedPartsPlain(presetParamParts(q))
-		: undefined;
 }

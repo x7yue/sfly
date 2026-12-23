@@ -1,6 +1,13 @@
 import { sameJson } from "@sfly/orchestration";
-import { type ParamDeclView, SECRET_MASK } from "@sfly/schema";
+import {
+	type ParamDeclView,
+	type PresetParamView,
+	type PresetView,
+	SECRET_MASK,
+	SecretName,
+} from "@sfly/schema";
 import { z } from "zod";
+import { own } from "#/lib/own";
 
 /**
  * 运行抽屉的入口参数表单（纯逻辑，有单测）：按入口节点声明的参数生成初始值、zod 校验与触发参数。
@@ -31,10 +38,34 @@ export function fieldValue(p: ParamDeclView, value: unknown): FieldValue {
 }
 
 /**
- * 运行预设锁定的参数在表单里的值：secret 参数是接口返回的打码值，原样显示（不按类型换算）；其余按类型换算。
+ * 运行预设参数预填到运行抽屉表单里的初始值：引用项目密钥（或标成 secret）的参数留空（沿用预设密钥，绝不填原值或掩码）；
+ * 普通预设参数按声明类型换算，直接可编辑。
  */
-export function lockedValue(p: ParamDeclView, value: unknown): FieldValue {
-	return p.secret ? String(value) : fieldValue(p, value);
+export function presetFieldValue(p: ParamDeclView, presetParam: PresetParamView): FieldValue {
+	if ("secret_ref" in presetParam || presetParam.secret) return "";
+	return fieldValue(p, presetParam.value);
+}
+
+/**
+ * 表单里的值是否和目标参数值相等：布尔直接比，数字按数值比（留空不算），JSON 按解析之后的内容比
+ * （对象不看键的顺序，数组看顺序，`sameJson`），字符串原样比。
+ */
+export function sameParamValue(
+	param: ParamDeclView,
+	value: FieldValue | undefined,
+	target: unknown,
+): boolean {
+	if (param.type === "boolean") return value === target;
+	if (typeof value !== "string") return false;
+	if (param.type === "number") return value.trim() !== "" && Number(value) === target;
+	if (param.type === "json") {
+		try {
+			return sameJson(JSON.parse(value), target);
+		} catch {
+			return false;
+		}
+	}
+	return value === target;
 }
 
 /**
@@ -47,20 +78,40 @@ export function defaultFieldValue(p: ParamDeclView): FieldValue {
 }
 
 /**
- * 现在填的就是默认值（#1086：一样时不再写「默认 X」）。表单里的值是字符串：数字按数值比（留空不算），JSON 按解析之后的内容比
- * （对象不看键的顺序，数组看顺序，`sameJson`），字符串原样比——默认值本身是空字符串时，留空就是一样。
+ * 现在填的就是默认值（#1086：一样时不再写「默认 X」）。
  */
 export function sameAsDefault(param: ParamDeclView, value: FieldValue | undefined): boolean {
-	if (typeof value !== "string") return false;
-	if (param.type === "number") return value.trim() !== "" && Number(value) === param.default;
-	if (param.type === "json") {
-		try {
-			return sameJson(JSON.parse(value), param.default);
-		} catch {
-			return false;
+	return typeof value === "string" && sameParamValue(param, value, param.default);
+}
+
+/**
+ * 某个预设参数在运行抽屉里是否已被临时修改：
+ * - 引用项目密钥的预设参数：切到「改用其他项目密钥」并填了不同的密钥名，或在临时值模式里填了任何值（布尔选了 true/false），
+ *   即视为已临时修改；绝不与原密钥的值做比较；
+ * - 普通预设参数：值与预设保存的值不同（按 {@link sameParamValue} 比较）即视为已临时修改，改回相同值不算修改。
+ */
+export function isPresetParamOverridden(
+	param: ParamDeclView,
+	presetParam: PresetParamView,
+	value: FieldValue | undefined,
+	refOverride?: string,
+): boolean {
+	if ("secret_ref" in presetParam) {
+		if (refOverride !== undefined) {
+			const trimmed = refOverride.trim();
+			return trimmed !== "" && trimmed !== presetParam.secret_ref;
 		}
+		if (typeof value === "boolean") return true;
+		return typeof value === "string" && value.trim() !== "";
 	}
-	return value === param.default;
+	return !sameParamValue(param, value, presetParam.value);
+}
+
+/** 临时改用项目密钥时校验密钥名；合格返回 undefined。 */
+export function refOverrideError(ref: string): string | undefined {
+	const trimmed = ref.trim();
+	if (trimmed === "") return "请填项目密钥的名字";
+	return SecretName.safeParse(trimmed).error?.issues[0]?.message;
 }
 
 /** 值里有没有掩码：按 secret 值打码过的值（字符串里、JSON 的键和值里），原值读不回来（#485）。 */
@@ -147,12 +198,33 @@ export function fieldSchema(
 /**
  * 表单值的校验规则：错误信息挂在对应字段上（TanStack Form 按 path 分发到字段）。`key` 是参数名对应的字段名，
  * 触发表单里是 {@link paramField}。
+ *
+ * 给了 `preset` 时，预设里引用项目密钥的参数留空表示沿用预设密钥，即使声明为必填也允许留空；
+ * 若该参数在 `refOverrides` 中切到了「改用其他项目密钥」模式，则不校验普通值框（由密钥名校验负责）。
  */
 export function paramsSchema(
 	decls: ParamDeclView[],
 	key: (name: string) => string = (name) => name,
+	preset?: PresetView,
+	refOverrides: Readonly<Record<string, string>> = {},
 ): z.ZodType<FormValues, FormValues> {
-	return z.object(Object.fromEntries(decls.map((p) => [key(p.name), fieldSchema(p)])));
+	const presetRefs = new Set(
+		preset?.params.filter((q) => "secret_ref" in q).map((q) => q.name) ?? [],
+	);
+	return z.object(
+		Object.fromEntries(
+			decls.map((p) => {
+				if (Object.hasOwn(refOverrides, p.name))
+					return [key(p.name), z.union([z.string(), z.boolean()])];
+				// 预设引用了项目密钥的参数（包括普通布尔参数引用了密钥时）：留空（空串）表示沿用预设密钥，允许留空。
+				if (presetRefs.has(p.name)) {
+					const asSecret: ParamDeclView = p.secret ? p : { ...p, secret: true };
+					return [key(p.name), fieldSchema(asSecret, false)];
+				}
+				return [key(p.name), fieldSchema(p)];
+			}),
+		),
+	);
 }
 
 /**
@@ -197,4 +269,63 @@ export function toParams(decls: ParamDeclView[], values: FormValues): Record<str
 			return value === undefined ? [] : [[p.name, value]];
 		}),
 	);
+}
+
+/**
+ * 运行抽屉表单提交体（含可选运行预设与本次临时覆盖）：
+ * - 未选预设时，与 {@link toParams} 一致；
+ * - 选中预设时：
+ *   - 引用项目密钥的预设参数：开了 `refOverrides` 且填了不同于预设的密钥名时放进 `secret_refs`；
+ *     否则填了临时值时放进 `params`；留空则不传（沿用预设密钥）；
+ *   - 普通预设参数：与预设保存的值相同时不传（沿用预设值）；改成了别的值时放进 `params`
+ *     （被清空的可选参数传默认值或 null，避免悄悄回退到预设值）；
+ *   - 非预设参数照常按 {@link toParamValue} 填入 `params`。
+ */
+export function toTriggerBody(
+	decls: ParamDeclView[],
+	values: FormValues,
+	preset?: PresetView,
+	refOverrides: Readonly<Record<string, string>> = {},
+): {
+	params: Record<string, unknown>;
+	preset?: string;
+	secret_refs?: Record<string, string>;
+} {
+	if (!preset) return { params: toParams(decls, values) };
+	const presetMap = new Map(preset.params.map((q) => [q.name, q]));
+	const paramEntries: [string, unknown][] = [];
+	const refEntries: [string, string][] = [];
+	for (const p of decls) {
+		const q = presetMap.get(p.name);
+		const raw = own(values, p.name);
+		if (!q) {
+			const val = toParamValue(p, raw);
+			if (val !== undefined) paramEntries.push([p.name, val]);
+			continue;
+		}
+		if ("secret_ref" in q) {
+			const ref = own(refOverrides, p.name);
+			if (ref !== undefined) {
+				const trimmed = ref.trim();
+				if (trimmed !== "" && trimmed !== q.secret_ref) refEntries.push([p.name, trimmed]);
+			} else {
+				const val = toParamValue(p, raw);
+				if (val !== undefined) paramEntries.push([p.name, val]);
+			}
+			continue;
+		}
+		if (sameParamValue(p, raw, q.value)) continue;
+		const val = toParamValue(p, raw);
+		paramEntries.push([p.name, val !== undefined ? val : (p.default ?? null)]);
+	}
+	const body: {
+		params: Record<string, unknown>;
+		preset: string;
+		secret_refs?: Record<string, string>;
+	} = {
+		params: Object.fromEntries(paramEntries),
+		preset: preset.id,
+	};
+	if (refEntries.length > 0) body.secret_refs = Object.fromEntries(refEntries);
+	return body;
 }
