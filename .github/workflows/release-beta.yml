@@ -1,0 +1,326 @@
+name: Release Beta
+
+# 构建期注入式测试版发布（docs/agents/branching-and-release.md「测试版发布」，#1453）：
+#   - 通过 workflow_dispatch 手动触发，输入 version（必填，严格校验 X.Y.Z+beta.N）与 ref（可选，默认 dev），
+#     不需要在 dev 上提交版本号 PR，也不提前推送不可删除的 v* tag。
+#   - prepare 先校验目标提交在 dev 上且 dev CI 已通过、远端尚不存在同名 tag、MIN_AGENT_VERSION 与基础版本对应的
+#     上一个稳定 Release 一致（不要求 docs/perf/ 性能报告）。
+#   - agent（x86_64 / aarch64 musl）与 server-bundle（依赖安装 + 前端/SDK/客户端构建 + 控制面打包）在各自临时工作区
+#     执行 scripts/release/version.sh set "$VERSION" 注入版本号并并行构建；仅在 image 阶段合并组装镜像并推送/导出。
+#   - 只有所有构建、镜像推送和离线导出全部通过后，publish 才生成 SHA256SUMS 与说明，并通过
+#     gh release create --target "$SHA" --prerelease --latest=false 原子创建 v<version> tag 并发布 Pre-release。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "测试版版本号（X.Y.Z+beta.N，例如 0.6.0+beta.3）"
+        required: true
+        type: string
+      ref:
+        description: "要发布的 dev 分支引用或提交 SHA（默认 dev）"
+        required: false
+        default: dev
+        type: string
+
+concurrency:
+  group: release-beta-${{ inputs.version }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/sfly-server
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  # 校验测试版版本号、目标提交在 dev 上且 CI 已通过、远端无同名 tag、MIN_AGENT_VERSION 匹配上一个稳定版；
+  # 这里只有只读权限，绝不提前创建 tag 或 Release。
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
+      tag: ${{ steps.validate.outputs.tag }}
+      image_tag: ${{ steps.validate.outputs.image_tag }}
+      sha: ${{ steps.validate.outputs.sha }}
+      start_tag: ${{ steps.validate.outputs.start_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || 'dev' }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false # 这个 job 不装依赖
+      - id: validate
+        name: Validate beta version, tag availability, MIN_AGENT_VERSION and dev CI
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version=$(bash scripts/release/version.sh check-beta "$INPUT_VERSION")
+          tag="v${version}"
+          image_tag=$(bash scripts/release/version.sh image-tag "$version")
+          if [[ -n $(git ls-remote --tags origin "refs/tags/${tag}") ]]; then
+            echo "tag ${tag} 已存在，测试版不可覆盖；请使用下一个 +beta.N" >&2
+            exit 1
+          fi
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ $draft != true ]]; then
+              echo "Release ${tag} 已发布，不能重复发布；请使用下一个 +beta.N" >&2
+              exit 1
+            fi
+            echo "检测到上次未发布的草稿 Release ${tag}，本次构建全部通过后将替换并发布"
+          fi
+          sha=$(git rev-parse --verify HEAD)
+          bash scripts/release/wait-ci.sh "$sha" dev
+          released=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+          start_tag=$(bash scripts/release/previous-tag.sh "$tag" <<<"$released")
+          echo "目标提交：${sha}"
+          echo "变更列表起点：${start_tag:-（无，首次发版）}"
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "image_tag=$image_tag"
+            echo "sha=$sha"
+            echo "start_tag=$start_tag"
+          } >> "$GITHUB_OUTPUT"
+
+  # 与 server-bundle 并行：在临时工作区注入版本号并交叉编译双架构 musl 静态 Agent。
+  agent:
+    needs: prepare
+    strategy:
+      matrix:
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0 # version.sh check 需要全部 tag 校验 MIN_AGENT_VERSION
+      - name: Rust toolchain
+        env:
+          TARGET: ${{ matrix.target }}
+        run: | # 版本取自 rust-toolchain.toml
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: sfly
+          save-if: false
+      - uses: ./.github/actions/setup-protoc # agent/build.rs 需要 protoc
+      - uses: actions/setup-node@v7 # version.sh 与 pack-agent.sh 需要 node
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Inject beta version
+        run: |
+          bash scripts/release/version.sh set "$VERSION"
+          bash scripts/release/version.sh check "v${VERSION}"
+      - name: Build and pack
+        run: bash scripts/release/pack-agent.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: beta-agent-${{ matrix.target }}
+          path: out/agent/sfly-agent-*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  # 与 agent 并行：在临时工作区注入版本号，安装依赖并完成前端、SDK wheel、API 客户端与控制面预打包（不含 Agent）。
+  server-bundle:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0 # version.sh check 需要全部 tag 校验 MIN_AGENT_VERSION
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions
+      - name: Inject beta version
+        run: |
+          bash scripts/release/version.sh set "$VERSION"
+          bash scripts/release/version.sh check "v${VERSION}"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build and pre-bundle control plane
+        run: |
+          pnpm --filter @sfly/web --filter @sfly/server build
+          pnpm --filter @sfly/server exec tsx scripts/bundle.ts --without-agents
+          tar -C out -cf out/server-bundle.tar server
+      - uses: actions/upload-artifact@v7
+        with:
+          name: beta-server-bundle
+          path: out/server-bundle.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # 合并控制面预打包目录与双架构 Agent，构建并推送多架构测试版镜像（X.Y.Z-beta.N），导出离线镜像包与 SDK wheel。
+  image:
+    needs: [prepare, agent, server-bundle]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      IMAGE_TAG: ${{ needs.prepare.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: beta-server-bundle
+          path: out
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: beta-agent-*
+          merge-multiple: true
+          path: out/agent
+      - name: Assemble control plane with agents
+        run: |
+          tar -C out -xf out/server-bundle.tar
+          bash scripts/release/assemble-server-agents.sh "$VERSION"
+      - id: node
+        name: Node major version
+        run: echo "major=$(cat .node-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          # 测试版只打 X.Y.Z-beta.N 一个标签（docker tag 不能含 +，且不打 X.Y、latest 浮动标签）。
+          tags: |
+            type=raw,value=${{ env.IMAGE_TAG }}
+          labels: |
+            org.opencontainers.image.title=sfly-server
+            org.opencontainers.image.description=sfly 控制面：页面、HTTP API、SSE、Agent 网关
+      # Dockerfile 里没有 RUN，arm64 镜像不需要 QEMU。
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: out/server
+          file: apps/server/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: NODE_MAJOR=${{ steps.node.outputs.major }}
+          push: true
+          provenance: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      # 离线部署用：导出刚推送的镜像（与 GHCR 上的完全相同，带 IMAGE:IMAGE_TAG 标签）。
+      - name: Export images for offline use
+        run: |
+          mkdir -p out/release
+          for arch in amd64 arm64; do
+            docker pull --quiet --platform "linux/$arch" "$IMAGE:$IMAGE_TAG"
+            docker save --platform "linux/$arch" "$IMAGE:$IMAGE_TAG" \
+              | gzip > "out/release/sfly-server-${IMAGE_TAG}-linux-${arch}.tar.gz"
+          done
+          cp "out/server/sdk/sfly-${VERSION}-py3-none-any.whl" out/release/
+          ls -la out/release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: beta-image-assets
+          path: out/release/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # 所有构建与镜像推送都成功后，汇总 SHA256SUMS 与说明，原子创建 tag 并发布 Pre-release（绝不标 Latest）。
+  publish:
+    needs: [prepare, agent, server-bundle, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      IMAGE_TAG: ${{ needs.prepare.outputs.image_tag }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      START_TAG: ${{ needs.prepare.outputs.start_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: beta-agent-*
+          merge-multiple: true
+          path: assets
+      - uses: actions/download-artifact@v8
+        with:
+          name: beta-image-assets
+          path: assets
+      - name: Checksums and release notes
+        run: |
+          expected=(
+            "sfly-agent-${VERSION}-x86_64-unknown-linux-musl.tar.gz"
+            "sfly-agent-${VERSION}-aarch64-unknown-linux-musl.tar.gz"
+            "sfly-server-${IMAGE_TAG}-linux-amd64.tar.gz"
+            "sfly-server-${IMAGE_TAG}-linux-arm64.tar.gz"
+            "sfly-${VERSION}-py3-none-any.whl"
+          )
+          for file in "${expected[@]}"; do
+            [[ -f "assets/$file" ]] || { echo "缺少附件 ${file}" >&2; exit 1; }
+          done
+          (cd assets && sha256sum "${expected[@]}") > assets/SHA256SUMS
+          cat assets/SHA256SUMS
+          bash scripts/release/notes.sh "$VERSION" "$IMAGE" "$START_TAG" > notes.md
+      - name: Create tag and publish prerelease
+        run: |
+          # 再次确认远端还没有同名 tag，防止并发/重复运行碰撞。
+          if [[ -n $(git ls-remote --tags origin "refs/tags/${TAG}") ]]; then
+            echo "tag ${TAG} 已存在，不能重复发布；请使用下一个 +beta.N" >&2
+            exit 1
+          fi
+          # 上一次运行若在上传附件时中断、留下了未发布的草稿 Release，先清理草稿再重新原子创建。
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ $draft != true ]]; then
+              echo "${TAG} 已经发布，不能重新发布" >&2
+              exit 1
+            fi
+            echo "清理上次未发布的草稿 Release ${TAG} 后重新创建"
+            gh release delete "$TAG" --yes
+          fi
+          extra=()
+          if [[ -n $START_TAG ]]; then extra+=(--notes-start-tag "$START_TAG"); fi
+          # gh release create 带附件时内部先建草稿、上传全部附件后再发布：
+          # 只有全部附件上传成功才原子创建指向 $SHA 的不可变 tag 并发布为 Pre-release（绝不标 Latest）。
+          gh release create "$TAG" --target "$SHA" --prerelease --latest=false \
+            --title "sfly ${VERSION}" \
+            --notes-file notes.md --generate-notes ${extra[@]+"${extra[@]}"} \
+            "assets/sfly-agent-${VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            "assets/sfly-agent-${VERSION}-aarch64-unknown-linux-musl.tar.gz" \
+            "assets/sfly-server-${IMAGE_TAG}-linux-amd64.tar.gz" \
+            "assets/sfly-server-${IMAGE_TAG}-linux-arm64.tar.gz" \
+            "assets/sfly-${VERSION}-py3-none-any.whl" \
+            "assets/SHA256SUMS"

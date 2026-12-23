@@ -7,7 +7,11 @@
 #                                           各文件版本号一致（给出 tag 时还要与 tag 一致，并且正式版要求发版性能报告
 #                                           docs/perf/X.Y.Z/report.json 已提交、版本号与 tag 一致；控制面最低支持的
 #                                           Agent 版本总是上一个稳定 Release），否则失败
-#   version.sh set X.Y.Z | X.Y.Z+beta.N     改写全部版本号，并刷新 Cargo.lock 和 uv.lock
+#   version.sh check-beta <X.Y.Z+beta.N | vX.Y.Z+beta.N>
+#                                           校验测试版版本号格式，并确认 MIN_AGENT_VERSION 等于基础版本对应的
+#                                           上一个稳定 Release（不要求仓库文件已改为该版本，也不要求性能报告；
+#                                           用于构建期注入式测试版发布 release-beta.yml）
+#   version.sh set X.Y.Z | X.Y.Z+beta.N     改写全部版本号，并同步更新 Cargo.lock 和 uv.lock 里的工作区条目
 #   version.sh image-tag [版本]             输出镜像标签：X.Y.Z 原样，X.Y.Z+beta.N 写成 X.Y.Z-beta.N（docker tag
 #                                           不能含 +）。不给版本时取当前版本号
 #
@@ -24,6 +28,8 @@ PYINIT=sdk/python/src/sfly/__init__.py
 SERVER=apps/server/package.json
 CLIENT=packages/client/package.json
 CLIENT_TS=packages/client/src/version.ts
+CARGO_LOCK=Cargo.lock
+UV_LOCK=uv.lock
 SEMVER='^[0-9]+\.[0-9]+\.[0-9]+$'
 BETA='^[0-9]+\.[0-9]+\.[0-9]+\+beta\.[0-9]+$'
 RELEASE='^[0-9]+\.[0-9]+\.[0-9]+(\+beta\.[0-9]+)?$'
@@ -125,28 +131,54 @@ cmd_check() {
 	echo "$expected"
 }
 
+cmd_check_beta() {
+	local raw=${1:-} version
+	version=${raw#refs/tags/}
+	version=${version#v}
+	if [[ ! $version =~ $BETA ]]; then
+		echo "测试版版本号必须是 X.Y.Z+beta.N：${raw}" >&2
+		exit 1
+	fi
+	check_min_agent_version "$version"
+	echo "$version"
+}
+
 cmd_set() {
 	local version=${1:?用法：version.sh set X.Y.Z | X.Y.Z+beta.N}
 	if [[ ! $version =~ $RELEASE ]]; then
-		echo "版本号必须是 X.Y.Z 或 X.Y.Z+beta.N（其他预发布写法不支持）：$version" >&2
+		echo "版本号必须是 X.Y.Z 或 X.Y.Z+beta.N（其他预发布写法不支持）：${version}" >&2
 		exit 1
 	fi
 	edit "$CARGO" '/^\[package\]/,/^\[/{s/^version = "[^"]*"/version = "'"$version"'"/;}'
 	edit "$PYPROJECT" '/^\[project\]/,/^\[/{s/^version = "[^"]*"/version = "'"$version"'"/;}'
 	edit "$PYINIT" 's/^__version__ = "[^"]*"/__version__ = "'"$version"'"/'
 	edit "$CLIENT_TS" 's/^(export const CLIENT_VERSION = ")[^"]*"/\1'"$version"'"/'
-	# shellcheck disable=SC2016 # 单引号里是 JS 代码，$1 是正则替换的分组引用
+	# 工作区成员的版本号变化只影响锁文件里自身的 [[package]] 条目，直接原地改写：
+	# 既与 `cargo update --offline --workspace` / `uv lock --offline` 逐字节一致，
+	# 又能在冷缓存的 CI runner（release-beta.yml 构建期注入）里不依赖另一侧工具链即可完成。
+	# shellcheck disable=SC2016 # 单引号里是 JS 代码，$1/$2 是正则替换的分组引用
 	node -e '
 		const fs = require("node:fs");
-		const [version, ...files] = process.argv.slice(1);
-		for (const file of files) {
+		const [version, serverFile, clientFile, cargoLock, uvLock] = process.argv.slice(1);
+		for (const file of [serverFile, clientFile]) {
 			const text = fs.readFileSync(file, "utf8");
-			fs.writeFileSync(file, text.replace(/("version":\s*)"[^"]*"/, `$1"${version}"`));
+			const next = text.replace(/("version":\s*)"[^"]*"/, `$1"${version}"`);
+			if (next === text && !/"version":\s*"/.test(text)) {
+				throw new Error(`${file} 中找不到 version 字段`);
+			}
+			fs.writeFileSync(file, next);
 		}
-	' "$version" "$SERVER" "$CLIENT"
-	# 工作区成员的版本号变化只影响锁文件里的对应条目，不需要联网。
-	cargo update --offline --workspace --quiet
-	uv lock --offline --quiet
+		for (const [file, pkg] of [[cargoLock, "sfly-agent"], [uvLock, "sfly"]]) {
+			if (!fs.existsSync(file)) continue;
+			const text = fs.readFileSync(file, "utf8");
+			const re = new RegExp(`(\\[\\[package\\]\\]\\r?\\nname = "${pkg}"\\r?\\nversion = ")[^"]*(")`, "g");
+			const matches = text.match(re);
+			if (!matches || matches.length !== 1) {
+				throw new Error(`${file} 中应恰好有 1 处 ${pkg} 的版本条目，实际匹配 ${matches ? matches.length : 0} 处`);
+			}
+			fs.writeFileSync(file, text.replace(re, `$1${version}$2`));
+		}
+	' "$version" "$SERVER" "$CLIENT" "$CARGO_LOCK" "$UV_LOCK"
 	cmd_check >/dev/null
 	echo "版本号已改为 ${version}："
 	read_versions
@@ -168,10 +200,11 @@ cmd_image_tag() {
 case ${1:-} in
 show) cmd_show ;;
 check) shift; cmd_check "$@" ;;
+check-beta) cmd_check_beta "${2:-}" ;;
 set) cmd_set "${2:-}" ;;
 image-tag) cmd_image_tag "${2:-}" ;;
 *)
-	echo "用法：version.sh show | check [vX.Y.Z | vX.Y.Z+beta.N] | set X.Y.Z | X.Y.Z+beta.N | image-tag [版本]" >&2
+	echo "用法：version.sh show | check [vX.Y.Z | vX.Y.Z+beta.N] | check-beta <X.Y.Z+beta.N> | set X.Y.Z | X.Y.Z+beta.N | image-tag [版本]" >&2
 	exit 2
 	;;
 esac

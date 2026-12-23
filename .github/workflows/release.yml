@@ -8,7 +8,8 @@ name: Release
 #   - Agent：x86_64 / aarch64 musl 静态二进制，作为 Release 附件；同时放进控制面的打包目录和镜像，
 #     由控制面提供下载和 install.sh（ADR 0011）
 #   - SDK 运行时 wheel、SHA256SUMS，作为 Release 附件
-# 不使用 Actions Artifacts（ADR 0010）：各 job 直接上传到草稿 Release，全部成功后再发布。
+# 最终发布产物仍直接上传到草稿 Release 与 GHCR（ADR 0010）；仅在 server-bundle 与 image 之间用 1 天短期
+# Actions Artifact 传递不含 Agent 的控制面预打包目录，让依赖安装/控制面打包与双架构 Agent 编译并行。
 # 失败后可以直接重新运行：草稿 Release 会被复用，附件和镜像标签会被覆盖。
 # 与 CI 一样只用 GitHub 托管的 x86_64 runner（ci.yml）：aarch64 的 Agent 交叉编译，不运行产物，
 # 只检查 ELF 的架构（pack-agent.sh）；控制面镜像的 Dockerfile 里没有 RUN，arm64 镜像不需要 QEMU。
@@ -132,9 +133,38 @@ jobs:
       - name: Upload to release
         run: gh release upload "$TAG" out/agent/*.tar.gz --clobber
 
-  # 控制面镜像带着 agent job 上传到草稿 Release 的两个架构的 Agent。
+  # 与 agent 并行：安装依赖并完成前端、SDK wheel、API 客户端与控制面预打包（不含 Agent）。
+  server-bundle:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build and pre-bundle control plane
+        run: |
+          pnpm --filter @sfly/web --filter @sfly/server build
+          pnpm --filter @sfly/server exec tsx scripts/bundle.ts --without-agents
+          tar -C out -cf out/server-bundle.tar server
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-server-bundle
+          path: out/server-bundle.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # 控制面镜像合并 server-bundle 的预打包目录与 agent job 上传到草稿 Release 的两个架构的 Agent。
   image:
-    needs: [prepare, agent]
+    needs: [prepare, agent, server-bundle]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -146,24 +176,20 @@ jobs:
       IS_BETA: ${{ needs.prepare.outputs.is_beta }}
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/download-artifact@v8
         with:
-          node-version-file: .node-version
-          cache: pnpm
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
-      - name: Install
-        run: pnpm install --frozen-lockfile
+          name: release-server-bundle
+          path: out
       - name: Download agents
         run: |
           mkdir -p out/agent
           gh release download "$TAG" --dir out/agent --clobber \
             --pattern "sfly-agent-$VERSION-x86_64-unknown-linux-musl.tar.gz" \
             --pattern "sfly-agent-$VERSION-aarch64-unknown-linux-musl.tar.gz"
-      - name: Bundle control plane
-        run: pnpm bundle:server
+      - name: Assemble control plane with agents
+        run: |
+          tar -C out -xf out/server-bundle.tar
+          bash scripts/release/assemble-server-agents.sh "$VERSION"
       - id: node
         name: Node major version
         run: echo "major=$(cat .node-version)" >> "$GITHUB_OUTPUT"

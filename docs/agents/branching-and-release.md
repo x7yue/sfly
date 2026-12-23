@@ -134,21 +134,22 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
 
 ## 测试版发布
 
-需要把 `dev` 上还没进 `main` 的改动提前交给使用者试用时，把 `dev` 当作测试版发布（发什么版本、什么时候发由维护者定）。
+需要把 `dev` 上还没进 `main` 的改动提前交给使用者试用时，直接对已通过 CI 的 `dev` 提交通过 `workflow_dispatch` 触发 `.github/workflows/release-beta.yml` 一键发布测试版（发什么版本、什么时候发由维护者定）。旧的「开 `release/X.Y.Z+beta.N` 分支改版本号 → 提 PR 合入 `dev` → 等第二遍 CI → 手工推 tag」流程不再需要，避免在 `dev` 上留下无意义的版本号噪音提交和重复 CI 等待。
 
-1. 在 `dev` 上新建分支（如 `release/X.Y.Z+beta.N`），运行 `pnpm release:version set X.Y.Z+beta.N`（例如 `0.6.0+beta.1`），提交并开 PR 合入 `dev`。
-   同一个 PR 里确认 `apps/server/src/agents/min-agent-version.ts` 的 `MIN_AGENT_VERSION` 仍是上一个稳定 Release（现在是 `0.5.0`）：测试版的控制面也只支持上一个稳定 Release 起的 Agent，`version.sh` 按基础版本 `X.Y.Z` 找上一个稳定 tag 来核对。
-   不需要 `pnpm perf --release`，`docs/perf/` 下也不要有测试版的报告。
-2. 等 `dev` 上这个提交的 CI 通过（`dev` 连续合入时只保证最新提交跑完，必要时重跑），在它上面打 tag 并推送：`git tag vX.Y.Z+beta.N <提交> && git push origin vX.Y.Z+beta.N`。
-3. `.github/workflows/release.yml` 接手：校验版本号一致（不要求性能报告，最低支持的 Agent 版本仍是上一个稳定 Release）、确认提交在 `dev` 上且 `dev` 的 CI 已通过（`wait-ci.sh <提交> dev`），构建并发布：
+1. 确认目标提交已经在 `dev` 上、该提交在 `dev` 上的 `ci.yml` 已通过，且仓库里 `apps/server/src/agents/min-agent-version.ts` 的 `MIN_AGENT_VERSION` 仍是基础版本对应的上一个稳定 Release（现在是 `0.5.0`）。不需要 `pnpm perf --release`，`docs/perf/` 下也不要有测试版的报告。
+2. 在 GitHub Actions 里手动运行 `.github/workflows/release-beta.yml`（或命令行运行 `gh workflow run release-beta.yml --ref dev -f version=X.Y.Z+beta.N`，可选 `-f ref=<dev 上的提交 SHA 或分支>`，默认 `dev`）：
+   - **`prepare` 校验（只读，不打 tag）**：严格校验 `version` 为 `X.Y.Z+beta.N`、`refs/tags/vX.Y.Z+beta.N` 尚不存在、目标提交在 `dev` 上且 `dev` 的 `ci.yml` 已通过（`scripts/release/wait-ci.sh <提交> dev`）、`MIN_AGENT_VERSION` 与基础版本对应的上一个稳定 Release 一致（`scripts/release/version.sh check-beta`）。
+   - **构建期版本注入与并行构建**：`agent`（x86_64 / aarch64 musl）与 `server-bundle`（依赖安装、前端/SDK/客户端构建与控制面预打包）在各自临时工作区执行 `scripts/release/version.sh set <版本>` 与 `scripts/release/version.sh check v<版本>` 后并行构建，不修改 `dev` 仓库文件；两者全部完成后在 `image` 阶段合并组装并推送/导出镜像。
+   - **原子发布（构建失败不留废 tag）**：只有构建、镜像推送和离线导出全部成功后，`publish` 才生成 `SHA256SUMS` 与说明，并用 `gh release create --target <SHA> --prerelease --latest=false` 原子创建指向该提交的 `vX.Y.Z+beta.N` tag 并发布 Pre-release。构建失败不会在仓库里提前留下不可删除的 `v*` tag。
+3. 产物与命名约定：
    - 版本号用 `+` 本地版本段（`X.Y.Z+beta.N`）：Cargo 原样保留，`uv build` 产出 `sfly-X.Y.Z+beta.N-py3-none-any.whl`，`npm pack` 产出 `sfly-client-X.Y.Z+beta.N.tgz`，控制面、Agent、SDK 之间仍按版本号精确字符串比较。不能用 `0.6.0-beta.1`（PEP 440 会规范成 `0.6.0b1`）。
-   - 草稿 Release 和最终发布都标 prerelease（`--prerelease`，不加 `--latest`）：测试版不占 Latest，也不进正式版的变更列表和跨版本自更新测试。
-   - 变更列表的起点是上一个稳定版 `vX.Y.Z`（`previous-tag.sh` 按基础版本找，忽略测试版 tag）。
+   - Release 标 prerelease（`--prerelease --latest=false`）：测试版不占 Latest，也不进正式版的变更列表和跨版本自更新测试。
+   - 变更列表的起点是上一个稳定版 `vX.Y.Z`（`scripts/release/previous-tag.sh` 按基础版本找，忽略测试版 tag）。
    - 镜像标签不能含 `+`：测试版镜像用 `X.Y.Z-beta.N`（`scripts/release/version.sh image-tag` 输出，`+` 换成 `-`），只有这一个标签，不打 `X.Y`、`latest` 浮动标签；离线镜像文件名 `sfly-server-X.Y.Z-beta.N-linux-{amd64,arm64}.tar.gz` 和 Release 说明里的 `docker pull` 命令用同一个映射。Agent、SDK、API 客户端的附件名和下载路径用版本号原样（含 `+`）。
-   - Release 说明开头写明这是测试版、不要用于生产，并链接迁移指南（`docs/guide/migrate-<主版本>-<次版本>.md`，例如 `migrate-0-6.md`）。升级起点（「从 vX.Y.Z 升级」）和指南链接由 `release.yml` 把 `previous-tag.sh` 算出的上一个稳定 tag 作为第三个参数传给 `scripts/release/notes.sh`，不写死版本号。
-4. 测试版同样不可修改：发错了就发下一个 `+beta.N`，或者修好之后发正式版。
+   - Release 说明开头写明这是测试版、不要用于生产，并链接迁移指南（`docs/guide/migrate-<主版本>-<次版本>.md`，例如 `migrate-0-6.md`）。升级起点（「从 vX.Y.Z 升级」）和指南链接由工作流把 `scripts/release/previous-tag.sh` 算出的上一个稳定 tag 作为第三个参数传给 `scripts/release/notes.sh`，不写死版本号。
+4. 测试版发布后同样不可修改：发错了就发下一个 `+beta.N`，或者修好之后发正式版。
 
-- 正式版仍然从 `main` 发布，只支持 `X.Y.Z`，步骤见上一节。测试版包含 `dev` 上的全部改动；正式版以之后发布的 `vX.Y.Z` 为准。
+- 正式版仍然从 `main` 走 `.github/workflows/release.yml` 发布，只支持 `X.Y.Z`，步骤见上一节。测试版包含 `dev` 上的全部改动；正式版以之后发布的 `vX.Y.Z` 为准。
 - 测试版的控制面、Agent、SDK 也必须是同一个版本号（含 `+beta.N`）：控制面只给与自己版本相同的 Agent 派任务，SDK wheel 按版本号精确匹配。
 
 ## 发布 sfly-std

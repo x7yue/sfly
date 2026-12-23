@@ -413,3 +413,86 @@ def test_the_repository_minimum_agent_is_written_the_way_the_check_reads_it() ->
         )
         == 1
     )
+
+
+# 构建期注入式测试版发布（release-beta.yml，#1453）：
+# - `check-beta` 严格校验 X.Y.Z+beta.N 格式并核对 MIN_AGENT_VERSION
+#   （不要求仓库文件已改为该版本，也不要求 perf 报告）；
+# - `set` 原地同步 Cargo.lock / uv.lock 里的工作区版本条目，不依赖冷缓存的 cargo / uv 联网解析。
+
+
+def test_check_beta_validates_format_and_min_agent_without_requiring_bumped_files(
+    repo: Path,
+) -> None:
+    # 仓库文件仍是旧版本，不提前改 dev 仓库文件也能通过 check-beta。
+    git(repo, "tag", "v0.5.0")
+    set_minimum(repo, "0.5.0")
+
+    result = version_sh(repo, "check-beta", "0.6.0+beta.3")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0.6.0+beta.3\n"
+    assert not (repo / "docs/perf").exists()
+
+
+def test_check_beta_accepts_v_prefix_and_full_ref(repo: Path) -> None:
+    git(repo, "tag", "v0.5.0")
+    set_minimum(repo, "0.5.0")
+
+    assert version_sh(repo, "check-beta", "v0.6.0+beta.3").stdout == "0.6.0+beta.3\n"
+    assert version_sh(repo, "check-beta", "refs/tags/v0.6.0+beta.3").stdout == "0.6.0+beta.3\n"
+
+
+@pytest.mark.parametrize(
+    "bad", ["0.6.0", "v0.6.0", "0.6.0-beta.1", "0.6.0+beta", "0.6.0+beta.x", ""]
+)
+def test_check_beta_rejects_stable_and_invalid_versions(repo: Path, bad: str) -> None:
+    result = version_sh(repo, "check-beta", bad)
+
+    assert result.returncode == 1
+    assert "测试版版本号必须是 X.Y.Z+beta.N" in result.stderr
+
+
+def test_check_beta_fails_when_min_agent_does_not_match_previous_stable(repo: Path) -> None:
+    for tag in ["v0.4.0", "v0.5.0", "v0.6.0+beta.1", "v0.6.0+beta.2"]:
+        git(repo, "tag", tag)
+    set_minimum(repo, "0.4.0")
+
+    result = version_sh(repo, "check-beta", "0.6.0+beta.3")
+
+    assert result.returncode == 1
+    assert "MIN_AGENT_VERSION 是 '0.4.0'，应为上一个 Release '0.5.0'" in result.stderr
+
+
+def test_set_updates_workspace_entries_in_lockfiles_without_cargo_or_uv(repo: Path) -> None:
+    shutil.copy(ROOT / "Cargo.lock", repo / "Cargo.lock")
+    shutil.copy(ROOT / "uv.lock", repo / "uv.lock")
+    # 删掉桩 cargo / uv，并用不含它们的最小 PATH（只要 node、bash、基础 POSIX 工具）验证构建期注入。
+    (repo / "bin" / "cargo").unlink()
+    (repo / "bin" / "uv").unlink()
+    git(repo, "tag", "v0.5.0")
+    set_minimum(repo, "0.5.0")
+
+    set_res = version_sh(repo, "set", "0.6.0+beta.99")
+
+    assert set_res.returncode == 0, set_res.stderr
+    assert set(versions(repo).values()) == {"0.6.0+beta.99"}
+    assert '[[package]]\nname = "sfly-agent"\nversion = "0.6.0+beta.99"' in (
+        repo / "Cargo.lock"
+    ).read_text(encoding="utf-8")
+    assert '[[package]]\nname = "sfly"\nversion = "0.6.0+beta.99"' in (repo / "uv.lock").read_text(
+        encoding="utf-8"
+    )
+    # 注入完成后，带 tag 的 version.sh check 必须通过。
+    check_res = version_sh(repo, "check", "v0.6.0+beta.99")
+    assert check_res.returncode == 0, check_res.stderr
+    assert check_res.stdout == "0.6.0+beta.99\n"
+
+
+def test_set_fails_loudly_when_lockfile_is_missing_workspace_package_entry(repo: Path) -> None:
+    (repo / "Cargo.lock").write_text("# empty lockfile\nversion = 4\n", encoding="utf-8")
+
+    result = version_sh(repo, "set", "0.6.0+beta.99")
+
+    assert result.returncode != 0
+    assert "sfly-agent" in result.stderr
