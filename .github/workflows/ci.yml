@@ -75,13 +75,18 @@ jobs:
           IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft || false }}
           PR_LABELS: ${{ github.event_name == 'pull_request' && join(github.event.pull_request.labels.*.name, ',') || '' }}
         run: |
+          set -euo pipefail
           args=(
             --event "$EVENT_NAME"
             --ref "$REF_NAME"
-            --base-ref "$BASE_REF"
             --draft "$IS_DRAFT"
-            --labels "$PR_LABELS"
           )
+          if [[ -n $BASE_REF ]]; then
+            args+=(--base-ref "$BASE_REF")
+          fi
+          if [[ -n $PR_LABELS ]]; then
+            args+=(--labels "$PR_LABELS")
+          fi
           if [[ $EVENT_NAME == pull_request ]]; then
             args+=(--git-range "origin/${BASE_REF}" HEAD)
           elif [[ $EVENT_NAME == push ]]; then

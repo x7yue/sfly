@@ -27,55 +27,74 @@ base_ref=""
 draft="false"
 labels_raw=""
 files_file=""
+has_git_range=0
 git_base=""
 git_head=""
 repo=$root
 
+require_args() {
+	local flag=$1 need=$2 have=$3
+	if ((have < need)); then
+		echo "ci-changes.sh：${flag} 缺少参数" >&2
+		exit 2
+	fi
+}
+
 while (($# > 0)); do
 	case $1 in
 	--event)
-		event=${2:?--event 需要参数}
+		require_args "$1" 2 "$#"
+		event=$2
 		shift 2
 		;;
 	--ref)
-		ref=${2:?--ref 需要参数}
+		require_args "$1" 2 "$#"
+		ref=$2
 		shift 2
 		;;
 	--base-ref)
-		base_ref=${2:?--base-ref 需要参数}
+		require_args "$1" 2 "$#"
+		base_ref=$2
 		shift 2
 		;;
 	--draft)
-		draft=${2:?--draft 需要参数}
+		require_args "$1" 2 "$#"
+		draft=$2
 		shift 2
 		;;
 	--labels)
+		require_args "$1" 2 "$#"
 		if [[ -n $labels_raw ]]; then
-			labels_raw="${labels_raw}"$'\n'"${2-}"
+			labels_raw="${labels_raw}"$'\n'"${2}"
 		else
-			labels_raw=${2-}
+			labels_raw=$2
 		fi
 		shift 2
 		;;
 	--label)
+		require_args "$1" 2 "$#"
 		if [[ -n $labels_raw ]]; then
-			labels_raw="${labels_raw}"$'\n'"${2:?--label 需要参数}"
+			labels_raw="${labels_raw}"$'\n'"${2}"
 		else
-			labels_raw=${2:?--label 需要参数}
+			labels_raw=$2
 		fi
 		shift 2
 		;;
 	--files-file)
-		files_file=${2:?--files-file 需要参数}
+		require_args "$1" 2 "$#"
+		files_file=$2
 		shift 2
 		;;
 	--git-range)
-		git_base=${2-}
-		git_head=${3:?--git-range 需要 base 和 head 两个参数}
+		require_args "$1" 3 "$#"
+		has_git_range=1
+		git_base=$2
+		git_head=$3
 		shift 3
 		;;
 	--repo)
-		repo=${2:?--repo 需要参数}
+		require_args "$1" 2 "$#"
+		repo=$2
 		shift 2
 		;;
 	*)
@@ -184,8 +203,8 @@ if [[ -n $files_file ]]; then
 	else
 		load_files_stream <"$files_file"
 	fi
-elif [[ -n $git_head ]]; then
-	if [[ -z $git_base || $git_base == 0000000000000000000000000000000000000000 ]]; then
+elif ((has_git_range)); then
+	if [[ -z $git_base || -z $git_head || $git_base == 0000000000000000000000000000000000000000 ]]; then
 		emit_full "missing-base-sha"
 	fi
 	if ! git -C "$repo" rev-parse -q --verify "${git_base}^{commit}" >/dev/null 2>&1 ||

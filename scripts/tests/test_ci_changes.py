@@ -551,6 +551,131 @@ def test_push_non_fast_forward_falls_back_to_full_while_fast_forward_filters(
     assert flags(non_ff_res) == ALL_FULL
 
 
+@pytest.mark.parametrize(
+    ("event", "ref", "expected_mode", "expected_reason"),
+    [
+        ("push", "refs/heads/main", "full", "push:main"),
+        ("schedule", "refs/heads/main", "full", "schedule"),
+        ("workflow_dispatch", "refs/heads/dev", "full", "workflow_dispatch"),
+    ],
+)
+def test_empty_string_optional_flags_succeed_on_non_pr_events(
+    event: str, ref: str, expected_mode: str, expected_reason: str
+) -> None:
+    res = run_changes(
+        "--event",
+        event,
+        "--ref",
+        ref,
+        "--base-ref",
+        "",
+        "--draft",
+        "false",
+        "--labels",
+        "",
+    )
+    assert res["mode"] == expected_mode
+    assert res["reason"] == expected_reason
+    assert flags(res) == ALL_FULL
+
+
+def test_empty_base_ref_and_labels_work_for_push_dev_while_missing_arg_fails(
+    tmp_path: Path,
+) -> None:
+    git(tmp_path, "init", "-b", "dev")
+    write(tmp_path, "README.md", "init\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "base")
+    before = git(tmp_path, "rev-parse", "HEAD").strip()
+    write(tmp_path, "docs/guide/quickstart.md", "doc\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "docs")
+    after = git(tmp_path, "rev-parse", "HEAD").strip()
+
+    res = run_changes(
+        "--event",
+        "push",
+        "--ref",
+        "refs/heads/dev",
+        "--base-ref",
+        "",
+        "--draft",
+        "false",
+        "--labels",
+        "",
+        "--repo",
+        str(tmp_path),
+        "--git-range",
+        before,
+        after,
+    )
+    assert res["mode"] == "filtered"
+    assert res["run_docs_guard"] == "true"
+
+    missing = subprocess.run(
+        ["bash", str(SCRIPT), "--event", "push", "--base-ref"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing.returncode == 2
+    assert "缺少参数" in missing.stderr
+
+
+def test_ci_yml_detect_changed_surfaces_has_pipefail_and_handles_empty_env(
+    tmp_path: Path,
+) -> None:
+    script = extract_step_run(CI_YML, "changes", "Detect changed surfaces")
+    assert "set -euo pipefail" in script
+
+    # 在临时仓库里放入真实 scripts/ci-changes.sh，端到端执行 ci.yml 里的步骤脚本
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(SCRIPT, tmp_path / "scripts" / SCRIPT.name)
+    git(tmp_path, "init", "-b", "dev")
+    write(tmp_path, "README.md", "init\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "base")
+    before = git(tmp_path, "rev-parse", "HEAD").strip()
+    write(tmp_path, "apps/web/src/App.tsx", "export const a = 1;\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "web")
+    after = git(tmp_path, "rev-parse", "HEAD").strip()
+
+    for event, ref, base_sha, head_sha, expected_mode in (
+        ("push", "refs/heads/dev", before, after, "filtered"),
+        ("push", "refs/heads/main", before, after, "full"),
+        ("schedule", "refs/heads/main", "", after, "full"),
+        ("workflow_dispatch", "refs/heads/dev", "", after, "full"),
+    ):
+        gh_out = tmp_path / f"out-{event}-{ref.replace('/', '_')}"
+        gh_out.write_text("", encoding="utf-8")
+        env = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+            "EVENT_NAME": event,
+            "REF_NAME": ref,
+            "BASE_REF": "",
+            "BEFORE_SHA": base_sha,
+            "HEAD_SHA": head_sha,
+            "IS_DRAFT": "false",
+            "PR_LABELS": "",
+            "GITHUB_OUTPUT": str(gh_out),
+        }
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"{event}/{ref}: {proc.stderr}"
+        parsed = dict(
+            line.split("=", 1) for line in gh_out.read_text(encoding="utf-8").splitlines()
+        )
+        assert parsed["mode"] == expected_mode
+        assert parsed["run_ts"] == "true"
+
+
 # ---------------------------------------------------------------------------
 # 5. ci.yml 结构、6 分片、以及 check / e2e 安全放行门禁实测
 # ---------------------------------------------------------------------------
