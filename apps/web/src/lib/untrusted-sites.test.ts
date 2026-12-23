@@ -232,7 +232,12 @@ const REGIONS: Region[] = [
 	},
 	{
 		region: "版本历史和版本对比（含保存冲突的弹窗）",
-		files: ["versions/VersionHistory.tsx", "versions/DocumentDiffView.tsx"],
+		files: [
+			"versions/VersionHistory.tsx",
+			"versions/DocumentDiffView.tsx",
+			"versions/FieldDiffView.tsx",
+			"versions/versions-model.ts",
+		],
 		fields: [
 			"scenario.name",
 			"node.id",

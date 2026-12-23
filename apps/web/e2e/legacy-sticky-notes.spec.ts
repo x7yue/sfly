@@ -75,9 +75,14 @@ test("版本历史里对比带着便签的旧版本：画布上没有便签，�
 
 	await page.goto(`/orchestrations/${id}/versions?a=1&b=2`);
 	const diff = page.getByRole("region", { name: "差异" });
-	await expect(diff.getByRole("region", { name: "节点" })).toContainText(NAME);
-	await expect(diff.getByRole("region", { name: "便签" })).toHaveCount(0);
-	await expect(diff.getByRole("region", { name: "布局" })).toHaveCount(0);
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v1 已发布 → v2 草稿");
+	const rows = diff.getByRole("list", { name: "字段差异" }).getByRole("listitem");
+	// 只有这次改的显示名称；便签不进入差异，布局也没变。
+	await expect(rows).toHaveCount(1);
+	await expect(rows).toContainText(" · 显示名称");
+	await expect(rows.locator("ins")).toHaveText(NAME);
+	await expect(diff).not.toContainText("便签");
+	await expect(rows).not.toContainText("布局");
 	await expectNoStickyNotes(page);
 });
 

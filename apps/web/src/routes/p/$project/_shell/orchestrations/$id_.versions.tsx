@@ -8,7 +8,7 @@ import { InProject } from "#/lib/in-project";
 import { inItsProject } from "#/lib/moved-route";
 import { VersionHistory } from "#/versions/VersionHistory";
 
-/** 版本历史：只读查看任意两个版本并对比差异，把旧版本恢复为新版本。 */
+/** 版本历史（04-G）：时间线选中版本、字段级并排 diff；回滚 = 用旧版本的内容新建版本；只读画布对照节点级差异。 */
 export const Route = createFileRoute("/p/$project/_shell/orchestrations/$id_/versions")({
 	// 资源不在地址里的项目时，跳到它所在的项目（#499）。
 	beforeLoad: inItsProject("/p/$project/orchestrations/$id/versions", (id) =>

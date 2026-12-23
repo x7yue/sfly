@@ -110,8 +110,11 @@ export async function expectFieldAttribute(
 	coverage.mark(field, region.name);
 }
 
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
  * 差异行（版本对比、保存冲突）：在 `scope` 里按字段名找到那一行，改前的值在 `del` 里、改后的值在 `ins` 里，两边都要给。
+ * 行标签要么只有字段名（保存冲突弹窗的差异列表），要么是「节点名 · 字段名」（版本历史的字段级 diff，04-G）。
  */
 export async function expectDiffRow(
 	page: Page,
@@ -121,7 +124,10 @@ export async function expectDiffRow(
 	change: { before: Field; after: Field },
 	options: ShownAs = {},
 ) {
-	const row = region.locator.getByText(label, { exact: true }).locator("xpath=..");
+	const row = region.locator
+		.getByText(label, { exact: true })
+		.or(region.locator.getByText(new RegExp(` · ${escapeRegExp(label)}$`)))
+		.locator("xpath=..");
 	await expectField(
 		page,
 		coverage,

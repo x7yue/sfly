@@ -141,16 +141,16 @@ test("版本列表：经 AI 编程助手保存的版本在作者旁边显示「�
 			.getByRole("list", { name: "版本" })
 			.getByRole("listitem")
 			.filter({ has: page.getByText(`v${n}`, { exact: true }) });
-	await expect(row(1)).toContainText("tester ·");
+	await expect(row(1)).toContainText("tester");
 	await expect(row(1)).not.toContainText("经");
-	await expect(row(2)).toContainText("bob 经 Claude Code ·");
-	await expect(row(3)).toContainText("carol 经 Codex ·");
-	await expect(row(4)).toContainText("dave 经 my-assistant ·");
-	await expect(row(5)).toContainText("erin ·");
+	await expect(row(2)).toContainText("bob 经 Claude Code");
+	await expect(row(3)).toContainText("carol 经 Codex");
+	await expect(row(4)).toContainText("dave 经 my-assistant");
+	await expect(row(5)).toContainText("erin");
 	await expect(row(5)).not.toContainText("经");
 
-	// 默认对比最新的两个版本（4 与 5）：展开画布后，每一侧的标题和列表里的行各出现一次。
+	// 默认对比最新的两个版本（4 与 5）：展开画布后，两侧的标题各显示一次作者和「经 …」。
 	await showCanvases(page);
-	await expect(page.getByText(/^dave 经 my-assistant · /)).toHaveCount(2);
-	await expect(page.getByText(/^erin · /)).toHaveCount(2);
+	await expect(page.getByText(/^dave 经 my-assistant · /)).toHaveCount(1);
+	await expect(page.getByText(/^erin · /)).toHaveCount(1);
 });

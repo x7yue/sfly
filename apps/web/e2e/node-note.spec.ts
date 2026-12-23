@@ -379,23 +379,23 @@ test("版本对比：列出备注的新增和修改，字段标签是「备注�
 	await saveVersion(controlPlane, id, 2, noted(edited));
 	const diff = page.getByRole("region", { name: "差异" });
 	const noteRow = diff
-		.locator("div")
-		.filter({ has: page.getByText("备注", { exact: true }) })
-		.last();
+		.getByRole("list", { name: "字段差异" })
+		.getByRole("listitem")
+		.filter({ has: page.getByText(/ · 备注$/) });
 
-	// 版本 1 → 2：节点 fetch 新增了备注。
+	// 版本 1 → 2：节点 fetch 新增了备注（旧值框是「—」）。
 	await page.goto(`/orchestrations/${id}/versions?a=1&b=2`);
-	await expect(diff).toContainText("− 版本 1 → + 版本 2");
-	await expect(diff.getByText("备注", { exact: true })).toBeVisible();
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v1 已发布 → v2 已发布");
+	await expect(noteRow).toHaveCount(1);
+	await expect(noteRow.locator("del")).toHaveText("—");
 	await expect(diff.locator("ins")).toHaveText(NOTE);
-	await expect(noteRow).toContainText("（新增）");
 	const lines = await diff.locator("ins").evaluate((el) => (el as HTMLElement).innerText);
 	expect(lines.split("\n")).toEqual(NOTE.split("\n"));
 	await expect(diff.getByText("note", { exact: true })).toHaveCount(0);
 
 	// 版本 2 → 3：备注改了，旧值和新值都列出来。
 	await page.goto(`/orchestrations/${id}/versions?a=2&b=3`);
-	await expect(diff).toContainText("− 版本 2 → + 版本 3");
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v2 已发布 → v3 草稿");
 	await expect(diff.locator("del")).toHaveText(NOTE);
 	await expect(diff.locator("ins")).toHaveText(edited);
 

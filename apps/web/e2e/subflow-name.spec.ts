@@ -150,9 +150,13 @@ test("版本对比显示子流程名称的变化", async ({ page, controlPlane }
 	expect(res.status).toBe(201);
 	await page.goto(`/orchestrations/${id}/versions`);
 	const diff = page.getByRole("region", { name: "差异" });
-	// 改动的节点写修改后的名称和节点 ID（#341）。
-	await expect(diff).toContainText("夜间对账（sub_entry）（子流程入口）");
-	await expect(diff).toContainText("名称 sub_entry → 夜间对账");
+	const row = diff
+		.getByRole("list", { name: "字段差异" })
+		.getByRole("listitem")
+		.filter({ has: page.getByText("夜间对账（sub_entry） · 子流程名称", { exact: true }) });
+	// 改动的节点写修改后的名称和节点 ID（#341）；旧值、新值分别在旧值框、新值框里。
+	await expect(row.locator("del")).toHaveText("sub_entry");
+	await expect(row.locator("ins")).toHaveText("夜间对账");
 	await showCanvases(page);
 	await expect(
 		page
