@@ -164,11 +164,13 @@ def test_the_command_only_warns_and_exits_zero(
 def test_every_job_in_ci_yml_has_a_budget() -> None:
     config = json.loads((ROOT / ".github/workflows/ci-budgets.json").read_text(encoding="utf-8"))
     names = [
+        "changes",
         "rust",
         "py",
         "ts",
         "ts-test (packages)",
-        "ts-test (server 1/3)",
+        "ts-test (server 1/6)",
+        "docs-guard",
         "package (smoke)",
         "e2e (1/4)",
         "check",

@@ -1,0 +1,304 @@
+#!/usr/bin/env bash
+# CI 变更面分层与全量红线判定脚本（#1452）：零外部依赖（纯 bash 3.2+ 与 git），确定性输出
+# GitHub Actions `changes` job 的 key=value 结果。
+#
+# 用法：
+#   bash scripts/ci-changes.sh \
+#     --event pull_request --ref refs/pull/1/merge --base-ref dev \
+#     --draft false --labels "enhancement" --git-range origin/dev HEAD
+#   bash scripts/ci-changes.sh --event pull_request --base-ref dev --files-file -
+#
+# 优先级：
+#   1. 强制全量红线（绝不跳过）：push:main、PR base 为 main、workflow_dispatch、schedule、
+#      带 ci:full 标签、未知事件、无法确定 diff/空 diff、改动根配置 / packages/schema/** /
+#      proto/** / packages/proto/** / .github/workflows/ci.yml / .github/actions/** /
+#      scripts/ci-changes.sh / 未映射路径。
+#   2. 受影响面按文件取并集：docs / apps/web / sdk/python & std / agent / apps/server /
+#      packages/{orchestration,client} / deploy / scripts / 其他 workflow。
+#   3. 草稿 PR 轻检（draft == true 且未命中红线）：跳过 e2e、package、ts-test-server，
+#      仅保留对应变更面的快速静态与包级检查；转为 Ready for review 后按正常变更面运行。
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+event=""
+ref=""
+base_ref=""
+draft="false"
+labels_raw=""
+files_file=""
+git_base=""
+git_head=""
+repo=$root
+
+while (($# > 0)); do
+	case $1 in
+	--event)
+		event=${2:?--event 需要参数}
+		shift 2
+		;;
+	--ref)
+		ref=${2:?--ref 需要参数}
+		shift 2
+		;;
+	--base-ref)
+		base_ref=${2:?--base-ref 需要参数}
+		shift 2
+		;;
+	--draft)
+		draft=${2:?--draft 需要参数}
+		shift 2
+		;;
+	--labels)
+		if [[ -n $labels_raw ]]; then
+			labels_raw="${labels_raw}"$'\n'"${2-}"
+		else
+			labels_raw=${2-}
+		fi
+		shift 2
+		;;
+	--label)
+		if [[ -n $labels_raw ]]; then
+			labels_raw="${labels_raw}"$'\n'"${2:?--label 需要参数}"
+		else
+			labels_raw=${2:?--label 需要参数}
+		fi
+		shift 2
+		;;
+	--files-file)
+		files_file=${2:?--files-file 需要参数}
+		shift 2
+		;;
+	--git-range)
+		git_base=${2-}
+		git_head=${3:?--git-range 需要 base 和 head 两个参数}
+		shift 3
+		;;
+	--repo)
+		repo=${2:?--repo 需要参数}
+		shift 2
+		;;
+	*)
+		echo "ci-changes.sh：未知参数：${1}" >&2
+		exit 2
+		;;
+	esac
+done
+
+emit() {
+	local mode=$1 reason=$2
+	local r_rust=$3 r_py=$4 r_ts=$5 r_pkg_test=$6 r_srv_test=$7 r_pkg=$8 r_e2e=$9 r_docs=${10}
+	printf 'mode=%s\n' "$mode"
+	printf 'reason=%s\n' "$reason"
+	printf 'run_rust=%s\n' "$r_rust"
+	printf 'run_py=%s\n' "$r_py"
+	printf 'run_ts=%s\n' "$r_ts"
+	printf 'run_ts_test_packages=%s\n' "$r_pkg_test"
+	printf 'run_ts_test_server=%s\n' "$r_srv_test"
+	printf 'run_package=%s\n' "$r_pkg"
+	printf 'run_e2e=%s\n' "$r_e2e"
+	printf 'run_docs_guard=%s\n' "$r_docs"
+	exit 0
+}
+
+emit_full() {
+	emit full "$1" true true true true true true true false
+}
+
+has_label() {
+	local target=$1 item trimmed
+	local normalized
+	normalized=$(printf '%s' "$labels_raw" | tr ',' '\n')
+	while IFS= read -r item; do
+		trimmed=$(printf '%s' "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+		if [[ $trimmed == "$target" ]]; then
+			return 0
+		fi
+	done <<<"$normalized"
+	return 1
+}
+
+is_redline_path() {
+	case $1 in
+	package.json | pnpm-lock.yaml | pnpm-workspace.yaml | Cargo.toml | Cargo.lock | \
+		pyproject.toml | uv.lock | .node-version | .python-version | .tool-versions | \
+		rust-toolchain.toml | biome.json | knip.jsonc | buf.yaml | buf.gen.yaml | clippy.toml | \
+		.github/workflows/ci.yml | scripts/ci-changes.sh)
+		return 0
+		;;
+	tsconfig*.json)
+		# 仅仓库根目录的 tsconfig*.json（不含子目录斜杠）
+		[[ $1 != */* ]] && return 0
+		return 1
+		;;
+	biome-plugins/* | .github/actions/* | packages/schema/* | proto/* | packages/proto/*)
+		return 0
+		;;
+	*)
+		return 1
+		;;
+	esac
+}
+
+# 1. 事件级强制全量红线（绝不跳过）
+case $event in
+workflow_dispatch)
+	emit_full "workflow_dispatch"
+	;;
+schedule)
+	emit_full "schedule"
+	;;
+push)
+	if [[ $ref == refs/heads/main || $ref == main ]]; then
+		emit_full "push:main"
+	fi
+	;;
+pull_request)
+	if [[ $base_ref == main || $base_ref == refs/heads/main ]]; then
+		emit_full "pr-base:main"
+	fi
+	if has_label "ci:full"; then
+		emit_full "label:ci:full"
+	fi
+	;;
+*)
+	emit_full "event:${event:-unknown}"
+	;;
+esac
+
+# 2. 获取变更文件列表；无法确定或空 diff 时保守回退全量
+files=()
+load_files_stream() {
+	local line
+	while IFS= read -r line; do
+		line=${line%$'\r'}
+		line=${line#./}
+		[[ -n $line ]] || continue
+		files+=("$line")
+	done
+}
+
+if [[ -n $files_file ]]; then
+	if [[ $files_file == - ]]; then
+		load_files_stream
+	else
+		load_files_stream <"$files_file"
+	fi
+elif [[ -n $git_head ]]; then
+	if [[ -z $git_base || $git_base == 0000000000000000000000000000000000000000 ]]; then
+		emit_full "missing-base-sha"
+	fi
+	if ! git -C "$repo" rev-parse -q --verify "${git_base}^{commit}" >/dev/null 2>&1 ||
+		! git -C "$repo" rev-parse -q --verify "${git_head}^{commit}" >/dev/null 2>&1; then
+		emit_full "unresolved-git-range"
+	fi
+	if ! diff_out=$(git -C "$repo" diff --name-only "${git_base}...${git_head}"); then
+		emit_full "git-diff-failed"
+	fi
+	load_files_stream <<<"$diff_out"
+else
+	emit_full "no-file-source"
+fi
+
+if ((${#files[@]} == 0)); then
+	emit_full "empty-diff"
+fi
+
+# 3. 逐文件映射受影响面（任一文件命中红线或未映射路径则强制全量）
+run_rust=false
+run_py=false
+run_ts=false
+run_ts_test_packages=false
+run_ts_test_server=false
+run_package=false
+run_e2e=false
+touched_docs=false
+
+for file in "${files[@]}"; do
+	if is_redline_path "$file"; then
+		emit_full "redline:${file}"
+	fi
+	case $file in
+	docs/* | .agents/* | .claude/*)
+		touched_docs=true
+		;;
+	apps/web/*)
+		run_ts=true
+		run_ts_test_packages=true
+		run_e2e=true
+		;;
+	apps/server/*)
+		run_ts=true
+		run_ts_test_packages=true
+		run_ts_test_server=true
+		run_package=true
+		run_e2e=true
+		;;
+	agent/*)
+		run_rust=true
+		run_ts_test_server=true
+		run_package=true
+		;;
+	sdk/python/* | std/*)
+		run_py=true
+		run_ts=true
+		;;
+	packages/orchestration/* | packages/client/*)
+		run_ts=true
+		run_ts_test_packages=true
+		run_ts_test_server=true
+		run_package=true
+		run_e2e=true
+		;;
+	deploy/* | scripts/release/*)
+		run_py=true
+		run_ts=true
+		run_package=true
+		;;
+	scripts/e2e-*)
+		run_py=true
+		run_ts=true
+		run_e2e=true
+		;;
+	scripts/* | .github/workflows/*)
+		run_py=true
+		run_ts=true
+		;;
+	*.md)
+		touched_docs=true
+		;;
+	*)
+		emit_full "unmapped:${file}"
+		;;
+	esac
+done
+
+# 4. 草稿 PR 轻检（已排除 main、ci:full 与全量红线文件）：跳过 e2e 与重型集成/打包 job
+mode="filtered"
+reason="path-filter"
+if [[ $event == pull_request && $draft == true ]]; then
+	mode="draft"
+	reason="draft-pr-light"
+	run_e2e=false
+	run_package=false
+	run_ts_test_server=false
+fi
+
+# 5. 文档守卫：改动了文档但全量 ts + py + ts-test-server 未全部运行时启用
+run_docs_guard=false
+if [[ $touched_docs == true ]]; then
+	if [[ $run_ts != true || $run_py != true || $run_ts_test_server != true ]]; then
+		run_docs_guard=true
+	fi
+fi
+
+# 6. 保底：至少要有一个纳入 check 的 job 运行，绝不出现静默全跳
+if [[ $run_rust != true && $run_py != true && $run_ts != true &&
+	$run_ts_test_packages != true && $run_ts_test_server != true &&
+	$run_package != true && $run_docs_guard != true ]]; then
+	emit_full "no-check-job-selected"
+fi
+
+emit "$mode" "$reason" \
+	"$run_rust" "$run_py" "$run_ts" "$run_ts_test_packages" "$run_ts_test_server" \
+	"$run_package" "$run_e2e" "$run_docs_guard"
