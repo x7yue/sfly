@@ -16,17 +16,9 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export const PENDING_VISUAL = [
 	"visual-account",
-	"visual-agents",
-	"visual-dashboard",
-	"visual-docs",
-	"visual-editor",
 	"visual-feishu-bots",
-	"visual-monitor",
-	"visual-packages",
 	"visual-presets",
 	"visual-project-settings",
-	"visual-runs",
-	"visual-scenarios",
 	"visual-shell",
 	"visual-users",
 	"visual-versions",
