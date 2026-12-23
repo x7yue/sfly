@@ -90,13 +90,15 @@ describe("画布壳层（#1402 切片 3）", () => {
 	});
 
 	it("检查器、大纲、小地图相对凹槽定位（12 留白），不再让开 60 顶栏（top-15.5）", () => {
-		expect(inspector).toContain("absolute top-3 right-3 bottom-3 z-10");
+		// 切片 5：检查器固定 400×780（top-3 加 height 回退），小地图由凹槽左下的位置槽定位（left-3 / FLOAT_GAP）。
+		expect(inspector).toContain("absolute top-3 right-3 z-10");
 		expect(inspector).not.toContain("top-15.5");
-		expect(runState).toContain("absolute top-3 right-3 bottom-3 z-10");
+		expect(runState).toContain("absolute top-3 right-3 z-10");
 		expect(runState).not.toContain("top-15.5");
 		expect(outline).toContain("absolute top-3 bottom-36 left-3 z-10");
 		expect(outline).not.toContain("top-15.5");
-		expect(flow).toContain("mb-3! ml-3!");
+		expect(flow).toContain("absolute left-3 z-10");
+		expect(flow).toContain("FLOAT_GAP");
 		expect(flow).not.toContain("mb-3.5! ml-3!");
 	});
 
@@ -118,7 +120,7 @@ describe("画布壳层（#1402 切片 3）", () => {
 		expect(widthHandle).toContain("availableWidth");
 		expect(inspectorWidth).toContain("CanvasWidthContext");
 		expect(inspectorWidth).toMatch(
-			/usePanelWidth\(\s*INSPECTOR_MIN_WIDTH,\s*INSPECTOR_CANVAS_RESERVE,\s*availableWidth \?\? contextWidth,?\s*\)/,
+			/usePanelWidth\(\s*INSPECTOR_MIN_WIDTH,\s*INSPECTOR_CANVAS_RESERVE,\s*availableWidth \?\? contextWidth,\s*INSPECTOR_SIZE\.width,?\s*\)/,
 		);
 		expect(inspectorWidth).toContain("useContext(CanvasWidthContext)");
 		expect(editor).toContain("ResizeObserver");

@@ -83,7 +83,8 @@ export function SubflowRegions({
 				// 「底板加区域的淡紫」上只有约 3.6:1。
 				const box = grounds.get(r.entry)?.color;
 				const framed = box !== undefined && box !== "canvas" ? box : undefined;
-				const fits = r.box.w - 2 * HEADER_INSET >= 24 * fontPx;
+				// 说明「N 个节点」约 4em，加上 gap 与名字至少留的宽度按 14em 估；24em 在检查器默认宽 400 时会把 568 宽的框误判成放不下。
+				const fits = r.box.w - 2 * HEADER_INSET >= 14 * fontPx;
 				const meta = custom ?? (fits ? `${r.members.length} 个节点` : null);
 				return (
 					<section

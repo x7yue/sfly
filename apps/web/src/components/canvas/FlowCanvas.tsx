@@ -24,6 +24,7 @@ import {
 	useStoreApi,
 	ViewportPortal,
 } from "@xyflow/react";
+import { ChevronDownIcon, MapIcon } from "lucide-react";
 import {
 	type ReactNode,
 	useCallback,
@@ -34,6 +35,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useShortcut } from "#/components/shortcuts";
 import { UntrustedParts } from "#/components/untrusted-text";
 import { cn } from "#/lib/cn";
@@ -64,12 +66,18 @@ import { type DocEdge, docEdgeOf, edgeId, layoutOf, type SfEdge, type SfNode } f
 import { rectInView } from "./follow";
 import {
 	type CanvasInsets,
+	DOCK_INSPECTOR_GAP,
+	DOCK_LEFT_CLEAR,
 	DOCK_SPACE,
 	FIT_MAX_ZOOM,
 	FLOAT_GAP,
 	MAX_ZOOM,
 	MIN_ZOOM,
+	MINIMAP_COLLAPSED_SIZE,
+	MINIMAP_LIFTED_BOTTOM,
 	MINIMAP_SIZE,
+	MINIMAP_THUMB,
+	minimapLifted,
 	NODE_HEIGHT,
 	NODE_WIDTH,
 	unionOf,
@@ -159,6 +167,8 @@ export interface FlowCanvasProps {
 	tidied?: number;
 	/** 小地图的开关是否记在本机（默认记住；版本对比的窄画布不记）。打开时没记过就收起（minimap-state.ts）。 */
 	rememberMinimap?: boolean;
+	/** 画布凹槽的宽度（px）：展开的小地图与工具条、检查器同一行放不下时抬到工具条上方（geometry.ts 的 minimapLifted）。 */
+	wellWidth?: number;
 	/**
 	 * 画布容器变大变小时重新适配视图，直到用户在画布上点击、滚轮或按键（默认只在打开时和窗口变化时适配）。
 	 * 版本对比用：两个版本的数据先后到达，上方的差异摘要出现后画布变矮，先打开的那个要跟着重新居中。
@@ -224,6 +234,7 @@ export function FlowCanvas({
 	outline,
 	tidied = 0,
 	rememberMinimap = true,
+	wellWidth,
 	refitOnResize = false,
 	menu,
 	onDeleteNodes,
@@ -238,6 +249,9 @@ export function FlowCanvas({
 	const hintId = useId();
 	const [tool, setTool] = useState<CanvasTool>("pointer");
 	const [minimap, toggleMinimap] = useMinimap(rememberMinimap);
+	// 小地图的 DOM 挂在画布区域最后（Tab 顺序排在画布与检查器之后），内容用 portal 放进去，仍能拿到 React Flow 的上下文。
+	const [minimapSlot, setMinimapSlot] = useState<HTMLDivElement | null>(null);
+	const minimapUp = minimap && minimapLifted(wellWidth, insets.right);
 
 	const ports = useMemo(() => {
 		const map = new Map<string, PortState>();
@@ -846,28 +860,76 @@ export function FlowCanvas({
 						color="var(--dot-grid)"
 						bgColor="var(--sunk)"
 					/>
-					{minimap && (
-						<MiniMap<SfNode>
-							position="bottom-left"
-							pannable
-							zoomable
-							className="glass-surface m-0! mb-3! ml-3! overflow-hidden rounded-xl"
-							style={{ ...MINIMAP_SIZE }}
-							bgColor={MINIMAP_VIEWPORT_FILL}
-							maskColor="var(--scrim)"
-							maskStrokeColor={MINIMAP_ACCENT}
-							maskStrokeWidth={2}
-							nodeBorderRadius={12}
-							nodeColor={(n) => minimapLook(decorateNode?.(n.id, n.data.node)?.run).fill}
-							nodeStrokeColor={(n) =>
-								isNodeSelected(selection, n.id)
-									? MINIMAP_ACCENT
-									: minimapLook(decorateNode?.(n.id, n.data.node)?.run).stroke
-							}
-							nodeStrokeWidth={8}
-						/>
-					)}
-					<MinimapAnnotations root={wrapper} shown={minimap} boxes={boxes} />
+					{minimapSlot &&
+						createPortal(
+							minimap ? (
+								<div
+									className="glass-surface pointer-events-auto relative overflow-hidden rounded-xl"
+									style={{ width: MINIMAP_SIZE.width, height: MINIMAP_SIZE.height }}
+								>
+									<button
+										type="button"
+										aria-label="收起小地图"
+										aria-expanded
+										onClick={toggleMinimap}
+										className="flex h-[30px] w-full cursor-pointer items-center justify-between border-0 bg-transparent px-2.5 text-caption text-fg-3"
+									>
+										概览
+										<ChevronDownIcon className="size-[1em]" aria-hidden />
+									</button>
+									<div
+										className="absolute overflow-hidden"
+										style={{
+											left: MINIMAP_THUMB.x,
+											top: MINIMAP_THUMB.y,
+											width: MINIMAP_THUMB.width,
+											height: MINIMAP_THUMB.height,
+										}}
+									>
+										<MiniMap<SfNode>
+											pannable
+											zoomable
+											className="m-0! overflow-hidden rounded-md"
+											style={{
+												position: "relative",
+												left: 0,
+												top: 0,
+												width: MINIMAP_THUMB.width,
+												height: MINIMAP_THUMB.height,
+											}}
+											bgColor={MINIMAP_VIEWPORT_FILL}
+											maskColor="var(--scrim)"
+											maskStrokeColor={MINIMAP_ACCENT}
+											maskStrokeWidth={2}
+											nodeBorderRadius={12}
+											nodeColor={(n) => minimapLook(decorateNode?.(n.id, n.data.node)?.run).fill}
+											nodeStrokeColor={(n) =>
+												isNodeSelected(selection, n.id)
+													? MINIMAP_ACCENT
+													: minimapLook(decorateNode?.(n.id, n.data.node)?.run).stroke
+											}
+											nodeStrokeWidth={8}
+										/>
+									</div>
+									<MinimapAnnotations root={wrapper} shown={minimap} boxes={boxes} />
+								</div>
+							) : (
+								<button
+									type="button"
+									aria-label="展开小地图"
+									aria-expanded={false}
+									onClick={toggleMinimap}
+									className="glass-surface pointer-events-auto grid cursor-pointer place-items-center rounded-xl text-body text-fg-2"
+									style={{
+										width: MINIMAP_COLLAPSED_SIZE.width,
+										height: MINIMAP_COLLAPSED_SIZE.height,
+									}}
+								>
+									<MapIcon className="size-[1.15em]" aria-hidden />
+								</button>
+							),
+							minimapSlot,
+						)}
 				</ReactFlow>
 				<CanvasDock
 					tool={tool}
@@ -887,7 +949,8 @@ export function FlowCanvas({
 					}
 					start={dockStart}
 					tools={dockTools}
-					clearRight={area.right}
+					clearLeft={DOCK_LEFT_CLEAR}
+					clearRight={insets.right + DOCK_INSPECTOR_GAP}
 				/>
 				<ContextMenu
 					avoidBottom={DOCK_CLEARANCE}
@@ -901,6 +964,12 @@ export function FlowCanvas({
 							(menuState.target.kind === "pane" ? <FitViewMenuItem /> : null))}
 				</ContextMenu>
 				{children}
+				{/* 小地图的位置槽：放在检查器之后，Tab 顺序是画布 → 工具条 → 检查器 → 小地图。 */}
+				<div
+					ref={setMinimapSlot}
+					className="pointer-events-none absolute left-3 z-10"
+					style={{ bottom: minimapUp ? MINIMAP_LIFTED_BOTTOM : FLOAT_GAP }}
+				/>
 			</div>
 		</FlowCanvasContext.Provider>
 	);

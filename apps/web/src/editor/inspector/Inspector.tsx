@@ -22,6 +22,7 @@ import { Trash2Icon } from "lucide-react";
 import { forwardRef, useEffect, useMemo, useState } from "react";
 import type { CanvasInfo } from "#/components/canvas/context";
 import { type DocNode, isRemovedDocNode } from "#/components/canvas/flow";
+import { INSPECTOR_MARGIN, INSPECTOR_SIZE } from "#/components/canvas/geometry";
 import { KIND_META } from "#/components/canvas/node-display";
 import {
 	type CanvasSelection,
@@ -141,6 +142,8 @@ export const Inspector = forwardRef<
 		initialScenarioTab?: ScenarioTab;
 		/** 只读快照（01-C）：字段禁用、标题区下加只读说明横幅；页签仍可切换只读浏览。 */
 		readOnly?: boolean;
+		/** 底部「发起运行」：打开运行抽屉（与顶栏的运行按钮相同）。 */
+		onRun?: () => void;
 	}
 >(function Inspector(
 	{
@@ -151,10 +154,13 @@ export const Inspector = forwardRef<
 		onEscape,
 		initialScenarioTab = "overview",
 		readOnly = false,
+		onRun,
 	},
 	ref,
 ) {
 	const width = useInspectorWidth();
+	// 固定 400×780；凹槽不够高时高度回退为凹槽高减上下边距（12+12）。
+	const height = `min(${INSPECTOR_SIZE.height}px, calc(100% - ${2 * INSPECTOR_MARGIN}px))`;
 	const id = soleNode(selection);
 	const node = id === null ? undefined : nodeOf(id);
 	const group = multipleNodes(selection);
@@ -177,8 +183,8 @@ export const Inspector = forwardRef<
 							onEscape();
 						}
 					}}
-					className="glass-surface absolute top-3 right-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-2xl"
-					style={{ width }}
+					className="glass-surface absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-2xl"
+					style={{ width, height }}
 				>
 					{annotation ? (
 						<AnnotationInspector
@@ -199,6 +205,20 @@ export const Inspector = forwardRef<
 							onCollapse={onCollapse}
 						/>
 					)}
+					<div className="flex flex-none gap-2 border-t border-border px-5 py-3">
+						<Button variant="default" className="h-9 flex-1" onClick={onCollapse}>
+							取消
+						</Button>
+						<Button
+							variant="primary"
+							className="h-9 flex-1"
+							disabled={readOnly}
+							aria-disabled={readOnly || undefined}
+							onClick={onRun}
+						>
+							发起运行
+						</Button>
+					</div>
 					<InspectorWidthHandle />
 				</aside>
 			</InspectorReadOnlyProvider>
@@ -307,6 +327,7 @@ function NodeInspector({
 		<>
 			<Header
 				onCollapse={onCollapse}
+				icon={meta.icon}
 				// 标题是节点类型的标题（子流程名称、「停止「监控」」……），不写显示名称：显示名称只在下面的输入框里（#820）。
 				title={<UntrustedText text={nodeDefaultTitle(node, info)} />}
 				row={

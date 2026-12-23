@@ -58,17 +58,54 @@ export const FLOAT_GAP = 12;
 /** 底部工具条（高 42 + 下边距 14 + 间距）占住的高度：适配视图、定位时避开。 */
 export const DOCK_SPACE = 72;
 
-/** 小地图尺寸（#1400）：160×104，展开的玻璃面板。 */
+/** 小地图展开尺寸（#1400）：160×104，展开的玻璃面板。 */
 export const MINIMAP_SIZE = { width: 160, height: 104 } as const;
+/** 小地图展开时头部「概览」一行的高度。 */
+/** 展开的小地图里缩略图的位置与尺寸（140×68，左上角 10,30）。 */
+export const MINIMAP_THUMB = { x: 10, y: 30, width: 140, height: 68 } as const;
+/** 小地图收起尺寸（#1400 切片 5）：44×40 的玻璃按钮，只留图标。 */
+export const MINIMAP_COLLAPSED_SIZE = { width: 44, height: 40 } as const;
 
 /** 底部工具条在编辑模式下的宽度（量出来的），e2e（panel-resize.spec.ts）检查它不会超过这个值。 */
-const DOCK_WIDTH = 542;
+export const DOCK_WIDTH = 542;
+const DOCK_HEIGHT = 44;
+/** 工具条离视口底边的距离（bottom-3.5）。 */
+const DOCK_BOTTOM = 14;
+/** 工具条右端与检查器左边缘的最小间距。 */
+export const DOCK_INSPECTOR_GAP = 8;
+/** 工具条左端与收起的小地图之间的间距。 */
+export const DOCK_MINIMAP_GAP = 4;
+/** 工具条左侧必须让出的宽度：收起的小地图（边距 12 + 44）加间距。 */
+export const DOCK_LEFT_CLEAR = FLOAT_GAP + MINIMAP_COLLAPSED_SIZE.width + DOCK_MINIMAP_GAP;
+
+/** 检查器尺寸（#1400 切片 5）：固定 400×780，凹槽不够高时高度回退为凹槽高减上下边距。 */
+export const INSPECTOR_SIZE = { width: 400, height: 780 } as const;
 
 export const INSPECTOR_MARGIN = 12;
 
 /** 检查器最宽时要给画布留出的宽度：除了检查器，画布至少要放下小地图、工具条和间距，否则工具条会压住小地图。 */
 export const INSPECTOR_CANVAS_RESERVE =
 	FLOAT_GAP + MINIMAP_SIZE.width + FLOAT_GAP + DOCK_WIDTH + FLOAT_GAP + INSPECTOR_MARGIN;
+
+/** 展开的小地图放不下同一行时，抬到工具条上方（距底边 DOCK_BOTTOM + DOCK_HEIGHT + 间距）。 */
+export const MINIMAP_LIFTED_BOTTOM = DOCK_BOTTOM + DOCK_HEIGHT + DOCK_INSPECTOR_GAP;
+
+/**
+ * 展开的小地图与工具条、检查器在同一行放不下时，把展开的小地图抬到工具条上方（1280×800 展开侧栏）。
+ * 同一行需要：边距 + 展开小地图 + 间距 + 工具条 + 间距 + 检查器（含边距）。
+ * 凹槽宽度还没量到（undefined）时按不抬处理。
+ */
+export function minimapLifted(wellWidth: number | undefined, inspectorSpace: number): boolean {
+	if (wellWidth === undefined) return false;
+	const row =
+		FLOAT_GAP +
+		MINIMAP_SIZE.width +
+		DOCK_MINIMAP_GAP +
+		DOCK_WIDTH +
+		DOCK_INSPECTOR_GAP +
+		inspectorSpace;
+	return wellWidth < row;
+}
 
 /** 视口四周被悬浮控件占住的区域（px）：适配视图、键盘定位节点时避开。 */
 export interface CanvasInsets {

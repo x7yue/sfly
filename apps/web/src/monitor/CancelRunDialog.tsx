@@ -168,6 +168,7 @@ export function CancelRunButton({
 	variant,
 	collapse,
 	shortcut,
+	className,
 }: {
 	runId: string;
 	orchestrationId: string;
@@ -175,8 +176,9 @@ export function CancelRunButton({
 	/** 已请求取消、运行还没结束（按钮变成「强制终止」）。 */
 	cancelling: boolean;
 	size?: "sm";
-	/** 与别的操作并排时降低权重（运行记录卡片上与「打开运行监控」并排）。 */
-	variant?: "ghost";
+	/** 与别的操作并排时降低权重（运行记录卡片上与「打开运行监控」并排）；danger 是检查器底部的「取消运行」。 */
+	variant?: "ghost" | "danger";
+	className?: string;
 	/** 窗口窄于 1280 时只显示图标（文字留给读屏与悬停提示），监控页顶栏用。 */
 	collapse?: boolean;
 	/** 绑定这个快捷键来打开确认弹窗（监控页顶栏传；抽屉与运行卡片上的按钮不绑，同一页面只能有一个绑定）。 */
@@ -204,7 +206,7 @@ export function CancelRunButton({
 					<span className={COLLAPSE_LABEL}>{label}</span>
 				</Button>
 			) : (
-				<Button size={size} variant={variant} onClick={() => setOpen(true)}>
+				<Button size={size} variant={variant} className={className} onClick={() => setOpen(true)}>
 					{label}
 				</Button>
 			)}

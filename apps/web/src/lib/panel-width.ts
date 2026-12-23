@@ -17,14 +17,17 @@ export const INSPECTOR_MIN_WIDTH = 372;
 export const maxPanelWidth = (viewportWidth: number, reserve = 0) =>
 	Math.floor(Math.min(viewportWidth * MAX_VIEWPORT_RATIO, viewportWidth - reserve));
 
-/** 面板实际显示的宽度：保存的宽度（没有就用下限）收进 [下限, 上限]；上限小于下限时用下限。 */
+/** 面板实际显示的宽度：保存的宽度（没有就用 defaultWidth，默认是下限）收进 [下限, 上限]；上限小于下限时用下限。 */
 export function clampPanelWidth(
 	saved: number | null,
 	viewportWidth: number,
 	min: number,
 	reserve = 0,
+	defaultWidth: number = min,
 ): number {
-	return Math.round(Math.max(min, Math.min(maxPanelWidth(viewportWidth, reserve), saved ?? min)));
+	return Math.round(
+		Math.max(min, Math.min(maxPanelWidth(viewportWidth, reserve), saved ?? defaultWidth)),
+	);
 }
 
 function read(): number | null {
@@ -56,10 +59,11 @@ export function usePanelWidth(
 	min: number = INSPECTOR_MIN_WIDTH,
 	reserve = 0,
 	availableWidth?: number,
+	defaultWidth: number = min,
 ): number {
 	return useSyncExternalStore(
 		subscribe,
-		() => clampPanelWidth(read(), availableWidth ?? window.innerWidth, min, reserve),
-		() => min,
+		() => clampPanelWidth(read(), availableWidth ?? window.innerWidth, min, reserve, defaultWidth),
+		() => Math.max(min, defaultWidth),
 	);
 }
