@@ -7,7 +7,7 @@
 - [GLOSSARY.md](./GLOSSARY.md)：统一术语
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)：架构设计
 - [docs/SEMANTICS.md](./docs/SEMANTICS.md)：场景执行语义规范
-- [docs/DESIGN-SYSTEM.md](./docs/DESIGN-SYSTEM.md)：前端设计体系（token、组件、状态样式、快捷键、HTTP 契约用法），设计规则的唯一出处
+- [docs/DESIGN-SYSTEM.md](./docs/DESIGN-SYSTEM.md)：前端设计体系（Iris 五套主题与 token、组件、状态样式、快捷键、HTTP 契约用法）；主题与视觉取值的真源是 [`docs/design/iris/M4-spec/SPEC.md`](./docs/design/iris/M4-spec/SPEC.md) 和冻结主题包 [`iris-themes.json`](./docs/design/iris/M3-palettes/themes/iris-themes.json)
 - [docs/adr/](./docs/adr/)：架构决策记录
 - [PRODUCT.md](./PRODUCT.md)：产品定位（用户、目的、原则），给 Impeccable 设计插件读（`impeccable init` 写、`impeccable context` 读）
 - [DESIGN.md](./DESIGN.md)：给 Impeccable 设计插件读的 token 摘要（front matter：配色、字体、圆角、组件），不重述设计规则
@@ -28,7 +28,7 @@
 | `pnpm proto:breaking` | buf breaking 检查 |
 | `pnpm check` | CI 执行的全部检查（GitHub Actions：push 到 `main` 和 `dev`、PR（含草稿），以及手动触发；CI 里按语言拆成并行的 job） |
 | `pnpm test:e2e` | 构建 API 客户端和前端并运行 Playwright 端到端测试（`apps/web/e2e`；视觉回归只在设了 `SFLY_VISUAL=1` 时跑（`pnpm test:e2e:docker` 和 CI 的 e2e job 设了它），直接在本机运行时跳过；首次需 `pnpm --filter @sfly/web exec playwright install chromium`） |
-| `pnpm test:e2e:docker` | 在 Playwright 官方镜像中运行（与 CI 相同，视觉基线以它为准；加 `--update-snapshots` 更新基线） |
+| `pnpm test:e2e:docker` | 在 Playwright 官方镜像中运行（与 CI 相同，视觉基线以它为准；加 `--update-snapshots` 更新基线）。截图环境：前端字体（Geist、Geist Mono、Noto Sans SC）经 `@fontsource` 打包进构建产物，镜像里不需要另装字体；弹窗类视觉用例在 `reducedMotion: reduce` 下录制和比对，避免进场过渡的栅格差异（见 `apps/web/README.md`「字体与字号」） |
 | `pnpm test:e2e:stress <spec:行号>` | 复现 e2e 偶发失败：限制在 2 个 CPU 上重复运行（默认 40 次），修复后用同一命令确认失败降到 0；Linux 用 `taskset`，macOS 在 Playwright 镜像里用 `docker --cpus=2`。CI 上失败的用例用 `pnpm ci:failures` 查 |
 | `pnpm test:e2e:changed [基准 [Playwright 参数…]]` | 把相比基准（默认是 `origin/dev`、`origin/main` 里离当前提交更近的那个）新增或改动的 e2e spec 重复运行 2–5 次，基准后面的参数交给 Playwright（CI 分片时传 `--shard=i/4`）；CI 在 PR 上自动运行。`bash scripts/e2e-changed.sh --list` 只列出选中的 spec |
 | `pnpm test:stress [-n 次数] <命令>` | 复现其他测试的偶发失败：限制在 2 个 CPU 上把同一条测试命令重复运行（默认 30 次），失败那几次的输出留在临时目录。例如 `pnpm test:stress cargo test --locked -p sfly-agent --test retention` |

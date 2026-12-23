@@ -254,22 +254,42 @@ describe("改⑫ 旧「色块形状相同的两种状态 ΔE ≥ 10」（已由�
 
 // ───────────────────────── 改⑭ shadcn 语义色 / --accent 冲突 ─────────────────────────
 
-describe("改⑭ shadcn 的语义色名与 --accent 冲突：--accent 归 Iris 主操作色，shadcn 中性悬停色改名 --ui-accent", () => {
-	it("tokens.css / app.css 不再定义 shadcn 的 --accent / --accent-foreground；中性悬停色改名 --ui-accent / --ui-accent-foreground", () => {
+describe("改⑭ shadcn 的语义色名与 --accent 冲突：--accent 归 Iris 主操作色，旧 shadcn 兼容别名已在 #1415 退役", () => {
+	it("tokens.css / app.css 不再定义任何 shadcn 语义别名；--accent 只来自 iris-themes.css", () => {
 		// 只取 `:root {` 块里的声明（到第一个闭合的 `}` 为止），不把后面的 [data-annotation-color] 块算进来
 		const tokens = cssBlock(tokensCss, ":root");
 		const decl = (css: string, name: string) =>
 			new RegExp(`(?:^|[\\s{;])${name}\\s*:\\s*([^;]+);`).exec(css)?.[1]?.trim();
-		expect(decl(tokens, "--ui-accent")).toBe("var(--raised-2)");
-		expect(decl(tokens, "--ui-accent-foreground")).toBe("var(--fg-1)");
+		for (const retired of [
+			"--background",
+			"--foreground",
+			"--card",
+			"--card-foreground",
+			"--popover",
+			"--popover-foreground",
+			"--secondary",
+			"--secondary-foreground",
+			"--muted",
+			"--muted-foreground",
+			"--ui-accent",
+			"--ui-accent-foreground",
+			"--destructive",
+			"--input",
+			"--ring",
+		]) {
+			expect(decl(tokens, retired), `tokens.css 仍含旧别名 ${retired}`).toBeUndefined();
+			expect(appCss, `app.css 仍映射 --color-${retired.slice(2)}`).not.toContain(
+				`--color-${retired.slice(2)}:`,
+			);
+		}
 		// tokens.css 的 :root 里没有 --accent（Iris 的 --accent 只在 iris-themes.css）
 		expect(decl(tokens, "--accent")).toBeUndefined();
 		expect(decl(tokens, "--accent-foreground")).toBeUndefined();
-		// app.css 里 --color-accent 指向 Iris 的 --accent（主操作色），--color-ui-accent 才是 shadcn 的中性悬停色
+		// app.css 里 --color-accent 指向 Iris 的 --accent（主操作色）
 		expect(appCss).toMatch(/--color-accent:\s*var\(--accent\);/);
 		expect(appCss).toMatch(/--color-accent-fg:\s*var\(--accent-fg\);/);
 		expect(appCss).not.toMatch(/--color-accent-foreground:/);
-		expect(appCss).toMatch(/--color-ui-accent:\s*var\(--ui-accent\);/);
+		expect(appCss).not.toMatch(/--color-ui-accent:/);
 		// iris-themes.css 的 :root 里 --accent 是主操作色（与 --accent-fg 配对）
 		const themeRoot = parseThemeCss(read(join(stylesDir, "iris-themes.css"))).root.decls;
 		expect(themeRoot.has("--accent")).toBe(true);

@@ -104,23 +104,6 @@
 	--color-canvas-annotation-fg-2: var(--canvas-annotation-fg-2);
 	--color-canvas-annotation-swatch: var(--canvas-annotation-swatch);
 
-	/* shadcn/ui 兼容别名（暂留到 #1415 清理）。accent / accent-foreground 不再指向 shadcn 语义：--accent 是 Iris 主操作色 */
-	--color-background: var(--background);
-	--color-foreground: var(--foreground);
-	--color-card: var(--card);
-	--color-card-foreground: var(--card-foreground);
-	--color-popover: var(--popover);
-	--color-popover-foreground: var(--popover-foreground);
-	--color-secondary: var(--secondary);
-	--color-secondary-foreground: var(--secondary-foreground);
-	--color-muted: var(--muted);
-	--color-muted-foreground: var(--muted-foreground);
-	--color-ui-accent: var(--ui-accent);
-	--color-ui-accent-foreground: var(--ui-accent-foreground);
-	--color-destructive: var(--destructive);
-	--color-input: var(--input);
-	--color-ring: var(--ring);
-
 	/* 圆角（docs/design/iris/M4-spec/SPEC.md 的 3.3 / 8.4）：rounded-xs … rounded-pill；rounded-full 是 Tailwind 自带的 */
 	--radius-*: initial;
 	--radius-xs: var(--r-xs);

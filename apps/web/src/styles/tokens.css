@@ -6,8 +6,8 @@
  * 本文件只放 iris-themes.css 没有的东西：
  *   1. 非颜色变量（壳层尺寸、动效补齐、文字选区）——切换主题不变；
  *   2. D-07 保留的旧体系 token（图表 / 批注 / 画布连线与运行完成区）：按 REVIEW 建议默认，待设计确认，固定旧值、不随主题变；
- *   3. 批注框按色相算出的 oklch 颜色（ADR 0025）；
- *   4. shadcn/ui 兼容别名（暂留到 #1415 再清）。
+ *   3. 批注框按色相算出的 oklch 颜色（ADR 0025）。
+ * 旧 shadcn/ui 兼容别名（--background / --ui-accent / --ring 等）已在 #1415 退役：产品代码不再引用，组件只用 Iris token。
  * 本文件位于 theme 层（app.css 中 @import … layer(theme)）。
  */
 
@@ -46,24 +46,6 @@
 	--canvas-edge-ahead: #5a5a5a;
 	--canvas-run-done-bg: #1a1a1a;
 	--canvas-run-done-border: color-mix(in srgb, #969696 40%, #1a1a1a);
-
-	/* ── shadcn/ui 兼容别名（暂留到 #1415 清理）──
-	   shadcn 的 accent 是中性悬停色，与 Iris 的 --accent（主操作色）同名冲突，先改名 --ui-accent / --ui-accent-foreground。 */
-	--background: var(--bg);
-	--foreground: var(--fg-1);
-	--card: var(--surface);
-	--card-foreground: var(--fg-1);
-	--popover: var(--raised);
-	--popover-foreground: var(--fg-1);
-	--secondary: var(--raised);
-	--secondary-foreground: var(--fg-1);
-	--muted: var(--raised-2);
-	--muted-foreground: var(--fg-3);
-	--ui-accent: var(--raised-2);
-	--ui-accent-foreground: var(--fg-1);
-	--destructive: var(--danger);
-	--input: var(--border-field);
-	--ring: var(--focus);
 }
 
 /*

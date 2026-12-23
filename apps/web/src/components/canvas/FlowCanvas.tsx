@@ -711,7 +711,7 @@ export function FlowCanvas({
 					// 画布铺满视口，焦点环画在内侧（docs/DESIGN-SYSTEM.md §7）。React Flow、工具条和检查器会盖住画布区域自己的轮廓，
 					// 所以焦点环再画在最上层的 ::after 上。
 					"absolute inset-0 overflow-hidden bg-sunk -outline-offset-2",
-					"after:pointer-events-none after:absolute after:inset-0 after:z-20 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
+					"after:pointer-events-none after:absolute after:inset-0 after:z-20 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus",
 					String.raw`[&_.react-flow\_\_viewport-portal]:pointer-events-none`,
 					String.raw`data-[tool=hand]:[&_.react-flow\_\_pane]:cursor-grab data-[tool=hand]:[&_.react-flow\_\_node]:cursor-grab`,
 					// 框选的矩形用中性的选中色；框选结束后 React Flow 画在选中节点外面的可拖动矩形不要
