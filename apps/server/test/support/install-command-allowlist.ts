@@ -206,4 +206,19 @@ export const ALLOW: AllowEntry[] = [
 			"显；脚本里用 --password-stdin 从标准输入读一行，密码不能写在命令行参数里），换一个个人令牌写进 $SFLY_HOME/credentials.json（权限 0600），之后 sfly 的平台命令（scenario、run、agent、package、api）都带着它。令牌的原值不打印。环境变量 SFLY_API_TOKEN 优先于这个文件（脚本、CI 里直接设它，不用登录）。这台控制面已经存过令牌时先换到新的、存好，再吊销旧的。退出码：成功 0，失败 2。",
 		count: 1,
 	},
+	{
+		file: "docs/guide/migrate-0-6.md",
+		text: "(read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --dev)",
+		count: 1,
+	},
+	{
+		file: "docs/guide/migrate-0-6.md",
+		text: "sfly login --server {{SFLY_URL}}",
+		count: 1,
+	},
+	{
+		file: "docs/guide/migrate-0-6.md",
+		text: '(read -rs SFLY_TOKEN && export SFLY_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --name "<旧名称>")',
+		count: 1,
+	},
 ];

@@ -196,6 +196,7 @@ describe("仓库里的用户文档", () => {
 				["run-scenario", "运行场景"],
 				["feishu-notify", "飞书通知"],
 				["api-client", "用 API 客户端做自己的页面"],
+				["migrate-0-6", "从 v0.5.0 升级到 0.6.0 测试版"],
 			]);
 			const index = await (await cp.fetch("/llms.txt")).text();
 			for (const { slug, title } of pages) {
