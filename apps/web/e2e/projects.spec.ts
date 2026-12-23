@@ -145,7 +145,7 @@ test.describe("项目", () => {
 			if (project === "default") await switchTo(page, "default");
 			await page.getByRole("link", { name: "节点包管理" }).first().click();
 			await expect(page).toHaveURL(new RegExp(`/p/${project}/packages$`));
-			const packages = page.getByRole("navigation", { name: "节点包" });
+			const packages = page.getByRole("table", { name: "节点包表" });
 			await expect(packages.getByText(PACKAGE[project])).toBeVisible();
 			await expect(packages.getByText(PACKAGE[other(project)])).toHaveCount(0);
 
