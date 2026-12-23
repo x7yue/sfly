@@ -95,6 +95,11 @@ const REGIONS: Region[] = [
 		fields: ["agent.name", "agent.report", "package.name", "package.node_type", "package.version"],
 	},
 	{
+		region: "Agent 页 04-E：页头副题、KPI 卡副文、槽位表（Agent 名、主机行、版本）",
+		files: ["agents/AgentsView.tsx", "agents/agents-model.ts"],
+		fields: ["project.id", "agent.name", "agent.report"],
+	},
+	{
 		region: "Agent 页的任务格：在跑的场景、节点、子流程和正在做的动作",
 		files: ["agents/TaskSlot.tsx", "components/slot-cell.tsx"],
 		fields: [
@@ -526,6 +531,10 @@ const BARE_ALLOWED = new Map<string, string>([
 		"Truncate untrusted 的内容（标签里带 render，扫描认不出）",
 	],
 	["editor/run-state/NodeCharts.tsx: chart.title", "ChartTitle 里面经 UntrustedText"],
+	["agents/AgentsView.tsx: bay.name", "空机位的名字是控制台自己写的固定文案（空机位 03）"],
+	["agents/AgentsView.tsx: bay.note", "空机位的说明是控制台自己写的固定文案"],
+	["agents/ConnectPanel.tsx: step.title", "接入步骤标题是控制台自己写的固定文案"],
+	["agents/ConnectPanel.tsx: step.description", "接入步骤说明是控制台自己写的固定文案"],
 ]);
 
 const SRC = join(import.meta.dirname, "..");
