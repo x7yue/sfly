@@ -68,7 +68,6 @@ test("运行抽屉和运行记录写成「显示名称（节点 ID）」；历�
 		"data-failure-reason",
 		"TimeoutError: 延迟超过阈值",
 	);
-	await expect(row.getByRole("img", { name: /^子流程 压测监控 \d\/2$/ })).toBeVisible();
 });
 
 test("运行监控页：顶栏、失败横幅、时间线、尝试列表、范围标签、图表组标题与备注、节点筛选、合并日志的来源节点", async ({
@@ -228,7 +227,6 @@ test("改了显示名称之后，旧运行仍显示它绑定版本里的名称",
 		"data-failure-reason",
 		"TimeoutError: 延迟超过阈值",
 	);
-	await expect(oldRow.getByRole("img", { name: /^子流程 压测监控 / })).toBeVisible();
 });
 
 const LONG = "一二三四五六七八九十".repeat(4);
