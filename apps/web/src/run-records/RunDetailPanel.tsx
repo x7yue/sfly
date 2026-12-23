@@ -78,7 +78,7 @@ export function RunDetailPanel({
 					onClose();
 				}
 			}}
-			className="flex w-full flex-col gap-4 rounded-xl border border-border bg-surface p-4 outline-none xl:w-130 xl:flex-none"
+			className="flex w-full flex-col gap-4 rounded-xl border border-border bg-surface p-4 xl:w-130 xl:flex-none"
 		>
 			<div className="flex items-center gap-2">
 				<StatusCapsule kind={status.kind} label={status.label} />

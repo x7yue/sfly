@@ -31,8 +31,8 @@ const base: RecordRun = {
 	triggered_by: "周予",
 	triggered_via: null,
 	preset: null,
-	started_at: "2026-12-20T11:26:00Z",
-	ended_at: "2026-12-20T11:27:36Z",
+	started_at: "2026-12-20T11:26:00",
+	ended_at: "2026-12-20T11:27:36",
 	chains: [
 		{
 			id: "c1",
@@ -92,7 +92,7 @@ const running: RecordRun = {
 			status: "running",
 			attempt: 1,
 			agent: "agent-a",
-			started_at: "2026-12-20T14:02:00Z",
+			started_at: "2026-12-20T14:02:00",
 			progress: null,
 		},
 	],
@@ -300,9 +300,9 @@ describe("04-D 详情面板与当前节点", () => {
 	});
 
 	it("面板 meta：触发人、开始时间、耗时（分秒 / 一位小数秒）", () => {
-		const now = Date.parse("2026-12-20T11:30:00Z");
-		expect(runPanelMeta(base, now)).toBe("触发人 周予 · 12-20 19:26 开始 · 耗时 1 分 36 秒");
-		expect(runPanelMeta({ ...base, ended_at: "2026-12-20T11:26:00Z" }, now)).toContain(
+		const now = Date.parse("2026-12-20T11:30:00");
+		expect(runPanelMeta(base, now)).toBe("触发人 周予 · 12-20 11:26 开始 · 耗时 1 分 36 秒");
+		expect(runPanelMeta({ ...base, ended_at: "2026-12-20T11:26:00" }, now)).toContain(
 			"耗时 0.0 秒",
 		);
 	});
@@ -330,7 +330,7 @@ describe("04-C 空态 / 无结果与副标题", () => {
 		expect(plain[0]).toMatchObject({ untrusted: "交易系统测试" });
 		const selected = recordsSubtitleParts("交易系统测试", 128, base);
 		expect(untrustedPartsPlain(selected)).toBe(
-			"交易系统测试 · 选中 #4819aaaa 混合压测 · 失败于 12-20 19:26",
+			"交易系统测试 · 选中 #4819aaaa 混合压测 · 失败于 12-20 11:26",
 		);
 	});
 });
