@@ -10,7 +10,7 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box } from "./support";
-import { saveSecondVersion, showCanvases, twoVersions } from "./versions-support";
+import { saveSameVersion, saveSecondVersion, showCanvases, twoVersions } from "./versions-support";
 
 // 版本历史与对比、恢复、保存冲突（409）。
 
@@ -373,4 +373,31 @@ test("保存冲突：把本地修改另存为新场景，原场景不受影响",
 	const original = await headOf(controlPlane, id);
 	expect(original.number).toBe(2);
 	expect(original.document.nodes.map((n) => n.id)).toContain("report");
+});
+
+test("草稿与已发布版本内容相同：diff 写「与已发布版本一致」、没有字段差异，「发布 v2」不可点", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	const id = await createEditorScenario(controlPlane);
+	clock.advance(5 * 60_000);
+	await saveSameVersion(controlPlane, id, "bob");
+	await page.goto(`/orchestrations/${id}/versions`);
+
+	await expect(versionList(page).getByRole("listitem")).toHaveCount(2);
+	await expect(versionRow(page, 2)).toContainText("bob");
+	await expect(versionRow(page, 2)).toContainText("草稿");
+	await expect(versionRow(page, 2)).toContainText("与已发布版本一致");
+	await expect(versionRow(page, 1)).toContainText("首个版本");
+
+	const diff = page.getByRole("region", { name: "差异" });
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v1 已发布 → v2 草稿");
+	await expect(diff).toContainText("没有变更 · 由 bob 保存于 01-01 08:05");
+	await expect(diff).toContainText("与已发布版本一致");
+	await expect(diff.getByRole("list", { name: "字段差异" })).toHaveCount(0);
+	// 没有差异时发布按钮禁用并说明原因。
+	const publish = page.getByRole("button", { name: "发布 v2" });
+	await expect(publish).toBeDisabled();
+	await expect(publish).toHaveAttribute("title", "与已发布版本一致，没有待发布的变更");
 });
