@@ -730,29 +730,6 @@ test.describe("没有「管理」范围的人看到的文字", () => {
 		await expect(help).toContainText("点页头的「为新 Agent 签发凭据」");
 		await expect(help).not.toContainText(ASK);
 	});
-
-	test("控制台的「开始使用」：编辑者看到「请项目管理员…」；管理员看到「先在 Agent 管理页为它的名字签发凭据」；中文标点后面没有多出来的空格", async ({
-		page,
-		context,
-		controlPlane,
-	}) => {
-		await signInAs(context, controlPlane, { login: "ed", role: "editor" });
-		await page.goto("/p/default");
-		const step = page.locator('[data-step="agent"]');
-		await expect(step).toContainText(ASK);
-		await expect(step).not.toContainText("管理页为它的名字签发凭据");
-
-		await signInAsAdmin(context, controlPlane);
-		await page.reload();
-		await expect(step).toContainText(
-			"先在 Agent 管理页为它的名字签发凭据，在测试机上运行下面这一行命令",
-		);
-		await expect(step).not.toContainText(ASK);
-		// 中文标点后面不留空格（JSX 换行拼接会多出一个）。
-		const text = (await step.innerText()).replace(/\s+/g, " ").split("(read")[0]?.trim() ?? "";
-		expect(text).toContain("先在 Agent 管理页");
-		expect(text).not.toMatch(/[，。；：、（]\s/u);
-	});
 });
 
 test("机架头部：凭据提示排在名称、版本后面（不把名称推到右边），右侧是「凭据」「停用」按钮", async ({

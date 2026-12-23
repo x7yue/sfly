@@ -304,7 +304,7 @@ for (const viewport of VIEWPORTS) {
 			page,
 		}) => {
 			await page.goto("/p/default");
-			await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+			await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 			await page.keyboard.press("?");
 			const dialog = page.getByRole("dialog", { name: "快捷键" });
 			await expect(dialog).toBeVisible();

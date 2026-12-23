@@ -107,27 +107,9 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "控制台首页：Agent、正在运行、最近结束、场景、上手步骤",
-		files: [
-			"dashboard/AgentsPanel.tsx",
-			"dashboard/EndedPanel.tsx",
-			"dashboard/GettingStarted.tsx",
-			"dashboard/RunBlock.tsx",
-			"dashboard/RunningRuns.tsx",
-			"dashboard/ScenariosPanel.tsx",
-		],
-		fields: [
-			"agent.name",
-			"agent.report",
-			"scenario.name",
-			"node.display_name",
-			"node.id",
-			"subflow.name",
-			"package.name",
-			"package.version",
-			"error.message",
-			"progress.message",
-		],
+		region: "工作台首页（03）：页头副题、最近运行表、首次使用空态的准备项",
+		files: ["dashboard/WorkspaceView.tsx", "dashboard/workspace-model.ts"],
+		fields: ["project.id", "scenario.name", "agent.name", "package.name", "package.version"],
 	},
 	{
 		region: "场景列表、场景的对话框（复制、归档、运行通知）、按 Agent 筛选、命令面板",
@@ -528,7 +510,6 @@ const BARE_ALLOWED = new Map<string, string>([
 	["versions/ConflictDialog.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["versions/DraftBanner.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
-	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
 	[
 		"components/account/ThemeMenu.tsx: option.name",
