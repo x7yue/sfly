@@ -293,7 +293,7 @@ sfly agent credentials issue "<旧名称>" --project default --token-only
 3. **便签 `sticky_notes` 移除**（#523）：升级前把要留的内容导出（`sfly scenario pull --version`，或接口读版本），写进节点备注或注释框备注。读取时丢掉，保存有内容的数组被拒。
 4. **在线编辑者（presence）移除**（#527）：控制台不再显示谁在线编辑；自建客户端删掉三条接口调用。
 5. **运行通知的「总是」移除**（#533）：触发条件只剩 `failed`、`failed_or_cancelled`；成功运行想通知，在场景末尾用 `ctx.notify`。存量的「总是」已被迁移改写，成功通知不再发。
-6. **标准节点包 `sfly-std` 0.4.0 删掉 14 个节点**（#575，ADR 0030）：只保留 `shell`、`start_process`、`stop_process`。删掉的是 `system_monitor`、`process_monitor`、`wait_port`、`wait_file`、`wait_log_line`、`follow_log`、`collect_artifacts`、`pull_files`、`watch_files`、`http_request`、`assert`、`file_assert`、`process_assert`、`port_assert`。替换办法（`sfly_std` 辅助函数 `resources.monitor_system`、`waiting.wait_for_port`、`logs.wait_for_log_line` 等）见 [标准节点](standard-nodes.md)「从 0.3.0 升级」。同一个 Agent 的共享 venv 只能有一个 sfly-std 版本，0.3.0 和 0.4.0 不能共存：依赖 sfly-std 的节点包要把 `requires` 调到 `>=0.4.0` 并改代码。
+6. **标准节点包 `sfly-std` 0.3.0 只剩三个节点**（#575，ADR 0030）：0.4.0 起只有 `shell`、`start_process`、`stop_process`，其余十四个节点（系统监控、进程监控、等待端口或文件或日志、跟踪日志、收集产物、拉取文件、监视文件、HTTP 请求，以及三种断言）全部删掉，完整清单和替换办法见 [标准节点](standard-nodes.md)「从 0.3.0 升级」。用到被删节点的场景要先改用对应的 `sfly_std` 辅助函数（如 `resources.monitor_system`、`waiting.wait_for_port`、`logs.wait_for_log_line`）。同一个 Agent 的共享 venv 只能有一个 sfly-std 版本，0.3.0 和 0.4.0 不能共存：依赖 sfly-std 的节点包要把 `requires` 调到 `>=0.4.0` 并改代码。
 7. **节点包的其他变化**：未声明的节点输入在调用前就报 `config_error`（#426）；产物预览改为 sandbox iframe（#460）；容量和上限变严（节点输入总量、场景文档大小、深嵌套请求体 400、日志行超过 64 KiB 拆分等，#1171、#1200、#1385）。
 
 ### secret 参数改成项目密钥引用
