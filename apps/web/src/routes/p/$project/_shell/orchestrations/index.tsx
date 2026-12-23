@@ -1,25 +1,44 @@
-import { agentsApi, orchestrationsApi } from "@sfly/schema";
+import { agentsApi, orchestrationsApi, packagesApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
 	ArchiveIcon,
+	LayersIcon,
 	LayoutGridIcon,
 	ListIcon,
 	PlusIcon,
 	SearchIcon,
-	WorkflowIcon,
 } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import { useOverlays } from "#/components/app-shell/overlays";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { useListNavigation } from "#/components/list-navigation";
 import { Page, PageHeader, Panel } from "#/components/page";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
 import { MESSAGE, PAGE, TERM } from "#/lib/copy";
+import { formatDateTime } from "#/lib/format";
 import { STATUS_POLL_MS } from "#/lib/polling";
-import { keepWithinProject, useProject } from "#/lib/project";
+import { keepWithinProject, useProject, useProjects } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useSearchInput } from "#/lib/use-search-input";
+import {
+	emptySubtitleParts,
+	favoritesStorageKey,
+	filterScenarios,
+	parseFavorites,
+	SCENARIO_SORT_OPTIONS,
+	type ScenarioSort,
+	scenarioFilterChips,
+	scenarioPrepItems,
+	scenarioSubtitleParts,
+	scenarioTemplateLinkLabel,
+	sortScenarios,
+	toggleFavorite,
+} from "#/scenarios/list-model";
+import { ScenarioEmptyCard } from "#/scenarios/ScenarioEmpty";
+import { ScenarioFilterChips } from "#/scenarios/ScenarioFilters";
 import { ScenarioCards, ScenarioRunDrawer, ScenarioTable } from "#/scenarios/ScenarioList";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +52,10 @@ const ScenariosSearch = z.object({
 	agent: z.string().optional().catch(undefined),
 	archived: z.boolean().optional().catch(undefined),
 	view: z.enum(["card", "table"]).optional().catch(undefined),
+	/** 04-A 的筛选 chip：草稿 / 已发布 / 收藏（缺省 = 全部）。 */
+	filter: z.enum(["draft", "published", "favorite"]).optional().catch(undefined),
+	/** 04-A 的排序：最近更新 / 最近运行 / 名称（缺省 = 最近更新）。 */
+	sort: z.enum(["updated", "last_run", "name"]).optional().catch(undefined),
 });
 type ScenariosSearch = z.infer<typeof ScenariosSearch>;
 
@@ -48,6 +71,43 @@ const STATUS_OPTIONS = [
 	{ value: "failed", label: "最近失败" },
 	{ value: "success", label: "最近成功" },
 ] as const;
+
+/** 收藏的本地存储：没有后端接口，收藏只记在这个浏览器里（按项目分开）。 */
+function readFavorites(project: string): string[] {
+	try {
+		return typeof localStorage === "undefined"
+			? []
+			: parseFavorites(localStorage.getItem(favoritesStorageKey(project)));
+	} catch {
+		return [];
+	}
+}
+
+function useFavorites(project: string) {
+	const [state, setState] = useState<{ project: string; ids: string[] }>(() => ({
+		project,
+		ids: readFavorites(project),
+	}));
+	const ids = state.project === project ? state.ids : readFavorites(project);
+	const toggle = useCallback(
+		(id: string) => {
+			setState((prev) => {
+				const base = prev.project === project ? prev.ids : readFavorites(project);
+				const next = toggleFavorite(base, id);
+				try {
+					if (typeof localStorage !== "undefined") {
+						localStorage.setItem(favoritesStorageKey(project), JSON.stringify(next));
+					}
+				} catch {
+					// 存不进去（隐私模式、配额满）时只在这次打开里生效
+				}
+				return { project, ids: next };
+			});
+		},
+		[project],
+	);
+	return { ids, toggle };
+}
 
 function ScenariosPage() {
 	const project = useProject();
@@ -72,16 +132,43 @@ function ScenariosPage() {
 		refetchInterval: STATUS_POLL_MS,
 	});
 	const agents = useQuery(apiQuery(agentsApi.list, { params: { project } }));
-	const filtered = Boolean(search.q || search.status || search.agent);
+	const favorites = useFavorites(project);
+	const projects = useProjects();
+	const filter = search.filter ?? "all";
+	const sort: ScenarioSort = search.sort ?? "updated";
+	const all = scenarios.data?.orchestrations ?? [];
+	const favSet = useMemo(() => new Set(favorites.ids), [favorites.ids]);
+	const filtered = Boolean(search.q || search.status || search.agent || search.filter);
+	const chips = scenarioFilterChips(all, filter, favSet);
+	const visible = sortScenarios(filterScenarios(all, filter, favSet), sort);
+	// 04-B：没有任何场景（没有筛选、不在归档视图）时不显示搜索框、筛选和卡片，只留页头主按钮与空态卡。
+	const showEmpty =
+		!filtered && !search.archived && scenarios.data !== undefined && all.length === 0;
+	const packages = useQuery({
+		...apiQuery(packagesApi.list, { params: { project } }),
+		enabled: showEmpty,
+	});
+	const projectName =
+		projects.data?.projects.find((p) => p.id === project)?.display_name ?? project;
+	const subtitleParts = showEmpty
+		? emptySubtitleParts(projectName)
+		: scenarioSubtitleParts(projectName, all, favSet);
 	const searchBox = useSearchInput(search.q, (q) => setSearch({ q }));
 	useListNavigation();
 	const view = search.view ?? "card";
+	const latestUpdated = visible.reduce<string | null>(
+		(latest, s) => (latest === null || s.updated_at > latest ? s.updated_at : latest),
+		null,
+	);
+	const clearFilters = () =>
+		setSearch({ q: undefined, status: undefined, agent: undefined, filter: undefined });
 
 	return (
 		<Page>
 			<PageHeader
 				title={search.archived ? PAGE.archivedScenarios : PAGE.scenarios}
 				count={scenarios.data?.orchestrations.length}
+				description={scenarios.data ? <UntrustedParts parts={subtitleParts} /> : undefined}
 				actions={
 					<Button variant="primary" onClick={() => overlays.project?.newScenario()}>
 						<PlusIcon />
@@ -89,64 +176,105 @@ function ScenariosPage() {
 					</Button>
 				}
 			/>
-			<div className="mb-3.5 flex flex-wrap items-center gap-2">
-				<div className="relative w-65">
-					<SearchIcon
-						aria-hidden
-						className="pointer-events-none absolute top-1/2 left-2.25 size-3.5 -translate-y-1/2 text-fg-3"
-					/>
-					<Input
-						type="search"
-						aria-label="搜索场景"
-						placeholder="按名称、说明或 Agent 搜索"
-						className="pl-7.5"
-						ref={searchBox.ref}
-						value={searchBox.value}
-						onChange={(e) => searchBox.onChange(e.target.value)}
-						onKeyDown={searchBox.onKeyDown}
-					/>
+			{!showEmpty && (
+				<>
+					<div className="mb-2 flex flex-wrap items-center gap-2">
+						<div className="relative w-65">
+							<SearchIcon
+								aria-hidden
+								className="pointer-events-none absolute top-1/2 left-2.25 size-3.5 -translate-y-1/2 text-fg-3"
+							/>
+							<Input
+								type="search"
+								aria-label="搜索场景"
+								placeholder="按名称、说明或 Agent 搜索"
+								className="pl-7.5"
+								ref={searchBox.ref}
+								value={searchBox.value}
+								onChange={(e) => searchBox.onChange(e.target.value)}
+								onKeyDown={searchBox.onKeyDown}
+							/>
+						</div>
+						<ScenarioFilterChips
+							chips={chips}
+							onSelect={(id) => setSearch({ filter: id === "all" ? undefined : id })}
+						/>
+						<NativeSelect
+							aria-label="排序"
+							className="w-37.5"
+							value={sort}
+							onChange={(e) =>
+								setSearch({
+									sort: e.target.value === "updated" ? undefined : (e.target.value as ScenarioSort),
+								})
+							}
+						>
+							{SCENARIO_SORT_OPTIONS.map((o) => (
+								<option key={o.value} value={o.value}>
+									{o.label}
+								</option>
+							))}
+						</NativeSelect>
+						<span className="flex-1" />
+						<Segmented
+							label="视图"
+							value={view}
+							onChange={(v) => setSearch({ view: v === "card" ? undefined : v })}
+							options={[
+								{ value: "card", label: "卡片视图", icon: <LayoutGridIcon /> },
+								{ value: "table", label: "表格视图", icon: <ListIcon /> },
+							]}
+						/>
+					</div>
+					<div className="mb-3.5 flex flex-wrap items-center gap-2">
+						<Segmented
+							label="最近运行"
+							value={search.status ?? "all"}
+							onChange={(v) => setSearch({ status: v === "all" ? undefined : v })}
+							options={STATUS_OPTIONS}
+						/>
+						<NativeSelect
+							aria-label="Agent"
+							className="w-40"
+							value={search.agent ?? ""}
+							onChange={(e) => setSearch({ agent: e.target.value || undefined })}
+						>
+							<option value="">全部 Agent</option>
+							{agents.data?.agents.map((a) => (
+								<option key={a.name} value={a.name}>
+									{untrustedPlain(a.name)}
+								</option>
+							))}
+						</NativeSelect>
+						<span className="flex-1" />
+						<Button
+							variant="ghost"
+							size="sm"
+							aria-pressed={Boolean(search.archived)}
+							className="aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
+							onClick={() => setSearch({ archived: search.archived ? undefined : true })}
+						>
+							<ArchiveIcon />
+							已归档
+							<span className="font-mono text-fg-3">{scenarios.data?.archived_count ?? ""}</span>
+						</Button>
+					</div>
+				</>
+			)}
+			{!showEmpty && view === "card" && visible.length > 0 && (
+				<div className="mb-2.5 flex items-center gap-2">
+					<LayersIcon aria-hidden="true" className="size-4 flex-none text-(--accent-hover)" />
+					<h2 className="m-0 text-body-strong text-fg-1">
+						<UntrustedText text={projectName} />
+					</h2>
+					<span className="font-mono text-mono-sm text-fg-3">{visible.length} 个场景</span>
+					{latestUpdated && (
+						<span className="ml-auto font-mono text-mono-sm text-fg-3">
+							最近更新 {formatDateTime(latestUpdated)}
+						</span>
+					)}
 				</div>
-				<Segmented
-					label="最近运行"
-					value={search.status ?? "all"}
-					onChange={(v) => setSearch({ status: v === "all" ? undefined : v })}
-					options={STATUS_OPTIONS}
-				/>
-				<NativeSelect
-					aria-label="Agent"
-					className="w-40"
-					value={search.agent ?? ""}
-					onChange={(e) => setSearch({ agent: e.target.value || undefined })}
-				>
-					<option value="">全部 Agent</option>
-					{agents.data?.agents.map((a) => (
-						<option key={a.name} value={a.name}>
-							{untrustedPlain(a.name)}
-						</option>
-					))}
-				</NativeSelect>
-				<span className="flex-1" />
-				<Button
-					variant="ghost"
-					size="sm"
-					aria-pressed={Boolean(search.archived)}
-					className="aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
-					onClick={() => setSearch({ archived: search.archived ? undefined : true })}
-				>
-					<ArchiveIcon />
-					已归档
-					<span className="font-mono text-fg-3">{scenarios.data?.archived_count ?? ""}</span>
-				</Button>
-				<Segmented
-					label="视图"
-					value={view}
-					onChange={(v) => setSearch({ view: v === "card" ? undefined : v })}
-					options={[
-						{ value: "card", label: "卡片视图", icon: <LayoutGridIcon /> },
-						{ value: "table", label: "表格视图", icon: <ListIcon /> },
-					]}
-				/>
-			</div>
+			)}
 			<ScenarioRunDrawer>
 				<QueryView
 					query={scenarios}
@@ -158,56 +286,102 @@ function ScenariosPage() {
 					errorTitle={MESSAGE.loadFailed(TERM.scenario)}
 					isEmpty={(d) => d.orchestrations.length === 0}
 					empty={
-						<Panel>
-							{filtered ? (
+						filtered ? (
+							<Panel>
 								<EmptyState
 									icon={<SearchIcon />}
 									title="没有匹配的场景"
 									description="换个关键词，或清除筛选条件。"
 								>
-									<Button
-										onClick={() => setSearch({ q: undefined, status: undefined, agent: undefined })}
-									>
-										清除筛选
-									</Button>
+									<Button onClick={clearFilters}>清除筛选</Button>
 								</EmptyState>
-							) : search.archived ? (
+							</Panel>
+						) : search.archived ? (
+							<Panel>
 								<EmptyState
 									icon={<ArchiveIcon />}
 									title="没有已归档的场景"
 									description="归档的场景不出现在列表里、不能运行，可以在这里恢复。"
 								/>
-							) : (
-								<EmptyState
-									icon={<WorkflowIcon />}
-									title={MESSAGE.noScenarios}
-									description="场景把节点串成一条测试链路。新建后自带一个入口节点；需要先发布至少一个节点包。"
-								>
-									<div className="flex justify-center gap-2">
-										<Button onClick={() => overlays.project?.newScenario()}>
-											<PlusIcon />
-											新建场景
-										</Button>
-										<Button
-											variant="ghost"
-											render={<Link to="/p/$project/packages" params={{ project }} />}
-											nativeButton={false}
-										>
-											查看节点包
-										</Button>
-									</div>
-								</EmptyState>
-							)}
-						</Panel>
-					}
-				>
-					{(data) =>
-						view === "table" ? (
-							<Panel>
-								<ScenarioTable scenarios={data.orchestrations} />
 							</Panel>
 						) : (
-							<ScenarioCards scenarios={data.orchestrations} />
+							<ScenarioEmptyCard
+								prep={scenarioPrepItems({
+									agents: (agents.data?.agents ?? []).map((a) => ({
+										name: a.name,
+										status: a.status,
+										running_tasks: a.running_tasks,
+										info: { slots: a.info.slots },
+									})),
+									packages: (packages.data?.packages ?? []).map((p) => ({
+										name: p.name,
+										latest_version: p.latest_version,
+										versions: p.versions,
+									})),
+								})}
+								templateLabel={scenarioTemplateLinkLabel(null)}
+								links={{
+									fix: (target, label) => (
+										<Link
+											to={target === "agents" ? "/p/$project/agents" : "/p/$project/packages"}
+											params={{ project }}
+											className="underline decoration-1 underline-offset-4 hover:decoration-2"
+										>
+											{label}
+										</Link>
+									),
+									templates: (label) => (
+										<Link
+											to="/docs/$page"
+											params={{ page: "quickstart" }}
+											className="underline decoration-1 underline-offset-4 hover:decoration-2"
+										>
+											{label}
+										</Link>
+									),
+									docs: (
+										<Link
+											to="/docs"
+											className="underline decoration-1 underline-offset-4 hover:text-fg-2"
+										>
+											开发文档
+										</Link>
+									),
+									quickstart: (
+										<Link
+											to="/docs/$page"
+											params={{ page: "quickstart" }}
+											className="underline decoration-1 underline-offset-4 hover:text-fg-2"
+										>
+											快速开始
+										</Link>
+									),
+								}}
+							/>
+						)
+					}
+				>
+					{() =>
+						visible.length === 0 ? (
+							<Panel>
+								<EmptyState
+									icon={<SearchIcon />}
+									title="没有匹配的场景"
+									description="换个关键词，或清除筛选条件。"
+								>
+									<Button onClick={clearFilters}>清除筛选</Button>
+								</EmptyState>
+							</Panel>
+						) : view === "table" ? (
+							<Panel>
+								<ScenarioTable scenarios={visible} />
+							</Panel>
+						) : (
+							<ScenarioCards
+								scenarios={visible}
+								favorites={favSet}
+								onToggleFavorite={favorites.toggle}
+							/>
 						)
 					}
 				</QueryView>

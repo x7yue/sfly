@@ -442,12 +442,9 @@ describe("降级规则（degrade.css）与 D-06 对比度偏好", () => {
 			stripComments(degradeCss),
 		)?.[1];
 		expect(svgBg).toContain("display: none");
-		// 两处读点色的地方（画布 SVG 与场景列表的径向渐变）都读 --dot-grid，透明后一起消失
+		// 读点色的地方（画布 SVG；场景列表的卡片缩略图在 04-A 改版里去掉后只剩这一处）读 --dot-grid，透明后一起消失
 		expect(read(join(srcDir, "components/canvas/FlowCanvas.tsx"))).toContain(
 			'color="var(--dot-grid)"',
-		);
-		expect(read(join(srcDir, "scenarios/ScenarioList.tsx"))).toContain(
-			"radial-gradient(var(--dot-grid)_1px,transparent_1px)",
 		);
 	});
 

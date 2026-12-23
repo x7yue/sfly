@@ -24,7 +24,7 @@ async function describeScenario(
 	if (!res.ok) throw new Error(`修改说明失败：${res.status}`);
 }
 
-test("卡片显示缩略图、名称、说明、版本与节点数、Agent 在线状态和最近运行；运行中可以进入监控页", async ({
+test("卡片显示状态点、名称、说明、版本与节点数、Agent 在线状态和最近运行；运行中可以进入监控页", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -51,10 +51,10 @@ test("卡片显示缩略图、名称、说明、版本与节点数、Agent 在�
 	await expect(card.getByTitle("agent-a（默认 Agent） · 在线")).toBeVisible();
 	await expect(card).toContainText("最近运行");
 	await expect(card).toContainText("tester");
-	// 缩略图按最近一次运行着色：入口节点已完成，ping 执行中。
-	await expect(card.locator('rect[data-node="entry"]')).toHaveAttribute("data-state", "ok");
-	await expect(card.locator('rect[data-node="ping"]')).toHaveAttribute("data-state", "running");
-	// 「运行中」只写在「最近运行」一行，缩略图上不再重复一个徽标（#1088）。
+	// 04-A：卡片左上角是 8px 状态点（运行中），「最近运行」一行是 6px 状态点；「运行中」只写在「最近运行」一行。
+	await expect(card.locator('[data-status-dot="running"]')).toHaveCount(2);
+	await expect(card.locator('[data-status-dot="running"][class*="size-2"]')).toHaveCount(1);
+	await expect(card.locator('[data-status-dot="running"][class*="size-1.5"]')).toHaveCount(1);
 	await expect(card.getByText("运行中", { exact: true })).toHaveCount(1);
 
 	const offline = page.getByRole("article", { name: "撮合压测" });
@@ -114,7 +114,7 @@ test("场景名称进入编排画布，「运行」打开运行抽屉", async ({
 	await expect(page).toHaveURL(new RegExp(`/orchestrations/${id}$`));
 });
 
-test("卡片的 Tab 停靠点：名称链接是第一个，缩略图不重复停靠", async ({
+test("卡片的 Tab 停靠点：收藏星标、名称链接、运行、更多操作，卡内逐张停靠", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -149,11 +149,12 @@ test("卡片的 Tab 停靠点：名称链接是第一个，缩略图不重复停
 	};
 	expect(await stopsIn("日终数据处理")).toEqual([
 		"日终数据处理",
+		"收藏",
 		"运行中，进入运行监控",
 		"运行",
 		"更多操作",
 	]);
-	expect(await stopsIn("撮合压测")).toEqual(["撮合压测", "运行", "更多操作"]);
+	expect(await stopsIn("撮合压测")).toEqual(["撮合压测", "收藏", "运行", "更多操作"]);
 });
 
 test("切换到表格视图，视图保存在地址里；没有说明的行名字下面不写东西", async ({
@@ -738,4 +739,68 @@ test("最近运行里执行中的状态标签脉冲一处（卡片与表格各�
 	await page.goto("/orchestrations?view=table");
 	await expect(page.getByRole("row", { name: /跑着的场景/ })).toContainText("运行中");
 	expect(await pulses()).toBe(1);
+});
+
+test("04-A 筛选 chips：全部/草稿/已发布/收藏的计数与开关两态，星标就地收藏，筛选写进地址", async ({
+	page,
+	controlPlane,
+}) => {
+	await createScenario(controlPlane, "日终数据处理");
+	await createScenario(controlPlane, "撮合压测");
+	await page.goto("/orchestrations");
+	const group = page.getByRole("group", { name: "筛选场景" });
+	const chip = (name: string) => group.getByRole("button", { name: new RegExp(`^${name}`) });
+	// 两个场景都没保存过版本：全部 2 / 草稿 2 / 已发布 0 / 收藏 0
+	await expect(chip("全部")).toHaveText("全部2");
+	await expect(chip("草稿")).toHaveText("草稿2");
+	await expect(chip("已发布")).toHaveText("已发布0");
+	await expect(chip("收藏")).toHaveText("收藏0");
+	await expect(chip("全部")).toHaveAttribute("aria-pressed", "true");
+	await expect(chip("草稿")).toHaveAttribute("aria-pressed", "false");
+	await expect(chip("全部")).toHaveClass(/bg-selection/);
+	await expect(chip("草稿")).toHaveClass(/bg-raised/);
+
+	// 点草稿：它变成开（selection + accent 边），全部变成关
+	await chip("草稿").click();
+	await expect(chip("草稿")).toHaveAttribute("aria-pressed", "true");
+	await expect(chip("草稿")).toHaveClass(/border-accent/);
+	await expect(chip("全部")).toHaveAttribute("aria-pressed", "false");
+	await expect(page).toHaveURL(/filter=draft/);
+	await expect(page.getByRole("article")).toHaveCount(2);
+
+	// 就地收藏一张卡：收藏计数变 1，收藏 chip 只留这一张
+	const card = page.getByRole("article", { name: "撮合压测" });
+	await card.getByRole("button", { name: "收藏" }).click();
+	await expect(chip("收藏")).toHaveText("收藏1");
+	await expect(card.getByRole("button", { name: "取消收藏" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await chip("收藏").click();
+	await expect(page).toHaveURL(/filter=favorite/);
+	await expect(page.getByRole("article")).toHaveCount(1);
+	await expect(page.getByRole("article", { name: "撮合压测" })).toBeVisible();
+});
+
+test("04-B 空态：准备项与模板链，不写「暂无数据」，页头是唯一的 accent 主按钮", async ({
+	page,
+}) => {
+	await page.goto("/orchestrations");
+	const empty = page.getByRole("region", { name: "还没有场景" });
+	await expect(empty).toBeVisible();
+	await expect(empty).toContainText("场景把节点编排成一次可重复的压测流程");
+	await expect(empty).toContainText("开始前，已经为你准备好");
+	for (const id of ["agent", "packages", "versions"]) {
+		await expect(empty.locator(`[data-prep-item="${id}"]`)).toBeVisible();
+	}
+	await expect(empty).toContainText("或从模板开始：查看场景模板");
+	await expect(empty).toContainText("开发文档");
+	await expect(empty).toContainText("快速开始");
+	await expect(empty).not.toContainText("暂无数据");
+	// C-14：空态卡里没有按钮，新建场景固定在页头
+	await expect(empty.getByRole("button")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "新建场景" })).toHaveCount(1);
+	// 空态下没有搜索框和筛选 chips
+	await expect(page.getByRole("searchbox", { name: "搜索场景" })).toHaveCount(0);
+	await expect(page.getByRole("group", { name: "筛选场景" })).toHaveCount(0);
 });

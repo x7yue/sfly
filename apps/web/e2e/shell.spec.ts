@@ -256,7 +256,7 @@ test("快捷键面板（?）列出注册表里的快捷键，列出的跳转快�
 	}
 });
 
-test("在输入框里打字不会触发单键快捷键", async ({ page }) => {
+test("在输入框里打字不会触发单键快捷键", async ({ page, controlPlane }) => {
 	await page.goto("/agents");
 	await expect(page.getByRole("heading", { name: "Agent 管理" })).toBeVisible();
 	await page.keyboard.press("Control+k");
@@ -268,6 +268,8 @@ test("在输入框里打字不会触发单键快捷键", async ({ page }) => {
 	await expect(page.getByRole("combobox", { name: "命令" })).toHaveValue("g p ? n");
 	await page.keyboard.press("Escape");
 
+	// 04-B：没有任何场景时场景列表只显示空态卡，没有搜索框；先建一个场景。
+	await createScenario(controlPlane, "日终数据处理");
 	await page.goto("/orchestrations");
 	const box = page.getByRole("searchbox", { name: "搜索场景" });
 	await expect(box).toBeVisible();
