@@ -593,7 +593,6 @@ const NON_100_OPACITY: Record<string, number> = {
 	"monitor/MetricChart.tsx": 1,
 	"monitor/PanelTabTrigger.tsx": 1,
 	"scenarios/ScenarioList.tsx": 1,
-	"scenarios/ScenarioThumbnail.tsx": 1,
 };
 
 describe("加⑥ 降级规则存在：四个选择器齐全，reduced-motion 下 animation / transition 为 0ms，回退 raised-2 实底", () => {

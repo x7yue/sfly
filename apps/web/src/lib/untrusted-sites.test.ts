@@ -133,6 +133,8 @@ const REGIONS: Region[] = [
 		region: "场景列表、场景的对话框（复制、归档、运行通知）、按 Agent 筛选、命令面板",
 		files: [
 			"scenarios/ScenarioList.tsx",
+			"scenarios/ScenarioEmpty.tsx",
+			"scenarios/list-model.ts",
 			"scenarios/RunNotificationDialog.tsx",
 			"scenarios/dialogs.tsx",
 			"routes/p/$project/_shell/orchestrations/index.tsx",
@@ -545,6 +547,10 @@ const BARE_ALLOWED = new Map<string, string>([
 		"Truncate untrusted 的内容（标签里带 render，扫描认不出）",
 	],
 	["editor/run-state/NodeCharts.tsx: chart.title", "ChartTitle 里面经 UntrustedText"],
+	[
+		"scenarios/ScenarioEmpty.tsx: item.title",
+		"空态准备项的标题是控制台自己的固定文案，不是成员写的",
+	],
 ]);
 
 const SRC = join(import.meta.dirname, "..");
