@@ -396,7 +396,7 @@ function OverviewTab({
 				>
 					<BoxIcon />
 				</span>
-				<h2 className="m-0 font-mono text-lead font-medium">
+				<h2 className="m-0 font-mono text-lead">
 					<UntrustedText text={pkg.name} />
 				</h2>
 				{row.public ? (
