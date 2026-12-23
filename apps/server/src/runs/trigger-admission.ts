@@ -262,7 +262,8 @@ export function createTriggerAdmission(checks: {
 		// 检查用的计划：默认值引用项目密钥的参数补上密钥的值（只在这里用，运行存的是原计划）。
 		const effective = withRefDefaults(inputs.plan, secretValues);
 		const declarations = effective.main.entry.params;
-		const applied = applyPreset(request, declarations, inputs.presets[0]);
+		const triggerPreset = inputs.presets[0];
+		const applied = applyPreset(request, declarations, triggerPreset);
 		if (!applied.ok) return applied;
 		const referenced = await resolveSecretRefs(
 			tx,
@@ -291,8 +292,12 @@ export function createTriggerAdmission(checks: {
 			return reject(400, "secret_not_found", list.message, list.details);
 		}
 		const secretRefs = { ...defaultRefs, ...applied.refs, ...(request.secret_refs ?? {}) };
-		// 请求里 secret 参数的值是读取接口打的码 ******：它不是值，不能当成值传给节点（哪怕是临时覆盖预设里的 secret 参数也一样）。
-		const placeholders = placeholderParams(declarations, request.params);
+		// 请求里 secret 参数（含所选运行预设里引用项目密钥、按 secret 对待的普通参数）的值是读取接口打的码 ******：
+		// 它不是值，不能当成值传给节点（哪怕是临时覆盖预设里的参数也一样）。
+		const placeholderDeclarations = triggerPreset
+			? withPresetSecrets(effective, triggerPreset.secrets).main.entry.params
+			: declarations;
+		const placeholders = placeholderParams(placeholderDeclarations, request.params);
 		if (placeholders.length > 0) {
 			const describe = (name: string) =>
 				`参数 ${name} 的值是 ${SECRET_MASK}：这是读取时给 secret 参数打的码，不是值。不传这个参数就用默认值，要用别的值就传真正的值`;

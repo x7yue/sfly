@@ -47,7 +47,7 @@ async function openPresets(page: Page) {
 	return page.getByRole("dialog", { name: "运行预设" });
 }
 
-/** 打开运行抽屉，选中预设；预设参数都锁定，直接触发。 */
+/** 打开运行抽屉并选中预设。 */
 async function triggerWith(page: Page, preset: string) {
 	await page
 		.getByRole("article", { name: "巡检" })
@@ -267,7 +267,7 @@ test("编辑时把引用改成别的密钥：运行用新密钥的值；取消�
 	expect((await listRunPresets(controlPlane, id))[0]?.params.map((p) => p.name)).toEqual(["host"]);
 });
 
-test("普通参数打开「引用项目密钥」：这一行改填密钥名，保存后打码、触发时锁定；关掉回到固定一个值", async ({
+test("普通参数打开「引用项目密钥」：这一行改填密钥名，保存后按密钥引用展示；关掉回到填写普通值", async ({
 	page,
 	controlPlane,
 }) => {
@@ -298,7 +298,7 @@ test("普通参数打开「引用项目密钥」：这一行改填密钥名，�
 		"host = 密钥 host-secret",
 	);
 
-	// 编辑：开关是打开的；关掉以后回到固定一个值（空，要填）。
+	// 编辑：开关是打开的；关掉以后回到填写普通值（空，要填）。
 	await dialog.getByRole("button", { name: "编辑 引用主机" }).click();
 	const edit = page.getByRole("dialog", { name: "编辑运行预设" });
 	const toggle = edit.getByRole("checkbox", { name: "引用项目密钥 host" });

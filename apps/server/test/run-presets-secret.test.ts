@@ -258,6 +258,30 @@ describe("运行预设引用项目密钥", () => {
 		expect(overriddenRun.preset?.overridden_params).toEqual(["host"]);
 	});
 
+	it("声明是普通参数但在预设里引用密钥时，触发请求传 ****** 同样按占位符拒绝", async () => {
+		const id = await api.orchestrationWith(scenario());
+		await api.setSecret("cluster-host", "fake-host-9f1e.example");
+		const preset = await createPresetOk(api, id, {
+			name: "p",
+			params: [{ name: "host", secret_ref: "cluster-host" }],
+		});
+
+		const refused = await api.post(`/orchestrations/${id}/runs`, {
+			preset: preset.id,
+			params: { host: MASK },
+		});
+		expect(refused.status).toBe(400);
+		expect((await errorOf(refused)).code).toBe("invalid_params");
+		expect((await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`)).runs).toEqual([]);
+
+		// 不带这个预设时，声明为普通参数的 host 仍允许直接传字面 ******。
+		const plain = await api.post(`/orchestrations/${id}/runs`, {
+			params: { host: MASK, token: "plain-token-1" },
+		});
+		expect(plain.status, await plain.clone().text()).toBe(201);
+		expect((await (await agentA()).nextAssign()).inputs).toMatchObject({ host: MASK });
+	});
+
 	it("触发时允许临时覆盖 secret 预设参数（临时值或换用项目密钥）：仅本次生效、不暴露原值；传 ****** 仍拒绝", async () => {
 		const { id, preset } = await sceneWithRefPreset();
 		await api.setSecret("other-token", "fake-other-token-77aa");
