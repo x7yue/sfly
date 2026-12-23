@@ -436,9 +436,9 @@ const REGIONS: Region[] = [
 		fields: ["scenario.name", "subflow.name", "node.display_name", "node.id"],
 	},
 	{
-		region: "节点包页",
-		files: ["routes/p/$project/_shell/packages.tsx"],
-		fields: ["package.name", "package.version", "package.meta"],
+		region: "节点包页（04-F）：页头副题、包表、详情三 tab（概览 / 版本 / 引用）",
+		files: ["packages/PackagesView.tsx", "packages/packages-model.ts"],
+		fields: ["project.id", "package.name", "package.version", "package.meta", "scenario.name"],
 	},
 	{
 		region:
