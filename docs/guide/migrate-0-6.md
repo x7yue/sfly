@@ -68,8 +68,8 @@ v0.5.0 的迁移文件是 `0000`–`0026`，然后是 `0028_log_issues.sql`、`0
 | `0052_subflow_names` | 给缺少 `name` 的子流程入口节点回填 `name = 节点 id`（只改这类版本） | **改写存量场景版本文档**（只加一个字段，其他内容不动；幂等，再执行没有待改行） | #1000 |
 | `0053_admin_action_done` | `platform_admin_actions` 加可空 `done jsonb` | 已有行 NULL；只改目录 | #1105 |
 | `0054_run_quotas` | 建 `run_quotas` 表，并为当前 running 的运行算节点输入字节数初值 | 聚合 running 运行的 tasks 和子流程实例；不碰主表 | #1171 |
-| `0055_run_outputs_bytes` | `run_quotas` 加 `outputs_bytes`，为 running 运行补算输出字节数 | 只写新表 | #1171 |
-| `0056_package_published_order` | 建索引 `node_packages_published` | 建索引期间阻塞 `node_packages` 写入（包数量少） | 见 `apps/server/drizzle/0056_package_published_order.sql` |
+| `0055_run_outputs_bytes` | `run_quotas` 加 `outputs_bytes`，为 running 运行补算输出字节数 | 只写新表 | #1209 |
+| `0056_package_published_order` | 建索引 `node_packages_published` | 建索引期间阻塞 `node_packages` 写入（包数量少） | #1210 |
 | `0057_run_purge_started_at` | `runs` 加可空 `purge_started_at` | 已有行 NULL；只改目录 | — |
 | `0058_task_run_id` | 建索引 `tasks_run_inputs`、`tasks_run` | 非并发建索引，期间阻塞 `tasks` 写入；耗时与 `tasks` 行数成正比 | — |
 | `0059_feishu_signature_sealed` | `feishu_bots` 加可空 `signature_sealed bytea` | 已有行 NULL（未开签名校验）；只改目录 | #1289 |
@@ -275,7 +275,7 @@ sfly agent credentials issue "<旧名称>" --project default --token-only
 2. **`--project` 成为平台命令的公共选项**（#940、#499）：按 `--project` > 环境变量 `SFLY_PROJECT` > 登录时记下的项目 > `default` 取项目。`sfly debug`、`sfly skill update` 原来的节点包目录选项 `--project` 改名为 `--package-dir`；再传 `--project <目录>` 会报错（退出码 2）并提示改名。`sfly build`、`sfly dev` 的位置参数改名 `<package_dir>`（照旧可不传）。
 3. **退出码**：新增 `4`（`scenario check`、`scenario push --strict`、`scenario edit --dry-run` 有警告但跑通时）、`5`（`agent register-dev` 未登录）、`6`（`register-dev` 名字已被占用）。按「非 0 即失败」判断警告的脚本要单独判断 `4`。
 4. **新增命令**：`sfly login`、`sfly logout`、`sfly project list` 和 `sfly project use`、`sfly secret list`、`sfly secret set` 和 `sfly secret delete`、`sfly agent show` 和 `sfly agent deregister`、`sfly agent credentials issue`、`list` 和 `revoke`、`sfly agent register-dev` 和 `sfly agent revoke-dev`、`sfly scenario check`、`diff` 和 `edit`、`sfly run actions` 和 `sfly run metrics`；`sfly run start --secret <参数=密钥名>`；`sfly api` 加 `--project`、`--describe`。`sfly run show --outputs` 遇到特别大的输出时只给大小和 `outputs_omitted_bytes`（要和命令行一起升级）。
-5. **`install.sh`**：`--token` 只收 Agent 凭据（`sfly_agt_`）；`--dev` 不给 `--name` 时用登录状态注册开发 Agent（名字 `dev-<登录名>-<主机>`），这时不能同时给 `--token`/`SFLY_TOKEN`；重新运行时 `agent.env` 里只有 `sfly_agt_` 凭据会沿用（旧共享令牌不沿用）。
+5. **`install.sh`**：`--token` 只应给 Agent 凭据（`sfly_agt_` 开头；脚本本身不检查前缀，是控制面只接受 Agent 凭据，给别的值会在 Agent 连接时被拒）；`--dev` 不给 `--name` 时用登录状态注册开发 Agent（名字 `dev-<登录名>-<主机>`），这时不能同时给 `--token`/`SFLY_TOKEN`；`--dev` 重新运行时只沿用 `agent.env` 里控制面地址相同、名字是 `dev-*` 的 `sfly_agt_` 凭据（旧共享令牌不沿用；通用的 `--name` 路径见「二、升级顺序与凭据」的做法二，会沿用任何已存的 `SFLY_TOKEN`，要显式给新凭据）。
 6. **`sfly debug`/`cli` 的本地节点计划**：不再接受已移除的节点和顶层 `sticky_notes`、含 `__proto__` 的参数名，本地校验报错。
 
 ### 环境变量和启动检查
@@ -293,7 +293,7 @@ sfly agent credentials issue "<旧名称>" --project default --token-only
 3. **便签 `sticky_notes` 移除**（#523）：升级前把要留的内容导出（`sfly scenario pull --version`，或接口读版本），写进节点备注或注释框备注。读取时丢掉，保存有内容的数组被拒。
 4. **在线编辑者（presence）移除**（#527）：控制台不再显示谁在线编辑；自建客户端删掉三条接口调用。
 5. **运行通知的「总是」移除**（#533）：触发条件只剩 `failed`、`failed_or_cancelled`；成功运行想通知，在场景末尾用 `ctx.notify`。存量的「总是」已被迁移改写，成功通知不再发。
-6. **标准节点包 `sfly-std` 0.3.0 只剩三个节点**（#575，ADR 0030）：0.4.0 起只有 `shell`、`start_process`、`stop_process`，其余十四个节点（系统监控、进程监控、等待端口或文件或日志、跟踪日志、收集产物、拉取文件、监视文件、HTTP 请求，以及三种断言）全部删掉，完整清单和替换办法见 [标准节点](standard-nodes.md)「从 0.3.0 升级」。用到被删节点的场景要先改用对应的 `sfly_std` 辅助函数（如 `resources.monitor_system`、`waiting.wait_for_port`、`logs.wait_for_log_line`）。同一个 Agent 的共享 venv 只能有一个 sfly-std 版本，0.3.0 和 0.4.0 不能共存：依赖 sfly-std 的节点包要把 `requires` 调到 `>=0.4.0` 并改代码。
+6. **标准节点包 `sfly-std` 0.4.0 只剩三个节点**（#575，ADR 0030）：v0.5.0 带的 0.3.0 有 17 个节点，0.4.0 只保留 `shell`、`start_process`、`stop_process`，其余十四个节点（系统监控、进程监控、等待端口或文件或日志、跟踪日志、收集产物、拉取文件、监视文件、HTTP 请求，以及四种断言）全部删掉，完整清单和替换办法见 [标准节点](standard-nodes.md)「从 0.3.0 升级」。用到被删节点的场景要先改用对应的 `sfly_std` 辅助函数（如 `resources.monitor_system`、`waiting.wait_for_port`、`logs.wait_for_log_line`）。同一个 Agent 的共享 venv 只能有一个 sfly-std 版本，0.3.0 和 0.4.0 不能共存：依赖 sfly-std 的节点包要把 `requires` 调到 `>=0.4.0` 并改代码。
 7. **节点包的其他变化**：未声明的节点输入在调用前就报 `config_error`（#426）；产物预览改为 sandbox iframe（#460）；容量和上限变严（节点输入总量、场景文档大小、深嵌套请求体 400、日志行超过 64 KiB 拆分等，#1171、#1200、#1385）。
 
 ### secret 参数改成项目密钥引用
