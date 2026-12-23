@@ -15,3 +15,18 @@ describe("子流程区域标题的运行状态行高随缩放", () => {
 		expect(meta).toMatch(/<StatusPill[^>]*className=\{[^}]*ZOOM_TEXT_12[^}]*leading-none[^}]*\}/);
 	});
 });
+
+/**
+ * 区域标题行右侧的容器（SubflowRegions 的 span.ml-auto）必须是 flex 容器：行内子元素（regionMeta 的 inline-flex）
+ * 按基线排在行盒里，状态点的底边比行盒的 descent 低，行盒比 fontPx 高约 1.4 世界像素，让位公式按 fontPx 算就会少让，
+ * 缩放到标签刚可见的一档时标签贴到状态下面（CI 1280×800 量到 3.438px）。做成 flex 后高度等于子项高度（= fontPx）。
+ */
+describe("子流程区域标题右侧容器不按行盒撑高", () => {
+	it("SubflowRegions 的 span.ml-auto 是 flex items-center", () => {
+		const regions = readFileSync(
+			fileURLToPath(new URL("../../components/canvas/SubflowRegions.tsx", import.meta.url)),
+			"utf8",
+		);
+		expect(regions).toMatch(/ml-auto flex min-w-0 shrink-100 items-center truncate/);
+	});
+});
