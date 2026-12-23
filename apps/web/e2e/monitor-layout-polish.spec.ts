@@ -494,7 +494,7 @@ for (const viewport of [
 	const size = `${viewport.width}×${viewport.height}`;
 
 	for (const [name, ids] of Object.entries(LINE_CASES)) {
-		test(`线路：${name}（${size}）：站的格子不超过上限宽度，多出来的宽度留在行尾，放不下时平分整行、不溢出；控制台的运行块和监控的概览一样`, async ({
+		test(`线路：${name}（${size}）：站的格子不超过上限宽度，多出来的宽度留在行尾，放不下时平分整行、不溢出`, async ({
 			page,
 			controlPlane,
 			connectAgent,
@@ -510,13 +510,9 @@ for (const viewport of [
 			const scenarioId = await createScenario(controlPlane, "线路场景", chainDocument(ids));
 			const runId = await triggerRun(controlPlane, scenarioId);
 			await page.clock.setFixedTime(clock.now());
-			// 控制台的运行块。
-			await page.goto("/p/default");
-			await expect(page.getByRole("region", { name: "正在运行" })).toBeVisible();
-			const lines = { 控制台: await firstLine(page) };
-			// 监控的概览。
+			// 监控的概览（原控制台运行块的线路已随控制台移除）。
 			await openOverview(page, clock, runId);
-			Object.assign(lines, { 概览: await firstLine(page) });
+			const lines = { 概览: await firstLine(page) };
 			const longId = ids.includes(LONG_ID);
 			for (const [where, m] of Object.entries(lines)) {
 				const note = `${size} ${where}：${JSON.stringify(m)}`;

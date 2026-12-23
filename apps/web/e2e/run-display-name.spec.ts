@@ -19,13 +19,8 @@ import { triggerRun } from "./support";
 const timeline = (page: Page) => page.getByRole("region", { name: "链路时间线" });
 const workspace = (page: Page) => page.getByRole("region", { name: "图表工作区" });
 const panel = (page: Page) => page.getByRole("region", { name: "底部面板" });
-const dashboardPanel = (page: Page, name: string) =>
-	page.getByRole("region", { name, exact: true });
-/** 控制台「正在运行」里的一个运行块（区域名称是场景名）。 */
-const runBlock = (page: Page, scenario: string) =>
-	dashboardPanel(page, "正在运行").getByRole("region", { name: scenario, exact: true });
 
-test("运行抽屉、控制台统计和运行记录写成「显示名称（节点 ID）」；最近结束的失败行写子流程名称", async ({
+test("运行抽屉和运行记录写成「显示名称（节点 ID）」；历史表失败行写子流程名称", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -55,22 +50,6 @@ test("运行抽屉、控制台统计和运行记录写成「显示名称（节�
 		.id as string;
 	await page.keyboard.press("Escape");
 
-	await page.clock.setFixedTime(clock.now());
-	await page.goto("/p/default");
-	const running = runBlock(page, "日终对账");
-	await expect(
-		running.getByRole("list", { name: "进行中的节点" }).getByRole("listitem"),
-	).toHaveText([/^核对结果（verify）agent-a/]);
-	const lines = running.getByRole("list", { name: "各链进度" });
-	await expect(lines).toContainText("核对结果（verify）");
-	const subflow = lines.locator(":scope > li").filter({ hasText: "子流程 压测监控" });
-	await expect(subflow).toContainText("1/2");
-	await expect(subflow.getByRole("listitem")).toHaveText([
-		"压测监控（sub）（成功）",
-		"探测延迟（probe）（失败）",
-	]);
-	await expect(dashboardPanel(page, "最近结束").getByRole("listitem")).toHaveCount(0);
-
 	await page.goto("/runs");
 	const row = page
 		.getByRole("table", { name: "历史运行" })
@@ -89,13 +68,7 @@ test("运行抽屉、控制台统计和运行记录写成「显示名称（节�
 		"data-failure-reason",
 		"TimeoutError: 延迟超过阈值",
 	);
-
-	await page.goto("/p/default");
-	const ended = dashboardPanel(page, "最近结束").getByRole("listitem");
-	await expect(ended).toHaveCount(1);
-	await expect(ended.first()).toContainText(
-		"失败节点 探测延迟（probe） · 子流程 压测监控 · 第 1 次尝试",
-	);
+	await expect(row.getByRole("img", { name: /^子流程 压测监控 \d\/2$/ })).toBeVisible();
 });
 
 test("运行监控页：顶栏、失败横幅、时间线、尝试列表、范围标签、图表组标题与备注、节点筛选、合并日志的来源节点", async ({
@@ -255,16 +228,7 @@ test("改了显示名称之后，旧运行仍显示它绑定版本里的名称",
 		"data-failure-reason",
 		"TimeoutError: 延迟超过阈值",
 	);
-
-	await page.goto("/p/default");
-	await expect(
-		runBlock(page, "日终对账").getByRole("list", { name: "进行中的节点" }).getByRole("listitem"),
-	).toHaveText([/^拉取全部订单（fetch）/]);
-	const ended = dashboardPanel(page, "最近结束").getByRole("listitem");
-	await expect(ended).toHaveCount(1);
-	await expect(ended.first()).toContainText(
-		"失败节点 探测延迟（probe） · 子流程 压测监控 · 第 1 次尝试",
-	);
+	await expect(oldRow.getByRole("img", { name: /^子流程 压测监控 / })).toBeVisible();
 });
 
 const LONG = "一二三四五六七八九十".repeat(4);
