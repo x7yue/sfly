@@ -296,3 +296,222 @@ def test_a_missing_table_file_says_so_instead_of_exiting_silently(repo: Path) ->
     assert result.returncode == 1
     assert DOC in result.stderr
     assert PASSED not in result.stderr
+
+
+def _write_fake_node(bin_dir: Path, version: str, log_file: Path | None = None) -> Path:
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    node = bin_dir / "node"
+    log_line = f'printf "node({version}) %s\\n" "$*" >> "{log_file}"\n' if log_file else ""
+    node.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        f"{log_line}"
+        'if [[ "${1:-}" == "-p" && "${2:-}" == "process.versions.node" ]]; then\n'
+        f'  printf "%s\\n" "{version}"\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [[ "${1:-}" == "-e" ]]; then\n'
+        "  python3 -c 'import json, sys; p = json.load(open(sys.argv[1])); "
+        'sys.exit(0 if isinstance(p.get("scripts", {}).get("test"), str) '
+        'and p["scripts"]["test"].strip() else 1)\' "${3}"\n'
+        "  exit $?\n"
+        "fi\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    node.chmod(0o755)
+    return node
+
+
+def _write_recorder(bin_dir: Path, name: str, log_file: Path) -> Path:
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    cmd = bin_dir / name
+    cmd.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        f"ver=$(node -p process.versions.node)\n"
+        f'printf "{name} %s [node=%s]\\n" "$*" "$ver" >> "{log_file}"\n',
+        encoding="utf-8",
+    )
+    cmd.chmod(0o755)
+    return cmd
+
+
+def _prepare_runnable_repo(repo: Path, tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
+    """准备带锁文件、桩命令和初始 origin/dev 提交的仓库，用于测 Node 切换与定向快检。"""
+    base_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    git_env = {
+        **base_env,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    (repo / ".node-version").write_text("26\n", encoding="utf-8")
+    (repo / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+    (repo / "node_modules/.pnpm").mkdir(parents=True, exist_ok=True)
+    (repo / "node_modules/.pnpm/lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+    (repo / "std/tests").mkdir(parents=True, exist_ok=True)
+    (repo / "std/tests/test_package.py").write_text(
+        "def test_ok(): assert True\n", encoding="utf-8"
+    )
+    (repo / "packages/schema").mkdir(parents=True, exist_ok=True)
+    (repo / "packages/schema/package.json").write_text(
+        '{"name": "@sfly/schema", "scripts": {"test": "vitest run"}}\n', encoding="utf-8"
+    )
+    (repo / "packages/proto").mkdir(parents=True, exist_ok=True)
+    (repo / "packages/proto/package.json").write_text(
+        '{"name": "@sfly/proto", "scripts": {"typecheck": "tsc -p ."}}\n', encoding="utf-8"
+    )
+    (repo / "README.md").write_text("base\n", encoding="utf-8")
+
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, env=git_env)
+    subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, check=True, env=git_env)
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/dev", "HEAD"], cwd=repo, check=True, env=git_env
+    )
+
+    log_file = tmp_path / "invocations.log"
+    fake_bin = tmp_path / "bin"
+    _write_recorder(fake_bin, "pnpm", log_file)
+    _write_recorder(fake_bin, "uv", log_file)
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir(exist_ok=True)
+    env = {
+        **base_env,
+        "HOME": str(fake_home),
+        "NVM_DIR": str(fake_home / ".nvm"),
+        "FNM_DIR": str(fake_home / ".local/share/fnm"),
+        "VOLTA_HOME": str(fake_home / ".volta"),
+        "SFLY_PRE_PUSH_BREW_PREFIXES": "",
+        "PATH": f"{fake_bin}:/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin",
+    }
+    return fake_bin, log_file, env
+
+
+def _run_hook(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(repo / HOOK), "origin", "git@example.com:x/y.git"],
+        input=f"refs/heads/chore/test {SHA} refs/heads/chore/test {ZERO}\n",
+        capture_output=True,
+        text=True,
+        cwd=repo,
+        env=env,
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "rel_bin"),
+    [
+        ("nvm", ".nvm/versions/node/v26.13.1/bin"),
+        ("fnm", ".local/share/fnm/node-versions/v26.10.0/installation/bin"),
+        ("volta", ".volta/tools/image/node/26.9.0/bin"),
+    ],
+)
+def test_auto_switches_node_when_path_has_older_version(
+    repo: Path, tmp_path: Path, source: str, rel_bin: str
+) -> None:
+    fake_bin, log_file, env = _prepare_runnable_repo(repo, tmp_path)
+    _write_fake_node(fake_bin, "24.16.0")
+    target_bin = Path(env["HOME"]) / rel_bin
+    _write_fake_node(target_bin, "26.13.1")
+
+    result = _run_hook(repo, env)
+
+    assert result.returncode == 0, f"{source}: {result.stderr}"
+    assert "已自动切换到 26.13.1" in result.stderr
+    log = log_file.read_text(encoding="utf-8")
+    assert "pnpm gen:check [node=26.13.1]" in log
+    assert "pnpm lint [node=26.13.1]" in log
+    assert "pnpm typecheck [node=26.13.1]" in log
+
+
+def test_auto_switches_node_from_homebrew_prefix(repo: Path, tmp_path: Path) -> None:
+    fake_bin, log_file, env = _prepare_runnable_repo(repo, tmp_path)
+    _write_fake_node(fake_bin, "24.16.0")
+    brew_prefix = tmp_path / "brew"
+    _write_fake_node(brew_prefix / "opt/node@26/bin", "26.5.0")
+    env["SFLY_PRE_PUSH_BREW_PREFIXES"] = str(brew_prefix)
+
+    result = _run_hook(repo, env)
+
+    assert result.returncode == 0, result.stderr
+    assert "已自动切换到 26.5.0" in result.stderr
+    assert "pnpm gen:check [node=26.5.0]" in log_file.read_text(encoding="utf-8")
+
+
+def test_errors_when_no_satisfying_node_is_installed(repo: Path, tmp_path: Path) -> None:
+    fake_bin, _log_file, env = _prepare_runnable_repo(repo, tmp_path)
+    _write_fake_node(fake_bin, "24.16.0")
+    # nvm 里只有更低版本
+    _write_fake_node(Path(env["HOME"]) / ".nvm/versions/node/v22.17.0/bin", "22.17.0")
+
+    result = _run_hook(repo, env)
+
+    assert result.returncode == 1
+    assert "需要 Node 26" in result.stderr
+    assert "未找到达标版本" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("changed_file", "expected_cmds", "unexpected_cmds"),
+    [
+        (
+            "docs/guide/standard-nodes.md",
+            ["uv run --locked pytest std/tests/test_package.py"],
+            ["pnpm --filter"],
+        ),
+        (
+            "std/src/sfly_std/shell.py",
+            ["uv run --locked pytest std/tests/test_package.py"],
+            ["pnpm --filter"],
+        ),
+        (
+            "packages/schema/src/index.ts",
+            ["pnpm --filter ./packages/schema test"],
+            ["std/tests/test_package.py", "./packages/proto"],
+        ),
+        (
+            "packages/proto/src/index.ts",
+            [],
+            ["std/tests/test_package.py", "pnpm --filter ./packages/proto test"],
+        ),
+        (
+            "README.md",
+            [],
+            ["std/tests/test_package.py", "pnpm --filter"],
+        ),
+    ],
+    ids=["docs", "std", "packages-with-test", "packages-without-test", "unrelated"],
+)
+def test_targeted_fast_checks_match_changed_paths(
+    repo: Path,
+    tmp_path: Path,
+    changed_file: str,
+    expected_cmds: list[str],
+    unexpected_cmds: list[str],
+) -> None:
+    fake_bin, log_file, env = _prepare_runnable_repo(repo, tmp_path)
+    _write_fake_node(fake_bin, "26.13.1")
+    git_env = {
+        **env,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    target = repo / changed_file
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("changed\n", encoding="utf-8")
+    subprocess.run(["git", "add", changed_file], cwd=repo, check=True, env=git_env)
+    subprocess.run(["git", "commit", "-q", "-m", "change"], cwd=repo, check=True, env=git_env)
+
+    result = _run_hook(repo, env)
+
+    assert result.returncode == 0, result.stderr
+    log = log_file.read_text(encoding="utf-8")
+    for cmd in expected_cmds:
+        assert cmd in log, f"缺少定向快检：{cmd}\n实际调用：\n{log}"
+    for cmd in unexpected_cmds:
+        assert cmd not in log, f"不应运行：{cmd}\n实际调用：\n{log}"
