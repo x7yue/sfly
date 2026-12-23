@@ -34,7 +34,7 @@ from sfly.run_state import (
     RunStateSelf,
 )
 
-__version__ = "0.6.0+beta.1"
+__version__ = "0.6.0+beta.2"
 
 __all__ = [
     "Agent",
