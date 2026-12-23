@@ -160,6 +160,7 @@ jobs:
           name: release-server-bundle
           path: out/server-bundle.tar
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   # 控制面镜像合并 server-bundle 的预打包目录与 agent job 上传到草稿 Release 的两个架构的 Agent。

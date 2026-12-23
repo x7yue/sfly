@@ -135,6 +135,7 @@ jobs:
           name: beta-agent-${{ matrix.target }}
           path: out/agent/sfly-agent-*.tar.gz
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   # 与 agent 并行：在临时工作区注入版本号，安装依赖并完成前端、SDK wheel、API 客户端与控制面预打包（不含 Agent）。
@@ -173,6 +174,7 @@ jobs:
           name: beta-server-bundle
           path: out/server-bundle.tar
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   # 合并控制面预打包目录与双架构 Agent，构建并推送多架构测试版镜像（X.Y.Z-beta.N），导出离线镜像包与 SDK wheel。
@@ -252,6 +254,7 @@ jobs:
           name: beta-image-assets
           path: out/release/*
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   # 所有构建与镜像推送都成功后，汇总 SHA256SUMS 与说明，原子创建 tag 并发布 Pre-release（绝不标 Latest）。
@@ -313,6 +316,8 @@ jobs:
           fi
           extra=()
           if [[ -n $START_TAG ]]; then extra+=(--notes-start-tag "$START_TAG"); fi
+          # 这里必须使用默认的 GITHUB_TOKEN（不要换成 PAT / GitHub App Token）：
+          # GitHub Actions 规定由 GITHUB_TOKEN 创建的 tag 不会再触发其他 workflow，从而避免递归触发 release.yml。
           # gh release create 带附件时内部先建草稿、上传全部附件后再发布：
           # 只有全部附件上传成功才原子创建指向 $SHA 的不可变 tag 并发布为 Pre-release（绝不标 Latest）。
           gh release create "$TAG" --target "$SHA" --prerelease --latest=false \

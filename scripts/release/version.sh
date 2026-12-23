@@ -169,7 +169,9 @@ cmd_set() {
 			fs.writeFileSync(file, next);
 		}
 		for (const [file, pkg] of [[cargoLock, "sfly-agent"], [uvLock, "sfly"]]) {
-			if (!fs.existsSync(file)) continue;
+			if (!fs.existsSync(file)) {
+				throw new Error(`锁文件 ${file} 不存在，无法同步 ${pkg} 的版本条目`);
+			}
 			const text = fs.readFileSync(file, "utf8");
 			const re = new RegExp(`(\\[\\[package\\]\\]\\r?\\nname = "${pkg}"\\r?\\nversion = ")[^"]*(")`, "g");
 			const matches = text.match(re);

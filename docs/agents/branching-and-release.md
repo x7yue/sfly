@@ -43,7 +43,7 @@ GitHub 上的规则集（`gh api repos/x7yue/sfly/rulesets`）强制执行下面
 | `design/<描述>` | 设计文档、原型、ADR |
 | `fix/<issue>-<描述>` | 修复缺陷 |
 | `chore/<描述>` | 工具链、CI、开发环境、文档 |
-| `release/X.Y.Z` | 只改版本号，为发版做准备（测试版也用它，如 `release/X.Y.Z+beta.N`，见「测试版发布」） |
+| `release/X.Y.Z` | 只改版本号，为发版做准备 |
 
 Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面的前缀：`git push -u origin HEAD:<前缀>/<描述>`。
 

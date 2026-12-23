@@ -24,3 +24,4 @@ Agent、SDK 运行时和控制面共用一个版本号（`scripts/release/versio
 
 - 镜像里也带同版本的 Agent 二进制，由控制面提供下载和安装脚本（ADR 0011）；Agent 自更新见 ADR 0014。
 - API 客户端与控制面同一个版本号、一起发布，由控制面提供同版本的安装包（ADR 0022）；上面「Agent、SDK 运行时和控制面共用一个版本号」也包括它。
+- 发布流程允许用 1 天短期 Actions Artifact 在 job 间传递中间产物（如控制面预打包目录，以便与双架构 Agent 编译并行；最终交付物仍直传草稿 Release 与 GHCR），仓库已公开，原「私有仓库的 Artifacts 与 Packages 共用很小的存储额度」理由不再适用（#1453）。

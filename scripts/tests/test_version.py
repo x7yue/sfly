@@ -39,7 +39,7 @@ def git(repo: Path, *args: str) -> None:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    for rel in [*MANAGED, "scripts/release/version.sh", MIN_AGENT]:
+    for rel in [*MANAGED, "Cargo.lock", "uv.lock", "scripts/release/version.sh", MIN_AGENT]:
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, target)
@@ -496,3 +496,14 @@ def test_set_fails_loudly_when_lockfile_is_missing_workspace_package_entry(repo:
 
     assert result.returncode != 0
     assert "sfly-agent" in result.stderr
+
+
+@pytest.mark.parametrize("lockfile", ["Cargo.lock", "uv.lock"])
+def test_set_fails_when_lockfile_is_missing(repo: Path, lockfile: str) -> None:
+    (repo / lockfile).unlink()
+
+    result = version_sh(repo, "set", "0.6.0+beta.99")
+
+    assert result.returncode != 0
+    assert lockfile in result.stderr
+    assert "不存在" in result.stderr
