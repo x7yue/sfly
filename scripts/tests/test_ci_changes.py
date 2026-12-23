@@ -498,6 +498,59 @@ def test_git_range_excludes_base_branch_commits_and_handles_bad_base(tmp_path: P
     assert bad["reason"] == "unresolved-git-range"
 
 
+def test_push_non_fast_forward_falls_back_to_full_while_fast_forward_filters(
+    tmp_path: Path,
+) -> None:
+    git(tmp_path, "init", "-b", "dev")
+    write(tmp_path, "README.md", "init\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "base")
+    base_sha = git(tmp_path, "rev-parse", "HEAD").strip()
+
+    # 快进 push 到 dev：仅改 docs，正常走过滤
+    write(tmp_path, "docs/guide/quickstart.md", "updated\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "ff docs")
+    ff_sha = git(tmp_path, "rev-parse", "HEAD").strip()
+
+    ff_res = run_changes(
+        "--event",
+        "push",
+        "--ref",
+        "refs/heads/dev",
+        "--repo",
+        str(tmp_path),
+        "--git-range",
+        base_sha,
+        ff_sha,
+    )
+    assert ff_res["mode"] == "filtered"
+    assert ff_res["run_docs_guard"] == "true"
+    assert ff_res["run_rust"] == "false"
+
+    # 非快进强推（before 与 head 分叉，before 不是 head 的祖先）-> 安全回退全量
+    git(tmp_path, "switch", "-c", "rewritten", base_sha)
+    write(tmp_path, "docs/guide/other.md", "rewritten\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "non-ff")
+    non_ff_sha = git(tmp_path, "rev-parse", "HEAD").strip()
+
+    non_ff_res = run_changes(
+        "--event",
+        "push",
+        "--ref",
+        "refs/heads/dev",
+        "--repo",
+        str(tmp_path),
+        "--git-range",
+        ff_sha,
+        non_ff_sha,
+    )
+    assert non_ff_res["mode"] == "full"
+    assert non_ff_res["reason"] == "non-fast-forward-push"
+    assert flags(non_ff_res) == ALL_FULL
+
+
 # ---------------------------------------------------------------------------
 # 5. ci.yml 结构、6 分片、以及 check / e2e 安全放行门禁实测
 # ---------------------------------------------------------------------------
@@ -505,8 +558,13 @@ def test_git_range_excludes_base_branch_commits_and_handles_bad_base(tmp_path: P
 
 def test_ci_yml_keeps_required_gate_names_six_server_shards_and_triggers() -> None:
     text = CI_YML.read_text(encoding="utf-8")
-    assert "ready_for_review" in text
+    assert "types: [opened, synchronize, reopened, ready_for_review, labeled]" in text
     assert "schedule:" in text
+    assert "github.event_name == 'schedule' && format('schedule-{0}', github.run_id)" in text
+    assert (
+        "cancel-in-progress: "
+        "${{ github.ref != 'refs/heads/main' && github.event_name != 'schedule' }}"
+    ) in text
     assert "shard: [1, 2, 3, 4, 5, 6]" in text
     assert 'pnpm --filter @sfly/server test --shard="${SHARD}/6"' in text
     assert "changed_count > 5" in text
@@ -516,6 +574,12 @@ def test_ci_yml_keeps_required_gate_names_six_server_shards_and_triggers() -> No
     e2e_block = extract_job_block(CI_YML, "e2e")
     assert "\n    name:" not in check_block
     assert "\n    name:" not in e2e_block
+
+    # regen-visual-baselines.yml 顶层只读，写权限仅下收到 regen job
+    regen_text = REGEN_YML.read_text(encoding="utf-8")
+    assert "\npermissions:\n  contents: read\n" in regen_text
+    assert "contents: write" not in extract_job_block(REGEN_YML, "validate")
+    assert "contents: write" in extract_job_block(REGEN_YML, "regen")
 
 
 def _run_check_gate(

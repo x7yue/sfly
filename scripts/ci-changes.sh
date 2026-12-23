@@ -192,6 +192,10 @@ elif [[ -n $git_head ]]; then
 		! git -C "$repo" rev-parse -q --verify "${git_head}^{commit}" >/dev/null 2>&1; then
 		emit_full "unresolved-git-range"
 	fi
+	if [[ $event == push ]] &&
+		! git -C "$repo" merge-base --is-ancestor "$git_base" "$git_head"; then
+		emit_full "non-fast-forward-push"
+	fi
 	if ! diff_out=$(git -C "$repo" diff --name-only "${git_base}...${git_head}"); then
 		emit_full "git-diff-failed"
 	fi

@@ -7,8 +7,9 @@ on:
     # dev 是集成分支（docs/agents/branching-and-release.md）：各 PR 单独通过，合在一起还要再验一遍。
     branches: [main, dev]
   pull_request:
-    # 草稿 PR 转为 Ready for review 时由 ready_for_review 自动跑对应变更面的完整检查（不再是草稿轻检）。
-    types: [opened, synchronize, reopened, ready_for_review]
+    # 草稿 PR 转为 Ready for review 时由 ready_for_review 自动跑对应变更面的完整检查；
+    # 给 PR 加上 ci:full 标签时由 labeled 立即触发全量运行（#1452）。
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
   schedule:
     # 每日 UTC 20:00（北京时间 04:00）全量回归，兜底依赖与跨模块交互（#1452）。
@@ -18,8 +19,8 @@ concurrency:
   # main 上每个提交都要跑完：发布前会检查 tag 指向的提交在 main 上的 CI 已通过（release.yml）。
   # 所以 main 上按提交分组：同一组里只留一个排队的运行，共用一组时，连着合入两个 PR，
   # 前一个提交还在排队的运行会被后一个顶掉（取消）。PR 和其他分支（含 dev）的新推送取消旧的运行：
-  # dev 不发版，只要最新的提交验过。定时全量回归不被取消。
-  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  # dev 不发版，只要最新的提交验过。定时全量回归使用独立并发组（含 run_id）且不取消，避免与同分支 push 互相干扰。
+  group: ci-${{ github.event_name == 'schedule' && format('schedule-{0}', github.run_id) || (github.ref == 'refs/heads/main' && github.sha || github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'schedule' }}
 
 permissions:
