@@ -19,6 +19,7 @@ import { attention, attentionRun, openOverview, overviewRun, readouts } from "./
 import { driveToRetry, FIRST, namedScenario } from "./run-display-name-scenario";
 import { stoppingRun } from "./stop-subflow-scenario";
 import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
+import { settleDialog } from "./visual-support";
 
 test.use({
 	controlPlaneOptions: {
@@ -413,8 +414,11 @@ test("运行监控：取消确认弹窗", async ({ page, controlPlane, connectAg
 	const { runId } = await runningScenario(controlPlane, connectAgent, clock);
 	await openMonitor(page, clock, runId);
 	await chartsLoaded(page);
+	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.getByRole("banner").getByRole("button", { name: "取消运行" }).click();
-	await expect(page.getByRole("dialog", { name: /取消运行/ })).toBeVisible();
+	const dialog = page.getByRole("dialog", { name: /取消运行/ });
+	await expect(dialog).toBeVisible();
+	await settleDialog(dialog);
 	await expect(page).toHaveScreenshot("monitor-cancel.png", { mask: await runIds(page) });
 });
 
@@ -427,10 +431,12 @@ test("命令面板：运行监控页的「当前页面」", async ({ page, contr
 	await agent.succeed(cleanup);
 	await openMonitor(page, clock, runId);
 	await chartsLoaded(page);
+	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.keyboard.press("Control+k");
 	const palette = page.getByRole("dialog", { name: "命令面板" });
 	await expect(palette.getByRole("group", { name: "当前页面" })).toBeVisible();
 	await expect(palette.getByRole("group", { name: "运行", exact: true })).toBeVisible();
+	await settleDialog(palette);
 	await expect(page).toHaveScreenshot("command-palette-monitor.png", {
 		mask: [
 			...(await runIds(page)),

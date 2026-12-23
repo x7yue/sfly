@@ -2,7 +2,7 @@
 // 数据都是确定的：手动时钟、固定的浏览器时间与时区、内容相同的节点包归档、固定的控制面对外地址、版本号与最低 Agent 版本。
 import { expect, test } from "./fixtures";
 import { createScenario } from "./support";
-import { twoAgents } from "./visual-support";
+import { settleDialog, twoAgents } from "./visual-support";
 
 test.use({
 	controlPlaneOptions: {
@@ -17,8 +17,11 @@ test("命令面板", async ({ page, controlPlane }) => {
 	await createScenario(controlPlane, "撮合压测");
 	await page.goto("/agents");
 	await expect(page.getByRole("heading", { name: "Agent 管理" })).toBeVisible();
+	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.keyboard.press("Control+k");
-	await expect(page.getByRole("group", { name: "运行场景" })).toBeVisible();
+	const palette = page.getByRole("dialog", { name: "命令面板" });
+	await expect(palette.getByRole("group", { name: "运行场景" })).toBeVisible();
+	await settleDialog(palette);
 	await expect(page).toHaveScreenshot("command-palette.png");
 });
 
@@ -26,6 +29,7 @@ test("快捷键面板", async ({ page }) => {
 	// 1440×900（默认的视口）：宽到排五列，整个面板放得下、不需要滚动。
 	await page.goto("/agents");
 	await expect(page.getByRole("heading", { name: "Agent 管理" })).toBeVisible();
+	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.keyboard.press("?");
 	const dialog = page.getByRole("dialog", { name: "快捷键" });
 	await expect(dialog).toBeVisible();
@@ -34,6 +38,7 @@ test("快捷键面板", async ({ page }) => {
 			dialog.locator("div.overflow-y-auto").evaluate((el) => el.scrollHeight - el.clientHeight),
 		)
 		.toBeLessThanOrEqual(0);
+	await settleDialog(dialog);
 	await expect(page).toHaveScreenshot("shortcuts.png");
 });
 

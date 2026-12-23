@@ -19,7 +19,6 @@ export const PENDING_VISUAL = [
 	"visual-feishu-bots",
 	"visual-presets",
 	"visual-project-settings",
-	"visual-shell",
 	"visual-users",
 ] as const;
 
