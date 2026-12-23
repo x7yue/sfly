@@ -56,6 +56,7 @@
 只支持 `X.Y.Z`（见 ADR 0010）。不使用 Actions Artifacts；失败时直接重新运行工作流，草稿 Release 会被复用。
 
 测试版 `vX.Y.Z+beta.N` 从 `dev` 发布：提交在 `dev` 上且 CI 已通过，不要求性能报告，Release 标 prerelease（不占 Latest），镜像标签和离线镜像文件名写成 `X.Y.Z-beta.N`（`pnpm release:version image-tag` 输出），Agent、SDK、API 客户端的文件名用版本号原样（含 `+`）。步骤见 `docs/agents/branching-and-release.md`「测试版发布」。
+
 CI 用上一个 Release 的 Agent 验证它能在当前控制面上跑完任务并自更新，含义与失败时的处理见 `docs/agents/branching-and-release.md`「跨版本自更新测试」。
 
 标准节点包 `sfly-std`（`std/`，ADR 0017）版本号独立，推送 `std-vX.Y.Z` tag 后由 `.github/workflows/std-release.yml` 发布：

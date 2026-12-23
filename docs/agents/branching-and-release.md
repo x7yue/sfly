@@ -43,7 +43,7 @@ GitHub 上的规则集（`gh api repos/x7yue/sfly/rulesets`）强制执行下面
 | `design/<描述>` | 设计文档、原型、ADR |
 | `fix/<issue>-<描述>` | 修复缺陷 |
 | `chore/<描述>` | 工具链、CI、开发环境、文档 |
-| `release/X.Y.Z` | 只改版本号，为发版做准备 |
+| `release/X.Y.Z` | 只改版本号，为发版做准备（测试版也用它，如 `release/X.Y.Z+beta.N`，见「测试版发布」） |
 
 Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面的前缀：`git push -u origin HEAD:<前缀>/<描述>`。
 
@@ -145,7 +145,7 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
    - 草稿 Release 和最终发布都标 prerelease（`--prerelease`，不加 `--latest`）：测试版不占 Latest，也不进正式版的变更列表和跨版本自更新测试。
    - 变更列表的起点是上一个稳定版 `vX.Y.Z`（`previous-tag.sh` 按基础版本找，忽略测试版 tag）。
    - 镜像标签不能含 `+`：测试版镜像用 `X.Y.Z-beta.N`（`scripts/release/version.sh image-tag` 输出，`+` 换成 `-`），只有这一个标签，不打 `X.Y`、`latest` 浮动标签；离线镜像文件名 `sfly-server-X.Y.Z-beta.N-linux-{amd64,arm64}.tar.gz` 和 Release 说明里的 `docker pull` 命令用同一个映射。Agent、SDK、API 客户端的附件名和下载路径用版本号原样（含 `+`）。
-   - Release 说明开头写明这是测试版、不要用于生产，并链接迁移指南（`docs/guide/migrate-<主版本>-<次版本>.md`，例如 `migrate-0-6.md`）。
+   - Release 说明开头写明这是测试版、不要用于生产，并链接迁移指南（`docs/guide/migrate-<主版本>-<次版本>.md`，例如 `migrate-0-6.md`）。升级起点（「从 vX.Y.Z 升级」）和指南链接由 `release.yml` 把 `previous-tag.sh` 算出的上一个稳定 tag 作为第三个参数传给 `scripts/release/notes.sh`，不写死版本号。
 4. 测试版同样不可修改：发错了就发下一个 `+beta.N`，或者修好之后发正式版。
 
 - 正式版仍然从 `main` 发布，只支持 `X.Y.Z`，步骤见上一节。测试版包含 `dev` 上的全部改动；正式版以之后发布的 `vX.Y.Z` 为准。

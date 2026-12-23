@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import packageJson from "../../package.json" with { type: "json" };
+import { controlPlaneStarted } from "./control-plane-started.js";
 
 /** 打包后的控制面（`pnpm bundle:server` 的产物 out/server/main.mjs）以子进程运行。 */
 export interface BundledServer {
@@ -54,9 +55,7 @@ export async function startBundledServer(options: {
 		child.kill("SIGTERM");
 		await exited;
 	};
-	const started = new RegExp(
-		`^sfly control plane ${packageJson.version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: http (\\S+), grpc (\\S+)$`,
-	);
+	const started = controlPlaneStarted(packageJson.version);
 	return new Promise<BundledServer>((resolve, reject) => {
 		const timer = setTimeout(
 			() => reject(new Error(`bundle did not start:\n${output.join("\n")}`)),

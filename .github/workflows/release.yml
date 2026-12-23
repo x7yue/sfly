@@ -81,12 +81,13 @@ jobs:
             fi
             echo "复用已有的草稿 Release $TAG"
           else
-            bash scripts/release/notes.sh "$VERSION" "$IMAGE" > notes.md
             # 变更列表从上一个已发布的平台稳定版 vX.Y.Z 起算（测试版按基础版本 X.Y.Z 找），不让 GitHub 自己挑到
             # std-v*、测试版或发版失败被放弃的 tag（#121）；首次发版没有起点。先取列表再选，gh 失败时步骤直接失败。
             released=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
             start=$(bash scripts/release/previous-tag.sh "$TAG" <<<"$released")
             echo "变更列表起点：${start:-（无，首次发版）}"
+            # 测试版的 Release 说明里链接迁移指南、写「从 vX.Y.Z 升级」：起点用上面算出的上一个稳定 tag，不写死版本。
+            bash scripts/release/notes.sh "$VERSION" "$IMAGE" "$start" > notes.md
             # 测试版标 prerelease：不占 Latest，也不进正式版的变更列表。
             extra=()
             if [[ $IS_BETA == true ]]; then extra=(--prerelease --latest=false); fi
@@ -115,6 +116,8 @@ jobs:
           rustup target add "$TARGET"
       # 读 main 上 CI 的缓存（ci.yml 的 package 同样构建两个 musl 目标），不写：
       # tag 上写的缓存只有同一个 tag 能读，下次发版用不上。
+      # 测试版从 dev 发：dev 的 CI 也写同一个 shared-key 的缓存，但 GitHub 的缓存按基础分支隔离，
+      # 这里按 tag 的基础分支（main）找，测试版多半读不到、从头编译；只是慢一点，不影响产物。
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: sfly
