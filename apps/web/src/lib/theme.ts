@@ -5,8 +5,8 @@ import { useSyncExternalStore } from "react";
  * - `<html data-theme>` 的合法值是 zinc / iris / aurora / ember / lime；不设属性 ≡ `data-theme="zinc"`（默认极简白），
  *   非法值不写属性、回落 zinc；
  * - 入口是账号菜单里的「主题 ▸」子菜单（ThemeMenu），这里只管选项元数据、读写当前主题、通知订阅者与跨标签页同步；
- * - 偏好读写封装成 ThemePreference 接缝：现在未登录与登录统一走 localStorage 的 `sfly.theme`（D-02）；
- *   账号偏好接口（#1424）就绪后只需要换这里的读取来源，组件与启动流程不动；
+ * - 偏好读写封装成 ThemePreference 接缝：未登录走 localStorage 的 `sfly.theme`；登录后的账号偏好同步
+ *   （#1424）由 `theme-account.ts` 挂在接缝上，启动时的同步读取仍然走 localStorage（防闪烁）；
  * - index.html 的内联启动脚本在样式生效前按同一规则挂 data-theme（防闪烁）。
  */
 export const THEMES = ["zinc", "iris", "aurora", "ember", "lime"] as const;
@@ -105,7 +105,7 @@ export function storedTheme(storage: ThemeReadStorage | undefined = defaultStora
 }
 
 /** 把主题写进 localStorage 的 `sfly.theme`（非法值按 zinc 写）；存储不可用或抛错时返回 false，不抛。 */
-function writeStoredTheme(
+export function writeStoredTheme(
 	theme: unknown,
 	storage: ThemeWriteStorage | undefined = defaultStorage(),
 ): boolean {
@@ -120,8 +120,8 @@ function writeStoredTheme(
 }
 
 /**
- * 主题偏好的读写接缝。现在是 localStorage 的 `sfly.theme`（未登录与登录统一，见 #1401 / D-02）；
- * 账号偏好接口（#1424）就绪后换这里的实现即可（比如 read 先取账号偏好、未登录回落到 localStorage）。
+ * 主题偏好的读写接缝：缺省是 localStorage 的 `sfly.theme`（未登录见 #1401 / D-02）；
+ * 登录态的账号偏好同步（#1424）由 `theme-account.ts` 在这个接缝上包一层写入（本地缓存 + 账号偏好 PUT）。
  */
 export interface ThemePreference {
 	read(storage?: ThemeReadStorage): Theme;
@@ -200,6 +200,22 @@ export function setTheme(
 ): Theme {
 	const next = isTheme(theme) ? theme : DEFAULT_THEME;
 	preference.write(next, storage);
+	applyTheme(next, root);
+	publish();
+	return next;
+}
+
+/**
+ * 把账号偏好拉回来的主题落到页面和本地缓存：写 `sfly.theme`（下次启动的防闪烁脚本读它）、挂 `data-theme`、通知订阅者。
+ * 非法值按 zinc 处理，存储不可用时页面内照样生效。返回实际生效的主题。
+ */
+export function applyAccountTheme(
+	theme: unknown,
+	root: HTMLElement | undefined = defaultRoot(),
+	storage: ThemeWriteStorage | undefined = defaultStorage(),
+): Theme {
+	const next = isTheme(theme) ? theme : DEFAULT_THEME;
+	writeStoredTheme(next, storage);
 	applyTheme(next, root);
 	publish();
 	return next;

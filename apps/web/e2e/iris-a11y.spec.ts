@@ -132,9 +132,15 @@ test.describe("主题与焦点环", () => {
 		await page.goto("/p/default");
 		await expect(nav(page)).toBeVisible();
 		for (const theme of THEMES) {
-			await page.evaluate((id) => localStorage.setItem("sfly.theme", id), theme.id);
+			// 登录用户的主题存在账号偏好上（#1424，D-02）：先经接口改账号偏好，刷新后拉回来生效并写进本地缓存。
+			const updated = await page.request.put("/api/auth/me/preferences", {
+				headers: { "sec-fetch-site": "same-origin" },
+				data: { theme: theme.id },
+			});
+			expect(updated.ok(), theme.id).toBe(true);
 			await page.reload();
 			await expect(nav(page)).toBeVisible();
+			await expect.poll(() => storedTheme(page), { message: theme.id }).toBe(theme.id);
 			expect(await bodyBackground(page), theme.id).toBe(theme.bg);
 			expect(await htmlTheme(page), theme.id).toBe(theme.id === "zinc" ? null : theme.id);
 

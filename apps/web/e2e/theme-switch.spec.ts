@@ -296,3 +296,99 @@ test.describe("主题切换（#1401）", () => {
 		await expect(radio(page, "极光青")).toHaveAttribute("aria-checked", "false");
 	});
 });
+
+test.describe("账号偏好持久化（#1424，D-02）", () => {
+	test("登录后切到鸢尾紫写回账号：全新浏览器上下文（空 localStorage）登录同一用户自动生效、刷新不回落；切回极简白后新上下文回落无 data-theme", async ({
+		page,
+		browser,
+		controlPlane,
+	}) => {
+		await page.goto("/");
+		await expect(accountTrigger(page)).toBeVisible();
+		// 等首次拉回账号偏好（干净账号是 zinc，同时写进本地缓存）再切，免得和第一次切换赛跑。
+		await expect.poll(() => storedTheme(page)).toBe("zinc");
+
+		const putFor = (theme: string) =>
+			page.waitForResponse(
+				(response) =>
+					response.url().endsWith("/api/auth/me/preferences") &&
+					response.request().method() === "PUT" &&
+					(response.request().postDataJSON() as { theme?: string } | null)?.theme === theme,
+			);
+		const persisted = async () => {
+			const response = await page.request.get("/api/auth/me/preferences", {
+				headers: { "sec-fetch-site": "same-origin" },
+			});
+			expect(response.ok()).toBe(true);
+			return ((await response.json()) as { theme: string }).theme;
+		};
+		/** 全新的浏览器上下文：空 localStorage，用同一用户（tester）的登录 Cookie 进入控制台。 */
+		const openFreshContext = async () => {
+			const ctx = await browser.newContext({
+				viewport: { width: 1440, height: 900 },
+				locale: "zh-CN",
+				colorScheme: "dark",
+			});
+			await ctx.addCookies([
+				{
+					name: "sfly_login",
+					value: await controlPlane.users.loginCookie(),
+					url: controlPlane.httpUrl,
+					httpOnly: true,
+					sameSite: "Lax",
+				},
+			]);
+			const freshPage = await ctx.newPage();
+			await freshPage.goto(controlPlane.httpUrl);
+			const trigger = freshPage
+				.getByRole("complementary", { name: "侧边栏" })
+				.getByRole("button", { name: "tester" });
+			await expect(trigger).toBeVisible();
+			return { ctx, freshPage };
+		};
+
+		// 上下文 1：切到鸢尾紫，PUT 写回账号偏好并落库。
+		const toIris = putFor("iris");
+		await selectTheme(page, "鸢尾紫");
+		expect((await toIris).ok()).toBe(true);
+		expect(await htmlTheme(page)).toBe("iris");
+		await expect.poll(persisted).toBe("iris");
+
+		// 上下文 2：空 localStorage，登录同一用户后账号偏好自动生效，刷新也不回落。
+		const second = await openFreshContext();
+		try {
+			await expect(second.freshPage.locator("html")).toHaveAttribute("data-theme", "iris");
+			expect(await storedTheme(second.freshPage)).toBe("iris");
+			await second.freshPage.reload();
+			await expect(second.freshPage.locator("html")).toHaveAttribute("data-theme", "iris");
+			expect(await storedTheme(second.freshPage)).toBe("iris");
+			expect(await bodyBackground(second.freshPage)).toBe("rgb(11, 11, 16)");
+		} finally {
+			await second.ctx.close();
+		}
+
+		// 上下文 1：切回默认极简白（zinc），同样写回账号。
+		const toZinc = putFor("zinc");
+		await selectTheme(page, "极简白");
+		expect((await toZinc).ok()).toBe(true);
+		expect(await htmlTheme(page)).toBeNull();
+		await expect.poll(persisted).toBe("zinc");
+
+		// 上下文 3：全新的空 localStorage，登录同一用户后回落 zinc（不写 data-theme 属性）。
+		const third = await openFreshContext();
+		try {
+			await expect.poll(() => storedTheme(third.freshPage)).toBe("zinc");
+			expect(await htmlTheme(third.freshPage)).toBeNull();
+			await third.freshPage.reload();
+			await expect(
+				third.freshPage
+					.getByRole("complementary", { name: "侧边栏" })
+					.getByRole("button", { name: "tester" }),
+			).toBeVisible();
+			expect(await htmlTheme(third.freshPage)).toBeNull();
+			expect(await bodyBackground(third.freshPage)).toBe("rgb(9, 9, 11)");
+		} finally {
+			await third.ctx.close();
+		}
+	});
+});
