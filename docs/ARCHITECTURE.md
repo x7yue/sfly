@@ -548,7 +548,7 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
 |---|---|
 | `GET /auth/status`（还没有任何用户吗，控制面认的公开地址，控制面看到的 Host）、`POST /auth/setup`（用初始化码建第一个管理员并登录）、`POST /auth/login` | 不要凭据（带了什么都不看；过期的 Cookie 不该让登录页登录不了） |
 | `POST /auth/logout` | 什么凭据都不拒绝（`logout`）：登出是幂等的、总是 204、总是清掉浏览器上的 Cookie；带着有效的登录 Cookie 就注销库里的这一个登录，**不看同源判定**（跨站、公开地址和浏览器打开的地址对不上，都照样注销：Cookie 清了、库里的登录却还有效，拿到这个 Cookie 的人还能继续用；能带上这个 Cookie 的「不同源」请求只有同站的，它们能做到的只是强迫登出，而清 Cookie 本来就是无条件的）。没带 Cookie、Cookie 已失效时只清 Cookie，不然页面说「已登出」、Cookie 还在、刷新又是登录着 |
-| `GET /auth/me`、`POST /auth/logout-all`、`POST /auth/password` | 只认登录 Cookie（不带 401，带令牌 403）；改密码另要旧密码 |
+| `GET /auth/me`、`GET /auth/me/preferences`、`PUT /auth/me/preferences`、`POST /auth/logout-all`、`POST /auth/password` | 只认登录 Cookie（不带 401，带令牌 403）；改密码另要旧密码 |
 | `GET /users`、`POST /users`、`POST /users/:id/disable`、`/enable`、`/password` | 只认平台管理员的登录 Cookie |
 
 认哪种凭据写在 `ACCOUNT_ROUTES`（`src/auth/access-rules.ts`）：契约里的账号类接口不在表里启动就失败；这些是新接口，没有「不带凭据照旧放行」可言。个人令牌的三个接口（`/account/tokens`）也在这张表里，见下面的「令牌」。
