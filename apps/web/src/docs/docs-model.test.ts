@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DocPageView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
@@ -101,6 +101,25 @@ describe("#1412 目录分组：四组（开始 / 节点 SDK / CLI 参考 / 参�
 		const groups = groupDocs([page("quickstart", "快速开始"), page("brand-new", "新文档")]);
 		expect(groups.map((g) => g.heading)).toEqual(["开始", "更多"]);
 		expect(groups[1]?.pages.map((p) => p.slug)).toEqual(["brand-new"]);
+	});
+});
+
+describe("#1448 仓库里的全部文档页都落进四组（不落入「更多」）", () => {
+	const pagesJson = join(import.meta.dirname, "../../../../docs/guide/pages.json");
+
+	it("docs/guide/pages.json 的 16 页分进四组，没有「更多」组，一页不少", () => {
+		const { pages } = JSON.parse(readFileSync(pagesJson, "utf8")) as { pages: DocPageView[] };
+		const groups = groupDocs(pages);
+		expect(groups.map((g) => g.heading)).toEqual(["开始", "节点 SDK", "CLI 参考", "参考"]);
+		expect(groups.some((g) => g.id === "more")).toBe(false);
+		expect(groups.flatMap((g) => g.pages.map((p) => p.slug)).sort()).toEqual(
+			pages.map((p) => p.slug).sort(),
+		);
+		expect(groups.find((g) => g.id === "reference")?.pages.map((p) => p.slug)).toEqual([
+			"feishu-notify",
+			"api-client",
+			"migrate-0-6",
+		]);
 	});
 });
 

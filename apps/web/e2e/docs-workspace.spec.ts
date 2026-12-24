@@ -18,7 +18,7 @@ test("页头副标题、目录 240 四组、正文 836、间距 16；OpenAPI 下
 	const toc = page.getByRole("navigation", { name: "文档目录" });
 	await expect(toc).toBeVisible();
 	await expect(toc.locator("p")).toHaveText(["开始", "节点 SDK", "CLI 参考", "参考"]);
-	await expect(toc.getByRole("link")).toHaveCount(15);
+	await expect(toc.getByRole("link")).toHaveCount(16);
 	const current = toc.getByRole("link", { name: "快速开始" });
 	await expect(current).toHaveAttribute("aria-current", "page");
 	await expect(current).toHaveClass(/selected-row/);
