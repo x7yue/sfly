@@ -1,0 +1,49 @@
+name: 自动关闭 dev 已合入 issue
+
+# 监听 dev 分支 push 触发的 CI 绿灯后，读取合入提交关联的 PR 正文，
+# 仅关闭显式声明 Resolves-on-dev: #N 或 Closes-on-dev: #N 的 issue（绝不对 Part of #N 伞 issue 关单），
+# 全流程幂等：见 scripts/auto_close_dev_issue.py 与 docs/agents/issue-tracker.md。
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [dev]
+
+concurrency:
+  group: auto-close-dev-issue-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  auto-close:
+    name: 自动关闭 dev 已合入 issue
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'dev' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 检出 dev 关单脚本
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/auto_close_dev_issue.py
+          sparse-checkout-cone-mode: false
+      - name: 解析并幂等关闭显式声明的 issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          python3 scripts/auto_close_dev_issue.py \
+            --repo "$REPO" \
+            --sha "$SHA" \
+            --ci-url "$CI_URL"

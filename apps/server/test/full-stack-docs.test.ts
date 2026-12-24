@@ -79,6 +79,8 @@ const ROUTES = {
 		"run-scenario",
 		"feishu-notify",
 		"api-client",
+		// 迁移指南同样没有 sh 代码块（命令写成 text，是给从 v0.5.0 升级的部署照着做的），只检查目录里有这一页。
+		"migrate-0-6",
 	],
 } as const;
 

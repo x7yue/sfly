@@ -4,7 +4,7 @@ import { useId } from "react";
 import { apiQuery } from "#/lib/api";
 import { member } from "#/lib/member-fields";
 import { hasScope, useProject, useProjectScopes } from "#/lib/project";
-import { fixed, isPlainText, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { fixed, isPlainText, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 
@@ -65,26 +65,28 @@ export function SecretNameInput({
 	);
 }
 
-/** 预设编辑表单里一个普通参数的「引用项目密钥」开关：打开后这一行改填密钥名。 */
+/** 预设编辑表单的「引用项目密钥」开关，或运行抽屉里预设密钥参数的「改用其他项目密钥」开关。 */
 export function RefToggle({
 	name,
 	checked,
 	onChange,
+	label = "引用项目密钥",
 }: {
 	name: string;
 	checked: boolean;
 	onChange: (on: boolean) => void;
+	label?: string;
 }) {
 	const id = useId();
 	return (
 		<div className="flex items-center gap-1.5 text-meta text-fg-2">
 			<Checkbox
 				id={id}
-				aria-label={untrustedPartsPlain([fixed`引用项目密钥 `, member("param.name", name)])}
+				aria-label={untrustedPartsPlain([untrusted(label), fixed` `, member("param.name", name)])}
 				checked={checked}
 				onChange={(e) => onChange(e.target.checked)}
 			/>
-			<label htmlFor={id}>引用项目密钥</label>
+			<label htmlFor={id}>{label}</label>
 		</div>
 	);
 }

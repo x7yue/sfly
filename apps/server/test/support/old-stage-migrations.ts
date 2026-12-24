@@ -91,6 +91,8 @@ export const LATER_COLUMNS: [string, string, string][] = [
 	// 0060：主机快照（#287）。旧版阶段没有这两列，当前代码连上 Agent、列 Agent 时都要读它们。
 	["agents", "host_snapshot", "jsonb"],
 	["agents", "host_measured_at", "timestamp with time zone"],
+	// 0062：运行预设的临时修改参数名单（#1448）。当前代码读写 runs 表时都会用到这一列。
+	["runs", "preset_overridden_params", "jsonb"],
 ];
 
 /**

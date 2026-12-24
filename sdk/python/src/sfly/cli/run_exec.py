@@ -15,7 +15,7 @@ from typing import Any
 from sfly.cli.client import ApiError, segment
 from sfly.cli.errors import EXIT_BY_STATUS, EXIT_INTERRUPTED, EXIT_TIMEOUT, CliError
 from sfly.cli.output import write
-from sfly.cli.presets import find_preset, locked_secret_given, with_next_step
+from sfly.cli.presets import find_preset, with_next_step
 from sfly.cli.run_params import Declaration, build_params, describe_declared
 from sfly.cli.run_summary import (
     SummaryUnavailable,
@@ -51,8 +51,9 @@ def register(run_sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         "boolean 写 true 或 false，json 按 JSON）。总是触发场景的最新版本。"
         "--secret 参数=密钥名 让入口参数引用项目密钥（sfly secret list 列出名字）：运行里只记引用，"
         "派发时取密钥当时的值。"
-        "--preset 按运行预设触发：预设参数取预设保存的值，不用再给；给了不同的值"
-        "（secret 预设参数给任何值）控制面拒绝，名称不存在或预设已失效时也报错，都不触发。"
+        "--preset 按运行预设触发：未在命令行给出的预设参数沿用预设保存的值，也可以配合 "
+        "--param、--params 或 --secret 临时覆盖预设参数（仅本次运行生效，不改动保存的预设）；"
+        "名称不存在或预设已失效时报错，不触发。"
         "不加 --wait 时输出运行 id 和控制台里的运行链接；加 --wait 时一直等到运行结束，"
         "节点状态每变化一次往 stderr 写一行进度，结束后在 stdout 输出摘要"
         "（状态、耗时、每个失败的任务及其错误和最后 50 行日志，"
@@ -80,7 +81,7 @@ def register(run_sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         "--preset",
         metavar="名称",
         help="运行预设的名称（要完全一致，sfly scenario show 列出场景的运行预设）；"
-        "预设参数由控制面填入预设保存的值，--param、--params 只给其余的参数",
+        "未给出的预设参数沿用预设保存的值，可用 --param、--params、--secret 临时覆盖（仅本次生效）",
     )
     p_start.add_argument("--wait", action="store_true", help="等到运行结束，再输出摘要")
     _add_timeout_option(p_start)
@@ -172,8 +173,6 @@ def _start(session: Session, args: argparse.Namespace) -> int:
         if args.preset is not None
         else None
     )
-    if preset:
-        locked_secret_given(preset, args.param or [], args.params, scenario_id)
     body: dict[str, Any] = {
         "params": build_params(declared, args.param or [], args.params, next_command=show)
     }
@@ -255,9 +254,9 @@ def _problems_next_step(
     preset: dict[str, Any] | None = None,
 ) -> str:
     """被拒绝时「下一步」写什么：secret 参数的值合计太大（`secret_params_too_large`）时，
-    触发时改不了的值（问题带着节点，说明里写「改场景」）要改场景；用预设触发时预设固定的值
-    在预设里改（`--param` 改不了它，会报 `preset_param_locked`），要么改预设、换一个预设，
-    要么不用预设；其余的换一个更短的值触发。别的问题看场景。"""
+    触发时改不了的值（问题带着节点，说明里写「改场景」）要改场景；用预设触发时可配合
+    `--param` / `--secret` 临时覆盖超限的参数，或修改预设、换一个预设；其余的换一个更短的值。
+    别的问题看场景。"""
     too_large = [
         p for p in problems if isinstance(p, dict) and p.get("code") == "secret_params_too_large"
     ]
@@ -267,9 +266,9 @@ def _problems_next_step(
         return f"sfly scenario pull {scenario_id}"
     if preset is not None:
         return (
-            f"sfly run start {scenario_id} --param <名称>=<更短的值>（不带 --preset："
-            f"预设「{preset['name']}」固定的值太大，--param 改不了它；"
-            "要保留预设就改预设里的这些值，或者换一个 secret 值更小的预设）"
+            f"sfly run start {scenario_id} --preset {preset['name']} --param <名称>=<更短的值>"
+            "（临时覆盖本次运行；也可用 --secret 改用别的密钥，"
+            "或修改预设、换一个 secret 值更小的预设）"
         )
     return f"sfly run start {scenario_id} --param <名称>=<更短的值>"
 

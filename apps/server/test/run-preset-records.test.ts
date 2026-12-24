@@ -1,6 +1,7 @@
 // 运行预设（#328，ADR 0024）：运行列表（运行记录页的 GET /runs 与场景的 GET /orchestrations/:id/runs）里的 preset，
 // 显示的是触发时记下的预设；预设之后改名、删除都不变。HTTP API + 假 Agent + 真实 PostgreSQL。
 import { runListApi, runsApi } from "@sfly/schema";
+import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -113,6 +114,22 @@ describe("运行列表里的运行预设", () => {
 			id: renamed.id,
 			name: "压测 A 集群",
 			params: ["host"],
+			overridden_params: [],
+		});
+
+		// 兼容历史行：preset_overridden_params 为 NULL 时，运行详情读出空数组。
+		const client = new pg.Client({ connectionString: cp.database.url });
+		await client.connect();
+		try {
+			await client.query("UPDATE runs SET preset_overridden_params = NULL WHERE id = $1", [runA]);
+		} finally {
+			await client.end();
+		}
+		expect(runsApi.get.response.parse(await api.getJson(`/runs/${runA}`)).preset).toEqual({
+			id: renamed.id,
+			name: "压测 A 集群",
+			params: ["host"],
+			overridden_params: [],
 		});
 	});
 });

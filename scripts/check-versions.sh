@@ -76,9 +76,10 @@ if hits=$(git grep -nE 'node:[0-9]+-|"node[0-9]+"' -- apps scripts .github ':!**
 fi
 
 expect_same "Playwright 版本" \
-	"CI e2e 的镜像标签要和 @playwright/test 的版本一样（视觉基线只在同一个镜像里可比）：升级依赖时一起改 .github/workflows/ci.yml 的 image；本机的 pnpm test:e2e:docker 取已安装的版本，不用改。" \
+	"CI e2e 与视觉基线重录的镜像标签要和 @playwright/test 的版本一样（视觉基线只在同一个镜像里可比）：升级依赖时一起改 .github/workflows/ci.yml 和 .github/workflows/regen-visual-baselines.yml 的 image；本机的 pnpm test:e2e:docker 取已安装的版本，不用改。" \
 	apps/web/package.json '"@playwright/test": "([0-9]+\.[0-9]+\.[0-9]+)"' \
-	.github/workflows/ci.yml 'mcr\.microsoft\.com/playwright:v([0-9]+\.[0-9]+\.[0-9]+)-'
+	.github/workflows/ci.yml 'mcr\.microsoft\.com/playwright:v([0-9]+\.[0-9]+\.[0-9]+)-' \
+	.github/workflows/regen-visual-baselines.yml 'mcr\.microsoft\.com/playwright:v([0-9]+\.[0-9]+\.[0-9]+)-'
 
 expect_same "Python 版本" \
 	"以 .python-version 为准：Agent 的 PYTHON_VERSION（agent/src/environment.rs）和 sfly init 的 PYTHON_VERSION（sdk/python/src/sfly/cli/init.py）跟着改，相关测试和文档里写的版本也要核对。" \

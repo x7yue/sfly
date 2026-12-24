@@ -2048,14 +2048,14 @@ export type PresetDescription = string;
 export type PresetName = string;
 
 /**
- * 请求体里的一个预设参数：`{name, value}` 固定一个普通的值，`{name, secret_ref}` 引用项目密钥（#503，ADR 0034），两者只能给一个。
- * 参数现在声明为 secret 时只能引用密钥，给 `value` 被拒绝；声明是普通参数的也可以引用密钥，它的值同样按 secret 打码、触发时锁定。
+ * 请求体里的一个预设参数：`{name, value}` 保存一个普通的值，`{name, secret_ref}` 引用项目密钥（#503，ADR 0034），两者只能给一个。
+ * 参数现在声明为 secret 时只能引用密钥，给 `value` 被拒绝；声明是普通参数的也可以引用密钥，它的值同样按 secret 打码。
  * 引用的密钥要在场景所在的项目里存在。都没有给、两个都给时 400 `invalid_preset`。
  */
 export interface PresetParamInput {
 	/** 入口参数的名称。 */
 	name: string;
-	/** 固定的值（预设参数取它保存的值，触发时不能改）。和 `secret_ref` 二选一。 */
+	/** 预设保存的值（未在触发请求里覆盖时沿用它）。和 `secret_ref` 二选一。 */
 	value?: unknown;
 	/** 引用的项目密钥的名字（规则见 `SecretName`，不合规则时 400 `invalid_preset`）。和 `value` 二选一。 */
 	secret_ref?: string;
@@ -2068,7 +2068,7 @@ export interface PresetParamInput {
  *   改成 secret 的，预设失效 `secret_value`，要改成引用），或者参数已不在最新版本里（预设失效 `missing`；它之前可能声明过 secret，
  *   遮住过的值不因删掉声明露出来）。
  *
- * 用这个预设触发时，请求里给这些参数传值、引用密钥都被拒绝（预设固定了它们）。
+ * 用这个预设触发时，未在请求里给出的预设参数沿用预设的值；也可以在请求的 `params` 或 `secret_refs` 中为本次运行临时覆盖。
  */
 export type PresetParamView = {
 	name: string;
@@ -2663,8 +2663,13 @@ export interface RunPresetView {
 	id: string;
 	/** 触发时预设的名称。 */
 	name: string;
-	/** 预设参数的名单：这些参数的值来自预设。 */
+	/** 预设参数的名单（按触发时的入口参数声明顺序）；其中在本次触发时被临时修改的另列在 `overridden_params`。 */
 	params: string[];
+	/**
+	 * 本次触发临时修改了的预设参数名单（`params` 的子集，按同样顺序）；没有临时修改时为空数组。
+	 * 仅对本次运行生效，不改动保存的运行预设。旧版本的控制面没有这个字段，读不到时当作空数组。
+	 */
+	overridden_params?: string[];
 }
 
 /**

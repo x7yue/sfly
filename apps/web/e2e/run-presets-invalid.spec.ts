@@ -148,7 +148,10 @@ test("运行抽屉里失效的运行预设能看到但不能选，旁边写明�
 	await expect(select.getByRole("option", { name: /^压测 A 集群/ })).toBeEnabled();
 	await select.selectOption({ label: "压测 A 集群" });
 	await expect(drawer.getByRole("textbox", { name: /^steps / })).toHaveValue("50");
-	await expect(drawer.getByRole("textbox", { name: /^steps / })).toHaveAttribute("readonly", "");
+	await expect(drawer.getByRole("textbox", { name: /^steps / })).not.toHaveAttribute(
+		"readonly",
+		"",
+	);
 	expect(await listRunPresets(controlPlane, id)).toMatchObject([
 		{ name: "单机", status: "ok" },
 		{ name: "压测 A 集群", status: "ok", problems: [] },

@@ -36,9 +36,6 @@ function fake(tag: string, length: number): string {
 	return out;
 }
 
-const LOCKED_HINT =
-	"去掉 --param 或 --params 里的这个参数，预设会填上它保存的值；要用别的值就不要加 --preset。";
-
 describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
@@ -143,6 +140,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 				id: preset.id,
 				name: PRESET_A,
 				params: ["host", "port", "token"],
+				overridden_params: [],
 			});
 			expect((await assign()).inputs).toMatchObject({
 				host: "a.example",
@@ -290,50 +288,73 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 			expect(await runsOf(id)).toEqual([]);
 		});
 
-		it("--param 给预设参数传了不同的值：控制面拒绝，报出参数名和预设名", async () => {
-			const { name, id } = await sceneWithA("锁定");
-			const result = await cli(
+		it("--param / --params / --secret 可临时覆盖预设参数（含 secret 预设参数），仅本次生效；传 ****** 仍拒绝", async () => {
+			const { name, id, preset } = await sceneWithA("临时覆盖");
+			await api.setSecret("other-token", "fake-other-cli-secret");
+
+			// 1. 覆盖普通预设参数 host 和 secret 预设参数 token（临时值）：成功触发，预设未变，输出不回显 secret。
+			const tempSecret = "fake-cli-temp-tok-99";
+			const byParam = await cli(
 				...["run", "start", name, "--preset", PRESET_A],
 				...["--param", "host=b.example"],
+				...["--params", JSON.stringify({ token: tempSecret })],
+				"--json",
 			);
-			expect(result.code).toBe(2);
-			expect(result.stdout).toBe("");
-			expect(result.stderr).toBe(
-				[
-					`错误：参数 host 由运行预设「${PRESET_A}」固定，请求里不要给它传值`,
-					LOCKED_HINT,
-					`下一步：sfly scenario show ${id}`,
-					"",
-				].join("\n"),
-			);
-			expect(await runsOf(id)).toEqual([]);
-		});
+			expect(byParam.code, byParam.stderr).toBe(0);
+			expect(`${byParam.stdout}${byParam.stderr}`).not.toContain(tempSecret);
+			expect(`${byParam.stdout}${byParam.stderr}`).not.toContain(SECRET);
+			const runId1 = JSON.parse(byParam.stdout).id as string;
+			const run1 = await runView(runId1);
+			expect(run1.params).toMatchObject({ host: "b.example", port: 9000, token: "******" });
+			expect(run1.secret_refs).toEqual({});
+			expect(run1.preset).toEqual({
+				id: preset.id,
+				name: PRESET_A,
+				params: ["host", "port", "token"],
+				overridden_params: ["host", "token"],
+			});
+			expect((await assign()).inputs).toMatchObject({
+				host: "b.example",
+				port: 9000,
+				token: tempSecret,
+			});
 
-		it("secret 预设参数给什么值都拒绝，包括和预设相同的值；错误里不出现这个值", async () => {
-			const { name, id } = await sceneWithA("锁定 secret");
-			for (const value of [SECRET, "wrong-secret"]) {
-				const result = await cli(
-					...["run", "start", name, "--preset", PRESET_A],
-					...["--params", JSON.stringify({ token: value })],
-					"--json",
-				);
-				expect(result.code).toBe(2);
-				expect(result.stdout).toBe("");
-				expect(result.stderr).not.toContain(value);
-				expect(JSON.parse(result.stderr)).toEqual({
-					error: {
-						code: "preset_param_locked",
-						message: `参数 token 由运行预设「${PRESET_A}」固定，请求里不要给它传值\n${LOCKED_HINT}`,
-						next: `sfly scenario show ${id}`,
-					},
-				});
-			}
-			expect(await runsOf(id)).toEqual([]);
+			// run show 文本标明已临时修改的预设参数。
+			const shown = await cli("run", "show", runId1);
+			expect(shown.code, shown.stderr).toBe(0);
+			expect(shown.stdout).toContain(`预设 ${PRESET_A}（已临时修改：host、token）`);
+
+			// 2. 用 --secret 临时换用另一个项目密钥覆盖 secret 预设参数。
+			const bySecretRef = await cli(
+				...["run", "start", name, "--preset", PRESET_A],
+				...["--secret", "token=other-token"],
+				"--json",
+			);
+			expect(bySecretRef.code, bySecretRef.stderr).toBe(0);
+			const runId2 = JSON.parse(bySecretRef.stdout).id as string;
+			const run2 = await runView(runId2);
+			expect(run2.secret_refs).toEqual({ token: "other-token" });
+			expect(run2.preset?.overridden_params).toEqual(["token"]);
+			expect((await assign()).inputs).toMatchObject({
+				host: "a.example",
+				port: 9000,
+				token: "fake-other-cli-secret",
+			});
+
+			// 3. 给 secret 预设参数传掩码占位符 ****** 仍被拒绝，不创建新运行。
+			const beforeCount = (await runsOf(id)).length;
+			const placeholder = await cli(
+				...["run", "start", name, "--preset", PRESET_A],
+				...["--param", "token=******"],
+			);
+			expect(placeholder.code).toBe(2);
+			expect(placeholder.stderr).toContain("******");
+			expect((await runsOf(id)).length).toBe(beforeCount);
 		});
 	});
 
 	describe("预设里引用项目密钥、声明已经是普通参数的值（ADR 0034）", () => {
-		it("--param 给它传值：命令行按预设视图的 secret 先拒绝，只报参数名，不回显给的文字（类型转换失败也不回显）", async () => {
+		it("--param 给它传合法值可临时覆盖且计入 overridden_params；类型不对时报参数错误", async () => {
 			const marked = await scene("引用降级");
 			await api.saveVersion(
 				marked.id,
@@ -350,22 +371,24 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 				params: [{ name: "port", secret_ref: "fake-port-secret" }],
 			});
 			await api.saveVersion(marked.id, document());
-			for (const given of ["not-a-number-guess", "9000"]) {
-				const result = await cli(
-					...["run", "start", marked.name, "--preset", PRESET_A, "--param", `port=${given}`],
-					"--json",
-				);
-				expect(result.code).toBe(2);
-				expect(result.stderr).not.toContain(given);
-				expect(JSON.parse(result.stderr)).toEqual({
-					error: {
-						code: "preset_param_locked",
-						message: `参数 port 由运行预设「${PRESET_A}」固定，请求里不要给它传值\n${LOCKED_HINT}`,
-						next: `sfly scenario show ${marked.id}`,
-					},
-				});
-			}
+			const bad = await cli(
+				...["run", "start", marked.name, "--preset", PRESET_A, "--param", "port=not-a-number"],
+				"--json",
+			);
+			expect(bad.code).toBe(2);
 			expect(await runsOf(marked.id)).toEqual([]);
+
+			const ok = await cli(
+				...["run", "start", marked.name, "--preset", PRESET_A, "--param", "port=9001"],
+				...["--param", "host=h.example"],
+				"--json",
+			);
+			expect(ok.code, ok.stderr).toBe(0);
+			const runId = JSON.parse(ok.stdout).id as string;
+			const run = await runView(runId);
+			expect(run.params).toMatchObject({ host: "h.example", port: 9001 });
+			expect(run.preset?.overridden_params).toEqual(["port"]);
+			expect((await assign()).inputs).toMatchObject({ port: 9001 });
 		});
 	});
 
@@ -562,6 +585,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 				id: preset.id,
 				name: PRESET_A,
 				params: ["host", "port", "token"],
+				overridden_params: [],
 			});
 		});
 

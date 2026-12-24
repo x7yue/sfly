@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import type { AgentArch } from "@sfly/schema";
+import { encodePathSegment } from "../downloads/path-segment.js";
 
 /**
  * 控制面提供下载的 Agent 二进制（ADR 0011）：与控制面同版本的 x86_64 / aarch64 musl 静态二进制。
@@ -65,4 +66,4 @@ export class AgentBinaries {
 export const agentBinaryUrl = (
 	publicHttpUrl: string,
 	binary: Pick<AgentBinary, "version" | "arch">,
-) => `${publicHttpUrl}/agent/binaries/${encodeURIComponent(binary.version)}/${binary.arch}`;
+) => `${publicHttpUrl}/agent/binaries/${encodePathSegment(binary.version)}/${binary.arch}`;

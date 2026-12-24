@@ -125,12 +125,14 @@ export const runs = pgTable(
 		 */
 		secretRefs: jsonb("secret_refs").$type<Record<string, string>>().notNull().default({}),
 		/**
-		 * 触发时选用的运行预设：ID（不是外键，预设删除后仍保留）、触发时的名称、预设参数的名单。
-		 * 不用预设时三列都为空。
+		 * 触发时选用的运行预设：ID（不是外键，预设删除后仍保留）、触发时的名称、预设参数的名单、
+		 * 以及本次触发时被临时修改了的预设参数名单（历史运行为 null，读出时当作空数组）。
+		 * 不用预设时这几列都为空。
 		 */
 		presetId: uuid("preset_id"),
 		presetName: text("preset_name"),
 		presetParams: jsonb("preset_params").$type<string[]>(),
+		presetOverriddenParams: jsonb("preset_overridden_params").$type<string[]>(),
 		status: text("status").$type<RunStatus>().notNull(),
 		startedAt: timestamptz("started_at").notNull(),
 		endedAt: timestamptz("ended_at"),

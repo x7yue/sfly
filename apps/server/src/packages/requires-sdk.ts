@@ -5,6 +5,10 @@ import type { PackageMetadata } from "@sfly/schema";
  * 节点包声明的最低 SDK 版本（`requires_sdk`，#79）与 Agent 版本的比较。SDK 运行时的版本等于 Agent 版本（ADR 0010）。
  * 要求的格式由 `@sfly/schema` 的 `RequiresSdk` 限定：逗号分隔的「比较符 + 数字版本号」，按 PEP 440 的语义比较，
  * 版本号位数不同时补 0（`1.0` == `1.0.0`）。最低 Agent 版本（`requires_agent`，requires-agent.ts）用同样的比较。
+ *
+ * 测试版的版本号带本地版本段（`0.6.0+beta.1`，`+` 起，docs/agents/branching-and-release.md「测试版发布」）：
+ * 比较时只看 `+` 之前的基础版本（`0.6.0+beta.1` 与 `0.6.0` 相同）。测试版是 0.6.0 系列的开发预览，
+ * 在测试版上用 `sfly build` 打出的节点包默认声明 `>=0.6.0+beta.1`，它和 `>=0.6.0` 一样在 0.6.0 系列的控制面上可用。
  */
 
 /** 节点包的一个版本：名称和版本号（问题的说明里写明是哪个包）。 */
@@ -13,10 +17,15 @@ export interface PackageRef {
 	version: string;
 }
 
-const CLAUSE = /^(~=|==|!=|<=|>=|<|>)\s*([0-9]+(?:\.[0-9]+)*)$/;
+const CLAUSE =
+	/^(~=|==|!=|<=|>=|<|>)\s*([0-9]+(?:\.[0-9]+)*)(?:\+[0-9A-Za-z]+(?:[-_.][0-9A-Za-z]+)*)?$/;
+
+/** 去掉本地版本段（`+beta.1`）：比较只看基础版本。 */
+const baseVersion = (version: string): string => version.split("+", 1)[0] ?? "";
 
 function parse(version: string): number[] | undefined {
-	return /^[0-9]+(?:\.[0-9]+)*$/.test(version) ? version.split(".").map(Number) : undefined;
+	const base = baseVersion(version);
+	return /^[0-9]+(?:\.[0-9]+)*$/.test(base) ? base.split(".").map(Number) : undefined;
 }
 
 /** 纯数字的版本号逐段比较（缺的段当 0）：用节点包版本的同一个比较（@sfly/orchestration 的 `compareVersions`，#434）。 */

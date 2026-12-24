@@ -221,6 +221,7 @@ describe("运行预设", () => {
 				id: preset.id,
 				name: "压测 A 集群",
 				params: ["host", "port"],
+				overridden_params: [],
 			});
 			const run = await api.run(triggered.id);
 			expect(run.params).toMatchObject({ host: "a.example", port: 9000, verbose: true });
@@ -242,7 +243,7 @@ describe("运行预设", () => {
 			expect(runsApi.get.response.parse(await api.getJson(`/runs/${plain}`)).preset).toBeNull();
 		});
 
-		it("params 给预设参数传了不同的值时 400 preset_param_locked、不创建运行，传相同的值照常触发", async () => {
+		it("params 给预设参数传了不同的值时仅本次运行覆盖、不改预设并记入 overridden_params；传相同的值不算覆盖", async () => {
 			const id = await api.orchestrationWith(scenario());
 			const preset = await createPresetOk(api, id, {
 				name: "压测 A 集群",
@@ -252,33 +253,60 @@ describe("运行预设", () => {
 				],
 			});
 
-			const locked = await triggerWithPreset(api, id, preset.id, { host: "b.example" });
-			expect(locked.status).toBe(400);
-			expect(await errorOf(locked)).toMatchObject({
-				code: "preset_param_locked",
-				details: { param: "host", preset: "压测 A 集群" },
+			// 临时修改普通预设参数（仅本次运行生效），不改动保存的预设。
+			const overridden = await triggerWithPreset(api, id, preset.id, {
+				host: "b.example",
+				options: { rounds: [2, 1], mode: "fast" },
+				port: 81,
 			});
-			const lockedJson = await triggerWithPreset(api, id, preset.id, {
+			expect(overridden.status, await overridden.clone().text()).toBe(201);
+			const overriddenRun = runsApi.trigger.response.parse(await overridden.json());
+			expect(overriddenRun.params).toMatchObject({
+				host: "b.example",
+				port: 81,
 				options: { rounds: [2, 1], mode: "fast" },
 			});
-			expect((await errorOf(lockedJson)).code).toBe("preset_param_locked");
-			expect((await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`)).runs).toEqual(
-				[],
-			);
+			expect(overriddenRun.preset).toEqual({
+				id: preset.id,
+				name: "压测 A 集群",
+				params: ["host", "options"],
+				overridden_params: ["host", "options"],
+			});
+			// 预设本身的值未被修改。
+			expect((await listPresets(api, id))[0]?.params).toEqual([
+				{ name: "host", secret: false, value: "a.example" },
+				{ name: "options", secret: false, value: { rounds: [1, 2], mode: "fast" } },
+			]);
 
-			// 按 JSON 深比较：键的顺序不同也是相同的值。
+			// 传与预设相同的值（JSON 按深比较，键的顺序不同也是相同的值）：不算覆盖，overridden_params 为空。
 			const same = await triggerWithPreset(api, id, preset.id, {
 				host: "a.example",
 				options: { mode: "fast", rounds: [1, 2] },
-				port: 81,
+				port: 82,
 			});
 			expect(same.status, await same.clone().text()).toBe(201);
-			const run = await api.run(((await same.json()) as { id: string }).id);
-			expect(run.params).toMatchObject({
+			const sameRun = runsApi.trigger.response.parse(await same.json());
+			expect(sameRun.params).toMatchObject({
 				host: "a.example",
-				port: 81,
+				port: 82,
 				options: { rounds: [1, 2], mode: "fast" },
 			});
+			expect(sameRun.preset).toEqual({
+				id: preset.id,
+				name: "压测 A 集群",
+				params: ["host", "options"],
+				overridden_params: [],
+			});
+
+			// 再次只用预设触发：仍沿用预设原值，证明前一次临时修改仅对那次运行生效。
+			const again = await triggerWithPreset(api, id, preset.id, {});
+			expect(again.status, await again.clone().text()).toBe(201);
+			const againRun = runsApi.trigger.response.parse(await again.json());
+			expect(againRun.params).toMatchObject({
+				host: "a.example",
+				options: { rounds: [1, 2], mode: "fast" },
+			});
+			expect(againRun.preset?.overridden_params).toEqual([]);
 		});
 
 		it("预设不存在或不属于这个场景时 404 preset_not_found", async () => {
@@ -321,7 +349,12 @@ describe("运行预设", () => {
 			expect((await agent.nextAssign()).inputs).toMatchObject({ host: "a.example" });
 			const run = runsApi.get.response.parse(await api.getJson(`/runs/${runId}`));
 			expect(run.params).toMatchObject({ host: "a.example" });
-			expect(run.preset).toEqual({ id: preset.id, name: "压测 A 集群", params: ["host"] });
+			expect(run.preset).toEqual({
+				id: preset.id,
+				name: "压测 A 集群",
+				params: ["host"],
+				overridden_params: [],
+			});
 		});
 	});
 

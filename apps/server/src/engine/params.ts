@@ -19,21 +19,64 @@ export function matchesParamType(type: ParamDeclaration["type"], value: unknown)
 }
 
 /**
- * 用运行预设的值填入预设参数（ADR 0024「锁定由控制面执行」），之后照常补默认值、检查类型（{@link fillParams}）。
- * 传入的值里给 secret 预设参数（`secrets`：这个预设里按 secret 对待的，预设里的引用和现在声明为 secret 的参数，ADR 0033）传了任何值、或给其他预设参数
- * 传了和预设不同的值（按 JSON 深比较）时返回那个参数名；其他预设参数传相同的值照常接受。
- * secret 即使传相同的值也拒绝：否则调用方可以反复猜，从接受还是拒绝推断出原值。
+ * 用运行预设的值合并本次触发的参数（ADR 0024 及后续修订 #1448），之后照常补默认值、检查类型（{@link fillParams}）。
+ * - 未在请求中给出的预设参数沿用预设的值（普通值或预设引用的项目密钥）；
+ * - 在 `providedParams` 里传值或在 `providedRefs` 里引用项目密钥的预设参数，覆盖本次运行的值（仅本次生效）；
+ * - 返回合并后的参数（`params`，不含 `providedRefs` 即将解出的值，调用方再合并 `providedRefs` 解出的值）、
+ *   本次仍生效的预设密钥引用（`presetRefs`：被本次 `providedParams` 覆盖的预设引用不再保留），
+ *   以及被临时修改了的预设参数名集合（`overridden`）：
+ *   - 普通预设参数：改为引用项目密钥，或传了与预设不同的值（按 JSON 深比较）计为覆盖；传相同的值不算覆盖；
+ *   - 引用项目密钥的预设参数（`presetSecretRefs`）：传了任何临时值，或传了不同的密钥名计为覆盖；
+ *     绝不与原密钥的值做比较，避免通过是否计为覆盖推断出密钥原值；传与预设相同的密钥名不算覆盖。
  */
 export function withPresetValues(
-	provided: Record<string, unknown>,
+	providedParams: Record<string, unknown>,
+	providedRefs: Record<string, string>,
 	presetValues: Record<string, unknown>,
-	secrets: ReadonlySet<string>,
-): { params: Record<string, unknown> } | { locked: string } {
-	for (const [name, value] of Object.entries(presetValues)) {
-		if (!Object.hasOwn(provided, name)) continue;
-		if (secrets.has(name) || !isDeepStrictEqual(provided[name], value)) return { locked: name };
+	presetSecretRefs: Record<string, string>,
+): {
+	params: Record<string, unknown>;
+	presetRefs: Record<string, string>;
+	overridden: Set<string>;
+} {
+	const overridden = new Set<string>();
+	const paramEntries: [string, unknown][] = [];
+	const refEntries: [string, string][] = [];
+
+	// 1. 预设里引用项目密钥的参数：未覆盖时保留引用和解出的值；被 params 临时值或不同的 secret_ref 覆盖时计入 overridden。
+	for (const [name, presetSecret] of Object.entries(presetSecretRefs)) {
+		if (Object.hasOwn(providedParams, name)) {
+			overridden.add(name);
+		} else if (Object.hasOwn(providedRefs, name)) {
+			if (providedRefs[name] !== presetSecret) overridden.add(name);
+		} else {
+			refEntries.push([name, presetSecret]);
+			if (Object.hasOwn(presetValues, name)) paramEntries.push([name, presetValues[name]]);
+		}
 	}
-	return { params: { ...provided, ...presetValues } };
+
+	// 2. 预设里的普通参数：未覆盖时沿用预设值；改为引用密钥或传了不同的值（JSON 深比较）计入 overridden。
+	for (const [name, value] of Object.entries(presetValues)) {
+		if (Object.hasOwn(presetSecretRefs, name)) continue;
+		if (Object.hasOwn(providedRefs, name)) {
+			overridden.add(name);
+		} else if (Object.hasOwn(providedParams, name)) {
+			if (!isDeepStrictEqual(providedParams[name], value)) overridden.add(name);
+		} else {
+			paramEntries.push([name, value]);
+		}
+	}
+
+	// 3. 请求里显式传入的所有 params（包含对预设参数的覆盖和非预设参数）。
+	for (const [name, value] of Object.entries(providedParams)) {
+		paramEntries.push([name, value]);
+	}
+
+	return {
+		params: Object.fromEntries(paramEntries),
+		presetRefs: Object.fromEntries(refEntries),
+		overridden,
+	};
 }
 
 /**

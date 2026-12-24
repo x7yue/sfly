@@ -323,7 +323,9 @@ def render(view: Mapping[str, Any], failures: Sequence[str] = ()) -> str:
     )
     lines = [head, f"场景 {scenario}，场景版本 {view['scenario_version']}"]
     if view["preset"]:
-        lines.append(f"预设 {view['preset']['name']}")
+        overridden = view["preset"].get("overridden_params") or []
+        suffix = f"（已临时修改：{'、'.join(overridden)}）" if overridden else ""
+        lines.append(f"预设 {view['preset']['name']}{suffix}")
     # 引用了项目密钥的入口参数（#503）：参数 ← 密钥名；旧控制面没有这个字段。
     refs = view.get("secret_refs") or {}
     if refs:
