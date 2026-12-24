@@ -8,7 +8,7 @@ const sidebar = (page: import("@playwright/test").Page) =>
 const breadcrumb = (page: import("@playwright/test").Page) =>
 	page.getByRole("navigation", { name: "面包屑" });
 
-test("侧边栏在六个一级页面之间切换，当前页高亮，面包屑跟随；飞书机器人只在命令面板里（D-11）", async ({
+test("侧边栏在七个一级页面之间切换，当前页高亮，面包屑跟随；飞书机器人在节点包管理和开发文档之间（#1413 D-11 方案 A）", async ({
 	page,
 }) => {
 	await page.goto("/");
@@ -20,6 +20,7 @@ test("侧边栏在六个一级页面之间切换，当前页高亮，面包屑�
 		["运行记录", /\/p\/default\/runs$/],
 		["Agent 管理", /\/p\/default\/agents$/],
 		["节点包管理", /\/p\/default\/packages$/],
+		["飞书机器人", /\/p\/default\/feishu-bots$/],
 		["开发文档", /\/docs$/],
 	] as const) {
 		await sidebar(page).getByRole("link", { name: label }).click();

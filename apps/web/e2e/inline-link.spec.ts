@@ -223,6 +223,7 @@ test.describe("令牌页", () => {
 			page.getByRole("complementary", { name: "侧边栏" }).getByRole("button", { name: /管理员/ }),
 		).toBeVisible();
 		await page.goto("/account/tokens");
-		await expectInlineLink(page.getByRole("link", { name: "项目令牌" }));
+		// 侧栏底部的管理区也有一个「项目令牌」链接（#1411 方案 A）：行内链接在内容区里。
+		await expectInlineLink(page.getByRole("main").getByRole("link", { name: "项目令牌" }));
 	});
 });

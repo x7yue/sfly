@@ -415,7 +415,8 @@ test.describe("项目令牌页", () => {
 	}) => {
 		await signIn(page);
 		await page.goto("/account/tokens");
-		await page.getByRole("link", { name: "项目令牌" }).click();
+		// 侧栏底部的管理区也有一个「项目令牌」（#1411 方案 A）：这里点的是个人令牌页说明里的行内链接。
+		await page.getByRole("main").getByRole("link", { name: "项目令牌" }).click();
 		await expect(page).toHaveURL(/\/p\/default\/tokens$/);
 		await expect(page.getByRole("heading", { name: "项目令牌", exact: true })).toBeVisible();
 		await expect(page.getByText("这个项目还没有项目令牌")).toBeVisible();

@@ -3,7 +3,7 @@ import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
 
 // Iris 夜航玻璃舱壳层（#1398，Iris SPEC 第 4.2–4.4 与 7.6 节，REVIEW C-02、C-06、D-08、D-11）：
-// 248 侧栏（可收 68）+ 60 顶栏 + 12 留白，玻璃面与降级实底、六项主导航、底部入口顺序与权限、窄屏自动收起、焦点环。
+// 248 侧栏（可收 68）+ 60 顶栏 + 12 留白，玻璃面与降级实底、七项主导航、底部入口顺序与权限、窄屏自动收起、焦点环。
 
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "侧边栏" });
 const topbar = (page: Page) => page.getByRole("banner");
@@ -117,20 +117,29 @@ test("减少透明（prefers-reduced-transparency: reduce）时玻璃面退回 r
 	await cdp.send("Emulation.setEmulatedMedia", { features: [] });
 });
 
-test("主导航六项短名长名、当前项 selection 底 + accent-hover 图标 + 500 fg-1；底部入口按 命令面板→用户管理→项目密钥→用户区", async ({
+test("主导航七项短名长名、当前项 selection 底 + accent-hover 图标 + 500 fg-1；底部入口按 命令面板→用户管理→项目令牌→项目密钥→用户区", async ({
 	page,
 }) => {
 	await page.goto("/p/default/agents");
 	await expect(nav(page)).toBeVisible();
 	const links = nav(page).getByRole("link");
-	await expect(links).toHaveCount(6);
-	await expect(links).toHaveText(["工作台", "场景", "运行", "Agent", "节点包", "文档"]);
+	await expect(links).toHaveCount(7);
+	await expect(links).toHaveText([
+		"工作台",
+		"场景",
+		"运行",
+		"Agent",
+		"节点包",
+		"飞书机器人",
+		"文档",
+	]);
 	for (const [label, name] of [
 		["工作台", "控制台"],
 		["场景", "场景编排"],
 		["运行", "运行记录"],
 		["Agent", "Agent 管理"],
 		["节点包", "节点包管理"],
+		["飞书机器人", "飞书机器人"],
 		["文档", "开发文档"],
 	] as const) {
 		const link = nav(page).getByRole("link", { name, exact: true });
@@ -156,9 +165,9 @@ test("主导航六项短名长名、当前项 selection 底 + accent-hover 图�
 	expect(style.weight).toBe("500");
 	expect(style.icon).toBe(await colorOf(page, "--accent-hover"));
 
-	// 底部入口顺序（REVIEW C-02，canonical：命令面板 → 用户管理 → 项目密钥 → 用户区）；
-	// 测试账号是平台管理员 + 项目管理员，两行都在。
-	const order = ["命令面板", "用户管理", "项目密钥", "tester"];
+	// 底部入口顺序（REVIEW C-02 + #1411 方案 A：命令面板 → 用户管理 → 项目令牌 → 项目密钥 → 用户区）；
+	// 测试账号是平台管理员 + 项目管理员：用户管理、项目令牌、项目密钥都在。
+	const order = ["命令面板", "用户管理", "项目令牌", "项目密钥", "tester"];
 	const tops: number[] = [];
 	for (const name of order) {
 		const item = sidebar(page).getByRole(
@@ -182,12 +191,14 @@ test("管理入口只给有权限的人：普通成员看不到用户管理，�
 	await page.goto("/p/default");
 	await expect(nav(page)).toBeVisible();
 	await expect(sidebar(page).getByRole("link", { name: "用户管理" })).toHaveCount(0);
+	await expect(sidebar(page).getByRole("link", { name: "项目令牌" })).toHaveCount(0);
 	await expect(sidebar(page).getByRole("link", { name: "项目密钥" })).toHaveCount(0);
 	await expect(sidebar(page).getByRole("button", { name: /editor/ })).toBeVisible();
 
 	await signInAs(context, controlPlane, { login: "reader", role: "read_only" });
 	await page.goto("/p/default");
 	await expect(nav(page)).toBeVisible();
+	await expect(sidebar(page).getByRole("link", { name: "项目令牌" })).toHaveCount(0);
 	await expect(sidebar(page).getByRole("link", { name: "项目密钥" })).toHaveCount(0);
 	await expect(sidebar(page).getByRole("link", { name: "用户管理" })).toHaveCount(0);
 });

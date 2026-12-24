@@ -61,7 +61,6 @@ function FeishuBotsPage() {
 			<PageHeader
 				title={PAGE.feishuBots}
 				count={bots.data?.bots.length}
-				description={!manage && FEISHU_BOT_SETUP.manageOnly}
 				actions={
 					manage &&
 					bots.data &&
@@ -95,6 +94,7 @@ function FeishuBotsPage() {
 					{(data) => <BotTable bots={data.bots} manage={manage} />}
 				</QueryView>
 			</Panel>
+			{!manage && <p className="m-0 mt-3 text-caption text-fg-3">{FEISHU_BOT_SETUP.manageOnly}</p>}
 			<RegisterBotDialog
 				open={registering}
 				onOpenChange={setRegistering}
@@ -197,7 +197,7 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 							<Button size="sm" variant="ghost" onClick={() => setSigning(true)}>
 								{bot.signature ? "替换签名" : "设置签名"}
 							</Button>
-							<Button size="sm" variant="ghost" onClick={() => setDeleting(true)}>
+							<Button size="sm" variant="danger" onClick={() => setDeleting(true)}>
 								删除
 							</Button>
 						</div>

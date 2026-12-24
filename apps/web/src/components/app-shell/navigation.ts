@@ -33,7 +33,7 @@ export interface NavItem {
 	shortcut: ShortcutId;
 }
 
-/** 侧边栏的主导航（Iris 设计稿的 6 项，顺序固定）。 */
+/** 侧边栏的主导航（7 项：Iris 设计稿的 6 项 + 方案 A 放回主导航的「飞书机器人」，顺序固定）。 */
 export const NAV_ITEMS: readonly NavItem[] = [
 	{
 		to: "/p/$project",
@@ -64,14 +64,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
 		icon: BoxIcon,
 		shortcut: "go-packages",
 	},
-	{ to: "/docs", label: PAGE.docs, short: "文档", icon: BookOpenIcon, shortcut: "go-docs" },
-];
-
-/**
- * 设计稿 11 页 IA 里没有、但页面还在的入口（D-11 默认：先保留，不放进侧栏）：只在命令面板的「跳转」分组和 G 开头的快捷键里有。
- * 侧栏回到 6 项是设计稿定的；这些页面（#1402 起之外）由各自的迁移决定去留。
- */
-const PARKED_NAV_ITEMS: readonly NavItem[] = [
 	{
 		to: "/p/$project/feishu-bots",
 		label: PAGE.feishuBots,
@@ -79,12 +71,33 @@ const PARKED_NAV_ITEMS: readonly NavItem[] = [
 		icon: BotIcon,
 		shortcut: "go-feishu-bots",
 	},
+	{ to: "/docs", label: PAGE.docs, short: "文档", icon: BookOpenIcon, shortcut: "go-docs" },
 ];
 
-/** 命令面板的「跳转」分组和跳转快捷键用的全部入口（主导航 + 暂不进侧栏的）。 */
-export const ALL_NAV_ITEMS: readonly NavItem[] = [...NAV_ITEMS, ...PARKED_NAV_ITEMS];
+/**
+ * 命令面板的「跳转」分组和跳转快捷键用的全部入口。
+ * D-11 方案 A：飞书机器人放回主导航第 7 项（#1413），不再有暂不进侧栏的入口；保留下面的导出给命令面板和快捷键面板用。
+ */
+export const ALL_NAV_ITEMS: readonly NavItem[] = [...NAV_ITEMS];
 
 /** 导航项的链接：项目下的页面带上项目（侧边栏、命令面板、跳转快捷键共用）。 */
 export function navLink(item: NavItem, project: string) {
 	return item.to === "/docs" ? { to: item.to } : { to: item.to, params: { project } };
+}
+
+/** 侧栏底部管理区里属于项目的两行入口（#1411 方案 A）：项目令牌、项目密钥；`useProjectPages` 没列出时是 undefined。 */
+export interface ProjectAdminEntries {
+	tokens?: { label: string; to: "/p/$project/tokens" };
+	secrets?: { label: string; to: "/p/$project/secrets" };
+}
+
+export function projectAdminEntries(
+	pages: readonly { to: string; label: string }[],
+): ProjectAdminEntries {
+	const tokens = pages.find((p) => p.to === "/p/$project/tokens");
+	const secrets = pages.find((p) => p.to === "/p/$project/secrets");
+	return {
+		tokens: tokens ? { label: tokens.label, to: "/p/$project/tokens" } : undefined,
+		secrets: secrets ? { label: secrets.label, to: "/p/$project/secrets" } : undefined,
+	};
 }

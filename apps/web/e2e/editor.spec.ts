@@ -231,9 +231,10 @@ test("Tab 顺序：先经过顶栏再进入画布，画布只有画布区域一�
 	await openEditor(page, id);
 	const canvas = page.getByRole("region", { name: /^编排画布/ });
 
-	// 侧栏在画布前面（#1402 切片 3 起画布套上壳层）：主导航的停靠点先走一遍，再到顶栏的
-	// 「运行」（返回、检查状态、两个模式按钮、版本历史、运行；保存不可用时跳过）是第 18 个停靠点。
-	expect(await tabUntil(page, page.getByRole("button", { name: "运行", exact: true }))).toBe(18);
+	// 侧栏在画布前面（#1402 切片 3 起画布套上壳层）：主导航的停靠点先走一遍（7 项，含飞书机器人），
+	// 底部管理区多了「项目令牌」（#1411 方案 A），再加上其余侧栏入口，再到顶栏的
+	// 「运行」（返回、检查状态、两个模式按钮、版本历史、运行；保存不可用时跳过）是第 20 个停靠点。
+	expect(await tabUntil(page, page.getByRole("button", { name: "运行", exact: true }))).toBe(20);
 	await page.keyboard.press("Tab");
 	await expectFocusVisible(canvas);
 	// 画布区域铺满凹槽，焦点环在内侧的 2px：要画在 React Flow 与凹槽里的控件上面才看得见。

@@ -6,6 +6,7 @@ import {
 	PanelLeftCloseIcon,
 	PanelLeftOpenIcon,
 	SearchIcon,
+	TicketIcon,
 	UsersIcon,
 } from "lucide-react";
 import { createContext, useContext, useState } from "react";
@@ -25,7 +26,7 @@ import { useMediaQuery } from "#/lib/use-media-query";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MutedAvatarStack } from "./MutedAvatarStack";
-import { NAV_ITEMS, type NavItem, navLink } from "./navigation";
+import { NAV_ITEMS, type NavItem, navLink, projectAdminEntries } from "./navigation";
 import { useOverlays } from "./overlays";
 import { toggleSidebar, useSidebarCollapsed } from "./sidebar-state";
 
@@ -39,7 +40,7 @@ export type ShellVariant = "default" | "canvas";
 
 /**
  * 中后台外壳（Iris 夜航玻璃舱）：12px 外留白里悬浮的玻璃侧边栏（248，收起 68）+ 玻璃顶栏（60）+ 可滚动的内容区。
- * 主导航 6 项用短名（无障碍名称和悬停提示用页面长名）；底部依次是命令面板、管理员入口（用户管理 / 项目密钥）和用户区。
+ * 主导航 7 项用短名（无障碍名称和悬停提示用页面长名，飞书机器人是第 7 项）；底部依次是命令面板、管理员入口（用户管理 / 项目令牌 / 项目密钥）和用户区。
  * 视口窄于 1180（`sideCollapseBelow`）时自动收成一列图标，不产生横向滚动。
  * 由 routes/_shell.tsx 使用；`variant="canvas"` 给编排画布（#1402）：顶栏让出中间一段插槽放画布控件，
  * 内容区换成不滚动的画布凹槽（圆角、边框、sunk，1440×900 时 1156×804），画布里的面板相对凹槽定位。
@@ -130,8 +131,9 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 			agents.data && agents.data.agents.length > 0 ? { text: `${online}/${enabled}` } : undefined,
 	};
 	const platformAdmin = identity.status === "user" && identity.user.is_platform_admin;
-	const secrets = useProjectPages(project).find((page) => page.to === "/p/$project/secrets");
-	const hasAdminRows = platformAdmin || secrets !== undefined;
+	// 项目令牌、项目密钥只给这个项目里有「管理」范围的人（#1411 方案 A）：没有管理范围时 useProjectPages 不列出它们。
+	const { tokens, secrets } = projectAdminEntries(useProjectPages(project));
+	const hasAdminRows = platformAdmin || tokens !== undefined || secrets !== undefined;
 
 	return (
 		<aside
@@ -198,6 +200,19 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 						>
 							<UsersIcon aria-hidden />
 							<span className={cn("truncate", collapsed && "sr-only")}>用户管理</span>
+						</Link>
+					</SidebarItem>
+				)}
+				{tokens && (
+					<SidebarItem collapsed={collapsed} label="项目令牌">
+						<Link
+							to="/p/$project/tokens"
+							params={{ project }}
+							className={rowClass(collapsed, true)}
+							activeProps={{ "aria-current": "page" }}
+						>
+							<TicketIcon aria-hidden />
+							<span className={cn("truncate", collapsed && "sr-only")}>项目令牌</span>
 						</Link>
 					</SidebarItem>
 				)}
