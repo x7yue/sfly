@@ -1,0 +1,52 @@
+import { CheckIcon, XIcon } from "lucide-react";
+import { cn } from "#/lib/cn";
+import { PLATFORM_ACCOUNT_CARDS, type PlatformAccountCounts } from "#/projects/role-access";
+
+/**
+ * 用户页下方的两张平台账号说明卡（#1410，10-A2 / ADR 0029）：平台管理员是用户上的一个标记（在每个项目里拥有项目
+ * 管理员的全部范围），普通用户只能进入被加入的项目、按项目里的角色使用。只读说明，人数与用户表同步（含已停用的账号）。
+ */
+export function AccountCards({ counts }: { counts: PlatformAccountCounts }) {
+	return (
+		<section
+			data-slot="account-cards"
+			aria-label="平台账号说明"
+			className="mt-4 grid grid-cols-1 gap-4.5 md:grid-cols-2"
+		>
+			{PLATFORM_ACCOUNT_CARDS.map(({ key, title, description, bullets }) => (
+				<div
+					key={key}
+					data-account-role={key}
+					className="rounded-xl border border-border bg-surface p-4"
+				>
+					<div className="flex items-baseline gap-2">
+						<h2 className="m-0 text-body font-semibold text-fg-1">{title}</h2>
+						<span className="font-mono text-caption text-fg-3">{counts[key]} 人</span>
+					</div>
+					<p className="mt-2 mb-0 text-caption text-fg-3">{description}</p>
+					<ul className="mt-2.5 mb-0 flex list-none flex-col gap-1 p-0">
+						{bullets.map((bullet) => (
+							<li
+								key={bullet.text}
+								className="flex items-start gap-1.5"
+								data-allowed={bullet.allowed}
+							>
+								{bullet.allowed ? (
+									<CheckIcon
+										aria-hidden="true"
+										className="mt-0.5 size-3.25 flex-none text-(--ok)"
+									/>
+								) : (
+									<XIcon aria-hidden="true" className="mt-0.5 size-3.25 flex-none text-fg-3" />
+								)}
+								<span className={cn("text-meta", bullet.allowed ? "text-fg-2" : "text-fg-3")}>
+									{bullet.text}
+								</span>
+							</li>
+						))}
+					</ul>
+				</div>
+			))}
+		</section>
+	);
+}

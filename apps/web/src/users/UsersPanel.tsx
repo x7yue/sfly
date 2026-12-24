@@ -5,15 +5,25 @@ import { UsersIcon } from "lucide-react";
 import { useState } from "react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Panel } from "#/components/page";
+import { StatusPill } from "#/components/status";
 import { MemberText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { PAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { memberPlain } from "#/lib/member-fields";
 import { useProject } from "#/lib/project";
+import {
+	countPlatformUsers,
+	PLATFORM_ROLE_PILL,
+	platformRoleLabel,
+	ROLE_PILL_BASE,
+} from "#/projects/role-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/small-parts";
 import {
 	Table,
 	TableBody,
@@ -22,6 +32,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { AccountCards } from "./AccountCards";
 import { SetDisabledDialog } from "./dialogs";
 import { CreateUserDialog, ResetPasswordDialog } from "./password-dialogs";
 
@@ -34,6 +45,9 @@ export function UsersPanel({ createRequested, onCreateClosed }: UsersPanelProps)
 	const [created, setCreated] = useState<UserView | null>(null);
 	return (
 		<>
+			<Notice className="mb-4" icon={<UsersIcon aria-hidden="true" />}>
+				这里管理本地登录账号；建好用户后需去对应项目的「项目设置」里把人加进项目。
+			</Notice>
 			{created && <CreatedNotice user={created} onDismiss={() => setCreated(null)} />}
 			<Panel>
 				<QueryView
@@ -52,6 +66,7 @@ export function UsersPanel({ createRequested, onCreateClosed }: UsersPanelProps)
 					{(data) => <UserTable users={data.users} />}
 				</QueryView>
 			</Panel>
+			{users.data && <AccountCards counts={countPlatformUsers(users.data.users)} />}
 			<CreateUserDialog
 				open={createRequested}
 				onOpenChange={(open) => {
@@ -103,8 +118,8 @@ function UserTable({ users }: { users: UserView[] }) {
 					<TableHead width="fit">角色</TableHead>
 					<TableHead width="fit">状态</TableHead>
 					<TableHead width="fit">建立时间</TableHead>
-					<TableHead width="fit">
-						<span className="sr-only">操作</span>
+					<TableHead width="fit" className="text-right">
+						操作
 					</TableHead>
 				</TableRow>
 			</TableHeader>
@@ -117,6 +132,22 @@ function UserTable({ users }: { users: UserView[] }) {
 	);
 }
 
+function InitialAvatar({ name, disabled }: { name: string; disabled: boolean }) {
+	const initial = Array.from(name.trim())[0] ?? "?";
+	return (
+		<span
+			title={memberPlain("account.name", name)}
+			aria-hidden="true"
+			className={cn(
+				"inline-grid size-6.5 flex-none place-items-center rounded-pill border-2 border-raised text-caption font-semibold select-none",
+				disabled ? "bg-disabled-bg text-disabled-fg" : "bg-selection text-(--accent-hover)",
+			)}
+		>
+			{initial}
+		</span>
+	);
+}
+
 function UserRow({ user }: { user: UserView }) {
 	const identity = useIdentity();
 	const isMe = identity.status === "user" && identity.user.id === user.id;
@@ -126,37 +157,57 @@ function UserRow({ user }: { user: UserView }) {
 	return (
 		<TableRow data-user={user.login_name}>
 			<TableCell>
-				<span className="flex min-w-0 items-center gap-2">
-					<span className="truncate text-fg-1">
-						<MemberText field="account.name" text={user.display_name} />
+				<span className="flex min-w-0 items-center gap-2.5">
+					<InitialAvatar name={user.display_name} disabled={disabled} />
+					<span className="flex min-w-0 flex-col">
+						<span className="truncate text-body font-medium text-fg-1">
+							<MemberText field="account.name" text={user.display_name} />
+						</span>
+						<span className="flex items-center gap-1.5">
+							<span className="truncate font-mono text-mono-sm text-fg-3">
+								<MemberText field="account.name" text={user.login_name} />
+							</span>
+							{isMe && <Badge>你</Badge>}
+						</span>
 					</span>
-					<span className="font-mono text-mono text-fg-3">
-						<MemberText field="account.name" text={user.login_name} />
-					</span>
-					{isMe && <Badge>你</Badge>}
 				</span>
 			</TableCell>
-			<TableCell className="whitespace-nowrap text-fg-2">
-				{user.is_platform_admin ? <Badge>平台管理员</Badge> : "普通用户"}
+			<TableCell className="whitespace-nowrap">
+				<span
+					className={cn(
+						ROLE_PILL_BASE,
+						user.is_platform_admin ? PLATFORM_ROLE_PILL.admin : PLATFORM_ROLE_PILL.regular,
+					)}
+				>
+					{platformRoleLabel(user.is_platform_admin)}
+				</span>
 			</TableCell>
-			<TableCell className="whitespace-nowrap text-fg-2">
+			<TableCell className="whitespace-nowrap">
 				{disabled ? (
 					<span title={`停用于 ${formatDateTime(user.disabled_at ?? "")}`}>
-						<Badge variant="warn">已停用</Badge>
+						<span className="inline-flex h-6 items-center rounded-pill bg-warn-bg px-2.5">
+							<StatusPill kind="warn">已停用</StatusPill>
+						</span>
 					</span>
 				) : (
-					"正常"
+					<span className="inline-flex h-6 items-center rounded-pill bg-ok-bg px-2.5">
+						<StatusPill kind="ok">正常</StatusPill>
+					</span>
 				)}
 			</TableCell>
-			<TableCell className="font-mono whitespace-nowrap text-fg-2">
+			<TableCell className="font-mono whitespace-nowrap text-mono text-fg-2">
 				{formatDateTime(user.created_at)}
 			</TableCell>
 			<TableCell>
-				<div className="flex justify-end gap-1">
-					<Button size="sm" variant="ghost" onClick={() => setResetting(true)}>
+				<div className="flex justify-end gap-2">
+					<Button size="sm" onClick={() => setResetting(true)}>
 						重置密码
 					</Button>
-					<Button size="sm" variant="ghost" onClick={() => setToggling(true)}>
+					<Button
+						size="sm"
+						variant={disabled ? "default" : "danger"}
+						onClick={() => setToggling(true)}
+					>
 						{disabled ? "恢复" : "停用"}
 					</Button>
 				</div>

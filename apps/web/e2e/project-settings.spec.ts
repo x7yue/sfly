@@ -221,15 +221,13 @@ test.describe("项目设置", () => {
 		await expect(page.getByText("已把 helper 改成编辑者")).toBeVisible();
 		await expect(memberRow(page, "helper").getByRole("combobox")).toHaveValue("editor");
 
-		// 最后一位项目管理员：降级被拒，下拉框回到原来的角色；移除也被拒，原因写在确认框里。
+		// 最后一位项目管理员：降级被拒，下拉框回到原来的角色。
 		await memberRow(page, "lead").getByRole("combobox").selectOption("editor");
 		await expect(page.getByText(/最后一位项目管理员/).first()).toBeVisible();
 		await expect(memberRow(page, "lead").getByRole("combobox")).toHaveValue("project_admin");
-		await memberRow(page, "lead").getByRole("button", { name: "移除" }).click();
-		const removeLead = page.getByRole("dialog", { name: "把 lead 移出项目？" });
-		await removeLead.getByRole("button", { name: "移除" }).click();
-		await expect(removeLead.getByRole("alert")).toContainText("最后一位项目管理员");
-		await removeLead.getByRole("button", { name: "取消" }).click();
+		// 自己的那一行不显示「移除」，只有「当前账号」；自己还能改角色（上面的降级就是）。
+		await expect(memberRow(page, "lead")).toContainText("当前账号");
+		await expect(memberRow(page, "lead").getByRole("button", { name: "移除" })).toHaveCount(0);
 
 		// 移除 helper。
 		await memberRow(page, "helper").getByRole("button", { name: "移除" }).click();
@@ -252,6 +250,19 @@ test.describe("项目设置", () => {
 		await expect(page.getByRole("region", { name: "还没有平台管理员的操作" })).toHaveText(
 			"还没有平台管理员的操作",
 		);
+
+		// 最后一位项目管理员也不能被别人移除：换成不是成员的平台管理员（root）来看，lead 那一行有「移除」、没有「当前账号」，
+		// 确认后被拒，原因写在确认框里。放在最后：平台管理员在这个项目里的写会进「平台管理员的操作」记录。
+		await person("root", null, { admin: true });
+		await signIn(context, controlPlane, "root");
+		await page.reload();
+		await expect(memberRow(page, "lead")).toContainText("项目管理员");
+		await expect(memberRow(page, "lead")).not.toContainText("当前账号");
+		await memberRow(page, "lead").getByRole("button", { name: "移除" }).click();
+		const removeLead = page.getByRole("dialog", { name: "把 lead 移出项目？" });
+		await removeLead.getByRole("button", { name: "移除" }).click();
+		await expect(removeLead.getByRole("alert")).toContainText("最后一位项目管理员");
+		await removeLead.getByRole("button", { name: "取消" }).click();
 	});
 
 	test("平台管理员在项目切换里建项目：标识写法不对、第一位管理员不存在都写明原因；建好跳到新项目的设置页，指定的人是项目管理员、记录页有这两条", async ({
