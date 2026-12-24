@@ -51,6 +51,13 @@ export default defineConfig({
 		timezoneId: "Asia/Shanghai",
 		colorScheme: "dark",
 		trace: "retain-on-failure",
+		// 固定 Skia 的栅格路径：Chromium 默认按 CPU 指令集（SSE/AVX/AVX-512/NEON）在运行时挑 Skia 的 SIMD 实现。
+		// 同一镜像、同一份 DOM 在不同机型的 CI runner 上，50% 缩放画布里 1px 连线的抗锯齿边缘会被取整成略微不同的
+		// 覆盖度（editor-run-state-stopped.png 在部分 x86_64 runner 上整条 travelled 连线的底边淡 13 个灰阶、
+		// 高亮连线的顶边亮 10 个灰阶，恰好 17 个像素被 pixelmatch 判为不同，见 #1419）。这是确定的机器差异，
+		// 不是没等住。关掉运行时分发让所有 x86_64 机器走同一份基础实现；arm64 本机与 x86_64 镜像加这个参数后
+		// 现有基线仍然匹配（0 个超出阈值的像素）。
+		launchOptions: { args: ["--disable-skia-runtime-opts"] },
 	},
 	projects: [{ name: "chromium" }],
 });
