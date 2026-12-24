@@ -241,6 +241,7 @@ sfly agent credentials import --project default --from-file hashes.txt
 - **切勿漏写 `--project default`**：Agent 归属由凭据决定，导入到别的项目会变成新 Agent，`default` 里的旧记录保持离线。
 - 导入完成后无需手动重启 Agent：等待约 10–30 秒，在跑的 v0.5.0 Agent 会自动退出、被 systemd 拉起、认证通过并静默热更新到 0.6.0。
 - **幂等与冲突保护**：对同一 `(project, name, prefix, token_hash)` 重复执行会幂等跳过（`created: false`）；若某哈希已被其他项目/Agent 占用、`prefix` 不一致或已吊销，接口返回 `409 credential_conflict`（绝不复活已吊销凭据），CLI 逐条报告且返回退出码 `2`。
+- **导入后勿重复执行预生成脚本**：每次运行步骤 1 都会生成新凭据覆盖 `agent.env`，已导入的旧哈希仍会留在库里保持有效（成为孤儿凭据）；如不慎重复执行，请用 `sfly agent credentials list <名称> --project default` 查出并 `revoke` 旧凭据，后续轮换统一使用 `sfly agent credentials issue` / `revoke`。
 
 **方案 A 的 4 个适用边界（务必逐条确认）**：
 1. **执行时机**：在准备停旧控制面前的**最后 1–2 分钟**运行步骤 1——写入新 `agent.env` 后，若在切控制面前该机器或 Agent 意外重启，v0.5.0 会读入新凭据而连不上旧控制面。
