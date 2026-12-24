@@ -49,6 +49,10 @@ export type RevokeDevResult =
 	| { kind: "not_found" }
 	| { kind: "forbidden" };
 
+export type ImportHashResult =
+	| { ok: true; credential: AgentCredentialView; created: boolean }
+	| { ok: false; reason: "conflict"; message: string };
+
 export class AgentCredentialService {
 	constructor(
 		private readonly deps: {
@@ -117,6 +121,83 @@ export class AgentCredentialService {
 			})
 			.returning();
 		return { credential: view(row as CredentialRow, options.userName ?? null), token };
+	}
+
+	/**
+	 * 为「项目 + Agent 名字」导入一条预生成的 Agent 凭据哈希（绝不接收明文）：
+	 * - 同 `tokenHash` 尚未存在：插入新行并返回 `{ ok: true, credential, created: true }`。
+	 * - 同 `tokenHash` 已存在且属于同一项目、同一 Agent、`kind === "agent"`、`prefix` 一致且未吊销：
+	 *   幂等返回 `{ ok: true, credential, created: false }`。
+	 * - 同 `tokenHash` 已被其他项目或 Agent 占用、`prefix` 不一致、非 `agent` 凭据或已被吊销：
+	 *   返回 `{ ok: false, reason: "conflict", message }`（绝不复活已吊销凭据或跨 Agent/项目抢占）。
+	 */
+	async importHash(
+		project: ProjectId,
+		agentName: string,
+		input: { prefix: string; tokenHash: string },
+	): Promise<ImportHashResult> {
+		return this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
+			// 利用 token_hash 唯一约束做原子插入，避免并发下先查后插竞态；冲突时回查决定幂等或 409。
+			const [inserted] = await tx
+				.insert(agentCredentials)
+				.values({
+					id: randomUUID(),
+					kind: "agent",
+					projectId: project,
+					agentName,
+					prefix: input.prefix,
+					tokenHash: input.tokenHash,
+					userId: null,
+					createdAt: this.deps.clock.now(),
+				})
+				.onConflictDoNothing({ target: agentCredentials.tokenHash })
+				.returning();
+			if (inserted !== undefined) {
+				return { ok: true, credential: view(inserted, null), created: true } as const;
+			}
+			const [existing] = await tx
+				.select({ credential: agentCredentials, user: users.displayName })
+				.from(agentCredentials)
+				.leftJoin(users, eq(users.id, agentCredentials.userId))
+				.where(eq(agentCredentials.tokenHash, input.tokenHash));
+			if (existing === undefined) {
+				return {
+					ok: false,
+					reason: "conflict",
+					message: "该凭据哈希已被占用或已失效，不能导入",
+				} as const;
+			}
+			const row = existing.credential;
+			const sameAgent =
+				row.kind === "agent" && row.projectId === project && row.agentName === agentName;
+			if (sameAgent && row.prefix === input.prefix && row.revokedAt === null) {
+				return {
+					ok: true,
+					credential: view(row, existing.user),
+					created: false,
+				} as const;
+			}
+			if (sameAgent && row.revokedAt !== null) {
+				return {
+					ok: false,
+					reason: "conflict",
+					message: "该凭据哈希已被吊销，不能重新导入",
+				} as const;
+			}
+			if (sameAgent && row.prefix !== input.prefix) {
+				return {
+					ok: false,
+					reason: "conflict",
+					message: "该凭据哈希已存在，但前缀不一致",
+				} as const;
+			}
+			return {
+				ok: false,
+				reason: "conflict",
+				message: "该凭据哈希已被占用或已失效，不能导入",
+			} as const;
+		});
 	}
 
 	/**

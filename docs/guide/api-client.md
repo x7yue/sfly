@@ -56,7 +56,7 @@ const client = createClient({
 | `metrics`（指标） | `summary`、`catalog`、`series`、`platform` |
 | `actions`（动作） | `summary`、`runSummary`、`page`、`events` |
 | `artifacts`（产物） | `list`、`download`、`preview` |
-| `agents`（sfly Agent） | `list`、`get`、`updateNow` |
+| `agents`（sfly Agent） | `list`、`get`、`updateNow`、`importCredential` |
 | `packages`（节点包） | `list`、`get`、`version`、`nodeType` |
 | `feishuBots`（飞书机器人） | `list`、`create`、`update`、`references`、`remove`、`test` |
 | `secrets`（项目密钥） | `list`、`set`、`delete` |

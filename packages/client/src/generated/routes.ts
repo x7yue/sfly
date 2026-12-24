@@ -6,6 +6,7 @@ import type {
 	ActionPage,
 	ActionPageQuery,
 	ActionSummaryView,
+	AgentNameText,
 	AgentView,
 	ArtifactView,
 	ChainParamsView,
@@ -22,6 +23,7 @@ import type {
 	FocusEditView,
 	FocusItemInput,
 	FocusItemView,
+	ImportedAgentCredential,
 	ListOrchestrationsQuery,
 	LogChunk,
 	LogPage,
@@ -212,6 +214,33 @@ export interface Api {
 				/** 被终止的任务：它们以 agent_lost 失败，按重试配置重新排队。 */
 				terminated_tasks: RunningTaskView[];
 			}
+		>;
+		/**
+		 * `POST /projects/:project/agents/:name/credentials/import`
+		 *
+		 * 为「项目 + Agent 名字」导入预生成的 Agent 凭据哈希（只接收 `prefix` 与 `token_hash`，绝不接收明文 `token`）。
+		 * 要「管理」范围（项目管理员）。
+		 * - `token_hash` 尚未存在：写入新凭据，返回 201 `{ credential, created: true }`。
+		 * - `token_hash` 已存在且属于同一项目、同一 Agent、`kind === "agent"`、`prefix` 一致且未吊销：
+		 *   幂等返回 200 `{ credential, created: false }`。
+		 * - `token_hash` 属于其他项目或 Agent、`prefix` 不一致、不是 `agent` 凭据或已被吊销：
+		 *   返回 409 `credential_conflict`（绝不复活已吊销凭据或跨 Agent / 项目抢占）。
+		 */
+		importCredential: Endpoint<
+			{
+				params: {
+					project: string;
+					/** Agent 名称。 */
+					name: AgentNameText;
+				};
+				body: {
+					/** 展示用前缀（`sfly_agt_` 加原值随机段前 4 位小写十六进制，共 13 字符）。 */
+					prefix: string;
+					/** 凭据原值的 SHA-256 十六进制哈希（64 位小写，绝不接收明文）。 */
+					token_hash: string;
+				};
+			},
+			ImportedAgentCredential
 		>;
 	};
 	artifacts: {
@@ -1430,6 +1459,7 @@ export const routes = {
 		list: { method: "GET", path: "/projects/:project/agents", kind: "endpoint" },
 		get: { method: "GET", path: "/projects/:project/agents/:name", kind: "endpoint" },
 		updateNow: { method: "POST", path: "/projects/:project/agents/:name/update-now", kind: "endpoint" },
+		importCredential: { method: "POST", path: "/projects/:project/agents/:name/credentials/import", kind: "endpoint" },
 	},
 	artifacts: {
 		list: { method: "GET", path: "/tasks/:id/artifacts", kind: "endpoint" },

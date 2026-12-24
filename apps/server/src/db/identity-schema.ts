@@ -37,6 +37,8 @@ export const users = pgTable(
 		isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
 		externalIdentity: text("external_identity"),
 		createdAt: timestamptz("created_at").notNull(),
+		/** 账号偏好（JSON 对象，例如 `{ theme }`；默认 `{}`）。 */
+		preferences: jsonb("preferences").$type<Record<string, unknown>>().notNull().default({}),
 	},
 	(t) => [
 		unique("users_login_name").on(t.loginName),

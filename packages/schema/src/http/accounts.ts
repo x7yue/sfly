@@ -90,6 +90,24 @@ export const AuthStatus = z.object({
 
 export const UserIdParams = z.object({ id: z.uuid() });
 
+/** 可选主题列表（Iris M5 5 套主题，与前端 `THEME_OPTIONS` 顺序一致）。 */
+export const THEME_PREFERENCES = ["zinc", "iris", "aurora", "ember", "lime"] as const;
+/** 默认主题（极简白）。 */
+export const DEFAULT_THEME_PREFERENCE = "zinc" as const;
+export const ThemePreferenceValue = z.enum(THEME_PREFERENCES);
+
+/** 当前登录用户的账号偏好（接口返回前总是规范化为合法值）。 */
+export const UserPreferences = z.object({
+	/** 主题名称（`zinc` / `iris` / `aurora` / `ember` / `lime`），未设置或未知时回落 `zinc`。 */
+	theme: ThemePreferenceValue,
+});
+
+/** 更新账号偏好的请求体：严格对象，未知字段返回 400；`theme` 传未知字符串时服务端规范化回落 `zinc`。 */
+export const UpdateUserPreferencesBody = z.strictObject({
+	/** 主题名称；省略时保留当前已保存的合法主题，传入未知字符串时规范化为 `zinc`。 */
+	theme: z.string().max(64).optional(),
+});
+
 export const authApi = {
 	/** 登录页和 `/setup` 页据此决定显示哪一个。 */
 	status: endpoint({
@@ -174,6 +192,29 @@ export const authApi = {
 		client: false,
 		key: ["auth", "me"],
 		response: CurrentUser,
+	}),
+	/** 读当前登录用户的账号偏好；未设置或库里值非法时回落默认主题 `zinc`。 */
+	getPreferences: endpoint({
+		method: "GET",
+		path: "/auth/me/preferences",
+		summary: "读当前登录用户的账号偏好",
+		effect: "read",
+		resource: { kind: "account", target: "self" },
+		client: false,
+		key: ["auth", "preferences"],
+		response: UserPreferences,
+	}),
+	/** 更新当前登录用户的账号偏好；未知主题规范化回落 `zinc`，未传字段保留当前已存值。 */
+	updatePreferences: endpoint({
+		method: "PUT",
+		path: "/auth/me/preferences",
+		summary: "更新当前登录用户的账号偏好",
+		effect: "write",
+		resource: { kind: "account", target: "self" },
+		client: false,
+		key: ["auth", "update-preferences"],
+		body: UpdateUserPreferencesBody,
+		response: UserPreferences,
 	}),
 	/** 要登录 Cookie 加旧密码；改完后他在别处的其他登录都注销，当前这个保留。旧密码不对是 403 `wrong_password`。 */
 	changePassword: endpoint({
@@ -265,3 +306,6 @@ export type AccountUser = z.infer<typeof AccountUser>;
 export type CurrentUser = z.infer<typeof CurrentUser>;
 export type UserView = z.infer<typeof UserView>;
 export type AuthStatus = z.infer<typeof AuthStatus>;
+export type ThemePreferenceValue = z.infer<typeof ThemePreferenceValue>;
+export type UserPreferences = z.infer<typeof UserPreferences>;
+export type UpdateUserPreferencesBody = z.infer<typeof UpdateUserPreferencesBody>;

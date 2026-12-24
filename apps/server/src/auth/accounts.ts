@@ -2,6 +2,13 @@
 // 不依赖 Fastify：HTTP 路由（src/http/account-routes.ts）把请求翻成这里的调用，再把结果翻回响应。
 // 登录 Cookie 只存哈希（./credential-hash.ts）；密码用 scrypt（./password.ts）。
 import { randomBytes, randomUUID } from "node:crypto";
+import {
+	DEFAULT_THEME_PREFERENCE,
+	THEME_PREFERENCES,
+	type ThemePreferenceValue,
+	type UpdateUserPreferencesBody,
+	type UserPreferences,
+} from "@sfly/schema";
 import { and, asc, count, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
@@ -69,6 +76,26 @@ export class LoginNameTaken extends Error {
 	constructor(name: string) {
 		super(`登录名 ${name} 已经有人用了`);
 	}
+}
+
+const VALID_THEME_PREFERENCES: ReadonlySet<string> = new Set(THEME_PREFERENCES);
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** 把单个主题偏好规范化为 5 个合法值之一；未知或非法值一律回落默认 `"zinc"`。 */
+export function normalizeThemePreference(value: unknown): ThemePreferenceValue {
+	return typeof value === "string" && VALID_THEME_PREFERENCES.has(value)
+		? (value as ThemePreferenceValue)
+		: DEFAULT_THEME_PREFERENCE;
+}
+
+/** 从 `users.preferences` 原始 JSON 规范化出对外返回与落库使用的账号偏好。 */
+export function normalizeUserPreferences(raw: unknown): UserPreferences {
+	const record = isPlainRecord(raw) ? raw : undefined;
+	return {
+		theme: normalizeThemePreference(record?.theme),
+	};
 }
 
 const toRecord = (row: typeof users.$inferSelect): UserRecord => ({
@@ -426,6 +453,43 @@ export class AccountService {
 	async findUser(id: string): Promise<UserRecord | undefined> {
 		const [row] = await this.#db.select().from(users).where(eq(users.id, id));
 		return row && toRecord(row);
+	}
+
+	/** 读一个用户的账号偏好（规范化后的结果）；用户不存在时返回 undefined。 */
+	async getPreferences(userId: string): Promise<UserPreferences | undefined> {
+		const [row] = await this.#db
+			.select({ preferences: users.preferences })
+			.from(users)
+			.where(eq(users.id, userId));
+		return row && normalizeUserPreferences(row.preferences);
+	}
+
+	/**
+	 * 更新一个用户的账号偏好并返回规范化后的结果；用户不存在时返回 undefined。
+	 * `patch.theme === undefined` 时保留当前已存合法偏好不覆盖；
+	 * 传入未知字符串时规范化为默认 `"zinc"` 落库，不写脏值。
+	 */
+	async updatePreferences(
+		userId: string,
+		patch: UpdateUserPreferencesBody,
+	): Promise<UserPreferences | undefined> {
+		if (patch.theme === undefined) return this.getPreferences(userId);
+		const theme = normalizeThemePreference(patch.theme);
+		return this.#db.transaction(async (tx) => {
+			await limitWriteLockWait(this.#db, tx);
+			const [row] = await tx
+				.select({ preferences: users.preferences })
+				.from(users)
+				.where(eq(users.id, userId))
+				.for("update");
+			if (row === undefined) return undefined;
+			const next: Record<string, unknown> = {
+				...(isPlainRecord(row.preferences) ? row.preferences : {}),
+				theme,
+			};
+			await tx.update(users).set({ preferences: next }).where(eq(users.id, userId));
+			return { theme };
+		});
 	}
 
 	/**
