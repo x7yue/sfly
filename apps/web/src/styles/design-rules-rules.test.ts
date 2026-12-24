@@ -121,7 +121,7 @@ describe("改④⑤⑧⑨⑫ 对比度规则的指针：数值矩阵在 design-r
 		expect(classes).toContain("bg-transparent");
 		expect(classes).toContain("text-danger");
 		expect(classes).toContain("hover:bg-danger-bg");
-		// 危险文字在 5 套主题的 bg / surface 上 ≥ 4.5（其余表面与已知缺口见 themes 测试的 KNOWN_CONTRAST_GAPS）
+		// 危险文字在 5 套主题的 bg / surface 上 ≥ 4.5（全部底与玻璃见 themes 测试的加③，已无缺口表）
 		for (const theme of THEME_NAMES) {
 			const m = models[theme] as ThemeModel;
 			for (const s of ["bg", "surface"]) {
@@ -201,7 +201,7 @@ describe("改⑫ 旧「色块形状相同的两种状态 ΔE ≥ 10」（已由�
 			)
 			.join("")}`;
 	// 旧断言按 -fill 面积色块比较形状相同的状态；Iris 改为 -bg 胶囊底 + 9 种形状标记（STATUS 的 mark）区分，
-	// 颜色的色盲色差由 design-rules-themes.test.ts 加④（带 iris 3 对白名单「依赖形状 + 文字冗余」）负责。
+	// 颜色的色盲色差由 design-rules-themes.test.ts 加④（8 对 × protan / deutan × 5 套全部 ≥ 10，无白名单）负责。
 	it.skip("色块形状相同（高度、描边、斜纹）的两种状态，在三种色觉缺陷下色差也够大（OKLab ΔE ≥ 10）（D-07：改由加④ 检查）", () => {
 		// 旧断言按 -fill 面积色块比较形状相同的状态（高度 / 描边 / 是否填色 / 斜纹），列在这里留作 D-07 拍板后的参考；
 		// 现在 -fill 已删除，面积色统一是 -bg 胶囊底，形状由 STATUS 的 mark（9 种）区分。

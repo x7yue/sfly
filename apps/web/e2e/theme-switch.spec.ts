@@ -21,7 +21,7 @@ const THEME_LABELS = [
 		id: "iris",
 		name: "鸢尾紫",
 		bg: "rgb(11, 11, 16)",
-		swatch: ["rgb(11, 11, 16)", "rgb(19, 19, 27)", "rgb(143, 128, 255)"],
+		swatch: ["rgb(11, 11, 16)", "rgb(19, 19, 27)", "rgb(136, 123, 255)"],
 	},
 	{
 		id: "aurora",
