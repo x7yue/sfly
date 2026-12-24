@@ -1,7 +1,7 @@
-"""触发被拒（`secret_params_too_large`）时命令行的「下一步」（#737）。
+"""触发被拒（`secret_params_too_large`）时命令行的「下一步」（#737，#1448）。
 
-改不了的值要改场景；用预设触发时预设固定的值在预设里改（`--param` 会报 `preset_param_locked`），
-要么改预设、换一个预设，要么不用预设；其余的是换一个更短的值触发。
+改不了的值要改场景；用预设触发时可配合 `--param` / `--secret` 临时覆盖预设里超限的参数，
+或修改预设、换一个预设；其余的是换一个更短的值触发。
 """
 
 from __future__ import annotations
@@ -25,12 +25,11 @@ def test_fixed_values_point_at_the_scenario() -> None:
     assert _problems_next_step(problems, "abc", SHOW, PRESET) == "sfly scenario pull abc"
 
 
-def test_preset_used_does_not_tell_you_to_pass_a_locked_param() -> None:
+def test_preset_used_suggests_overriding_or_changing_preset() -> None:
     next_step = _problems_next_step(TOO_LARGE, "abc", SHOW, PRESET)
-    assert next_step.startswith("sfly run start abc --param <名称>=<更短的值>")
-    assert "不带 --preset" in next_step
-    assert "压测" in next_step
-    assert "改预设" in next_step
+    assert next_step.startswith("sfly run start abc --preset 压测 --param <名称>=<更短的值>")
+    assert "--secret" in next_step
+    assert "修改预设" in next_step
     assert "换一个" in next_step
 
 

@@ -52,7 +52,8 @@ fi
 
 # 先取列表再选，gh 失败时脚本直接退出，不会当成「没有旧 Release」。
 released=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
-previous=$(bash scripts/release/previous-tag.sh "v$current" <<<"$released")
+# 只和稳定版 Release 比：测试版（X.Y.Z+beta.N）按基础版本 X.Y.Z 找上一个稳定版。
+previous=$(bash scripts/release/previous-tag.sh "v${current%%+*}" <<<"$released")
 previous=${previous#v}
 if [[ -z $previous ]]; then
 	echo "没有比当前版本 $current 旧的 Release" >"$out/skip"

@@ -1,4 +1,4 @@
-import type { ParamDeclView } from "@sfly/schema";
+import type { ParamDeclView, PresetView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import {
 	containsMask,
@@ -7,13 +7,17 @@ import {
 	fromParamFields,
 	hasSecretRef,
 	initialValues,
-	lockedValue,
+	isPresetParamOverridden,
 	maskedRerunParams,
 	paramField,
 	paramsSchema,
+	presetFieldValue,
+	refOverrideError,
 	sameAsDefault,
+	sameParamValue,
 	toParamFields,
 	toParams,
+	toTriggerBody,
 } from "./trigger-form";
 
 const decls: ParamDeclView[] = [
@@ -142,15 +146,106 @@ describe("入口参数表单", () => {
 		expect(toParams(secrets, initialValues(secrets))).toEqual({ region: "cn-east" });
 	});
 
-	it("预设锁定的参数：secret 参数显示接口返回的打码值，不按类型换算；其余按类型换算", () => {
+	it("预设参数预填到表单：普通参数按类型换算，引用项目密钥的参数留空（不暴露原值或掩码）", () => {
 		const find = (name: string) => decls.find((p) => p.name === name) as ParamDeclView;
-		expect(lockedValue(find("api_token"), "******")).toBe("******");
-		expect(lockedValue({ name: "pin", type: "number", secret: true }, "******")).toBe("******");
-		expect(lockedValue({ name: "on", type: "boolean", secret: true }, "******")).toBe("******");
-		expect(lockedValue({ name: "o", type: "json", secret: true }, "******")).toBe("******");
-		expect(lockedValue(find("steps"), 50)).toBe("50");
-		expect(lockedValue(find("validate_ok"), false)).toBe(false);
-		expect(lockedValue(find("options"), { a: 1 })).toBe('{"a":1}');
+		expect(
+			presetFieldValue(find("api_token"), {
+				name: "api_token",
+				secret: true,
+				secret_ref: "prod-token",
+			}),
+		).toBe("");
+		expect(
+			presetFieldValue(
+				{ name: "on", type: "boolean", secret: true },
+				{ name: "on", secret: true, secret_ref: "flag-sec" },
+			),
+		).toBe("");
+		expect(presetFieldValue(find("steps"), { name: "steps", secret: false, value: 50 })).toBe("50");
+		expect(
+			presetFieldValue(find("validate_ok"), { name: "validate_ok", secret: false, value: false }),
+		).toBe(false);
+		expect(
+			presetFieldValue(find("options"), { name: "options", secret: false, value: { a: 1 } }),
+		).toBe('{"a":1}');
+	});
+
+	it("判断预设参数是否被临时修改与组装提交体：普通参数改回相同值不算修改，secret 参数填临时值或换密钥均算修改", () => {
+		const preset: PresetView = {
+			id: "p-1",
+			name: "压测 A",
+			description: "",
+			status: "ok",
+			problems: [],
+			params: [
+				{ name: "biz_date", secret: false, value: "2026-11-05" },
+				{ name: "steps", secret: false, value: 50 },
+				{ name: "validate_ok", secret: false, value: false },
+				{ name: "options", secret: false, value: { a: 1, b: 2 } },
+				{ name: "api_token", secret: true, secret_ref: "prod-token" },
+			],
+			updated_at: "2026-11-05T00:00:00.000Z",
+			updated_by: "tester",
+		};
+		const p = (name: string) => decls.find((d) => d.name === name) as ParamDeclView;
+		const q = (name: string) => {
+			const found = preset.params.find((x) => x.name === name);
+			if (!found) throw new Error(`missing preset param ${name}`);
+			return found;
+		};
+
+		expect(sameParamValue(p("validate_ok"), false, false)).toBe(true);
+		expect(sameParamValue(p("validate_ok"), true, false)).toBe(false);
+
+		// 普通预设参数：值相同（含数字 50.0、JSON 键序不同）不算覆盖，改了才算。
+		expect(isPresetParamOverridden(p("biz_date"), q("biz_date"), "2026-11-05")).toBe(false);
+		expect(isPresetParamOverridden(p("biz_date"), q("biz_date"), "2026-11-06")).toBe(true);
+		expect(isPresetParamOverridden(p("steps"), q("steps"), "50.0")).toBe(false);
+		expect(isPresetParamOverridden(p("options"), q("options"), '{"b":2,"a":1}')).toBe(false);
+		expect(isPresetParamOverridden(p("options"), q("options"), '{"b":3,"a":1}')).toBe(true);
+
+		// secret 预设参数：留空沿用预设密钥不算覆盖；填任何临时值算覆盖；换不同密钥算覆盖，填相同密钥名不算。
+		expect(isPresetParamOverridden(p("api_token"), q("api_token"), "")).toBe(false);
+		expect(isPresetParamOverridden(p("api_token"), q("api_token"), "temp-val")).toBe(true);
+		expect(isPresetParamOverridden(p("api_token"), q("api_token"), "", "prod-token")).toBe(false);
+		expect(isPresetParamOverridden(p("api_token"), q("api_token"), "", "other-token")).toBe(true);
+
+		// 校验：带预设时，引用的必填 secret 参数留空通过校验（沿用预设密钥）；切到改用其他密钥时按 SecretName 校验。
+		const baseValues = {
+			biz_date: "2026-11-05",
+			steps: "50",
+			validate_ok: false,
+			options: '{"a":1,"b":2}',
+			api_token: "",
+		};
+		expect(paramsSchema(decls, (n) => n, preset).safeParse(baseValues).success).toBe(true);
+		expect(refOverrideError("")).toBe("请填项目密钥的名字");
+		expect(refOverrideError("other-token")).toBeUndefined();
+
+		// 未改任何预设参数：只传 preset，params 为空对象。
+		expect(toTriggerBody(decls, baseValues, preset)).toEqual({ preset: "p-1", params: {} });
+		// 修改普通参数与传入 secret 临时值：仅提交改动项。
+		expect(
+			toTriggerBody(
+				decls,
+				{ ...baseValues, biz_date: "2026-11-06", api_token: "temp-val" },
+				preset,
+			),
+		).toEqual({
+			preset: "p-1",
+			params: { biz_date: "2026-11-06", api_token: "temp-val" },
+		});
+		// 改用其他项目密钥：放进 secret_refs，不放进 params。
+		expect(toTriggerBody(decls, baseValues, preset, { api_token: "other-token" })).toEqual({
+			preset: "p-1",
+			params: {},
+			secret_refs: { api_token: "other-token" },
+		});
+		// 改用与预设相同的密钥名：不算覆盖，不发多余 secret_refs。
+		expect(toTriggerBody(decls, baseValues, preset, { api_token: "prod-token" })).toEqual({
+			preset: "p-1",
+			params: {},
+		});
 	});
 
 	it("必填且没有默认值的参数留空时报「必填」；数字与 JSON 参数格式不对时指出原因", () => {

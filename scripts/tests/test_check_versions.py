@@ -25,6 +25,7 @@ FILES = [
     "sdk/python/src/sfly/cli/init.py",
     "apps/web/package.json",
     ".github/workflows/ci.yml",
+    ".github/workflows/regen-visual-baselines.yml",
     "scripts/heavy.sh",
     "scripts/linux/run.sh",
 ]
@@ -122,17 +123,27 @@ def test_a_hard_coded_node_major_fails(repo: Path) -> None:
 # Playwright：CI 的镜像标签与 @playwright/test
 
 
-def test_a_playwright_image_tag_that_differs_from_the_dependency_fails(repo: Path) -> None:
+@pytest.mark.parametrize(
+    "workflow",
+    [
+        ".github/workflows/ci.yml",
+        ".github/workflows/regen-visual-baselines.yml",
+    ],
+    ids=["ci", "regen-visual-baselines"],
+)
+def test_a_playwright_image_tag_that_differs_from_the_dependency_fails(
+    repo: Path, workflow: str
+) -> None:
     current = playwright_version()
-    edit(repo, ".github/workflows/ci.yml", f"playwright:v{current}-", "playwright:v1.0.0-")
+    edit(repo, workflow, f"playwright:v{current}-", "playwright:v1.0.0-")
 
     result = run(repo)
 
     assert result.returncode == 1
     # 报出是哪两处：各自的文件:行号和取值。
-    ci_line = line_of(".github/workflows/ci.yml", "mcr.microsoft.com/playwright:")
+    wf_line = line_of(workflow, "mcr.microsoft.com/playwright:")
     package_line = line_of("apps/web/package.json", '"@playwright/test"')
-    assert f".github/workflows/ci.yml:{ci_line} 是 1.0.0" in result.stderr
+    assert f"{workflow}:{wf_line} 是 1.0.0" in result.stderr
     assert f"apps/web/package.json:{package_line} 是 {current}" in result.stderr
     assert "Playwright" in result.stderr
 
@@ -251,6 +262,11 @@ def test_the_exception_needs_a_reason(repo: Path) -> None:
     [
         ("apps/web/package.json", '"@playwright/test"', "Playwright"),
         (".github/workflows/ci.yml", "mcr.microsoft.com/playwright", "Playwright"),
+        (
+            ".github/workflows/regen-visual-baselines.yml",
+            "mcr.microsoft.com/playwright",
+            "Playwright",
+        ),
         ("agent/src/environment.rs", "pub const PYTHON_VERSION", "Python"),
         ("sdk/python/src/sfly/cli/init.py", "PYTHON_VERSION =", "Python"),
         ("scripts/heavy.sh", "postgres:", "PostgreSQL"),
@@ -279,6 +295,7 @@ def test_a_place_the_check_cannot_find_fails_instead_of_passing(
     [
         ("apps/web/package.json", "Playwright"),
         (".github/workflows/ci.yml", "Playwright"),
+        (".github/workflows/regen-visual-baselines.yml", "Playwright"),
         (".python-version", "Python"),
         ("agent/src/environment.rs", "Python"),
         ("sdk/python/src/sfly/cli/init.py", "Python"),

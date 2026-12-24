@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import packageJson from "../../package.json" with { type: "json" };
+import { controlPlaneStarted } from "./control-plane-started.js";
 import { makeTempDir } from "./temp-dir.js";
 
 const serverDir = join(import.meta.dirname, "..", "..");
@@ -139,9 +140,7 @@ export async function startSourceServer(options: {
 	const cleanup = async () => {
 		if (ownsDataDir) await rm(dataDir, { recursive: true, force: true });
 	};
-	const started = new RegExp(
-		`^sfly control plane ${packageJson.version}: http (\\S+), grpc (\\S+)$`,
-	);
+	const started = controlPlaneStarted(packageJson.version);
 	const urls = await new Promise<{ http: string; grpc: string }>((resolve, reject) => {
 		const timer = setTimeout(
 			() => reject(new Error(`控制面 60 秒内没有启动：\n${output.join("\n")}`)),

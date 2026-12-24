@@ -13,12 +13,13 @@ const MANAGE = "manage";
 
 /**
  * 运行抽屉参数表单上方的运行预设选择框：「不使用预设」加上场景的各个预设（预检返回的顺序，按名称排序），最后是「管理预设…」。
- * 选中一个预设，它的预设参数就锁定为预设的值（TriggerForm）。失效的运行预设能看到但不能选，名称后面写明原因。
- * 不使用预设时标签旁有「存为预设」，把现在填的值存成新预设。
+ * 选中一个预设，它的预设参数预填进表单并可直接临时修改（TriggerForm）。失效的运行预设能看到但不能选，名称后面写明原因。
+ * 不使用预设时标签旁有「存为预设」，选中预设并有临时修改时有「另存为预设」，把现在填的值存成新预设。
  */
 export function PresetSelect({
 	presets,
 	value,
+	hasOverrides = false,
 	onChange,
 	onManage,
 	onSaveAs,
@@ -27,6 +28,8 @@ export function PresetSelect({
 	presets: readonly PresetView[];
 	/** 选中的预设 ID；不使用预设时为 null。 */
 	value: string | null;
+	/** 选中预设时是否已有临时修改的参数（有修改时显示「另存为预设」）。 */
+	hasOverrides?: boolean;
 	onChange: (presetId: string | null) => void;
 	onManage: () => void;
 	onSaveAs: () => void;
@@ -38,9 +41,9 @@ export function PresetSelect({
 		<div className="mb-4.5">
 			<SectionTitle first>
 				<label htmlFor={id}>{TERM.runPreset}</label>
-				{value === null && (
-					<Button variant="link" size="sm" className="ml-auto" onClick={onSaveAs}>
-						存为预设
+				{(value === null || hasOverrides) && (
+					<Button type="button" variant="link" size="sm" className="ml-auto" onClick={onSaveAs}>
+						{value === null ? "存为预设" : "另存为预设"}
 					</Button>
 				)}
 			</SectionTitle>

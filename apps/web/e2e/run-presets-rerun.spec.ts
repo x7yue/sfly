@@ -46,7 +46,8 @@ async function rememberPresetByRunning(page: Page, agent: FakeAgent, preset: str
 		.click();
 	const drawer = page.getByRole("dialog", { name: "运行 · 巡检" });
 	await presetSelect(drawer).selectOption({ label: preset });
-	if (await field(drawer, "host").isEditable()) await field(drawer, "host").fill("10.0.0.1");
+	if ((await field(drawer, "host").inputValue()) === "")
+		await field(drawer, "host").fill("10.0.0.1");
 	await field(drawer, "api_token").fill("tok-live");
 	await drawer.getByRole("button", { name: "触发运行" }).click();
 	await agent.nextAssign();
@@ -111,14 +112,14 @@ test("对用了预设的运行点「再次运行」：选中同一个预设（�
 	let drawer = await openRerun(page, run);
 	await expect(presetSelect(drawer)).toHaveValue(presetA);
 	await expect(field(drawer, "host")).toHaveValue("10.0.0.8");
-	await expect(field(drawer, "host")).toHaveAttribute("readonly", "");
+	await expect(field(drawer, "host")).not.toHaveAttribute("readonly", "");
 	await expect(field(drawer, "steps")).toHaveValue("9");
 	await expect(field(drawer, "steps")).not.toHaveAttribute("readonly", "");
 	await expect(drawer.getByRole("switch", { name: "dry_run" })).toBeChecked();
 	await expect(field(drawer, "api_token")).toHaveValue("");
 	await expect(drawer.getByText(/已删除|已失效/)).toHaveCount(0);
 
-	// 先修改预设的值，再点「再次运行」：锁定显示的是预设现在的值，不是上次运行用的值。
+	// 先修改预设的值，再点「再次运行」：未覆盖的参数显示的是预设现在的值，不是上次运行用的值。
 	await page.keyboard.press("Escape");
 	await expect(drawer).toBeHidden();
 	await updateRunPreset(controlPlane, scenario, presetA, {
@@ -130,7 +131,7 @@ test("对用了预设的运行点「再次运行」：选中同一个预设（�
 	await expect(field(drawer, "host")).toHaveValue("10.0.0.18");
 	await expect(field(drawer, "steps")).toHaveValue("9");
 
-	// 切回不使用预设：原来锁定的 host 回到默认值（没有默认值），不是上次运行的值。
+	// 切回不使用预设：原来属于预设的 host 回到默认值（没有默认值），不是上次运行的值。
 	await presetSelect(drawer).selectOption({ label: "不使用预设" });
 	await expect(field(drawer, "host")).toHaveValue("");
 	await expect(field(drawer, "steps")).toHaveValue("9");
@@ -146,8 +147,32 @@ test("对用了预设的运行点「再次运行」：选中同一个预设（�
 		page.getByRole("banner").getByRole("button", { name: "预设：压测 A 集群" }),
 	).toBeVisible();
 	const started = await (await controlPlane.fetch(`/runs/${next}`)).json();
-	expect(started.preset).toMatchObject({ id: presetA, name: "压测 A 集群", params: ["host"] });
+	expect(started.preset).toMatchObject({
+		id: presetA,
+		name: "压测 A 集群",
+		params: ["host"],
+		overridden_params: [],
+	});
 	expect(started.params).toMatchObject({ host: "10.0.0.18", steps: 9, dry_run: true });
+});
+
+test("对临时修改过预设参数的运行点「再次运行」：保留上次临时修改的值并标示已临时修改，可一键恢复预设值", async ({
+	page,
+	controlPlane,
+	connectAgent,
+}) => {
+	const { agent, scenario, presetA } = await setup(controlPlane, connectAgent);
+	const overriddenRun = await finishedRun(controlPlane, agent, scenario, {
+		params: { host: "10.0.0.77", steps: 9, dry_run: true, api_token: "tok-live" },
+		preset: presetA,
+	});
+	const drawer = await openRerun(page, overriddenRun);
+	await expect(presetSelect(drawer)).toHaveValue(presetA);
+	await expect(field(drawer, "host")).toHaveValue("10.0.0.77");
+	await expect(drawer.getByText("已临时修改", { exact: true })).toBeVisible();
+	await drawer.getByRole("button", { name: /恢复预设值.*host/ }).click();
+	await expect(field(drawer, "host")).toHaveValue("10.0.0.8");
+	await expect(drawer.getByText("已临时修改", { exact: true })).toHaveCount(0);
 });
 
 test("预设被删除以后点「再次运行」：回到不使用预设，全部参数是上一次的值，表单上方写明预设已删除", async ({
@@ -252,5 +277,5 @@ test("对没用预设的运行点「再次运行」：和以前一样，不使�
 	const fresh = page.getByRole("dialog", { name: "运行 · 巡检" });
 	await expect(presetSelect(fresh)).toHaveValue(presetA);
 	await expect(field(fresh, "host")).toHaveValue("10.0.0.8");
-	await expect(field(fresh, "host")).toHaveAttribute("readonly", "");
+	await expect(field(fresh, "host")).not.toHaveAttribute("readonly", "");
 });

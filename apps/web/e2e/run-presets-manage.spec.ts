@@ -103,7 +103,7 @@ test("编辑运行预设：列表写着最后由谁、什么时候修改；改�
 	const drawer = page.getByRole("dialog", { name: "运行 · 巡检" });
 	await drawer.getByRole("combobox", { name: "运行预设" }).selectOption({ label: "压测 B 集群" });
 	await expect(drawer.getByRole("textbox", { name: /^host / })).toHaveValue("10.0.0.9");
-	await expect(drawer.getByRole("textbox", { name: /^host / })).toHaveAttribute("readonly", "");
+	await expect(drawer.getByRole("textbox", { name: /^host / })).not.toHaveAttribute("readonly", "");
 	await expect(drawer.getByRole("textbox", { name: /^steps / })).toHaveValue("3");
 	await expect(drawer.getByRole("textbox", { name: /^steps / })).not.toHaveAttribute("readonly");
 	await drawer.getByRole("textbox", { name: /^api_token / }).fill("tok-live");

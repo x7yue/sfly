@@ -85,11 +85,113 @@ if [[ ! -d node_modules ]]; then
 	exit 1
 fi
 # Node 低于 .node-version 时，pnpm 的版本警告会混进生成代码插件的输出，gen:check 报的是看不出原因的 protobuf 解析错误。
+# 先检查当前 PATH 里的 node；低于要求时，自动在 nvm / fnm / volta / homebrew 常见目录查找达标版本并前置到 PATH，
+# 只有确实未安装时才报错退出。
 required=$(tr -d '[:space:]' <.node-version)
-current=$(node -p 'process.versions.node')
-if ((${current%%.*} < required)); then
-	echo "pre-push：需要 Node ${required}（.node-version），当前是 ${current}：先切换 Node 版本（例如 nvm use ${required}）" >&2
-	exit 1
+
+node_version_of() {
+	local bin=$1
+	[[ -x $bin ]] || return 1
+	"$bin" -p 'process.versions.node' 2>/dev/null || return 1
+}
+
+node_meets_required() {
+	local ver=$1
+	[[ $ver =~ ^[0-9]+(\.|$) ]] || return 1
+	((${ver%%.*} >= required))
+}
+
+# 按版本号降序在给定 glob 目录列表中挑出第一个达标的 bin 目录。
+pick_best_node_bin() {
+	local suffix=$1
+	shift
+	local candidates=()
+	local dir name
+	for dir in "$@"; do
+		[[ -d $dir ]] || continue
+		name=$(basename "$dir")
+		candidates+=("${name#v}	${dir}")
+	done
+	((${#candidates[@]})) || return 1
+	local sorted_line candidate_dir bin_dir ver
+	while IFS= read -r sorted_line; do
+		candidate_dir=${sorted_line#*	}
+		if [[ -n $suffix ]]; then
+			bin_dir="${candidate_dir}/${suffix}"
+		else
+			bin_dir=$candidate_dir
+		fi
+		ver=$(node_version_of "${bin_dir}/node" || true)
+		if [[ -n $ver ]] && node_meets_required "$ver"; then
+			printf '%s\n' "$bin_dir"
+			return 0
+		fi
+	done < <(printf '%s\n' "${candidates[@]}" | sort -t. -k1,1nr -k2,2nr -k3,3nr)
+	return 1
+}
+
+find_node_bin() {
+	local nvm_dir=${NVM_DIR:-$HOME/.nvm}
+	local fnm_dir=${FNM_DIR:-$HOME/.local/share/fnm}
+	local volta_home=${VOLTA_HOME:-$HOME/.volta}
+	local found=""
+
+	# 1. nvm：优先匹配主版本精确等于 required 的版本，再兜底更高的主版本。
+	if [[ -d "$nvm_dir/versions/node" ]]; then
+		found=$(pick_best_node_bin "bin" "$nvm_dir/versions/node/v${required}."* || true)
+		[[ -n $found ]] && { printf '%s\n' "$found"; return 0; }
+		found=$(pick_best_node_bin "bin" "$nvm_dir/versions/node"/v* || true)
+		[[ -n $found ]] && { printf '%s\n' "$found"; return 0; }
+	fi
+
+	# 2. fnm（Linux/XDG、macOS 默认目录及旧版 ~/.fnm）。
+	local fnm_base
+	for fnm_base in "$fnm_dir" "$HOME/Library/Application Support/fnm" "$HOME/.fnm"; do
+		[[ -d "$fnm_base/node-versions" ]] || continue
+		found=$(pick_best_node_bin "installation/bin" "$fnm_base/node-versions/v${required}."* || true)
+		[[ -n $found ]] && { printf '%s\n' "$found"; return 0; }
+		found=$(pick_best_node_bin "installation/bin" "$fnm_base/node-versions"/v* || true)
+		[[ -n $found ]] && { printf '%s\n' "$found"; return 0; }
+	done
+
+	# 3. volta。
+	if [[ -d "$volta_home/tools/image/node" ]]; then
+		found=$(pick_best_node_bin "bin" "$volta_home/tools/image/node/${required}."* || true)
+		[[ -n $found ]] && { printf '%s\n' "$found"; return 0; }
+		found=$(pick_best_node_bin "bin" "$volta_home/tools/image/node"/* || true)
+		[[ -n $found ]] && { printf '%s\n' "$found"; return 0; }
+	fi
+
+	# 4. homebrew（默认查 /opt/homebrew 和 /usr/local；测试可通过冒号分隔的 SFLY_PRE_PUSH_BREW_PREFIXES 覆盖或置空）。
+	local brew_prefixes=${SFLY_PRE_PUSH_BREW_PREFIXES-/opt/homebrew:/usr/local}
+	local prefix candidate_bin ver
+	if [[ -n $brew_prefixes ]]; then
+		while IFS= read -r prefix; do
+			[[ -n $prefix ]] || continue
+			for candidate_bin in "${prefix}/opt/node@${required}/bin" "${prefix}/opt/node/bin" "${prefix}/bin"; do
+				ver=$(node_version_of "${candidate_bin}/node" || true)
+				if [[ -n $ver ]] && node_meets_required "$ver"; then
+					printf '%s\n' "$candidate_bin"
+					return 0
+				fi
+			done
+		done < <(printf '%s\n' "$brew_prefixes" | tr ':' '\n')
+	fi
+
+	return 1
+}
+
+current=$(node -p 'process.versions.node' 2>/dev/null || echo "未安装")
+if ! node_meets_required "$current"; then
+	auto_node_bin=$(find_node_bin || true)
+	if [[ -n $auto_node_bin ]]; then
+		export PATH="${auto_node_bin}:${PATH}"
+		switched=$(node -p 'process.versions.node')
+		echo "pre-push：当前 Node 是 ${current}（低于 .node-version 的 ${required}），已自动切换到 ${switched}（${auto_node_bin}）" >&2
+	else
+		echo "pre-push：需要 Node ${required}（.node-version），当前是 ${current}，且在 nvm/fnm/volta/homebrew 中未找到达标版本：请先安装或切换 Node（例如 nvm use ${required}）" >&2
+		exit 1
+	fi
 fi
 # 合入 main 后 pnpm-lock.yaml 或 uv.lock 变了、依赖没重装时，后面的 lint 和 typecheck 会报一页 `Cannot find module` 之类的错，看不出原因。
 # pnpm 每次安装都把当时的锁文件复制到 node_modules/.pnpm/lock.yaml；uv 的 --check 只比对锁文件和 .venv，不联网。
@@ -101,8 +203,90 @@ if ! uv sync --check --offline --all-packages >/dev/null 2>&1; then
 	echo "pre-push：.venv 里装的 Python 依赖和 uv.lock 不一致，先运行 uv sync --locked --all-packages" >&2
 	exit 1
 fi
-echo "pre-push：运行 gen:check、lint、typecheck（跳过：git push --no-verify）" >&2
+
+detect_diff_base() {
+	if [[ -n ${SFLY_PRE_PUSH_BASE:-} ]]; then
+		printf '%s\n' "$SFLY_PRE_PUSH_BASE"
+		return 0
+	fi
+	local best="" nearest="" candidate count
+	for candidate in origin/dev origin/main; do
+		git rev-parse -q --verify "${candidate}^{commit}" >/dev/null 2>&1 || continue
+		count=$(git rev-list --count "${candidate}..HEAD" 2>/dev/null || echo "")
+		[[ -n $count ]] || continue
+		if [[ -z $nearest ]] || ((count < nearest)); then
+			best=$candidate
+			nearest=$count
+		fi
+	done
+	if [[ -n $best ]]; then
+		printf '%s\n' "$best"
+		return 0
+	fi
+	local upstream
+	upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)
+	if [[ -n $upstream ]] && git rev-parse -q --verify "${upstream}^{commit}" >/dev/null 2>&1; then
+		printf '%s\n' "$upstream"
+		return 0
+	fi
+	if git rev-parse -q --verify "HEAD~1^{commit}" >/dev/null 2>&1; then
+		printf '%s\n' "HEAD~1"
+		return 0
+	fi
+	return 0
+}
+
+run_targeted_fast_checks() {
+	local base changed_files
+	base=$(detect_diff_base)
+	if [[ -n $base ]]; then
+		changed_files=$(git diff --name-only "${base}...HEAD" 2>/dev/null || git diff --name-only "${base}..HEAD" 2>/dev/null || true)
+	else
+		changed_files=$(git ls-files 2>/dev/null || true)
+	fi
+	[[ -n $changed_files ]] || return 0
+
+	local run_std_doc=0
+	local pkg_list=""
+	local path pkg
+	while IFS= read -r path; do
+		[[ -n $path ]] || continue
+		case $path in
+		docs/* | std/*)
+			run_std_doc=1
+			;;
+		packages/*/*)
+			pkg=${path#packages/}
+			pkg=${pkg%%/*}
+			if [[ " ${pkg_list} " != *" ${pkg} "* ]]; then
+				pkg_list="${pkg_list:+${pkg_list} }${pkg}"
+			fi
+			;;
+		esac
+	done <<<"$changed_files"
+
+	if ((run_std_doc)) && [[ -f std/tests/test_package.py ]]; then
+		echo "pre-push：检测到 docs/ 或 std/ 改动（基准 ${base:-初始提交}），补跑 std/tests/test_package.py" >&2
+		uv run --locked pytest std/tests/test_package.py
+	fi
+
+	if [[ -n $pkg_list ]]; then
+		local sorted_pkgs
+		sorted_pkgs=$(printf '%s\n' "$pkg_list" | tr ' ' '\n' | sort -u)
+		while IFS= read -r pkg; do
+			[[ -n $pkg ]] || continue
+			[[ -f "packages/${pkg}/package.json" ]] || continue
+			if node -e 'const fs = require("node:fs"); const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); process.exit(p.scripts && typeof p.scripts.test === "string" && p.scripts.test.trim() ? 0 : 1);' "packages/${pkg}/package.json"; then
+				echo "pre-push：检测到 packages/${pkg}/ 改动（基准 ${base:-初始提交}），补跑受影响包单测" >&2
+				pnpm --filter "./packages/${pkg}" test
+			fi
+		done <<<"$sorted_pkgs"
+	fi
+}
+
+echo "pre-push：运行 gen:check、lint、typecheck 及定向快检（跳过：git push --no-verify）" >&2
 pnpm release:version check >/dev/null
 pnpm gen:check
 pnpm lint
 pnpm typecheck
+run_targeted_fast_checks

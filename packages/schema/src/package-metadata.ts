@@ -192,9 +192,10 @@ export const NodeTypeMetadata = z
 /**
  * 最低 SDK 版本要求（#79）：逗号分隔的若干条件，每条是比较符加只含数字的版本号，例如 `>=0.0.4`。
  * 比较符取 PEP 440 的 `>=`、`>`、`<=`、`<`、`==`、`!=`、`~=`；不支持通配符和预发布版本
- * （Agent 的版本只有 `X.Y.Z`，ADR 0010）。
+ * （Agent 的版本只有 `X.Y.Z` 或测试版 `X.Y.Z+beta.N`，ADR 0010）；可以有 `+` 起的本地版本段，
+ * 比较时只看它之前的基础版本（apps/server/src/packages/requires-sdk.ts）。
  */
-const SDK_CLAUSE = String.raw`(?:~=|==|!=|<=|>=|<|>)\s*[0-9]+(?:\.[0-9]+)*`;
+const SDK_CLAUSE = String.raw`(?:~=|==|!=|<=|>=|<|>)\s*[0-9]+(?:\.[0-9]+)*(?:\+[0-9A-Za-z]+(?:[-_.][0-9A-Za-z]+)*)?`;
 export const RequiresSdk = z
 	.string()
 	.regex(

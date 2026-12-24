@@ -52,7 +52,7 @@ const GROUP_ORDER: readonly { id: string; heading: string; slugs: readonly strin
 		],
 	},
 	{ id: "cli", heading: "CLI 参考", slugs: ["platform-cli", "publish", "run-scenario"] },
-	{ id: "reference", heading: "参考", slugs: ["feishu-notify", "api-client"] },
+	{ id: "reference", heading: "参考", slugs: ["feishu-notify", "api-client", "migrate-0-6"] },
 ];
 
 const MORE_GROUP = { id: "more", heading: "更多" } as const;

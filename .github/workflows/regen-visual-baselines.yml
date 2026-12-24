@@ -1,0 +1,136 @@
+name: 重录视觉基线（x86_64）
+
+# 在与 CI 完全一致的 x86_64 Playwright 官方镜像里重录视觉基线 PNG，仅提交发生变更的基线文件并推送回目标特性分支（#1452）。
+# 严禁直接向 main 或 dev 推送：validate 与推送前均做强拦截。
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "目标特性分支名（严禁 main / dev）"
+        required: true
+        type: string
+      specs:
+        description: "可选：仅重录指定 spec（相对 apps/web，空格分隔，例如 e2e/visual-editor.spec.ts；留空重录全部 visual-*.spec.ts）"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: regen-visual-baselines-${{ inputs.branch }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: 校验目标分支
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      branch: ${{ steps.check.outputs.branch }}
+    steps:
+      - name: 拦截受保护分支与非法输入
+        id: check
+        env:
+          TARGET_BRANCH: ${{ inputs.branch }}
+        run: |
+          branch=$TARGET_BRANCH
+          branch=${branch#refs/heads/}
+          branch=${branch#origin/}
+          if [[ -z $branch || $branch == main || $branch == dev ]]; then
+            echo "::error::严禁向 main 或 dev 分支直接重录并推送视觉基线（收到：'${TARGET_BRANCH}'）"
+            exit 1
+          fi
+          if [[ $branch == -* || $branch == *..* || $branch == refs/* || $branch =~ [[:space:]] ]]; then
+            echo "::error::非法的目标分支名：'${TARGET_BRANCH}'"
+            exit 1
+          fi
+          printf 'branch=%s\n' "$branch" >>"$GITHUB_OUTPUT"
+
+  regen:
+    name: 重录并推送视觉基线
+    needs: [validate]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: sfly
+          POSTGRES_PASSWORD: sfly
+          POSTGRES_DB: sfly
+        options: >-
+          --health-cmd "pg_isready -U sfly"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+          --tmpfs /var/lib/postgresql
+    env:
+      DATABASE_URL: postgres://sfly:sfly@postgres:5432/sfly
+      SFLY_VISUAL: "1"
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.branch }}
+          fetch-depth: 1
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build client and web
+        run: pnpm --filter @sfly/client --filter @sfly/web build
+      - name: Update visual snapshots
+        working-directory: apps/web
+        env:
+          SPECS: ${{ inputs.specs }}
+        run: |
+          if [[ -z ${SPECS// /} ]]; then
+            npx playwright test --update-snapshots e2e/visual-*.spec.ts
+          else
+            read -r -a raw_specs <<<"$SPECS"
+            spec_args=()
+            for token in "${raw_specs[@]}"; do
+              if [[ $token == -* ]]; then
+                echo "::error::specs 参数只允许 spec 路径，不允许传选项：'${token}'"
+                exit 1
+              fi
+              token=${token#apps/web/}
+              spec_args+=("$token")
+            done
+            npx playwright test --update-snapshots "${spec_args[@]}"
+          fi
+      - name: Commit and push updated PNG baselines
+        env:
+          TARGET_BRANCH: ${{ needs.validate.outputs.branch }}
+        run: |
+          if [[ -z $TARGET_BRANCH || $TARGET_BRANCH == main || $TARGET_BRANCH == dev ]]; then
+            echo "::error::安全兜底拦截：禁止向 '${TARGET_BRANCH}' 推送"
+            exit 1
+          fi
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # 仅暂存视觉基线目录下的 PNG 变更，绝不夹带其他文件
+          git add -A -- ':(glob)apps/web/e2e/__screenshots__/**/*.png'
+          if git diff --cached --quiet; then
+            echo "视觉基线无变更，跳过提交与推送。"
+            echo "视觉基线无变更，未生成新提交。" >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          {
+            echo "## 已更新视觉基线（目标分支：\`${TARGET_BRANCH}\`）"
+            echo ""
+            git diff --cached --name-status | sed 's/^/- /'
+          } >>"$GITHUB_STEP_SUMMARY"
+          git commit -m "chore(web): 重录 x86_64 视觉基线"
+          git push origin "HEAD:refs/heads/${TARGET_BRANCH}"

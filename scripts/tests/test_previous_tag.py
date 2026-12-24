@@ -82,9 +82,36 @@ def test_accepts_a_full_ref() -> None:
     assert previous("refs/tags/v0.0.3", "v0.0.2").stdout == "v0.0.2\n"
 
 
-@pytest.mark.parametrize("current", ["0.0.3", "v0.0.3-rc.1", "std-0.1.0", "x-v0.0.3", ""])
+@pytest.mark.parametrize(
+    "current",
+    [
+        "0.0.3",
+        "v0.0.3-rc.1",
+        "std-0.1.0",
+        "x-v0.0.3",
+        "v0.0.3+beta",
+        "v0.0.3+beta.x",
+        "std-v0.1.0+beta.1",
+        "",
+    ],
+)
 def test_rejects_a_tag_that_is_not_a_release_tag(current: str) -> None:
     result = previous(current, "v0.0.2")
 
     assert result.returncode != 0
-    assert "vX.Y.Z 或 std-vX.Y.Z" in result.stderr
+    assert "vX.Y.Z、vX.Y.Z+beta.N 或 std-vX.Y.Z" in result.stderr
+
+
+def test_beta_release_starts_from_the_previous_stable_version() -> None:
+    # 测试版按基础版本找起点，结果仍是稳定版 tag；测试版 tag 和其他形式的 tag 忽略。
+    candidates = ("v0.5.0", "v0.5.1+beta.1", "v0.6.0+beta.0", "v0.6.0", "std-v0.5.0", "v0.4.9")
+
+    assert previous("v0.6.0+beta.1", *candidates).stdout == "v0.5.0\n"
+
+
+def test_first_beta_release_without_a_stable_version_has_no_start_tag() -> None:
+    result = previous("v0.1.0+beta.1", "v0.1.0+beta.0", "v0.0.3")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "v0.0.3\n"
+    assert previous("v0.0.1+beta.1", "std-v0.1.0").stdout == ""

@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from typing import Any
 
@@ -21,10 +20,6 @@ from sfly.cli.output import candidate_list, dump_json, format_table
 from sfly.cli.safe_text import untrusted
 
 Preset = dict[str, Any]
-
-_LOCKED_HINT = (
-    "去掉 --param 或 --params 里的这个参数，预设会填上它保存的值；要用别的值就不要加 --preset。"
-)
 
 
 def problems_text(problems: Sequence[dict[str, str]]) -> str:
@@ -76,42 +71,12 @@ def _listed(preset: Preset) -> str:
 
 
 def with_next_step(error: ApiError, scenario_id: str) -> ApiError:
-    """触发时控制面因为运行预设拒绝（预设参数传了别的值，或预检之后预设被删除、改成失效）：
-    说明沿用控制面的（写明参数名和预设名），补上怎么办和下一步。其他错误原样返回。"""
+    """触发时控制面因为运行预设拒绝（预检之后预设被删除、改成失效）：
+    说明沿用控制面的，补上下一步。其他错误原样返回。"""
     show = f"sfly scenario show {scenario_id}"
-    if error.code == "preset_param_locked":
-        return error.replace(message=f"{error.message}\n{_LOCKED_HINT}", next=show)
     if error.code in ("preset_not_found", "preset_invalid"):
         return error.replace(next=show)
     return error
-
-
-def locked_secret_given(
-    preset: Preset, pairs: Sequence[str], params_json: str | None, scenario_id: str
-) -> None:
-    """命令行上给了运行预设里标成 secret 的参数：不发请求、不转换类型就拒绝。
-
-    只报参数名，不回显给的文字。是不是 secret 读控制面在预设视图里给的 `secret`
-    （ADR 0034：引用项目密钥的，或现在声明为 secret 的）。"""
-    secret = {p["name"] for p in preset["params"] if p.get("secret")}
-    given = [pair.partition("=")[0] for pair in pairs]
-    if params_json is not None:
-        try:
-            parsed = json.loads(params_json)
-        except ValueError:
-            parsed = None
-        if isinstance(parsed, dict):
-            given += list(parsed)
-    name = next((n for n in given if n in secret), None)
-    if name is not None:
-        raise with_next_step(
-            ApiError(
-                400,
-                "preset_param_locked",
-                f"参数 {name} 由运行预设「{preset['name']}」固定，请求里不要给它传值",
-            ),
-            scenario_id,
-        )
 
 
 def preset_view(preset: Preset) -> dict[str, Any]:

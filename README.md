@@ -39,7 +39,7 @@
 | `pnpm fetch:previous-agent [--simulate [版本]]` | 从 GitHub Release 下载上一个发布版本的 Agent 到 `out/previous-agent/`，给 `test:bundle` 的跨版本自更新测试用（需要 `gh` 已登录）；`--simulate` 用当前打包的 Agent 扮演上一版本，本地验证自更新的全流程（见 `docs/agents/branching-and-release.md`） |
 | `pnpm pack:agent <target>` / `pnpm pack:agents` | 构建并打包 musl 静态链接的 Agent（`x86_64-unknown-linux-musl` / `aarch64-unknown-linux-musl`；在别的架构上用 rust-lld 交叉编译，不运行产物）到 `out/agent/`；后者打包两个架构 |
 | `pnpm perf [--only <项>]` / `pnpm perf:soak [--duration 1h]` | 本地性能测试（不进 CI，docs/ARCHITECTURE.md §7.6）：构建 release Agent 与打包后的控制面，用本机 PostgreSQL 跑负载测试与基准测试（约 10 分钟），报告写到仓库之外的本机结果目录（默认 `~/.local/share/sfly/perf/<时间>/report.md`），并与本机上一次、仓库里最近一个版本的发版报告（`docs/perf/<版本>/`）对比。`pnpm perf:soak` 是长时负载测试（默认 1 小时，报告在结果目录的 `soak/` 下，中途 Ctrl-C 也会写报告）。加 `--release` 时通过后把报告存进 `docs/perf/<当前版本>/`。发版前与改动关键路径的 PR 必跑，见 `docs/agents/branching-and-release.md` |
-| `pnpm release:version show \| check \| set X.Y.Z` | 查看 / 校验 / 修改版本号（Agent、SDK、API 客户端、控制面共用一个版本号） |
+| `pnpm release:version show \| check \| set X.Y.Z` | 查看 / 校验 / 修改版本号（Agent、SDK、API 客户端、控制面共用一个版本号；测试版用 `X.Y.Z+beta.N`，`image-tag` 输出不含 `+` 的镜像标签） |
 
 ## 发布
 
@@ -53,7 +53,10 @@
 
 镜像在 CI 的 `package` 里有冒烟检查：`pnpm test:image`（控制面镜像），再加 `pnpm test:compose`（用 `deploy/docker-compose.yml` 本身起数据库和控制面：两个都在跑、端口对、经宿主机的端口连得到控制面）。
 
-只支持 `X.Y.Z`，不支持预发布版本（见 ADR 0010）。不使用 Actions Artifacts；失败时直接重新运行工作流，草稿 Release 会被复用。
+只支持 `X.Y.Z`（见 ADR 0010）。不使用 Actions Artifacts；失败时直接重新运行工作流，草稿 Release 会被复用。
+
+测试版 `vX.Y.Z+beta.N` 从 `dev` 发布：提交在 `dev` 上且 CI 已通过，不要求性能报告，Release 标 prerelease（不占 Latest），镜像标签和离线镜像文件名写成 `X.Y.Z-beta.N`（`pnpm release:version image-tag` 输出），Agent、SDK、API 客户端的文件名用版本号原样（含 `+`）。步骤见 `docs/agents/branching-and-release.md`「测试版发布」。
+
 CI 用上一个 Release 的 Agent 验证它能在当前控制面上跑完任务并自更新，含义与失败时的处理见 `docs/agents/branching-and-release.md`「跨版本自更新测试」。
 
 标准节点包 `sfly-std`（`std/`，ADR 0017）版本号独立，推送 `std-vX.Y.Z` tag 后由 `.github/workflows/std-release.yml` 发布：
@@ -66,7 +69,7 @@ Release 附件 `sfly-std-X.Y.Z.sflypkg` 与 `SHA256SUMS`，部署者下载后以
 - 镜像（ADR 0012，`SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`）、单台机器覆盖镜像、`file://` 写法、私有索引的凭据、下载用的 User-Agent：见用户文档「安装 Agent」的「镜像」。
 - 飞书通知（ADR 0020）：控制面直接访问飞书机器人的 Webhook 地址，**控制面所在的机器要能直接访问飞书**（不支持代理），Agent 不需要出网。IP 白名单、「查看运行」按钮要的 `SFLY_PUBLIC_URL`、Webhook 地址的保管见用户文档「飞书通知」的「部署时的出网要求」；投递的规则（顺序、重试、限速、积压、截断）见 `docs/SEMANTICS.md §4.2`。
 - 跨域（ADR 0022，`SFLY_CORS_ORIGINS`）：见用户文档「用 API 客户端做自己的页面」的「跨域」。
-- Agent 凭据：每台 Agent 必须用管理员按台签发的 Agent 凭据连接；共享令牌 `SFLY_AGENT_TOKEN` 和不带凭据的连接不再接受（#848），升级前先给每台 Agent 签发并换好凭据，见用户文档「部署控制面」的「升级」和「安装 Agent」的「Agent 凭据」。
+- Agent 凭据：每台 Agent 必须用管理员按台签发的 Agent 凭据连接；共享令牌 `SFLY_AGENT_TOKEN` 和不带凭据的连接不再接受（#848）。已经在用按台凭据的版本，升级前先给每台 Agent 签发并换好凭据；从 v0.5.0 这类还没有签发命令的版本升级，先起新版控制面再给旧 Agent 签发并换凭据，步骤见用户文档「从 v0.5.0 升级到 0.6.0 测试版」（[docs/guide/migrate-0-6.md](./docs/guide/migrate-0-6.md)）和「部署控制面」的「升级」、「安装 Agent」的「Agent 凭据」。
 
 Agent：用控制面提供的安装脚本装；安装命令、目录和 `agent.env`、Agent 凭据、准备环境（uv、共享 venv、退出码 78）、被控制面拒绝时的重试、镜像，都见用户文档「安装 Agent」。
 

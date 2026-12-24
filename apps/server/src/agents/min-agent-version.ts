@@ -8,7 +8,7 @@ import { compareVersions } from "@sfly/orchestration";
  * 发版时改成这次发版的上一个 Release：`scripts/release/version.sh check vX.Y.Z`（发版工作流跑它）检查它等于低于 X.Y.Z 的
  * 最高 Release tag，不等时失败并写明怎么改。脚本按 `MIN_AGENT_VERSION = "X.Y.Z"` 这一行读它，写法不要改。
  */
-export const MIN_AGENT_VERSION = "0.4.0";
+export const MIN_AGENT_VERSION = "0.5.0";
 
 /** 这个版本的 Agent 低于最低支持的版本 `minimum`（默认 {@link MIN_AGENT_VERSION}）：握手时拒绝。 */
 export function belowMinimumAgentVersion(version: string, minimum = MIN_AGENT_VERSION): boolean {

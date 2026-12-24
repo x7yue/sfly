@@ -548,14 +548,13 @@ describe("改㉓ lucide 图标只用 11 / 13 / 14 / 15 / 16 / 18 / 20（size-2.7
 		expect([...names].sort()).toEqual(["CheckIcon", "CloseIcon"]);
 	});
 
-	it("仓库扫描：9 行旧 size-3（12px，低于 11..20 阶梯）已登记；其余图标全部合规", () => {
-		/** 已知违例：lucide 图标 size-3（12px）9 行 → 迁到 size-3.5（14px）或 size-2.75（11px），归各页面迁移 PR。 */
+	it("仓库扫描：8 行旧 size-3（12px，低于 11..20 阶梯）已登记；其余图标全部合规", () => {
+		/** 已知违例：lucide 图标 size-3（12px）8 行 → 迁到 size-3.5（14px）或 size-2.75（11px），归各页面迁移 PR。 */
 		const ICON_SIZE_DEBT: Record<string, number> = {
 			"actions/ActionTable.tsx": 2,
 			"monitor/ActionTracks.tsx": 2,
 			"monitor/BottomPanel.tsx": 2,
 			"monitor/NodeFilter.tsx": 1,
-			"run-drawer/ParamField.tsx": 1,
 		};
 		const violations = sources.flatMap(({ at, lines }) => iconSizeViolations(at, lines.join("\n")));
 		const byFile = new Map<string, number>();
