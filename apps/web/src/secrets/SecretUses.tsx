@@ -9,11 +9,15 @@ import { useProject } from "#/lib/project";
  */
 export function SecretUses({ uses }: { uses: readonly SecretUse[] }) {
 	return (
-		<ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+		<ul className="m-0 flex list-none flex-col items-start gap-1 p-0">
 			{uses.map((use, i) => (
 				// 同一个预设可以有几个参数引用同一个密钥，没有更稳的 key。
-				// biome-ignore lint/suspicious/noArrayIndexKey: 列表只读，不会重排
-				<li key={i} className="min-w-0 wrap-anywhere" data-secret-use={use.kind}>
+				<li
+					// biome-ignore lint/suspicious/noArrayIndexKey: 列表只读，不会重排
+					key={i}
+					data-secret-use={use.kind}
+					className="inline-flex max-w-full min-w-0 items-center rounded-sm border border-border bg-raised px-2.5 py-0.5 text-caption wrap-anywhere"
+				>
 					<SecretUseText use={use} />
 				</li>
 			))}

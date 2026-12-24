@@ -325,12 +325,14 @@ test.describe("项目令牌页", () => {
 		const measured = await page.evaluate((name) => {
 			const table = document.querySelector("table") as HTMLElement;
 			const head = [...table.querySelectorAll("th")].find((th) => th.textContent === "名称");
-			const scopes = document.querySelector(`[data-token="${name}"] td:nth-child(3) span`);
+			const scopes = document.querySelector(`[data-token="${name}"] td:nth-child(3)`);
 			const fence = table.parentElement as HTMLElement;
-			// 范围按顿号分成一段一段（每段是连着顿号的一个范围）：按排出来的行数把每一行的字拼出来。
+			// 范围是一枚一枚的标签（KindChip）：按排出来的行数把每一行的标签拼出来（每枚标签的读屏文字里带着顿号）。
 			const lines: string[] = [];
 			let top = Number.NaN;
-			for (const unit of [...(scopes as HTMLElement).children] as HTMLElement[]) {
+			for (const unit of [
+				...(scopes as HTMLElement).querySelectorAll('[data-slot="kind-chip"]'),
+			] as HTMLElement[]) {
 				const at = Math.round(unit.getBoundingClientRect().top);
 				if (at !== top) {
 					lines.push("");
@@ -379,16 +381,13 @@ test.describe("项目令牌页", () => {
 				fenceRight: Math.round(fence.getBoundingClientRect().right),
 				dates,
 				name: Math.round((head as HTMLElement).getBoundingClientRect().width),
-				scopeLines: Math.round(
-					(scopes as HTMLElement).getBoundingClientRect().height /
-						Number.parseFloat(getComputedStyle(scopes as HTMLElement).lineHeight),
-				),
+				scopeLines: lines.length,
 				overflow: Math.round(table.getBoundingClientRect().width - fence.clientWidth),
 			};
 		}, longName);
 		console.log(`令牌页 1440×900：${JSON.stringify(measured)}`);
 		// 名称列不窄于 11rem（176px，已含内边距）；表格没有比面板宽（1440 宽下其他列加起来要给名称留够这 176px）；
-		// 四个范围排成一行（7.5rem 的上限之内），换行只在顿号处（不在词中间断开）。
+		// 四个范围的标签排成一行。
 		expect(measured.name, JSON.stringify(measured)).toBeGreaterThanOrEqual(176);
 		expect(measured.overflow, JSON.stringify(measured)).toBeLessThanOrEqual(0);
 		expect(measured.scopeLines, JSON.stringify(measured)).toBe(1);
