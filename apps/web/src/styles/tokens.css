@@ -1,7 +1,7 @@
 /*
  * 设计 token 补充层（docs/design/iris/M4-spec/SPEC.md 的 8.2–8.3）。
  *
- * 颜色 token 的唯一来源是 ./iris-themes.css（themes-1.0，真源 docs/design/iris/M3-palettes/themes/iris-themes.json）：
+ * 颜色 token 的唯一来源是 ./iris-themes.css（themes-1.1，真源 docs/design/iris/M3-palettes/themes/iris-themes.json）：
  *   :root = 默认主题极简白 zinc；[data-theme="iris"|"aurora"|"ember"|"lime"] 只覆盖颜色（46 色 + 4 效果色 + 主题字面量）。
  * 本文件只放 iris-themes.css 没有的东西：
  *   1. 非颜色变量（壳层尺寸、动效补齐、文字选区）——切换主题不变；

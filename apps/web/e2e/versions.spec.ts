@@ -255,8 +255,8 @@ test("回滚旧版本：确认后用它的内容生成一个新版本，历史�
 	// 危险操作是描边样式：透明底 + danger 描边和文字，不用实心红（docs/design/iris/M4-spec/SPEC.md 的 5.8「Modal 与危险确认」）。
 	const confirm = dialog.getByRole("button", { name: "回滚为版本 3" });
 	await expect(confirm).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-	await expect(confirm).toHaveCSS("border-top-color", "rgb(255, 69, 58)");
-	await expect(confirm).toHaveCSS("color", "rgb(255, 69, 58)");
+	await expect(confirm).toHaveCSS("border-top-color", "rgb(255, 79, 64)");
+	await expect(confirm).toHaveCSS("color", "rgb(255, 79, 64)");
 	await dialog.getByRole("button", { name: "取消" }).click();
 	await expect(dialog).toHaveCount(0);
 	await expect(versionList(page).getByRole("listitem")).toHaveCount(2);

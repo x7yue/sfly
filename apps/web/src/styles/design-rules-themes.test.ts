@@ -36,7 +36,7 @@ import {
 /**
  * Iris 主题的规则（#1397，docs/design/iris/M4-spec/SPEC.md 的 8.7「加」）：
  *   1. 主题完整性、2. 主题切换只改颜色、3. 5 套主题的对比度（玻璃最坏合成 / 回退实底）、
- *   4. 色盲 ΔE（iris 白名单）、5. 真 alpha、6. 降级规则存在、7. 焦点环。
+ *   4. 色盲 ΔE（8 对 × protan / deutan × 5 套全部 ≥ 10，无白名单）、5. 真 alpha、6. 降级规则存在、7. 焦点环。
  * 正例跑仓库真实文件；每条都带反例夹具，证明改坏时规则会报红。
  * 样式层的逐字节冻结、旧 token 清理在 theme-tokens.test.ts，字号在 typography.test.ts，这里不重复。
  */
@@ -219,43 +219,10 @@ const below = (list: Row[], min: number) => list.filter((r) => r.value < min);
 const fmt = (r: Row) => `${r.key}=${r.value.toFixed(2)}`;
 
 /**
- * 已知缺口（ratchet，只许减少）：真实主题数据在个别「底 × 前景」组合上低于门槛。docs/design/iris/M4-spec/SPEC.md 的 7.1 声称 5 套都 ≥ 4.5
- * （aurora 最小 4.70），与 M3 主题包 JSON 实测不符（见各条注释）。M3 主题包是只读来源，不在本 PR 改色值；
- * 这里逐条登记实测值：值跌破登记值、或出现没登记的组合 → 红；主题包修好后登记条目不再低于门槛 → 也红，提醒删掉登记。
- * 门槛本身不放宽（仍是 4.5 / 3）。
+ * #1425（themes-1.1）清零了原先的 KNOWN_CONTRAST_GAPS：下面「全部底逐条达标」要求 5 套主题在
+ * CHECKS 的每一条 × 每一个底（required 与 required 之外的底都算）上都达到门槛，实测低于门槛的组合必须为空。
+ * 门槛本身不放宽（仍是 4.5 / 3）；不再保留任何登记表或白名单。
  */
-const KNOWN_CONTRAST_GAPS: Record<string, number> = {
-	// 禁用文字：disabled-fg 在 selection（选中行高亮）上 —— zinc 4.41、ember 4.19
-	"zinc|disabled-fg|selection": 4.41,
-	"ember|disabled-fg|selection": 4.19,
-	// 状态文字（改⑫ 要求 ≥ 4.5）：
-	//   aurora 在 raised-2 上 danger 4.31 / running 4.34 / skipped 4.29（比 docs/design/iris/M4-spec/SPEC.md 的 7.1 的 4.70 低）；
-	//   selection 上 zinc 的 danger / running / skipped，iris 的 skipped，aurora 的 danger / running / skipped，ember 的 skipped；
-	//   hover 上 zinc 的 running 4.40。
-	"aurora|danger|raised-2": 4.31,
-	"aurora|running|raised-2": 4.34,
-	"aurora|skipped|raised-2": 4.29,
-	"zinc|danger|selection": 4.37,
-	"zinc|running|hover": 4.4,
-	"zinc|running|selection": 4.08,
-	"zinc|skipped|selection": 4.41,
-	"iris|skipped|selection": 4.31,
-	"aurora|danger|selection": 4.08,
-	"aurora|running|selection": 4.11,
-	"aurora|skipped|selection": 4.06,
-	"ember|skipped|selection": 4.32,
-	// 描边 / 连线（改⑤ 要求 ≥ 3）：selection 上 iris border-field 2.82、ember border-field 2.86；
-	//   wire 在 iris 的 raised-2（whitelist 值 2.86，SPEC 只要求画布底 ≥ 3）、hover 2.90、selection 2.68、
-	//   glass-60/selection 2.98，以及 ember / lime 的 selection。
-	"iris|border-field|selection": 2.82,
-	"ember|border-field|selection": 2.86,
-	"iris|wire|raised-2": 2.86,
-	"iris|wire|hover": 2.9,
-	"iris|wire|selection": 2.68,
-	"iris|wire|glass-60/selection": 2.98,
-	"ember|wire|selection": 2.98,
-	"lime|wire|selection": 2.85,
-};
 
 type Check = {
 	name: string;
@@ -365,7 +332,7 @@ describe("加③ 5 套对比度：文字 ≥ 4.5（含玻璃最坏合成 / 回�
 		expect(fails).toEqual([]);
 	});
 
-	it("已知缺口逐条登记：低于门槛的每个组合都在表里、与实测一致；表里没有已达标的多余条目", () => {
+	it("全部底逐条达标：没有登记表，任何「底 × 前景」组合低于门槛都会报出来（原 KNOWN_CONTRAST_GAPS 已清零）", () => {
 		const observed = new Map<string, number>();
 		for (const check of CHECKS) {
 			for (const theme of THEME_NAMES) {
@@ -378,15 +345,13 @@ describe("加③ 5 套对比度：文字 ≥ 4.5（含玻璃最坏合成 / 回�
 				}
 			}
 		}
-		const unregistered = [...observed.entries()]
-			.filter(([key, v]) => {
-				const recorded = KNOWN_CONTRAST_GAPS[key];
-				return recorded === undefined || Math.abs(recorded - v) > 0.011;
-			})
-			.map(([key, v]) => `${key}=${v.toFixed(2)}`);
-		expect(unregistered, "实测低于门槛：要么修主题包，要么登记实测值").toEqual([]);
-		const stale = Object.keys(KNOWN_CONTRAST_GAPS).filter((key) => !observed.has(key));
-		expect(stale, "已达标或不再出现，删掉缺口登记").toEqual([]);
+		expect(
+			[...observed.entries()]
+				.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+				.map(([key, v]) => `${key}=${v.toFixed(2)}`),
+			"实测低于门槛：修主题包，不登记缺口",
+		).toEqual([]);
+		expect(observed.size).toBe(0);
 	});
 
 	it("反例：把一个主题的颜色改坏（zinc 的 fg-3 改成和 bg 一样）对比度检查会报出来", () => {
@@ -435,65 +400,51 @@ const CVD_KINDS: CvdKind[] = ["protan", "deutan"];
 const CVD_MIN = 10;
 
 /**
- * iris 主题的白名单（3 对 4 项，docs/design/iris/M4-spec/SPEC.md 的 8.7 加④ 明确允许的只有这几项）：
- * iris 的紫 / 青 / 琥珀并存时，色盲模拟后的色差低于 10。
- * 这些状态**依赖形状 + 文字冗余**：状态标记形状各不相同（STATUS 的 mark：disc / ring-dot / diamond / triangle / ring / half / slashed / dashed / square），
- * 旁边还有状态文字，不单靠颜色区分。其余 4 套主题必须全部 ≥ 10，不放宽。
+ * 没有白名单：5 套主题 × 8 对 × protan / deutan（80 项）全部 ≥ 10。
+ * themes-1.0 里 iris 的紫 / 青 / 琥珀并存时有 4 项 < 10（#1425），themes-1.1 调色后全部达标；
+ * 状态仍然保留「形状 + 颜色 + 文字」三重编码（6 个状态 token 的 mark 各不相同 + 中文短名），不单靠颜色区分。
  */
-const CVD_WHITELIST: Record<string, number> = {
-	"iris|ok|danger|deutan": 4.1,
-	"iris|accent|running|deutan": 6.9,
-	"iris|accent|running|protan": 8.5,
-	"iris|ok|warn|protan": 8.2,
-};
-
-describe("加④ 色盲 ΔE：8 对 × protan / deutan ≥ 10（iris 仅有 3 对白名单，依赖形状 + 文字冗余）", () => {
+describe("加④ 色盲 ΔE：8 对 × protan / deutan × 5 套 ≥ 10（无白名单）", () => {
 	const measured = (theme: string, a: string, b: string, kind: CvdKind) => {
 		const hex = (name: string) => themesJson.palettes[theme]?.tokens.color[name]?.hex as string;
 		return deltaE2000(simulateCvd(hex(a), kind), simulateCvd(hex(b), kind));
 	};
 
-	it("zinc / aurora / ember / lime 全过，iris 非白名单也全过；白名单只含 iris 的 4 项", () => {
+	it("5 套主题 × 8 对 × protan / deutan 全部 ≥ 10", () => {
 		const low: string[] = [];
 		for (const theme of THEME_NAMES) {
 			for (const [a, b] of CVD_PAIRS) {
 				for (const kind of CVD_KINDS) {
-					const key = `${theme}|${a}|${b}|${kind}`;
 					const v = measured(theme, a, b, kind);
-					if (v >= CVD_MIN) continue;
-					if (key in CVD_WHITELIST) continue;
-					low.push(`${key} = ${v.toFixed(2)}`);
+					if (v < CVD_MIN) low.push(`${theme}|${a}|${b}|${kind} = ${v.toFixed(2)}`);
 				}
 			}
 		}
 		expect(low).toEqual([]);
-		expect(Object.keys(CVD_WHITELIST).sort()).toEqual([
-			"iris|accent|running|deutan",
-			"iris|accent|running|protan",
-			"iris|ok|danger|deutan",
-			"iris|ok|warn|protan",
-		]);
-		for (const key of Object.keys(CVD_WHITELIST)) expect(key.startsWith("iris|")).toBe(true);
 	});
 
-	it("白名单条目：实测值低于门槛 10、与登记的 4.1 / 6.9 / 8.5 / 8.2 一致，且有形状 + 文字冗余兜底", () => {
-		for (const [key, recorded] of Object.entries(CVD_WHITELIST)) {
-			const [theme, a, b, kind] = key.split("|") as [string, string, string, CvdKind];
-			const v = measured(theme, a, b, kind);
-			expect(v, `${key} 已 ≥ 10，从白名单删掉`).toBeLessThan(CVD_MIN);
-			expect(Math.abs(v - recorded), `${key} 实测 ${v.toFixed(2)}`).toBeLessThan(0.05);
-		}
-		// 颜色本身之外还有两重冗余：形状不同（9 种 mark 各不相同），状态文字在 -bg 上 ≥ 4.5（上面已查）
+	it("颜色之外仍有冗余：6 个状态 token 的 mark 各不相同（形状 + 文字），不单靠颜色区分", () => {
 		const kinds = Object.keys(STATUS) as StatusKind[];
 		expect(new Set(kinds.map((k) => STATUS[k].mark)).size).toBe(kinds.length);
 	});
 
-	it("反例：把 iris 的 ok / warn 调成相近色，或把 aurora 的一对调成相近色，都会低于 10 被拦", () => {
-		// 构造一个“假主题”：accent 与 running 相同 → ΔE = 0
+	it("反例：themes-1.0 的旧 iris 色值确实低于 10 会被拦；把两种颜色调成相同色 ΔE = 0", () => {
+		// 旧值（themes-1.0 实测）：ok #5FD98F vs danger #FF7A8A deutan 4.13；
+		// accent #8F80FF vs running #7FA6FF deutan 6.93 / protan 8.49；ok vs warn #F5BC5A protan 8.16
+		const legacy = (a: string, b: string, kind: CvdKind) =>
+			deltaE2000(simulateCvd(a, kind), simulateCvd(b, kind));
+		expect(legacy("#5FD98F", "#FF7A8A", "deutan")).toBeLessThan(CVD_MIN);
+		expect(legacy("#8F80FF", "#7FA6FF", "deutan")).toBeLessThan(CVD_MIN);
+		expect(legacy("#8F80FF", "#7FA6FF", "protan")).toBeLessThan(CVD_MIN);
+		expect(legacy("#5FD98F", "#F5BC5A", "protan")).toBeLessThan(CVD_MIN);
+		// 现行 iris 同几对已 ≥ 10
+		expect(measured("iris", "ok", "danger", "deutan")).toBeGreaterThanOrEqual(CVD_MIN);
+		expect(measured("iris", "accent", "running", "deutan")).toBeGreaterThanOrEqual(CVD_MIN);
+		expect(measured("iris", "accent", "running", "protan")).toBeGreaterThanOrEqual(CVD_MIN);
+		expect(measured("iris", "ok", "warn", "protan")).toBeGreaterThanOrEqual(CVD_MIN);
+		// 构造：两种颜色相同 → ΔE = 0；把 aurora 的 danger 换成 ok 相同色也会低于 10
 		expect(deltaE2000("#8F80FF", "#8F80FF")).toBe(0);
 		expect(simulateCvd("#8F80FF", "protan")).toMatch(/^#[0-9a-f]{6}$/);
-		expect(measured("iris", "ok", "danger", "deutan")).toBeLessThan(CVD_MIN);
-		// 把 ok 的绿改成接近 danger 的红（aurora 不在白名单）→ 必然低于 10
 		const okHex = themesJson.palettes.aurora?.tokens.color.ok?.hex as string;
 		const dangerHex = themesJson.palettes.aurora?.tokens.color.danger?.hex as string;
 		const d0 = deltaE2000(simulateCvd(okHex, "deutan"), simulateCvd(dangerHex, "deutan"));
