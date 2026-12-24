@@ -235,7 +235,7 @@ function MemberRow({
 				<TableCell>
 					<div className="flex justify-end">
 						{isSelf ? (
-							<span className="inline-flex h-6 items-center rounded-pill border border-border bg-raised px-2.5 text-caption font-medium text-fg-2">
+							<span className="inline-flex h-6 items-center rounded-pill border border-border bg-raised px-2.5 text-caption font-medium whitespace-nowrap text-fg-2">
 								当前账号
 							</span>
 						) : (

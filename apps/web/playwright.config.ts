@@ -8,20 +8,6 @@ import { defineConfig, devices } from "@playwright/test";
  * 本机用 `pnpm test:e2e:docker`（更新基线加 `--update-snapshots`）。两者都设置 SFLY_VISUAL=1；
  * 未设置时（直接在本机 `pnpm test:e2e`）跳过视觉回归，只跑功能用例。
  */
-/*
- * 截图迁移过渡名单（按 #1418 暂定，M5 迁移期，#1395 起）：
- * 这一批页面的截图基线还是旧皮肤；token 基础 PR 不改任何截图（SPEC 的 8.8：分批更新、禁止全量重录）。
- * 每个页面 PR 迁移一页时，把那个页面的 spec 从这里删掉，并用 `pnpm test:e2e:docker --update-snapshots` 重录它自己的基线、
- * 人工过目 diff；W-01（#1414）在名单清空后删掉这个开关。
- */
-export const PENDING_VISUAL = [
-	"visual-account",
-	"visual-feishu-bots",
-	"visual-presets",
-	"visual-project-settings",
-	"visual-users",
-] as const;
-
 const visual = process.env.SFLY_VISUAL === "1";
 
 export default defineConfig({
@@ -29,8 +15,7 @@ export default defineConfig({
 	// 整个运行开始前建一个已迁移的模板库，每个用例的测试库从它复制，迁移只跑一次（#613）。
 	globalSetup: "./e2e/global-setup.ts",
 	// 视觉用例按命名约定认：以 visual 开头的 spec（`visual-*.spec.ts`），普通模式都跳过。
-	// 视觉回归模式下跳过仍在 PENDING_VISUAL 里的页面（旧皮肤基线，等各页面 PR 迁完再开）。
-	testIgnore: visual ? PENDING_VISUAL.map((name) => `**/${name}.spec.ts`) : ["**/visual*.spec.ts"],
+	testIgnore: visual ? [] : ["**/visual*.spec.ts"],
 	outputDir: "test-results",
 	snapshotPathTemplate: "{testDir}/__screenshots__/{testFilePath}/{arg}{ext}",
 	fullyParallel: true,
