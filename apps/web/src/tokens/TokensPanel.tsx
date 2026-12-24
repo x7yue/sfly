@@ -73,9 +73,11 @@ export function TokensPage({
 				description={description}
 				actions={blocked ? blockedAction : list && list.length > 0 && issueButton}
 			/>
-			<Notice icon={<LockIcon />} className="mb-3">
-				{intro}
-			</Notice>
+			{!blocked && (
+				<Notice icon={<LockIcon />} className="mb-3">
+					{intro}
+				</Notice>
+			)}
 			{blocked || (
 				<Panel className="@container">
 					{(pending && <TableSkeleton columns={8} />) || (

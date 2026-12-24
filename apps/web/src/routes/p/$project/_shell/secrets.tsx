@@ -48,7 +48,7 @@ function ProjectSecretsRoute() {
 			<PageHeader
 				title={PAGE.projectSecrets}
 				count={secrets.data?.secrets.length}
-				description="个加密参数 · 供运行预设引用"
+				description={access === "denied" ? undefined : "加密参数 · 供运行预设引用"}
 				actions={
 					access === "denied" ? (
 						<Link
@@ -71,9 +71,11 @@ function ProjectSecretsRoute() {
 					)
 				}
 			/>
-			<Notice icon={<LockIcon />} className="mb-3">
-				{intro}
-			</Notice>
+			{access !== "denied" && (
+				<Notice icon={<LockIcon />} className="mb-3">
+					{intro}
+				</Notice>
+			)}
 			{access === "denied" ? (
 				<ManageRequired project={project} what={PAGE.projectSecrets} />
 			) : (
