@@ -147,7 +147,7 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 	return (
 		<TableRow data-list-item="" data-bot={bot.name}>
 			{/* 名称列不折行（fit）时，库里的旧名称带着写出来的不可见字符（名字本身很长）会把整列撑宽、把「删除」挤出面板（#1399）：这一列允许折行。 */}
-			<TableCell className="max-w-56 font-mono font-semibold whitespace-normal">
+			<TableCell className="min-w-20 max-w-56 font-mono font-semibold whitespace-normal">
 				<MemberText field="feishu_bot.name" text={bot.name} />
 			</TableCell>
 			<TableCell width="fit" className="font-mono text-mono text-fg-2">
