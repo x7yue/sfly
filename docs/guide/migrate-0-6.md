@@ -6,8 +6,8 @@
 
 ## 先看结论
 
-- **升级顺序**：`备份（数据库 + 数据目录） → 升级前巡检并导出旧 Agent 清单 → 停旧控制面 → 起新控制面（自动迁移） → 建第一个平台管理员 → 批量为旧 Agent 签发凭据并推送 agent.env + 重启（v0.5.0 Agent 自动静默升级） → 验收并通知页面与节点作者升级`。
-- **为什么不能「先签凭据再升控制面」**：v0.5.0 没有用户、项目、Agent 凭据的概念，也没有签发凭据的命令；按台凭据只能由新版控制面签发。[部署控制面](deploy.md) 里「先签发再升级」仅适用于已经启用按台凭据的版本之间的升级。
+- **升级顺序（推荐零 SSH 方案）**：`备份（数据库 + 数据目录） → 切控制面前 1–2 分钟在 v0.5.0 跑场景让在线 Agent 本机预生成凭据并原子写入 agent.env（不重启，仅收集名称/前缀/SHA-256） → 停旧控制面 → 起新控制面（自动迁移） → 建第一个平台管理员 → 一条命令批量导入凭据哈希（sfly agent credentials import --project default --from-file hashes.txt） → 在跑 v0.5.0 Agent 自动退出、systemd 拉起读新凭据并静默热更新到 0.6.0 → 离线/无 systemd/<0.5.0 机器走 SSH 兜底 → 验收并通知页面与节点作者升级`。
+- **明文不出机、无需逐台 SSH**：v0.5.0 虽没有按台签发凭据的命令，但 0.6.0 提供了官方凭据哈希导入接口与 `sfly agent credentials import` CLI（绝不接收明文）。在线且由 systemd 托管的 v0.5.0 Agent 可直接借 v0.5.0 自身 `shell` 节点在本机生成凭据并写入 `agent.env`，全程明文不经网络、不进日志、不落库；不满足自动切流条件的机器再用方案 B 经 SSH 兜底。
 - **无法只回退程序，只能成套还原备份**：数据库迁移只向前，且启动迁移会把运行预设和场景版本里的 secret 值、飞书 Webhook 明文搬到加密存放并改写原字段。升级前必须同时备份 PostgreSQL 与数据目录（含 `secrets.key`），回退时成套还原。
 - **所有调用都要凭据**（#494）：不带凭据或只带共享令牌的 HTTP 请求一律 401；控制面设了非空 `SFLY_AGENT_TOKEN` 直接拒绝启动（#848）。
 - **Agent 自动更新边界**：`>=0.5.0` 的 Agent 拿到新 `sfly_agt_` 凭据后即可连上新控制面，认证通过后保持连接、不接新任务、后台下载新版二进制，等手上任务确认完平滑替换并 `execve` 重启；`<0.5.0` 的 Agent 会被版本过低拒绝，必须重跑 `install.sh` 手动升级（#963、#436）。
@@ -130,13 +130,11 @@ v0.5.0 的迁移是 `0000`–`0026` 加 `0028_log_issues`、`0029_action_details
 
 ### 2.1 最短中断机制与静默自动更新边界
 
-v0.5.0 控制面没有按台 Agent 凭据，新控制面又拒绝共享令牌（`SFLY_AGENT_TOKEN`）和无凭据连接，所以**控制面切换后、Agent 换完凭据前的这段时间**是不可避免的切换窗口（期间旧 Agent 收到 `Unauthenticated`，v0.5.0 Agent 退出并由 systemd 每 5 秒拉起一次）。
+v0.5.0 控制面没有按台 Agent 凭据，新控制面又拒绝共享令牌（`SFLY_AGENT_TOKEN`）和无凭据连接。要让业务中断压到**数秒级**且免去逐台 SSH，首选 **方案 A（零 SSH 预生成凭据 + 导入哈希无感切流）**；离线、无 systemd 或 `<0.5.0` 的机器再走 **方案 B（SSH 批量签发推送）** 或 **2.4 兜底**：
 
-要让业务中断压到**秒级到分钟级**，核心思路是**提前盘点与写好脚本 → 切控制面 → 批量签发并原子推送 `agent.env` + 重启 → 交给 Agent 静默自动更新**：
-
-1. **认证通过即保持连接、不丢手上任务**：v0.5.0 Agent 换上 `sfly_agt_` 凭据并重启后，用原名连上新控制面 `default` 项目。新控制面认出版本不一致（`0.5.0` ≠ `{{SFLY_VERSION}}`），**不断开连接，只暂停派发新任务**；如果此时它手上仍有任务在排空，新控制面通过过渡通道放行该排空连接的节点包下载与产物上传/下载（`apps/server/src/agents/legacy-agent-access.ts`）。
-2. **后台静默下载、校验并平滑替换**：Welcome 下发目标版本、架构二进制 URL 与 sha256。Agent 状态依次切到「下载中 → 等待任务结束 → 替换中」：下载到 `$SFLY_HOME/bin/.sfly-agent.update.<pid>` → 校验 sha256 并试运行 `--version` → 等手上任务结束且结果均被 Ack → 持 `bin/.sfly-agent.lock` 将旧二进制硬链接保留为 `bin/sfly-agent.prev`、`rename` 覆盖 `bin/sfly-agent` 并 `fsync` 目录 → 原参数 `execve`（保留开发包登记，更新后首次启动顺带更新一次 uv）。
-3. **自动回滚保护**：新版本连续 3 次未能完成握手与环境准备（含被控制面拒绝，不含网络不可达）时自动还原 `sfly-agent.prev` 并标为坏版本上报「更新失败」，不会把机器拉死。
+1. **认证通过即保持连接、不丢手上任务**：v0.5.0 Agent 读入新 `sfly_agt_` 凭据连上新控制面 `default` 项目后，控制面认出版本不一致（`0.5.0` ≠ `{{SFLY_VERSION}}`），**不断开连接，只暂停派发新任务**；若手上仍有排空任务，控制面经过渡通道放行节点包下载与产物上传/下载（`apps/server/src/agents/legacy-agent-access.ts`）。
+2. **后台静默下载、校验并平滑替换**：Welcome 下发目标版本、架构二进制 URL 与 sha256。Agent 依次进入「下载中 → 等待任务结束 → 替换中」：下载并校验 sha256、试运行 `--version` → 等手上任务结果被 Ack → 持 `bin/.sfly-agent.lock` 保留旧二进制为 `bin/sfly-agent.prev`、`rename` 覆盖并 `fsync` 目录 → 原参数 `execve`（保留开发包登记，更新后首次启动顺带更新 uv）。
+3. **自动回滚保护**：新版本连续 3 次未能完成握手与环境准备（含被控制面拒绝，不含网络不可达）时自动还原 `sfly-agent.prev` 并上报「更新失败」。
 
 **触发静默自动更新必须同时满足 4 个条件**（源码见 `agent/src/update/mod.rs` 的 `SelfUpdate::blocker` 与 `apps/server/src/agents/min-agent-version.ts`）：
 
@@ -147,63 +145,126 @@ v0.5.0 控制面没有按台 Agent 凭据，新控制面又拒绝共享令牌（
 | 二进制位置与权限 | 二进制位于 `$SFLY_HOME/bin` 下且目录对运行用户可写 | 上报「需要手动升级」→ 用对应安装方式重装，或手工替换二进制 |
 | 可下载控制面 HTTP | Agent 所在机器能直连 Welcome 下发的控制面 HTTP 二进制地址 | 上报「更新失败」，下次重连重试 → 核对 `SFLY_PUBLIC_URL` 与网络策略 |
 
-### 2.2 升级前：盘点并导出旧 Agent 清单
+### 2.2 方案 A（推荐）：零 SSH，借 v0.5.0 sfly 提前写好 `agent.env` + 无感自动切流
 
-在停旧控制面**之前**，先从 v0.5.0 导出全部 Agent 名称，并巡检每台测试机的安装方式（区分普通用户 `~/.sfly/agent.env` 与 `sudo` 系统级 `/root/.sfly/agent.env`）、是否禁用了自动更新、systemd unit 是否另设了 `Environment=SFLY_TOKEN`（环境变量优先级高于 `agent.env`，漏改会导致换完 `agent.env` 仍被拒）：
+**核心原理**：
+1. v0.5.0 Agent 仅在进程启动时读取 `$SFLY_HOME/agent.env`，提前原子改写其中的 `SFLY_TOKEN` **不重启 Agent**，完全不影响正在运行的 v0.5.0 业务；
+2. 停旧启新控制面并建好平台管理员后，用 `sfly agent credentials import` 把各台机器上报的 `(agent_name, prefix, token_hash)` 批量导入 0.6.0 控制面；
+3. 正在运行的 v0.5.0 Agent 仍持旧令牌向新控制面重连，收到 `Unauthenticated` 后自动以非 0 退出 → systemd（`Restart=on-failure`、`RestartSec=5`）5 秒后自动拉起进程并读入新 `agent.env` → 认证通过 → 自动后台静默热更新到 0.6.0；
+4. **明文不出机**：完整 `sfly_agt_…` 明文全程在各 Agent 本机生成并直接写入权限 `600` 的 `agent.env`，**永远不经过网络、不进任务日志、不进控制面数据库、不落运维机磁盘**。
+
+**步骤 1（切控制面前最后 1–2 分钟）：在 v0.5.0 跑场景，每台在线 Agent 执行以下 `shell` 节点脚本**
+
+脚本自动定位 `$SFLY_HOME/agent.env` 与 `SFLY_AGENT_NAME`，顺手把 `SFLY_NO_AUTO_UPDATE`、`$SFLY_HOME/bin` 可写性、systemd unit 是否硬编码 `SFLY_TOKEN`/`--token` 的预警打印到 `stderr`，再用 Python 标准库 `secrets.token_hex(24)` + `hashlib.sha256` 生成凭据、在 `umask 077` 下原子去重写入 `agent.env`（不重启），**仅向 `stdout` 打印唯一一行 `<agent_name> <prefix> <token_hash>`（严禁打印明文）**：
 
 ```text
-# 1. 从旧控制面数据库导出全部 Agent 名称与版本（在控制面宿主机执行）
+(
+umask 077
+python3 - <<'PY'
+import hashlib, os, re, secrets, subprocess, sys
+from pathlib import Path
+
+home = Path(os.environ.get("SFLY_HOME") or Path.home() / ".sfly")
+env_file = home / "agent.env"
+if not env_file.is_file():
+    sys.exit(f"未找到 {env_file}，请先确认 SFLY_HOME")
+
+def unquote(v: str) -> str:
+    v = v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+        return v[1:-1]
+    return v
+
+lines = env_file.read_text(encoding="utf-8").splitlines()
+cfg = {}
+for ln in lines:
+    s = ln.strip()
+    if not s or s.startswith("#") or "=" not in s:
+        continue
+    k, v = s.split("=", 1)
+    cfg[k.strip()] = unquote(v)
+
+name = os.environ.get("SFLY_AGENT_NAME") or cfg.get("SFLY_AGENT_NAME") or ""
+if not name:
+    sys.exit(f"未在 {env_file} 或环境变量中找到 SFLY_AGENT_NAME")
+
+# 顺手巡检：预警仅输出到 stderr，不污染 stdout
+no_auto = (os.environ.get("SFLY_NO_AUTO_UPDATE") or cfg.get("SFLY_NO_AUTO_UPDATE") or "").lower()
+if no_auto in ("1", "true", "yes", "y", "t", "on"):
+    print(f"[WARN] {name}: 已设置 SFLY_NO_AUTO_UPDATE={no_auto}，升级后不会自动更新", file=sys.stderr)
+bin_dir = home / "bin"
+if not (bin_dir.is_dir() and os.access(bin_dir, os.W_OK)):
+    print(f"[WARN] {name}: {bin_dir} 不存在或不可写，升级后需要手动更新二进制", file=sys.stderr)
+cmd = ["systemctl", "cat", "sfly-agent"] if os.geteuid() == 0 else ["systemctl", "--user", "cat", "sfly-agent"]
+try:
+    unit = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+    if unit.returncode == 0 and re.search(r"SFLY_TOKEN|--token", unit.stdout):
+        print(f"[WARN] {name}: systemd unit 硬编码了 SFLY_TOKEN 或 --token，会覆盖 agent.env，请先清理", file=sys.stderr)
+except OSError:
+    pass
+
+# 本机生成凭据并原子去重写入 agent.env（不重启；明文绝不输出）
+token = "sfly_agt_" + secrets.token_hex(24)
+prefix = token[:13]
+token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+kept = [ln for ln in lines if not re.match(r"^\s*SFLY_TOKEN\s*=", ln)]
+kept.append("SFLY_TOKEN=" + token)
+
+tmp = env_file.with_name(f".agent.env.tmp.{os.getpid()}")
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(kept) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, env_file)
+except BaseException:
+    tmp.unlink(missing_ok=True)
+    raise
+
+print(f"{name} {prefix} {token_hash}")
+PY
+)
+```
+
+把各台节点的 `stdout` 汇总保存到运维机的 `hashes.txt`（每行 `<agent_name> <prefix> <token_hash>`，可含空行与 `#` 注释；若 Agent 名称含空格，请改导出为 JSON 数组 `[{"name": "...", "prefix": "...", "token_hash": "..."}]`），同时记下 `stderr` 中出现 `[WARN]` 的机器。
+
+**步骤 2（停旧启新控制面并建好平台管理员后）：一条命令批量导入凭据哈希**
+
+```text
+# 升级本机 CLI 并登录管理员账号（默认项目为 default；CI/脚本也可设 SFLY_API_TOKEN）
+(read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --dev)
+sfly login --server {{SFLY_URL}}
+
+# 批量导入预生成凭据哈希（支持纯文本或 JSON 数组，--from-file - 读 stdin；同哈希同 Agent 幂等跳过）
+sfly agent credentials import --project default --from-file hashes.txt
+```
+
+- **切勿漏写 `--project default`**：Agent 归属由凭据决定，导入到别的项目会变成新 Agent，`default` 里的旧记录保持离线。
+- 导入完成后无需手动重启 Agent：等待约 10–30 秒，在跑的 v0.5.0 Agent 会自动退出、被 systemd 拉起、认证通过并静默热更新到 0.6.0。
+- **幂等与冲突保护**：对同一 `(project, name, prefix, token_hash)` 重复执行会幂等跳过（`created: false`）；若某哈希已被其他项目/Agent 占用、`prefix` 不一致或已吊销，接口返回 `409 credential_conflict`（绝不复活已吊销凭据），CLI 逐条报告且返回退出码 `2`。
+- **导入后勿重复执行预生成脚本**：每次运行步骤 1 都会生成新凭据覆盖 `agent.env`，已导入的旧哈希仍会留在库里保持有效（成为孤儿凭据）；如不慎重复执行，请用 `sfly agent credentials list <名称> --project default` 查出并 `revoke` 旧凭据，后续轮换统一使用 `sfly agent credentials issue` / `revoke`。
+
+**方案 A 的 4 个适用边界（务必逐条确认）**：
+1. **执行时机**：在准备停旧控制面前的**最后 1–2 分钟**运行步骤 1——写入新 `agent.env` 后，若在切控制面前该机器或 Agent 意外重启，v0.5.0 会读入新凭据而连不上旧控制面。
+2. **在线与自更新前提**：仅适用于当前在线、`>=0.5.0`、由 systemd 托管（`Restart=on-failure`）、未关闭自动更新且 `$SFLY_HOME/bin` 可写的 Agent。
+3. **排查 systemd 环境变量覆盖**：若步骤 1 的 `stderr` 提示 systemd unit 硬编码了 `Environment=SFLY_TOKEN` 或 `--token`（环境变量/命令行参数优先级高于 `agent.env`），需先清理该 unit 并 `daemon-reload`，否则重启仍会沿用旧令牌。
+4. **兜底路径**：当前离线、无 systemd（容器/`--no-service`）、`<0.5.0` 老 Agent，或未提前执行方案 A 的机器，改走下方方案 B 或 2.4 兜底。
+
+### 2.3 方案 B：控制面切换后经 SSH 批量签发并推送（无 systemd / 离线 / 未提前执行方案 A）
+
+对不满足方案 A 条件的机器，升级前先从旧库导出旧 Agent 清单并准备主机映射 `agents.hosts`（每行 `SSH目标<空格>旧Agent名称<空格>模式user或root`；版本 `<0.5.0` 的另记入 `agents-legacy.hosts`）：
+
+```text
+# 升级前在控制面宿主机导出全部旧 Agent 名称与版本
 docker compose exec -T <数据库服务名> psql -U <数据库用户> -d <库名> -Atc \
   "SELECT name || E'\t' || COALESCE(info->>'agent_version','unknown') FROM agents ORDER BY name;" \
   > agents-0.5.0.tsv
-
-# 2. 准备主机映射清单 agents.hosts（每行 3 列：SSH目标<空格>旧Agent名称<空格>模式user或root）
-# 示例：
-#   qa@10.0.1.11  worker-01  user
-#   ops@10.0.1.12 worker-02  root
-
-# 3. 批量巡检每台机器的 agent.env、SFLY_NO_AUTO_UPDATE、二进制目录与 systemd 覆盖
-while read -r host name mode; do
-  [ -z "$host" ] || [ "${host#\#}" != "$host" ] && continue
-  echo "=== $name ($host, $mode) ==="
-  ssh -n "$host" "
-    if [ '$mode' = root ]; then
-      sudo sh -c '
-        f=/root/.sfly/agent.env
-        echo env=\$f exists=\$(test -f \"\$f\" && echo yes || echo no)
-        grep -E \"^(SFLY_AGENT_NAME|SFLY_NO_AUTO_UPDATE|SFLY_SERVER)=\" \"\$f\" 2>/dev/null || true
-        ls -ld /root/.sfly/bin /root/.sfly/bin/sfly-agent 2>/dev/null || true
-        systemctl cat sfly-agent 2>/dev/null | grep -E \"ExecStart|SFLY_TOKEN|SFLY_NO_AUTO_UPDATE\" || true
-      '
-    else
-      f=\$HOME/.sfly/agent.env
-      echo env=\$f exists=\$(test -f \"\$f\" && echo yes || echo no)
-      grep -E '^(SFLY_AGENT_NAME|SFLY_NO_AUTO_UPDATE|SFLY_SERVER)=' \"\$f\" 2>/dev/null || true
-      ls -ld \"\$HOME/.sfly/bin\" \"\$HOME/.sfly/bin/sfly-agent\" 2>/dev/null || true
-      systemctl --user cat sfly-agent 2>/dev/null | grep -E 'ExecStart|SFLY_TOKEN|SFLY_NO_AUTO_UPDATE' || true
-    fi
-  "
-done < agents.hosts
 ```
 
-巡检重点：确认每台机器的 `SFLY_AGENT_NAME` 与 `agents-0.5.0.tsv` 大小写逐字一致；若发现 systemd 单元里硬编码了 `SFLY_TOKEN` 或命令行 `--token`，先计划好一并清理；版本 `<0.5.0` 的机器单独记入 `agents-legacy.hosts`。
-
-### 2.3 切换后：批量签发凭据 + 原子更新 `agent.env` 并平滑重启
-
-控制面启动完成并建好第一个平台管理员后，在运维机（已装新版 `sfly` CLI，见下）登录管理员账号：
+控制面切完并登录管理员后，逐台在 `default` 项目以原名签发凭据（`--token-only` 仅把原值写到 stdout），经 SSH 标准输入传入目标机，去重旧 `SFLY_TOKEN=` 行、以 `umask 077` 原子替换（权限 `600`）并平滑重启：
 
 ```text
-# 如尚未升级本机 CLI，可先签发管理员个人令牌后重跑开发安装（或 uv tool install）
-(read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --dev)
-
-# 登录管理员账号（默认项目为 default；CI/脚本也可直接设 SFLY_API_TOKEN）
-sfly login --server {{SFLY_URL}}
-```
-
-接着执行批量迁移脚本：逐台在 `default` 项目以原名签发凭据（`--token-only` 仅将原值写到 stdout），经 SSH 标准输入传入目标机，**去重全部旧 `SFLY_TOKEN=` 行**（避免旧值留在后面覆盖新值，`agent.env` 后出现的行生效），以 `umask 077` 原子替换并保持权限 `600`，再平滑重启 `sfly-agent`：
-
-```text
-# 批量迁移 >=0.5.0 的 Agent（输入文件同上：agents.hosts）
+# 批量迁移 >=0.5.0 的兜底 Agent（agents.hosts 每行：SSH目标<空格>旧Agent名称<空格>user或root）
 while read -r host name mode; do
   [ -z "$host" ] || [ "${host#\#}" != "$host" ] && continue
   echo ">>> 迁移 $name ($host, $mode)"
@@ -247,11 +308,9 @@ while read -r host name mode; do
 done < agents.hosts
 ```
 
-- **绝对不要漏写或写错 `--project default`**：Agent 的归属由凭据决定，签发到别的项目会变成新 Agent，`default` 里的旧记录保持离线，已有场景会找不到它。
-- **凭据不落盘到命令参数与历史**：原值全程只走管道与 stdin，不出现在 `ps` 列表和 shell 历史中。
-- 如果 v0.5.0 时没配共享令牌，原 `agent.env` 里没有 `SFLY_TOKEN=` 行，上述脚本会自动追加；重启后 v0.5.0 Agent 认证通过即自动下载新版并 `execve` 升级，等待约 10–30 秒即可恢复接任务。
-- **有长任务排空不想干等时**：当 Agent 处于「下载中」或「等待任务结束」状态，可在控制台 [Agent 管理](/agents) 页点「立即更新」或调用 `POST /projects/:project/agents/:name/update-now`——控制面先将其手上任务记为 `agent_lost`（按节点重试策略重新排队），再通知 Agent 终止任务并立刻替换重启。
-- **后续轮换凭据**：先用 `sfly agent credentials issue <名称> --project default` 签新凭据、更新 `agent.env` 并重启验证上线，再执行 `sfly agent credentials revoke <名称> <旧凭据id> --project default` 吊销旧凭据（吊销立即生效，旧连接和关联任务凭据立刻失效）。
+- **凭据不进命令行参数与历史**：原值全程只走管道与 stdin，若机器原本未配共享令牌则自动追加 `SFLY_TOKEN=`；重启后 `>=0.5.0` Agent 认证通过即自动热更新。
+- **有长任务排空不想干等时**：在控制台 [Agent 管理](/agents) 页点「立即更新」或调用 `POST /projects/:project/agents/:name/update-now`（手上任务记为 `agent_lost` 按重试策略重排，Agent 终止任务后立刻替换）。
+- **后续轮换凭据**：先用 `sfly agent credentials issue <名称> --project default` 签新凭据、更新 `agent.env` 并重启验证上线，再执行 `sfly agent credentials revoke <名称> <旧凭据id> --project default` 吊销旧凭据（立即失效）。
 
 ### 2.4 分场景兜底策略
 

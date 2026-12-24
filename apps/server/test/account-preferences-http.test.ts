@@ -248,4 +248,21 @@ describe("账号偏好接口 GET/PUT /auth/me/preferences", () => {
 		// 非法请求没有改写已存偏好。
 		expect(await (await getPrefs(user.cookie)).json()).toEqual({ theme: "aurora" });
 	});
+
+	it("PUT 更新 theme 时保留 users.preferences 中已有的其他偏好字段，响应仍只返回规范化后的 { theme }", async () => {
+		const user = await createUser("pref_preserve_keys");
+		await db.query("update users set preferences = $1::jsonb where id = $2", [
+			JSON.stringify({ theme: "iris", future_flag: true, layout: { density: "compact" } }),
+			user.id,
+		]);
+
+		const res = await putPrefs(user.cookie, { theme: "ember" });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ theme: "ember" });
+		expect(await rawDbPrefs(user.id)).toEqual({
+			theme: "ember",
+			future_flag: true,
+			layout: { density: "compact" },
+		});
+	});
 });

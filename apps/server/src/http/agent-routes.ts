@@ -61,6 +61,28 @@ export function registerAgentRoutes(
 		}));
 		return reply.code(201).send(issued);
 	});
+	contractRoute(app, agentsApi.importCredential, async ({ params, body }, reply, raw) => {
+		const result = await credentials.importHash(pathProject(params), params.name, {
+			prefix: body.prefix,
+			tokenHash: body.token_hash,
+		});
+		if (!result.ok) {
+			return sendError(reply, 409, "credential_conflict", result.message);
+		}
+		// 幂等命中（什么都没改）不记「做了什么」。
+		await noteAdminDone(raw.access, () =>
+			result.created
+				? {
+						kind: "agent_credential_imported",
+						agent: params.name,
+						prefix: result.credential.prefix,
+					}
+				: undefined,
+		);
+		return reply
+			.code(result.created ? 201 : 200)
+			.send({ credential: result.credential, created: result.created });
+	});
 	contractRoute(app, agentsApi.revokeCredential, async ({ params }, reply, raw) => {
 		const result = await credentials.revoke(pathProject(params), params.name, params.id);
 		if (result === "not_found") {

@@ -80,6 +80,9 @@ export class LoginNameTaken extends Error {
 
 const VALID_THEME_PREFERENCES: ReadonlySet<string> = new Set(THEME_PREFERENCES);
 
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** 把单个主题偏好规范化为 5 个合法值之一；未知或非法值一律回落默认 `"zinc"`。 */
 export function normalizeThemePreference(value: unknown): ThemePreferenceValue {
 	return typeof value === "string" && VALID_THEME_PREFERENCES.has(value)
@@ -89,10 +92,7 @@ export function normalizeThemePreference(value: unknown): ThemePreferenceValue {
 
 /** 从 `users.preferences` 原始 JSON 规范化出对外返回与落库使用的账号偏好。 */
 export function normalizeUserPreferences(raw: unknown): UserPreferences {
-	const record =
-		typeof raw === "object" && raw !== null && !Array.isArray(raw)
-			? (raw as Record<string, unknown>)
-			: undefined;
+	const record = isPlainRecord(raw) ? raw : undefined;
 	return {
 		theme: normalizeThemePreference(record?.theme),
 	};
@@ -483,12 +483,12 @@ export class AccountService {
 				.where(eq(users.id, userId))
 				.for("update");
 			if (row === undefined) return undefined;
-			const next: UserPreferences = {
-				...normalizeUserPreferences(row.preferences),
+			const next: Record<string, unknown> = {
+				...(isPlainRecord(row.preferences) ? row.preferences : {}),
 				theme,
 			};
 			await tx.update(users).set({ preferences: next }).where(eq(users.id, userId));
-			return next;
+			return { theme };
 		});
 	}
 

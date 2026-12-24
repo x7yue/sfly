@@ -187,6 +187,8 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 	}),
 	/** 为 Agent 签发了凭据（`prefix` 是凭据的前缀，不含原值）。 */
 	z.object({ kind: z.literal("agent_credential_issued"), agent: z.string(), prefix: z.string() }),
+	/** 为 Agent 导入了预生成的凭据哈希（`prefix` 是凭据的前缀，不含原值）。 */
+	z.object({ kind: z.literal("agent_credential_imported"), agent: z.string(), prefix: z.string() }),
 	/** 吊销了 Agent 的凭据。 */
 	z.object({ kind: z.literal("agent_credential_revoked"), agent: z.string(), prefix: z.string() }),
 	/** 停用了 Agent。 */

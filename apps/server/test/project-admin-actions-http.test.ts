@@ -3,7 +3,7 @@
 // 才通过的写（标出当时的角色）；角色本来就够的写不在这一页。从新到旧分页，游标不对 400；不是成员的人和别的项目的记录看不到。
 // 每个属于项目的写接口做成之后都写明做了什么、对哪个对象（#1089、#1114、#1119）；最后一条核对 ADMIN_DONE_BY_ROUTE 和用例对得上。
 import { AgentUpdateState } from "@sfly/proto";
-import { type AdminActionDone, type AdminActionPage } from "@sfly/schema";
+import type { AdminActionDone, AdminActionPage } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ADMIN_DONE_BY_ROUTE, ADMIN_DONE_OUTSIDE_ROUTES } from "../src/auth/admin-done-routes.js";
@@ -728,6 +728,12 @@ describe("平台管理员的操作记录：Agent", () => {
 			credential: { id: string; prefix: string };
 			token: string;
 		};
+		const importBody = {
+			prefix: "sfly_agt_1a2b",
+			token_hash: "a".repeat(64),
+		};
+		await step("POST", "/projects/default/agents/wb/credentials/import", 201, importBody);
+		await step("POST", "/projects/default/agents/wb/credentials/import", 200, importBody);
 		agents.push(await FakeAgent.connect(cp.grpcUrl, { name: "wb", token: issued.token }));
 		// 每一种写都再做一次和原来一样的（幂等成功、什么都没改）：只有接口和状态码，没有「做了什么」。
 		// 版本和控制面不一致、正在等任务结束的 Agent：立即更新。
@@ -765,6 +771,12 @@ describe("平台管理员的操作记录：Agent", () => {
 					201,
 					{ kind: "agent_credential_issued", agent: "wb", prefix: issued.credential.prefix },
 				],
+				[
+					"POST /projects/:project/agents/:name/credentials/import",
+					201,
+					{ kind: "agent_credential_imported", agent: "wb", prefix: importBody.prefix },
+				],
+				["POST /projects/:project/agents/:name/credentials/import", 200, null],
 				[
 					"POST /projects/:project/agents/:name/update-now",
 					200,
