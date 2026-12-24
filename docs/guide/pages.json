@@ -78,7 +78,7 @@
 		{
 			"slug": "migrate-0-6",
 			"title": "从 v0.5.0 升级到 0.6.0 测试版",
-			"description": "从 v0.5.0 升级到 0.6.0 测试版的完整迁移指南：数据库 0027–0062 迁移与启动数据迁移、备份回退与 .env 检查；Agent 零 SSH 预生成凭据 + sfly agent credentials import 无感自动切流（含静默自动更新条件、本机预生成脚本、适用边界、SSH 兜底与一键验收）；API 客户端 @sfly/client 与 HTTP API 的 Before/After 改造对照（含运行预设临时覆盖）；节点开发、Python SDK 0.6.0、sfly-std 0.3.0→0.4.0 辅助函数迁移与同机滚动切换策略，以及测试版与正式版差异"
+			"description": "从 v0.5.0 升级到 0.6.0 测试版的完整迁移指南：数据库 0027–0063 迁移与启动数据迁移、备份回退与 .env 检查；Agent 零 SSH 预生成凭据 + sfly agent credentials import 无感自动切流（含静默自动更新条件、本机预生成脚本、适用边界、SSH 兜底与一键验收）；API 客户端 @sfly/client 与 HTTP API 的 Before/After 改造对照（含运行预设临时覆盖）；节点开发、Python SDK 0.6.0、sfly-std 0.3.0→0.4.0 辅助函数迁移与同机滚动切换策略，以及测试版与正式版差异"
 		}
 	]
 }

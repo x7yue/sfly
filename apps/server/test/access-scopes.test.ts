@@ -367,6 +367,8 @@ describe("账号类接口（ADR 0029「凭据」的表：不属于项目，不�
 			"POST /auth/logout": "logout",
 			"POST /auth/logout-all": "login",
 			"GET /auth/me": "login",
+			"GET /auth/me/preferences": "login",
+			"PUT /auth/me/preferences": "login",
 			"POST /auth/password": "login",
 			"GET /users": "platform_admin",
 			"POST /users": "platform_admin",

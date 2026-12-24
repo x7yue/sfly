@@ -16,11 +16,11 @@
 
 ## 一、数据库与控制面升级
 
-### 1.1 数据库自动迁移（`0027`–`0062` 完整对照）
+### 1.1 数据库自动迁移（`0027`–`0063` 完整对照）
 
 新版控制面启动第一步在 `apps/server/src/control-plane.ts` 自动调用 `database.migrate()`（默认目录 `drizzle/`，可用 `SFLY_MIGRATIONS_DIR` 覆盖），没有单独迁移命令，也没有「只迁移不启动」开关。全部待执行迁移在**单个事务**内顺序执行：任意语句失败则整批回滚，进程以退出码 1 退出，日志首行写 `sfly: 控制面没有启动：…`。drizzle 只比较 `_journal.json` 的 `when` 与库里 `drizzle.__drizzle_migrations` 最大的 `created_at`，不看文件名和编号。
 
-v0.5.0 的迁移是 `0000`–`0026` 加 `0028_log_issues`、`0029_action_details`（无 0027）。`dev` 重排为连续的 `0000`–`0062`（#1253、#1448）：原 `0028`/`0029` 改名为 `0027_log_issues`/`0028_action_details`，内容和 `when`（`1794762074626`、`1794780213100`）不变。从 v0.5.0 升级时，`0000`–`0028` 全部跳过，**实际执行 `0029`–`0062`**（共 34 条）。
+v0.5.0 的迁移是 `0000`–`0026` 加 `0028_log_issues`、`0029_action_details`（无 0027）。`dev` 重排为连续的 `0000`–`0063`（#1253、#1448、#1424）：原 `0028`/`0029` 改名为 `0027_log_issues`/`0028_action_details`，内容和 `when`（`1794762074626`、`1794780213100`）不变。从 v0.5.0 升级时，`0000`–`0028` 全部跳过，**实际执行 `0029`–`0063`**（共 35 条）。
 
 | 迁移 | 改了什么 | 对已有数据的影响 | 来源 |
 |---|---|---|---|
@@ -60,6 +60,7 @@ v0.5.0 的迁移是 `0000`–`0026` 加 `0028_log_issues`、`0029_action_details
 | `0060_talented_virginia_dare` | `agents` 加 `host_snapshot jsonb`、`host_measured_at` | 已有行 NULL；只改目录 | #1354 |
 | `0061_task_metric_agent_seq` | `tasks` 加可空 `metric_agent_seq bigint` | 已有行 NULL；只改目录 | #1364 |
 | `0062_run_preset_overridden_params` | `runs` 加可空 `preset_overridden_params jsonb` | 已有行 NULL（接口读出为空数组）；支持触发时临时覆盖运行预设参数 | #1448 |
+| `0063_user_preferences` | `users` 加 `preferences jsonb`（默认 `{}`，`NOT NULL`） | 已有行默认 `{}`（接口读出 `{ theme: "zinc" }`）；只改目录 | #1424 |
 
 > **为什么必须先停旧控制面再起新版**：`0031` 去掉了 `project_id` 默认值、`0029` 删了 `wake_at`、`0046`/`0049` 改了主键、`0033`/`0050` 加了 CHECK，v0.5.0 代码在迁移后的库上写不进去，且迁移事务里没有 `CONCURRENTLY`（`0031`、`0047`、`0048`、`0058` 持锁明显）。数据量大时建议先在数据库副本上预演一次以估算停机窗口。
 
@@ -69,7 +70,7 @@ v0.5.0 的迁移是 `0000`–`0026` 加 `0028_log_issues`、`0029_action_details
 
 | 顺序 | 步骤 | 正常日志 | 失败处理 |
 |---|---|---|---|
-| 1 | drizzle SQL 迁移（`0029`–`0062`） | 无固定输出 | 事务已回滚；查脏数据或成套还原备份 |
+| 1 | drizzle SQL 迁移（`0029`–`0063`） | 无固定输出 | 事务已回滚；查脏数据或成套还原备份 |
 | 2 | 读取/生成 `secrets.key` 并核对 `vault_key` 指纹 | 无 | 确认库与数据目录成套；权限过宽改 `chmod 600` |
 | 3 | `moveArchivesToProjectLayout`：归档从 `packages/<名>/<版本>.sflypkg` 搬到 `packages/<项目>/<名>/<版本>.sflypkg`（先校验 sha256 再改名） | `sfly: 节点包归档搬到按项目分的路径（#502）：搬了 N 个` | 日志列出失败条目（缺失、sha256 不符、目标冲突），修好后重启 |
 | 4 | `movePresetSecrets`：存量预设的 secret 值搬成项目密钥（命名 `场景名-预设名-参数`），改写 `secret_refs` | `sfly: 升级时处理了 N 个运行预设，把其中 M 个 secret 值搬成了项目密钥（#503）` | 单预设事务，修好后重启续跑 |

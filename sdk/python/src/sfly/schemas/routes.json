@@ -5341,6 +5341,87 @@
       "notes": []
     },
     {
+      "method": "GET",
+      "path": "/auth/me/preferences",
+      "key": [
+        "auth",
+        "preferences"
+      ],
+      "kind": "endpoint",
+      "summary": "读当前登录用户的账号偏好",
+      "effect": "read",
+      "resource": {
+        "kind": "account",
+        "target": "self"
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "zinc",
+              "iris",
+              "aurora",
+              "ember",
+              "lime"
+            ],
+            "description": "主题名称（`zinc` / `iris` / `aurora` / `ember` / `lime`），未设置或未知时回落 `zinc`。"
+          }
+        },
+        "required": [
+          "theme"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "PUT",
+      "path": "/auth/me/preferences",
+      "key": [
+        "auth",
+        "update-preferences"
+      ],
+      "kind": "endpoint",
+      "summary": "更新当前登录用户的账号偏好",
+      "effect": "write",
+      "resource": {
+        "kind": "account",
+        "target": "self"
+      },
+      "body": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "主题名称；省略时保留当前已保存的合法主题，传入未知字符串时规范化为 `zinc`。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "zinc",
+              "iris",
+              "aurora",
+              "ember",
+              "lime"
+            ],
+            "description": "主题名称（`zinc` / `iris` / `aurora` / `ember` / `lime`），未设置或未知时回落 `zinc`。"
+          }
+        },
+        "required": [
+          "theme"
+        ]
+      },
+      "notes": []
+    },
+    {
       "method": "POST",
       "path": "/auth/password",
       "key": [

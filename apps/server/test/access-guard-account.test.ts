@@ -165,8 +165,14 @@ describe("契约路由的访问检查", () => {
 			expect(outcome(await run(issue, login(USERS.reader, { idleExpiresAt: BEFORE })))).toBe(401);
 		});
 
-		it("个人令牌不能用在只认登录的账号接口上：改密码、当前用户、注销全部登录都是 403", async () => {
-			for (const key of ["POST /auth/password", "GET /auth/me", "POST /auth/logout-all"]) {
+		it("个人令牌不能用在只认登录的账号接口上：改密码、当前用户、账号偏好、注销全部登录都是 403", async () => {
+			for (const key of [
+				"POST /auth/password",
+				"GET /auth/me",
+				"GET /auth/me/preferences",
+				"PUT /auth/me/preferences",
+				"POST /auth/logout-all",
+			]) {
 				expect(outcome(await run(route(key), personal(USERS.boss))), key).toBe(403);
 			}
 		});
@@ -195,6 +201,8 @@ describe("契约路由的访问检查", () => {
 			}
 			for (const key of [
 				"GET /auth/me",
+				"GET /auth/me/preferences",
+				"PUT /auth/me/preferences",
 				"POST /auth/password",
 				"GET /account/tokens",
 				"POST /account/tokens",

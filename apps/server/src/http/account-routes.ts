@@ -129,6 +129,16 @@ export function registerAccountRoutes(
 			: sendError(reply, 401, "unauthorized", "凭据无效、已过期或已吊销");
 	});
 
+	contractRoute(app, authApi.getPreferences, async (_request, reply, raw) => {
+		const preferences = await accounts.getPreferences(loggedIn(raw).userId);
+		return preferences ?? sendError(reply, 401, "unauthorized", "凭据无效、已过期或已吊销");
+	});
+
+	contractRoute(app, authApi.updatePreferences, async ({ body }, reply, raw) => {
+		const preferences = await accounts.updatePreferences(loggedIn(raw).userId, body);
+		return preferences ?? sendError(reply, 401, "unauthorized", "凭据无效、已过期或已吊销");
+	});
+
 	contractRoute(app, authApi.changePassword, async ({ body }, reply, raw) => {
 		const { userId, loginId } = loggedIn(raw);
 		const result = await accounts.changePassword(

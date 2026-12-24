@@ -668,6 +668,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			"POST /auth/logout": "同上",
 			"POST /auth/logout-all": "同上",
 			"POST /auth/password": "同上",
+			"PUT /auth/me/preferences": "同上",
 			"POST /users": "同上",
 			"POST /users/:id/disable": "同上",
 			"POST /users/:id/enable": "同上",
