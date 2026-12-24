@@ -1,328 +1,773 @@
 # 从 v0.5.0 升级到 0.6.0 测试版
 
-这一页写给已经在运行 v0.5.0 的部署和维护者：把控制面、Agent、命令行和自建页面升到 **0.6.0 测试版**（版本号 `0.6.0+beta.1`，来自 `dev` 分支）要做哪些事、按什么顺序做、哪些数据会被改写。第一次安装见 [部署控制面](deploy.md) 和 [安装 Agent](install-agent.md)。
+这一页写给已经在运行 v0.5.0 的部署维护者、运维、自建页面开发者和节点包作者：把控制面、sfly Agent、命令行、API 客户端和节点包升到 **0.6.0 测试版**（当前版本 `{{SFLY_VERSION}}`，通过 `.github/workflows/release-beta.yml` 在构建期注入 `0.6.0+beta.N` 发布，镜像标签 `0.6.0-beta.N`）要按什么顺序做、怎么用最短中断完成 Agent 批量切换、API 客户端与 HTTP 接口怎么改、节点包与 `sfly-std` 怎么升级。第一次安装见 [部署控制面](deploy.md) 和 [安装 Agent](install-agent.md)。
 
-> **测试版不要用于生产环境。** 0.6.0 测试版包含 `dev` 上的全部改动，正式的 0.6.0 以之后发布的 `v0.6.0` 为准；测试版和正式版之间的差异不会再单独写迁移指南。部署在 v0.5.0 上的生产环境，看到正式版 `v0.6.0` 的 Release 后再升级。
+> **测试版不要用于生产环境。** 0.6.0 测试版包含 `dev` 分支上的全部改动，正式版以之后从 `main` 发布的 `v0.6.0` 为准；生产环境请等正式版 `v0.6.0` 发布后再升级。
 
 ## 先看结论
 
-- **顺序是：备份 → 停旧控制面 → 起新控制面（自动迁移）→ 建第一个平台管理员 → 给每台旧 Agent 签发凭据 → 改各台 Agent 的 `agent.env` 并重启。**
-  v0.5.0 没有用户、项目经理、Agent 凭据的概念，也没有签发凭据的命令；按台凭据只能由新版控制面签发，所以「先签发再升级控制面」对这次升级不成立（[部署控制面](deploy.md)「升级」和 `README.md` 里那句话是给已经在用按台凭据的版本的）。
-- **升级不能回退到 v0.5.0 的程序，只能还原升级前的备份**：数据库迁移只向前、没有回滚脚本，而且启动时会把预设和场景版本里的 secret 值、飞书 Webhook 明文搬到加密存放并改写原字段，旧版程序不认这些新字段。升级前同时备份数据库和数据目录（含 `secrets.key`），两者要成套还原。
-- **所有调用都要凭据**（#494）：不带凭据、只带共享令牌的 HTTP 请求一律 401；`SFLY_AGENT_TOKEN` 不再支持，非空时控制面拒绝启动（#848）。
-- **控制面和 Agent 升到同一个版本**（含 `+beta.N`）。v0.5.0 的 Agent 用旧名字签发凭据后可以带 `sfly_agt_` 凭据连上新控制面，认证通过后因版本不一致自动更新到 `0.6.0+beta.1`，不用先手动换二进制；低于 `0.5.0` 的 Agent 会被拒绝，要到机器上手动重跑安装命令（#963、#436）。
-- 最大的行为变化在「破坏性变更」一节：场景里移除的节点（`feishu_notify`、`timer`、`sleep`）、便签、运行通知的「总是」、secret 参数改成项目密钥引用、HTTP 路径搬到 `/projects/:project/…`、命令行 `--project` 选项改名等。
+- **升级顺序**：`备份（数据库 + 数据目录） → 升级前巡检并导出旧 Agent 清单 → 停旧控制面 → 起新控制面（自动迁移） → 建第一个平台管理员 → 批量为旧 Agent 签发凭据并推送 agent.env + 重启（v0.5.0 Agent 自动静默升级） → 验收并通知页面与节点作者升级`。
+- **为什么不能「先签凭据再升控制面」**：v0.5.0 没有用户、项目、Agent 凭据的概念，也没有签发凭据的命令；按台凭据只能由新版控制面签发。[部署控制面](deploy.md) 里「先签发再升级」仅适用于已经启用按台凭据的版本之间的升级。
+- **无法只回退程序，只能成套还原备份**：数据库迁移只向前，且启动迁移会把运行预设和场景版本里的 secret 值、飞书 Webhook 明文搬到加密存放并改写原字段。升级前必须同时备份 PostgreSQL 与数据目录（含 `secrets.key`），回退时成套还原。
+- **所有调用都要凭据**（#494）：不带凭据或只带共享令牌的 HTTP 请求一律 401；控制面设了非空 `SFLY_AGENT_TOKEN` 直接拒绝启动（#848）。
+- **Agent 自动更新边界**：`>=0.5.0` 的 Agent 拿到新 `sfly_agt_` 凭据后即可连上新控制面，认证通过后保持连接、不接新任务、后台下载新版二进制，等手上任务确认完平滑替换并 `execve` 重启；`<0.5.0` 的 Agent 会被版本过低拒绝，必须重跑 `install.sh` 手动升级（#963、#436）。
 
-## 一、数据库迁移
+---
 
-### 怎么执行
+## 一、数据库与控制面升级
 
-数据库迁移由新版控制面**启动时自动执行**（`apps/server/src/control-plane.ts` 启动第一步调用 `database.migrate()`），没有单独的命令，也没有「只跑迁移不启动」的开关。迁移目录默认是内置的 `drizzle/`，可用 `SFLY_MIGRATIONS_DIR` 指定别的目录。
+### 1.1 数据库自动迁移（`0027`–`0062` 完整对照）
 
-- 全部迁移在**一个事务**里顺序执行：任何一条语句失败，这次启动的迁移全部回滚，控制面不监听端口、以退出码 1 结束，日志第一行是 `sfly: 控制面没有启动：…`。
-- 每条迁移是否执行，由 drizzle 比较 `_journal.json` 里该条的 `when` 和库里 `drizzle.__drizzle_migrations` 最大的 `created_at` 决定：只执行 `when` 更大的，不看文件名和编号。
+新版控制面启动第一步在 `apps/server/src/control-plane.ts` 自动调用 `database.migrate()`（默认目录 `drizzle/`，可用 `SFLY_MIGRATIONS_DIR` 覆盖），没有单独迁移命令，也没有「只迁移不启动」开关。全部待执行迁移在**单个事务**内顺序执行：任意语句失败则整批回滚，进程以退出码 1 退出，日志首行写 `sfly: 控制面没有启动：…`。drizzle 只比较 `_journal.json` 的 `when` 与库里 `drizzle.__drizzle_migrations` 最大的 `created_at`，不看文件名和编号。
 
-### v0.5.0 的库会执行哪些
-
-v0.5.0 的迁移文件是 `0000`–`0026`，然后是 `0028_log_issues.sql`、`0029_action_details.sql`（没有 0027）。`dev` 把编号重新排成了连续的 `0000`–`0061`（#1253）：原来的 `0028_log_issues`、`0029_action_details` 改名为 `0027_log_issues`、`0028_action_details`，**内容不变、`when` 不变**（分别是 1794762074626、1794780213100）。
-
-所以从 v0.5.0 升级时（v0.5.0 库里最后执行的迁移 `created_at` 是 1794780213100）：
-
-- `0000`–`0026` 跳过；
-- `0027_log_issues`、`0028_action_details` 的 `when` 不大于，也**跳过**，不会重跑（内容和 v0.5.0 已执行的完全相同）；库里的 `drizzle.__drizzle_migrations` 里这两条保留原来的 `created_at`；
-- `0029`–`0061` 的 `when` 都更大，**全部执行**。
-
-以上用 drizzle-orm 0.45.4 对一份空库先跑 v0.5.0 的迁移、再跑 `dev` 的迁移实测过（升级后 `drizzle.__drizzle_migrations` 62 行，`0027`/`0028` 的 `created_at` 不变）。如果这个库的 `drizzle.__drizzle_migrations` 被手工改过或缺行，行为会不同：升级前可以先用数据库副本试跑一次，或者在升级后看日志确认没有报错。
-
-### 逐条：改了什么，对已有数据的影响
-
-迁移来源的 PR/提交号见每条末尾；`0027`、`0028` 已经执行过，写在这里只为对上编号。
+v0.5.0 的迁移是 `0000`–`0026` 加 `0028_log_issues`、`0029_action_details`（无 0027）。`dev` 重排为连续的 `0000`–`0062`（#1253、#1448）：原 `0028`/`0029` 改名为 `0027_log_issues`/`0028_action_details`，内容和 `when`（`1794762074626`、`1794780213100`）不变。从 v0.5.0 升级时，`0000`–`0028` 全部跳过，**实际执行 `0029`–`0062`**（共 34 条）。
 
 | 迁移 | 改了什么 | 对已有数据的影响 | 来源 |
 |---|---|---|---|
-| `0027_log_issues` | `tasks` 加可空列 `log_issues jsonb`（v0.5.0 已作为 0028 执行） | 已有行为 NULL；只改目录 | — |
-| `0028_action_details` | 建 `task_action_names`、`task_actions`；`task_action_summaries.summary` 由 text 改 json；`tasks` 加 `action_details`、`action_rev`、`action_capped`；加外键和 4 个索引（v0.5.0 已作为 0029 执行） | 已有 summary 文本按 JSON 改类型（会重写该表）；`tasks` 新列带常量默认值，只改目录 | — |
-| `0029_remove_task_wake_at` | 删索引 `tasks_waiting`，删 `tasks.wake_at` | **已有行的 `wake_at` 永久丢失**；等待中的定时/Sleep 任务以后无法按时间唤醒（节点已移除，见第四节） | #509 |
+| `0027_log_issues` | `tasks` 加可空列 `log_issues jsonb`（v0.5.0 已作为 0028 执行） | 已有行 NULL；跳过 | — |
+| `0028_action_details` | 建 `task_action_names`、`task_actions`；`task_action_summaries.summary` 转 json；`tasks` 加动作列（v0.5.0 已作为 0029 执行） | 已有表已完成；跳过 | — |
+| `0029_remove_task_wake_at` | 删索引 `tasks_waiting` 与 `tasks.wake_at` | **`wake_at` 永久丢失**；等待中的定时/Sleep 任务无法按时间唤醒 | #509 |
 | `0030_error_location` | `tasks` 加可空列 `error_location text` | 已有行 NULL；只改目录 | — |
-| `0031_users_and_projects` | 建 `users`、`projects`、`project_members`、`logins`、`api_tokens`、`agent_credentials` 6 张表；插入 `default`（默认项目）和 `public`（公共项目）；`agents`、`feishu_bots`、`node_packages`、`orchestrations`、`runs` 各加 `project_id NOT NULL DEFAULT 'default'` 后 `DROP DEFAULT`；已有 `sfly-std` 包版本改为 `public`；加若干审计列（`disabled_at`、`last_auth_kind`、`published_by`、`author_user_id`、`triggered_by_user_id`、`cancel_requested_by_user_id` 等，可空）；加外键、CHECK；`runs` 换组合外键并重建索引 | **已有根资源行（场景、运行、Agent、节点包、飞书机器人）都归到 `default` 项目**；之后的写入必须显式带 `project_id`（默认值已去掉）。`runs` 加外键要校验全表、重建索引，期间锁表；表大时耗时明显 | #512 |
+| `0031_users_and_projects` | 建 `users`、`projects`、`project_members`、`logins`、`api_tokens`、`agent_credentials`；插入 `default` 和 `public` 项目；5 张根资源表加 `project_id NOT NULL DEFAULT 'default'` 后 `DROP DEFAULT`；已有 `sfly-std` 归入 `public`；加审计列、外键、CHECK；`runs` 重建索引 | **已有场景、运行、Agent、节点包、飞书机器人全部归到 `default` 项目**；`runs` 全表校验外键并重建索引，大表持锁耗时明显 | #512 |
 | `0032_platform_admin_actions` | 建 `platform_admin_actions` 表和索引 | 空表 | — |
-| `0033_run_notify_always_to_failed_or_cancelled` | `run_notify_trigger='always'` 的场景改为 `failed_or_cancelled`；加 CHECK 只允许 `failed`、`failed_or_cancelled` | **改写已有场景设置**：原来「总是」通知的成功运行不再发通知，旧值不回填 | #533 |
-| `0034_api_tokens_issued_by` | `api_tokens` 加 `issued_by_user_id` 和外键 | 空表（升级后的新表） | — |
-| `0035_task_credential_agent_credential` | `api_tokens` 加 `agent_credential_id`（外键级联删除）和 CHECK | 不回填；任务凭据短命，随租约失效 | #638 |
-| `0036_run_vaults` | 建 `run_vaults`、`vault_key` 表 | 空表；`vault_key` 由启动时核对 `secrets.key` 写入 | #842 |
-| `0037_std_package_into_public` | `sfly-std` 的 `node_packages` 行 `project_id` 改为 `public` | 改写已有行：升级前发布在别的项目里的标准包版本统一归到公共项目 | #856 |
+| `0033_run_notify_always_to_failed_or_cancelled` | `run_notify_trigger='always'` 改为 `failed_or_cancelled`；加 CHECK | **改写已有场景设置**：原「总是」通知改为仅失败和取消 | #533 |
+| `0034_api_tokens_issued_by` | `api_tokens` 加 `issued_by_user_id` 和外键 | 空表 | — |
+| `0035_task_credential_agent_credential` | `api_tokens` 加 `agent_credential_id`（级联删除）和 CHECK | 不回填；任务凭据随租约失效 | #638 |
+| `0036_run_vaults` | 建 `run_vaults`、`vault_key` 表 | 空表；`vault_key` 启动时核对 `secrets.key` 写入 | #842 |
+| `0037_std_package_into_public` | `sfly-std` 的 `node_packages` 行 `project_id` 改为 `public` | 标准包统一归入公共项目 | #856 |
 | `0038_package_version_conflicts` | 建 `package_version_conflicts` 表 | 空表 | #869 |
-| `0039_masked_on_write` | `runs` 加 `masked_on_write`、`secrets_oversize`（默认 false） | 已有运行标记为「尚未迁移」，由后台任务改写（见下面「后台改写」） | #854 |
-| `0040_attempt_released` | `runs` 加 `vault_deleted_at`、`late_reports_dropped`；`tasks` 加 `abandoned_at`、`released_at`；对已有尝试回填 `released_at`；加部分索引 `tasks_unreleased` | 更新一批已有 `tasks` 行（`lease_expires_at IS NOT NULL` 且所在运行未迁移的）；随后 `0051` 撤回这一批的 `released_at` | #862 |
-| `0041_preset_secret_marks` | `run_presets` 加 `secret_params text[]`；扫描各场景版本，把哪些预设参数名是 secret（或未声明过）记下来 | **改写所有有值的存量运行预设**；预设或版本多时，每条子查询解析 JSON 有耗时 | #894 |
-| `0042_peer_ticket_keys` | 建 `peer_ticket_keys` 表 | 空表；首次启动自动生成一把签名钥匙（私钥用 `secrets.key` 加密） | #903 |
-| `0043_project_secrets` | 建 `project_secrets` 表（项目密钥，值加密存放） | 空表 | #902 |
-| `0044_run_secret_refs` | `runs` 加 `secret_refs jsonb`（默认 `{}`） | 已有运行得默认值；只改目录 | #908 |
-| `0045_preset_secret_refs` | `run_presets` 加可空 `secret_refs jsonb`（新行默认 `{}`） | **存量预设行是 NULL，表示还没搬**：启动时由 `movePresetSecrets` 逐个搬成项目密钥引用（见下面「启动时的数据迁移」） | #910 |
-| `0046_packages_per_project` | `node_packages` 主键由 `(name, version)` 改为 `(project_id, name, version)` | 重建主键索引；归档文件搬到 `packages/<项目>/…` 由启动时 `moveArchivesToProjectLayout` 做 | #920 |
-| `0047_task_project` | `tasks` 加 `project_id` → 按 `runs.project_id` 回填 → `SET NOT NULL`；`runs` 加 `UNIQUE(id, project_id)` 和组合外键；重建两个 `tasks` 索引 | **全表回填并校验 `tasks`**，建索引和加外键；大表时是这次升级最耗时的几条之一，全程持锁 | #924 |
-| `0048_feishu_bots_per_project` | `feishu_bots` 主键改为 `(project_id, name)`；`feishu_messages` 加 `project_id` 并回填（按运行、按同名机器人、其余 `default`）后 `SET NOT NULL`；重建索引 | `feishu_messages` 队列表可能很大，回填较慢；已有行被写入 `project_id` | #922 |
-| `0049_agents_per_project` | `agents` 主键由 `(name)` 改为 `(project_id, name)` | 已有 Agent 行的 `project_id` 是 `default`（0031 加的），名字不变；重建主键索引 | #928 |
-| `0050_feishu_webhook_sealed` | `feishu_bots.webhook_url` 改为可空，加 `webhook_sealed bytea` 和 CHECK（两列恰好一列有值） | 已有行满足 CHECK，不改写；明文加密并置空由启动时 `sealWebhookUrls` 做 | #925 |
-| `0051_history_releases` | 把未迁移运行上已有尝试的 `released_at` 清回 NULL | 更新一批已有 `tasks` 行；之后按 Agent 重连和 Ack 重新标记，交给后台任务处理 | #927 |
-| `0052_subflow_names` | 给缺少 `name` 的子流程入口节点回填 `name = 节点 id`（只改这类版本） | **改写存量场景版本文档**（只加一个字段，其他内容不动；幂等，再执行没有待改行） | #1000 |
+| `0039_masked_on_write` | `runs` 加 `masked_on_write`、`secrets_oversize`（默认 false） | 已有运行标为待迁移，由后台任务分批打码 | #854 |
+| `0040_attempt_released` | `runs` 加 `vault_deleted_at`、`late_reports_dropped`；`tasks` 加 `abandoned_at`、`released_at` 与部分索引 | 回填一批 `tasks.released_at`（随后 `0051` 撤回） | #862 |
+| `0041_preset_secret_marks` | `run_presets` 加 `secret_params text[]` 并扫描场景版本回填 | 改写存量运行预设；版本多时子查询解析 JSON 有耗时 | #894 |
+| `0042_peer_ticket_keys` | 建 `peer_ticket_keys` 表 | 空表；首次启动自动生成签名钥匙 | #903 |
+| `0043_project_secrets` | 建 `project_secrets` 表（加密存放项目密钥） | 空表 | #902 |
+| `0044_run_secret_refs` | `runs` 加 `secret_refs jsonb`（默认 `{}`） | 只改目录 | #908 |
+| `0045_preset_secret_refs` | `run_presets` 加可空 `secret_refs jsonb`（新行默认 `{}`） | **存量行 NULL 表示未搬迁**，启动时由 `movePresetSecrets` 迁成项目密钥引用 | #910 |
+| `0046_packages_per_project` | `node_packages` 主键改为 `(project_id, name, version)` | 重建主键索引；归档文件由启动迁移搬至按项目目录 | #920 |
+| `0047_task_project` | `tasks` 加 `project_id`、按 `runs` 回填、`SET NOT NULL`；加组合外键并重建 2 个索引 | **最耗时迁移之一**：全表回填与校验 `tasks`，全程持锁 | #924 |
+| `0048_feishu_bots_per_project` | `feishu_bots` 主键改为 `(project_id, name)`；`feishu_messages` 回填 `project_id` 并重建索引 | `feishu_messages` 大表回填较慢 | #922 |
+| `0049_agents_per_project` | `agents` 主键由 `(name)` 改为 `(project_id, name)` | 旧记录均在 `default` 项目，名字不变；重建主键 | #928 |
+| `0050_feishu_webhook_sealed` | `feishu_bots.webhook_url` 可空，加 `webhook_sealed bytea` 和二选一 CHECK | 已有行不改写；明文加密由启动时 `sealWebhookUrls` 完成 | #925 |
+| `0051_history_releases` | 未迁移运行上已有尝试的 `released_at` 清回 NULL | 交由重连、Ack 与后台任务重新处理 | #927 |
+| `0052_subflow_names` | 缺少 `name` 的子流程入口节点回填 `name = 节点 id` | **改写存量场景版本文档**（幂等，只补一个字段） | #1000 |
 | `0053_admin_action_done` | `platform_admin_actions` 加可空 `done jsonb` | 已有行 NULL；只改目录 | #1105 |
-| `0054_run_quotas` | 建 `run_quotas` 表，并为当前 running 的运行算节点输入字节数初值 | 聚合 running 运行的 tasks 和子流程实例；不碰主表 | #1171 |
+| `0054_run_quotas` | 建 `run_quotas` 表，为 running 运行算输入字节数初值 | 只写新表 | #1171 |
 | `0055_run_outputs_bytes` | `run_quotas` 加 `outputs_bytes`，为 running 运行补算输出字节数 | 只写新表 | #1209 |
-| `0056_package_published_order` | 建索引 `node_packages_published` | 建索引期间阻塞 `node_packages` 写入（包数量少） | #1210 |
+| `0056_package_published_order` | 建索引 `node_packages_published` | 阻塞 `node_packages` 写入（表很小） | #1210 |
 | `0057_run_purge_started_at` | `runs` 加可空 `purge_started_at` | 已有行 NULL；只改目录 | — |
-| `0058_task_run_id` | 建索引 `tasks_run_inputs`、`tasks_run` | 非并发建索引，期间阻塞 `tasks` 写入；耗时与 `tasks` 行数成正比 | — |
+| `0058_task_run_id` | 建索引 `tasks_run_inputs`、`tasks_run` | 非并发建索引，持锁耗时与 `tasks` 行数成正比 | — |
 | `0059_feishu_signature_sealed` | `feishu_bots` 加可空 `signature_sealed bytea` | 已有行 NULL（未开签名校验）；只改目录 | #1289 |
-| `0060_talented_virginia_dare` | `agents` 加 `host_snapshot jsonb`、`host_measured_at` | 已有行 NULL；只改目录（自动生成的迁移名） | #1354 |
+| `0060_talented_virginia_dare` | `agents` 加 `host_snapshot jsonb`、`host_measured_at` | 已有行 NULL；只改目录 | #1354 |
 | `0061_task_metric_agent_seq` | `tasks` 加可空 `metric_agent_seq bigint` | 已有行 NULL；只改目录 | #1364 |
-| `0062_run_preset_overridden_params` | `runs` 加可空 `preset_overridden_params jsonb` | 已有行 NULL（读出为空数组）；只改目录 | #1448 |
+| `0062_run_preset_overridden_params` | `runs` 加可空 `preset_overridden_params jsonb` | 已有行 NULL（接口读出为空数组）；支持触发时临时覆盖运行预设参数 | #1448 |
 
-迁移里没有 `CREATE INDEX CONCURRENTLY`：`0031`、`0046`–`0049`、`0056`、`0058` 的建索引，以及 `0047`、`0048` 的全表回填和外键校验，都在同一个事务里对相关表持锁。数据量大（`tasks`、`runs`、`feishu_messages` 行数多）时停机时间会长，升级前先在数据库副本上估算一次。
+> **为什么必须先停旧控制面再起新版**：`0031` 去掉了 `project_id` 默认值、`0029` 删了 `wake_at`、`0046`/`0049` 改了主键、`0033`/`0050` 加了 CHECK，v0.5.0 代码在迁移后的库上写不进去，且迁移事务里没有 `CONCURRENTLY`（`0031`、`0047`、`0048`、`0058` 持锁明显）。数据量大时建议先在数据库副本上预演一次以估算停机窗口。
 
-### 为什么必须先停旧控制面再起新版
+### 1.2 启动时自动数据迁移与后台任务
 
-- **v0.5.0 的代码在迁移后的库上写不进去**：`0031` 给场景、运行、Agent、节点包、飞书机器人加了 `project_id NOT NULL` 并去掉了默认值，旧代码插入时不带这一列会违反非空约束；`0029` 删了 `wake_at`，旧代码查询引用它；`0046`/`0049` 改了主键，旧代码的 `ON CONFLICT (name)` 找不到唯一约束；`0033`、`0050` 的 CHECK 拒绝旧代码写的值。
-- 迁移和启动时的数据改写（下一个节）在一个事务或启动流程里改数据、持锁；同时运行的旧版控制面会阻塞或读到不一致的中间状态。
-- 控制面是单进程设计，同一个数据库只能运行一个实例。升级时把旧控制面容器停掉后再起新容器，不要让两个版本同时连着同一个库。
+控制面每次启动顺序执行以下 9 步（全部幂等、中断可续；**任一步失败均拒绝启动**，日志首行 `sfly: 控制面没有启动：…`）：
 
-### 启动时自动执行的数据迁移和日志
-
-控制面每次启动都会按下面的顺序做（都在 `apps/server/src/control-plane.ts` 的启动流程里），每一步都可以重复执行：中断后再启动，已完成的跳过。**任何一步失败都拒绝启动**（控制面不监听端口，进程退出，日志第一行 `sfly: 控制面没有启动：…`），`restart: unless-stopped` 会让它反复重启；修好后再启动，已完成的步骤不会重做。
-
-| 顺序 | 做什么 | 日志（成功时） | 失败时 |
+| 顺序 | 步骤 | 正常日志 | 失败处理 |
 |---|---|---|---|
-| 1 | 执行 drizzle 迁移（上一节） | 无固定输出 | 拒绝启动；整个迁移事务回滚 |
-| 2 | 读或生成钥匙文件 `secrets.key`，与库里的 `vault_key` 指纹对照；首次升级时「库里有加密数据而文件缺失、或文件权限包含组/其他用户可读」会拒绝启动 | 无 | 拒绝启动；说明写着文件路径和「从备份放回原来的钥匙文件（它要和数据库分开备份）后再启动」 |
-| 3 | `moveArchivesToProjectLayout`：把节点包归档从 `packages/<名>/<版本>.sflypkg` 搬到 `packages/<项目>/<名>/<版本>.sflypkg` 并更新 `node_packages.file_path`（先核对旧文件 sha256 与记录一致再改名，先改文件再改行） | `sfly: 节点包归档搬到按项目分的路径（#502）：搬了 N 个`；删不掉的空目录逐条告警 | **有失败就拒绝启动**：`…搬了 N 个，M 个没搬成，处理好之后重启：<项目/包@版本：原因>…`（原因如 sha256 不一致、旧文件不存在、新位置已存在且旧位置也在、记录路径异常）。提示写明了是哪条记录，修好数据目录或库里的记录后再启动 |
-| 4 | `movePresetSecrets`：对 `secret_refs` 为空的运行预设，把 secret 参数的值搬成项目密钥，`values` 里删掉这些值、改成 `secret_refs`（参数名 → 密钥名）。密钥名按「场景名-预设名-参数」生成（不合规字符换掉，重名加 `-2`、`-3`…） | `sfly: 升级时处理了 N 个运行预设，把其中 M 个 secret 值搬成了项目密钥（#503）` | 拒绝启动；每个预设一个事务，已提交的保留，下次启动跳过已搬的 |
-| 5 | `moveVersionSecrets`：把场景版本里 secret 参数的非空默认值 `default` 搬成项目密钥（名字「场景名-参数」，同场景同值复用），版本文档里改成 `secret_ref`（只改这两个字段，其余原样） | `sfly: 升级时改写了 N 个场景的 M 个版本，把 K 个 secret 默认值搬成了项目密钥（#503）` | 拒绝启动；每个场景一个事务，中断可续（没搬的仍带 `default`，下次启动再命中） |
-| 6 | `sealWebhookUrls`：把飞书机器人明文 `webhook_url` 用 `secrets.key` 加密写进 `webhook_sealed`，再把 `webhook_url` 置 NULL | `sfly: 升级时把 N 个飞书机器人的 Webhook 地址改成了加密存放（#503）` | 拒绝启动；只处理还有明文的行，中断可续 |
-| 7 | 只读检查：找出参数名是 `__proto__` 的入口/子流程入口版本（新版本不允许这个名字） | 每个命中一条告警：`sfly: 场景「…」第 N 版有叫 __proto__ 的参数：…请改名后保存新版本` | 查询失败拒绝启动；只告警，不改数据 |
-| 8 | `PeerTickets.open`：没有可用的能力端口签名钥匙时生成一把（私钥用 `secrets.key` 加密存库） | 无（钥匙库超过上限时有告警） | 拒绝启动 |
-| 9 | `removeSharedAgentTokens`：删掉 `agent_credentials` 里 `kind='shared'` 的旧共享令牌记录 | `sfly: 删除了 N 条旧的共享令牌记录（SFLY_AGENT_TOKEN 不再支持）`（直接从 v0.5.0 升级时表是新建的空表，一般是 0 条） | 拒绝启动 |
+| 1 | drizzle SQL 迁移（`0029`–`0062`） | 无固定输出 | 事务已回滚；查脏数据或成套还原备份 |
+| 2 | 读取/生成 `secrets.key` 并核对 `vault_key` 指纹 | 无 | 确认库与数据目录成套；权限过宽改 `chmod 600` |
+| 3 | `moveArchivesToProjectLayout`：归档从 `packages/<名>/<版本>.sflypkg` 搬到 `packages/<项目>/<名>/<版本>.sflypkg`（先校验 sha256 再改名） | `sfly: 节点包归档搬到按项目分的路径（#502）：搬了 N 个` | 日志列出失败条目（缺失、sha256 不符、目标冲突），修好后重启 |
+| 4 | `movePresetSecrets`：存量预设的 secret 值搬成项目密钥（命名 `场景名-预设名-参数`），改写 `secret_refs` | `sfly: 升级时处理了 N 个运行预设，把其中 M 个 secret 值搬成了项目密钥（#503）` | 单预设事务，修好后重启续跑 |
+| 5 | `moveVersionSecrets`：场景版本 secret 参数非空 `default` 搬成项目密钥（命名 `场景名-参数`），改为 `secret_ref` | `sfly: 升级时改写了 N 个场景的 M 个版本，把 K 个 secret 默认值搬成了项目密钥（#503）` | 单场景事务，修好后重启续跑 |
+| 6 | `sealWebhookUrls`：飞书机器人 `webhook_url` 用 `secrets.key` 加密写入 `webhook_sealed` 并置空明文 | `sfly: 升级时把 N 个飞书机器人的 Webhook 地址改成了加密存放（#503）` | 只处理尚存明文的行，修好后重启 |
+| 7 | 只读扫描参数名为 `__proto__` 的场景版本 | 命中打告警 `sfly: 场景「…」第 N 版有叫 __proto__ 的参数…` | 仅告警不阻塞，后续改名保存新版本 |
+| 8 | `PeerTickets.open`：无能力端口签名钥匙时自动生成并加密存库 | 无 | 检查 `secrets.key` 与数据库写入权限 |
+| 9 | `removeSharedAgentTokens`：删掉 `agent_credentials` 里 `kind='shared'` 的旧记录 | `sfly: 删除了 N 条旧的共享令牌记录（SFLY_AGENT_TOKEN 不再支持）` | 检查数据库连接 |
 
-其余两条不在启动时同步做：
+此外，**历史运行的打码迁移**（`HistoryRuns`）在后台周期执行（默认每 60 秒一批、最多 50 个运行，失败不阻断启动），管理员可通过 `GET /admin/secret-migration` 查看进度。
 
-- **历史运行的打码迁移**（`HistoryRuns`）：对升级前已结束的运行分批（每轮最多 50 个）用原值集合打码写进库，再标 `masked_on_write=true`。它是后台周期任务（默认 60 秒一轮，受 `SFLY_BACKGROUND_MIN_INTERVAL_SECONDS` 限制），**失败不拒绝启动**，单个运行失败记一条日志下轮再试。成功时有 `sfly: 历史运行迁移：这一轮把 N 个运行改成了写入时打码（#503）`，失败有 `sfly: 历史运行 <id> 迁移失败，下一轮再试：…`。进度接口是 `GET /admin/secret-migration`（管理员，ADR 0029、#503）。
-- **重建第一个平台管理员**：库里没有任何用户时，按 `SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD` 建（需要一起给），没设时打印一次性初始化码并写到 `<SFLY_DATA_DIR>/setup-code`，在 `/setup` 页建（见下一节）。
+**启动迁移失败排错速查**：
+- **环境变量报错**（如 `SFLY_AGENT_TOKEN` 非空、地址缺协议、数字格式非法）：按首行 `sfly: 控制面没有启动：…` 修改 `.env` 后 `docker compose up -d`。
+- **`secrets.key` 缺失、指纹不符或权限过宽**：核对数据库与数据目录来自同一套部署，权限改为 `chmod 600`；原钥匙丢失无法解密旧数据，只能启用新库与新数据目录。
+- **归档搬迁失败**：日志逐条给出 `项目/包@版本：原因`（旧文件缺失、sha256 不符、新旧位置同时存在等），修好数据目录或库中 `file_path` 后重启；该步骤在 `0046` 之后运行且幂等。
+- **预设、版本或 Webhook 搬迁失败**：多为 `secrets.key` 不可写或事务冲突，修好后重启即可续跑，已完成的事务自动跳过。
+- **drizzle SQL 迁移失败**：整个迁移事务已自动回滚，控制面不上线；排查脏数据或按 1.3 成套还原备份，切勿只把程序换回 v0.5.0。
 
-### 迁移失败时怎么办
+### 1.3 备份、`.env` 检查、切换与管理员初始化
 
-1. 看控制面启动日志（Docker 部署：`docker compose logs sfly`）的第一行 `sfly: 控制面没有启动：…`，按说明处理。
-2. 环境变量类失败（`SFLY_AGENT_TOKEN` 非空、`.env` 取值不合法）改 `.env` 后 `docker compose up -d` 再启动，见 [部署控制面](deploy.md)「升级前检查 `.env`」。
-3. 钥匙类失败（`secrets.key` 缺失、指纹不符、权限过宽）：确认数据目录和数据库备份来自同一套部署；权限问题按说明 `chmod 600`；找不到原钥匙只能换新库和新数据目录。
-4. 归档搬迁失败：日志列出没搬成的记录和原因，按那条记录处理好（常见是数据目录里旧文件不在或被改过、新位置已有同名文件、库里 `file_path` 指向了别处），修好后重新启动；它只在数据库包含按项目主键（`0046`）后才动文件。
-5. 预设、版本、Webhook 的搬迁失败：看日志里的错误（多半是 `secrets.key` 不可写或数据库事务失败）；已完成的会跳过，修好后重启接着做。
-6. drizzle 迁移本身失败（例如 `0047` 回填时约束冲突）：整个迁移事务已回滚，控制面不上线；问题一般出在库里有不符合约束的脏数据，排查并清理（或恢复备份）后再启动。**这种情况不要只回退程序**：库可能已经执行过一部分前置迁移，直接跑旧版代码会失败，只能同时还原升级前的数据库和数据目录备份（见下一节）。
-
-### 备份与回退
-
-升级前按顺序做两件事，缺一不可（数据库和 `secrets.key` 要是同一套部署的）：
-
-```text
-# 停旧控制面之前（或停掉之后、起新控制面之前）做，具体工具按你们的部署来
-docker compose exec -T <数据库服务名> pg_dump -U <数据库用户> <库名> > sfly-0.5.0-$(date +%Y%m%d).sql   # 数据库备份
-docker run --rm -v <数据卷名>:/data -v "$PWD":/backup alpine tar czf /backup/sfly-data-0.5.0.tgz -C /data .   # 数据目录备份：含 secrets.key、packages/、logs/、artifacts/
-```
-
-（上面的数据库服务名、用户、库名和数据卷名按你的部署填，它们来自 `.env` 里的 `DATABASE_URL`；Docker 部署默认数据卷是 `sfly-data`。也可以用镜像快照或 `cp -a` 备份数据目录，只要 `secrets.key` 一起备份好、权限保持 `600`。）
-
-**回退到 v0.5.0 只能成套还原备份**：停掉新控制面，把数据库还原到升级前的备份，把数据目录换回升级前的那份（含 `secrets.key`），再起 v0.5.0 的镜像。不要只还原数据库或只还原数据目录，也不要只把程序换回 v0.5.0：升级后的 schema 和改写过的数据（secret 已搬成项目密钥、Webhook 已加密、`wake_at` 已删）旧版程序处理不了。
-
-## 二、升级顺序与凭据
-
-### 升级前（控制面还是 v0.5.0）
-
-1. **记录现状**：每台 Agent 的名称（控制台或 `agents` 表里的 `name`，也写在各机器的 `agent.env` 的 `SFLY_AGENT_NAME`）、安装方式（普通用户是 `~/.sfly`，`sudo` 装的是 `/root/.sfly`）、有没有 `--no-auto-update`、二进制是不是在 `$SFLY_HOME/bin` 下且可写，以及 systemd 单元里有没有另外设置 `SFLY_TOKEN`。旧 Agent 的记录在升级后都会归到 `default` 项目、名字不变，后面要用原来的名字签发凭据。
-2. **让手上的任务尽量跑完**（推荐）：控制面停机的这段时间，正在执行的任务由控制面在租约到期后按 `agent_lost` 失败并重试。等运行结束或接受重试后再停。
-3. **检查 `.env`**：见 [部署控制面](deploy.md)「升级前检查 `.env`」。特别要注意：
-   - **删掉 `SFLY_AGENT_TOKEN`**（非空会让新控制面拒绝启动）；新版 `deploy/docker-compose.yml` 和 `.env.example` 已经没有它。
-   - 以前 compose 没传进容器、升级后开始生效的六个变量（`SFLY_RETENTION_DAYS`、`SFLY_METRIC_RETENTION_DAYS`、`SFLY_LOG_LIMIT_MB`、`SFLY_ARTIFACT_LIMIT_MB`、`SFLY_METRIC_LIMIT_MB`、`SFLY_LOGIN_IDLE_HOURS`）：值是不是你现在想要的（尤其是保留期，生效后会清理超期的日志和产物）。
-   - 地址类变量要带协议（`SFLY_PUBLIC_URL`、`SFLY_PUBLIC_GRPC_URL`、`SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`）；`DATABASE_URL` 不能靠空串退回 `PG*`；`SFLY_DATA_DIR` 写绝对路径。
-4. **备份数据库和数据目录**（上一节末尾）。
-5. **准备新版部署文件**：用 `dev` 分支的 `deploy/docker-compose.yml` 和 `.env.example`（新版 compose 去掉了 `SFLY_AGENT_TOKEN`，并新增了一批传进容器的变量），把 `SFLY_VERSION` 指向 `0.6.0-beta.1`（镜像标签不能含 `+`，见「测试版和正式版」）；离线部署先 `gunzip -c sfly-server-0.6.0-beta.1-linux-amd64.tar.gz | docker load`。数据库和数据目录的卷保持原来的。
-6. **决定第一个管理员怎么建**（二选一）：
-   - 设 `SFLY_ADMIN_LOGIN` 和 `SFLY_ADMIN_PASSWORD`（必须一起给；登录名只能是小写字母、数字、下划线，1–32 个字符；密码 8–128 个字符）。新版 compose 有意不传这两个变量，要放在 `docker-compose.override.yml` 的 `environment` 里；建好后可以把覆盖里的密码去掉。
-   - 不设，启动后看日志或 `docker compose exec sfly` 后面接 `cat /data/setup-code` 里的初始化码，在 `<SFLY_PUBLIC_URL>/setup` 页填初始化码、登录名、显示名、密码。初始化码是一次性的，重启后会换新的，直到有了用户。
-
-### 切换控制面：停旧 → 启新
-
-```text
-# 在部署目录（内有 .env、docker-compose.yml、override）
-docker compose down
-docker compose pull
-docker compose up -d
-docker compose logs -f sfly
-```
-
-启动时自动执行迁移和上一节的启动迁移（日志里有 `sfly: 升级时处理了…`、`sfly: 节点包归档搬到按项目分的路径…` 这些行）。等日志出现 `sfly: 已按 SFLY_ADMIN_LOGIN 建好第一个平台管理员 <登录名>`，或者「还没有任何用户。用下面的初始化码…」即启动完成。启动失败（`sfly: 控制面没有启动：…`）按上一节处理。
-
-**这时旧 Agent 连不上是预期的**：它们的 `agent.env` 里还是旧的共享令牌（或没有令牌），连上来会收到 `invalid agent token: 不是有效的 Agent 凭据；…`。v0.5.0 的 Agent 遇到 `Unauthenticated` 会退出，systemd 每 5 秒重新拉起，所以日志里会反复出现这条消息，直到换好凭据。
-
-### 建第一个管理员并登录命令行
-
-- 用初始化码：浏览器打开 `<SFLY_PUBLIC_URL>/setup`，填初始化码、登录名、显示名、密码。建好的管理员同时是 `default` 项目的项目管理员。
-- 用环境变量：直接登录即可。
-- 在管理员能运行 `sfly` 的机器上装**新的** `sfly` 命令行。v0.5.0 的 `sfly` 不认识新接口（旧路径会返回 404 `route_moved`，而且没有登录和凭据命令）。开发机上重新运行 `install.sh --dev` 会顺带把 `sfly` 升到控制面的版本：
-
-  ```text
-  (read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --dev)
-  ```
-
-  个人令牌在控制台账号菜单的「个人令牌」页签发（或者先 `sfly login`）。然后在管理员机器上登录：
-
-  ```text
-  sfly login --server {{SFLY_URL}}
-  ```
-
-  输入登录名和密码（不回显）。不登录时也可以在命令行用 `SFLY_API_TOKEN` 环境变量给个人令牌。之后命令行记住的项目默认是 `default`，需要切换用 `sfly project use <项目>` 或 `--project`。
-
-### 给每台旧 Agent 签发凭据
-
-对每台旧 Agent，用**原来的名字**（大小写一致）在 `default` 项目签发：
-
-```text
-sfly agent credentials issue "<旧名称>" --project default --token-only
-```
-
-- `--project default` 不能省错：Agent 的归属由凭据决定。在别的项目签发会是一台新 Agent，`default` 里的旧记录仍然是离线状态，场景里引用旧名字的节点会找不到它。
-- `--token-only` 只把原值 `sfly_agt_…` 写一行到标准输出，方便经管道交给那台机器；原值只出现这一次，库里只有哈希。
-- 也可以在控制台 [Agent 管理](/agents) 页面，在对应 Agent 的面板上点「凭据」签发（原值只显示一次）。
-- 每台机器的凭据互不相同；同一台可以重复签发（轮换时先签新的、换好后吊销旧的）。
-
-### 每台 Agent 机器上换凭据并升到 0.6.0
-
-**做法一：只改 `agent.env`，靠自动更新升级二进制**（前提是没有设 `SFLY_NO_AUTO_UPDATE`、二进制在 `$SFLY_HOME/bin` 下且目录可写）。
-
-1. 编辑那台机器的 `agent.env`（普通用户 `~/.sfly/agent.env`，`sudo` 安装的是 `/root/.sfly/agent.env`），把 `SFLY_TOKEN=` 那一行改成新凭据；没有这一行就加在末尾。文件里只留一行 `SFLY_TOKEN`，别让旧值留在后面覆盖新值（后出现的行生效）。如果 systemd 单元里另外设了 `SFLY_TOKEN` 环境变量，一起改掉（命令行参数 > 环境变量 > `agent.env`）。
-2. 重启：
+1. **成套备份（升级前必做）**：数据库与数据目录（含 `secrets.key`、`packages/`、`logs/`、`artifacts/`）必须取自同一时间点：
 
    ```text
-   systemctl --user restart sfly-agent
+   docker compose exec -T <数据库服务名> pg_dump -U <数据库用户> <库名> > sfly-0.5.0-$(date +%Y%m%d).sql
+   docker run --rm -v <数据卷名>:/data -v "$PWD":/backup alpine tar czf /backup/sfly-data-0.5.0.tgz -C /data .
    ```
 
-   系统级（`sudo` 安装的）用 `sudo systemctl restart sfly-agent`。没有 systemd 的（容器、部分 WSL）停掉前台进程后重新运行 `~/.sfly/bin/sfly-agent`。
-3. v0.5.0 的 Agent 连上新控制面，认证通过后因版本不一致保持连接、不接新任务，并自动下载 `0.6.0+beta.1` 的二进制、校验、等手上的任务确认完、替换并重启（旧版本留 `bin/sfly-agent.prev`）。新版用同一个 `SFLY_TOKEN` 重连后恢复接任务。在 Agent 页可以看到版本变成 `0.6.0+beta.1`。
+   **成套回退**：停掉新控制面 → 还原上述 SQL 备份 → 还原数据目录（保持 `secrets.key` 权限 `600`）→ 拉起 v0.5.0 镜像。切勿只回退程序或只还原其中一份。
+2. **检查 `.env` 与更新 compose**（详见 [部署控制面](deploy.md#升级前检查-env)）：
+   - **必须删除 `SFLY_AGENT_TOKEN`**（非空导致控制面拒绝启动）。
+   - 用新版 `deploy/docker-compose.yml` 与 `.env.example`：原 compose 未透传的 6 个变量（`SFLY_RETENTION_DAYS`、`SFLY_METRIC_RETENTION_DAYS`、`SFLY_LOG_LIMIT_MB`、`SFLY_ARTIFACT_LIMIT_MB`、`SFLY_METRIC_LIMIT_MB`、`SFLY_LOGIN_IDLE_HOURS`）及 `SFLY_PUBLIC_GRPC_URL`、`SFLY_TRUST_PROXY`、`SFLY_AGENT_MAX_PREHANDSHAKE`、`SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE`、`SFLY_BACKGROUND_MIN_INTERVAL_SECONDS` 升级后开始透传生效，请核对旧 `.env` 里是否留有意外取值（尤其是保留期，生效后会清理超期数据）。
+   - 启动校验变严：数字类不再接受 `Infinity`/`1e400`/`0x1E`；地址类（`SFLY_PUBLIC_URL`、`SFLY_PUBLIC_GRPC_URL`、`SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`）必须带协议；`DATABASE_URL` 留空不再回退 `PG*`；`SFLY_DATA_DIR` 必须是绝对路径且可写；`SFLY_HTTP_HOST`/`SFLY_GRPC_HOST` 空串只监听 `0.0.0.0`（双栈写 `::`）。
+   - 镜像版本 `SFLY_VERSION` 指向目标测试版标签（如 `0.6.0-beta.2`，docker tag 不能含 `+`）；离线部署先 `gunzip -c sfly-server-<镜像标签>-linux-amd64.tar.gz | docker load`。
+3. **停旧启新**：
 
-**做法二：重新运行新版安装脚本，同时换凭据和二进制**（任何情况都适用，包括手动装的、设了 `--no-auto-update` 的）：
+   ```text
+   docker compose down
+   docker compose pull
+   docker compose up -d
+   docker compose logs -f sfly
+   ```
+
+4. **初始化第一个平台管理员**（同时成为 `default` 项目管理员，二选一）：
+   - **环境变量**：在 `docker-compose.override.yml` 同时给 `SFLY_ADMIN_LOGIN`（小写字母/数字/下划线 1–32 字符）和 `SFLY_ADMIN_PASSWORD`（8–128 字符），建好后删掉 override 里的密码。
+   - **初始化码**：不设上述变量时，日志打印一次性初始化码（亦写入 `<SFLY_DATA_DIR>/setup-code`），浏览器访问 `<SFLY_PUBLIC_URL>/setup` 完成创建。
+
+### 1.4 平台级破坏性变更速查
+
+- **多项目隔离**（#502、#512）：升级自动建 `default`（全部存量数据归此）和 `public`（存量 `sfly-std` 归此，仅平台管理员可写）。`agents` 主键改为 `(project_id, name)`，一台机器给两个项目用需不同系统用户与 `--listen-port`；`feishu_bots` 主键改为 `(project_id, name)` 并新增签名校验 secret；`node_packages` 主键改为 `(project_id, name, version)` 且归档路径迁至 `packages/<项目>/…`。
+- **移除的功能与节点**：移除飞书通知节点 `feishu_notify`（改用 `ctx.notify` 或运行通知）、定时节点 `timer` 与 Sleep 节点 `sleep`（改用节点内等待逻辑，等待中的旧任务升级后报 `config_error`）、便签 `sticky_notes`（升级前请先导出为节点或注释框备注）、在线编辑者 presence、运行通知的 `"always"`（已迁为 `failed_or_cancelled`）。
+- **secret 参数改为项目密钥引用**（#902、#910、#913）：场景版本 secret 参数禁止写 `default`（改用 `secret_ref`），运行预设禁止写 `value`/`keep`（改用 `secret_ref`），触发时传 `secret_refs`（CLI 为 `sfly run start --secret 参数=密钥名`）。单个运行的全部 secret 值合计上限 1048576 个 UTF-16 码元；写入时打码，另存加密副本（#505）。
+- **名称规则收紧**（#918、#936、#1276）：Agent、飞书机器人、密钥、令牌名称不能是 `.`/`..`、含不可见字符、首尾空白或引号，最多 64 字符；参数名、预设名、节点输入输出名禁用 `__proto__`（#998）。
+
+---
+
+## 二、Agent 快速 / 无感迁移实战
+
+### 2.1 最短中断机制与静默自动更新边界
+
+v0.5.0 控制面没有按台 Agent 凭据，新控制面又拒绝共享令牌（`SFLY_AGENT_TOKEN`）和无凭据连接，所以**控制面切换后、Agent 换完凭据前的这段时间**是不可避免的切换窗口（期间旧 Agent 收到 `Unauthenticated`，v0.5.0 Agent 退出并由 systemd 每 5 秒拉起一次）。
+
+要让业务中断压到**秒级到分钟级**，核心思路是**提前盘点与写好脚本 → 切控制面 → 批量签发并原子推送 `agent.env` + 重启 → 交给 Agent 静默自动更新**：
+
+1. **认证通过即保持连接、不丢手上任务**：v0.5.0 Agent 换上 `sfly_agt_` 凭据并重启后，用原名连上新控制面 `default` 项目。新控制面认出版本不一致（`0.5.0` ≠ `{{SFLY_VERSION}}`），**不断开连接，只暂停派发新任务**；如果此时它手上仍有任务在排空，新控制面通过过渡通道放行该排空连接的节点包下载与产物上传/下载（`apps/server/src/agents/legacy-agent-access.ts`）。
+2. **后台静默下载、校验并平滑替换**：Welcome 下发目标版本、架构二进制 URL 与 sha256。Agent 状态依次切到「下载中 → 等待任务结束 → 替换中」：下载到 `$SFLY_HOME/bin/.sfly-agent.update.<pid>` → 校验 sha256 并试运行 `--version` → 等手上任务结束且结果均被 Ack → 持 `bin/.sfly-agent.lock` 将旧二进制硬链接保留为 `bin/sfly-agent.prev`、`rename` 覆盖 `bin/sfly-agent` 并 `fsync` 目录 → 原参数 `execve`（保留开发包登记，更新后首次启动顺带更新一次 uv）。
+3. **自动回滚保护**：新版本连续 3 次未能完成握手与环境准备（含被控制面拒绝，不含网络不可达）时自动还原 `sfly-agent.prev` 并标为坏版本上报「更新失败」，不会把机器拉死。
+
+**触发静默自动更新必须同时满足 4 个条件**（源码见 `agent/src/update/mod.rs` 的 `SelfUpdate::blocker` 与 `apps/server/src/agents/min-agent-version.ts`）：
+
+| 条件 | 要求 | 不满足时的表现与退路 |
+|---|---|---|
+| 旧 Agent 版本 | `>= 0.5.0`（`MIN_AGENT_VERSION = "0.5.0"`） | `<0.5.0` 握手直接被拒，不能自动更新 → 走 2.4 批量重跑 `install.sh` |
+| 未关闭自动更新 | 未传 `--no-auto-update` 且 `agent.env` 无 `SFLY_NO_AUTO_UPDATE=1/true/yes` | 上报「需要手动升级」→ 删掉该项后重启，或重跑 `install.sh` |
+| 二进制位置与权限 | 二进制位于 `$SFLY_HOME/bin` 下且目录对运行用户可写 | 上报「需要手动升级」→ 用对应安装方式重装，或手工替换二进制 |
+| 可下载控制面 HTTP | Agent 所在机器能直连 Welcome 下发的控制面 HTTP 二进制地址 | 上报「更新失败」，下次重连重试 → 核对 `SFLY_PUBLIC_URL` 与网络策略 |
+
+### 2.2 升级前：盘点并导出旧 Agent 清单
+
+在停旧控制面**之前**，先从 v0.5.0 导出全部 Agent 名称，并巡检每台测试机的安装方式（区分普通用户 `~/.sfly/agent.env` 与 `sudo` 系统级 `/root/.sfly/agent.env`）、是否禁用了自动更新、systemd unit 是否另设了 `Environment=SFLY_TOKEN`（环境变量优先级高于 `agent.env`，漏改会导致换完 `agent.env` 仍被拒）：
 
 ```text
-(read -rs SFLY_TOKEN && export SFLY_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --name "<旧名称>")
+# 1. 从旧控制面数据库导出全部 Agent 名称与版本（在控制面宿主机执行）
+docker compose exec -T <数据库服务名> psql -U <数据库用户> -d <库名> -Atc \
+  "SELECT name || E'\t' || COALESCE(info->>'agent_version','unknown') FROM agents ORDER BY name;" \
+  > agents-0.5.0.tsv
+
+# 2. 准备主机映射清单 agents.hosts（每行 3 列：SSH目标<空格>旧Agent名称<空格>模式user或root）
+# 示例：
+#   qa@10.0.1.11  worker-01  user
+#   ops@10.0.1.12 worker-02  root
+
+# 3. 批量巡检每台机器的 agent.env、SFLY_NO_AUTO_UPDATE、二进制目录与 systemd 覆盖
+while read -r host name mode; do
+  [ -z "$host" ] || [ "${host#\#}" != "$host" ] && continue
+  echo "=== $name ($host, $mode) ==="
+  ssh -n "$host" "
+    if [ '$mode' = root ]; then
+      sudo sh -c '
+        f=/root/.sfly/agent.env
+        echo env=\$f exists=\$(test -f \"\$f\" && echo yes || echo no)
+        grep -E \"^(SFLY_AGENT_NAME|SFLY_NO_AUTO_UPDATE|SFLY_SERVER)=\" \"\$f\" 2>/dev/null || true
+        ls -ld /root/.sfly/bin /root/.sfly/bin/sfly-agent 2>/dev/null || true
+        systemctl cat sfly-agent 2>/dev/null | grep -E \"ExecStart|SFLY_TOKEN|SFLY_NO_AUTO_UPDATE\" || true
+      '
+    else
+      f=\$HOME/.sfly/agent.env
+      echo env=\$f exists=\$(test -f \"\$f\" && echo yes || echo no)
+      grep -E '^(SFLY_AGENT_NAME|SFLY_NO_AUTO_UPDATE|SFLY_SERVER)=' \"\$f\" 2>/dev/null || true
+      ls -ld \"\$HOME/.sfly/bin\" \"\$HOME/.sfly/bin/sfly-agent\" 2>/dev/null || true
+      systemctl --user cat sfly-agent 2>/dev/null | grep -E 'ExecStart|SFLY_TOKEN|SFLY_NO_AUTO_UPDATE' || true
+    fi
+  "
+done < agents.hosts
 ```
 
-系统级加 `sudo --preserve-env=SFLY_TOKEN`。**一定要显式给出新凭据**：新版 `install.sh` 在没给 `--token`/`SFLY_TOKEN` 时，只要控制面地址相同就会原样沿用 `agent.env` 里已有的 `SFLY_TOKEN`（不检查前缀），旧共享令牌会被写回去，Agent 升到新版后仍被拒绝。
+巡检重点：确认每台机器的 `SFLY_AGENT_NAME` 与 `agents-0.5.0.tsv` 大小写逐字一致；若发现 systemd 单元里硬编码了 `SFLY_TOKEN` 或命令行 `--token`，先计划好一并清理；版本 `<0.5.0` 的机器单独记入 `agents-legacy.hosts`。
 
-- **低于 0.5.0 的 Agent 连不上也不能自动更新**：被控制面以版本过低拒绝（提示「低于控制面支持的最低版本 0.5.0」）。这类机器直接按做法二手动重跑安装命令。
-- 如果 v0.5.0 安装时没有配置 `SFLY_AGENT_TOKEN`（没有共享令牌），旧 Agent 的 `agent.env` 里可能没有 `SFLY_TOKEN` 这一行，做法一里加在末尾即可。
-- 旧版用 `--dev` 装、自己用的开发机（名字是 `dev-<系统用户>-<主机>`）：重新运行 `--dev` 会注册新的开发 Agent（名字 `dev-<登录名>-<主机>`），旧共享令牌不沿用；要保留旧名字就按上面的步骤签发并写进 `agent.env`，用 `--dev --name <旧名字>`，见 [安装 Agent](install-agent.md)「开发机」。
+### 2.3 切换后：批量签发凭据 + 原子更新 `agent.env` 并平滑重启
 
-### 收尾检查
+控制面启动完成并建好第一个平台管理员后，在运维机（已装新版 `sfly` CLI，见下）登录管理员账号：
 
-- 控制台 [Agent 管理](/agents) 或 `sfly agent list`：每台 Agent 都在线、版本是 `0.6.0+beta.1`、最近连接方式是 Agent 凭据；没有「需要手动升级」「没有凭据」的条目。
-- `sfly agent credentials list <名称>`：每台恰好一个在用的凭据（共享令牌记录已被启动清理删掉）。
-- 脚本和 CI 原来靠昵称的，改成在请求里带令牌：环境变量 `SFLY_API_TOKEN` 给个人令牌，自建项目用项目令牌（`sfly_prj_`）。
-- 启用了 `SFLY_TRUST_PROXY`、`SFLY_PUBLIC_GRPC_URL` 的，确认升级后行为符合预期（见 [部署控制面](deploy.md)「升级前检查 `.env`」）。
+```text
+# 如尚未升级本机 CLI，可先签发管理员个人令牌后重跑开发安装（或 uv tool install）
+(read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --dev)
 
-## 三、破坏性变更
+# 登录管理员账号（默认项目为 default；CI/脚本也可直接设 SFLY_API_TOKEN）
+sfly login --server {{SFLY_URL}}
+```
 
-每条写着「要改什么」。区分两类读者：**用控制台和命令行的人**只需要看 CLI、移除的功能、Agent 和项目隔离；**自建页面、脚本、直接调接口的人**还要看 HTTP API 和 API 客户端两小节。
+接着执行批量迁移脚本：逐台在 `default` 项目以原名签发凭据（`--token-only` 仅将原值写到 stdout），经 SSH 标准输入传入目标机，**去重全部旧 `SFLY_TOKEN=` 行**（避免旧值留在后面覆盖新值，`agent.env` 后出现的行生效），以 `umask 077` 原子替换并保持权限 `600`，再平滑重启 `sfly-agent`：
 
-### HTTP API
+```text
+# 批量迁移 >=0.5.0 的 Agent（输入文件同上：agents.hosts）
+while read -r host name mode; do
+  [ -z "$host" ] || [ "${host#\#}" != "$host" ] && continue
+  echo ">>> 迁移 $name ($host, $mode)"
+  sfly agent credentials issue "$name" --project default --token-only | ssh "$host" "
+    set -eu
+    IFS= read -r tok
+    [ -n \"\$tok\" ] || { echo '未收到凭据' >&2; exit 1; }
+    update_env() {
+      env_file=\$1
+      tmp=\"\${env_file}.tmp.\$\$\"
+      rm -f \"\$tmp\"
+      (
+        umask 077
+        if [ -f \"\$env_file\" ]; then
+          grep -v -E '^[[:space:]]*SFLY_TOKEN[[:space:]]*=' \"\$env_file\" || true
+        fi
+        printf '%s=%s\n' 'SFLY_TOKEN' \"\$tok\"
+      ) > \"\$tmp\"
+      chmod 600 \"\$tmp\"
+      mv -f \"\$tmp\" \"\$env_file\"
+    }
+    if [ '$mode' = root ]; then
+      printf '%s\n' \"\$tok\" | sudo sh -c '
+        set -eu
+        IFS= read -r t
+        env_file=/root/.sfly/agent.env
+        tmp=\"\${env_file}.tmp.\$\$\"
+        rm -f \"\$tmp\"
+        (umask 077; [ -f \"\$env_file\" ] && grep -v -E \"^[[:space:]]*SFLY_TOKEN[[:space:]]*=\" \"\$env_file\" || true; printf \"%s=%s\\n\" SFLY_TOKEN \"\$t\") > \"\$tmp\"
+        chmod 600 \"\$tmp\"
+        mv -f \"\$tmp\" \"\$env_file\"
+        systemctl restart sfly-agent
+      '
+    else
+      update_env \"\$HOME/.sfly/agent.env\"
+      systemctl --user restart sfly-agent
+    fi
+  "
+done < agents.hosts
+```
 
-1. **18 个接口搬到 `/projects/:project/…` 下**（#488、#834、#838、#841、#911）。旧路径仍然注册，但只返回 404、错误码 `route_moved`，消息里写新路径：
-   旧路径（方法写在路径后面，表示搬到 `/projects/:project` 之前的位置）：
+- **绝对不要省错 `--project default`**：Agent 的归属由凭据决定，签发到别的项目会变成新 Agent，`default` 里的旧记录保持离线，已有场景会找不到它。
+- **凭据不落盘到命令参数与历史**：原值全程只走管道与 stdin，不出现在 `ps` 列表和 shell 历史中。
+- 如果 v0.5.0 时没配共享令牌，原 `agent.env` 里没有 `SFLY_TOKEN=` 行，上述脚本会自动追加；重启后 v0.5.0 Agent 认证通过即自动下载新版并 `execve` 升级，等待约 10–30 秒即可恢复接任务。
+- **有长任务排空不想干等时**：当 Agent 处于「下载中」或「等待任务结束」状态，可在控制台 [Agent 管理](/agents) 页点「立即更新」或调用 `POST /projects/:project/agents/:name/update-now`——控制面先将其手上任务记为 `agent_lost`（按节点重试策略重新排队），再通知 Agent 终止任务并立刻替换重启。
+- **后续轮换凭据**：先用 `sfly agent credentials issue <名称> --project default` 签新凭据、更新 `agent.env` 并重启验证上线，再执行 `sfly agent credentials revoke <名称> <旧凭据id> --project default` 吊销旧凭据（吊销立即生效，旧连接和关联任务凭据立刻失效）。
+
+### 2.4 分场景兜底策略
+
+- **场景 A：`<0.5.0` 老 Agent（或自动更新不可用）批量重跑 `install.sh`**
+  必须显式提供新凭据，**切勿无参重跑**——新版 `install.sh` 在 `--name` 路径没给凭据且控制面地址未变时，会原样沿用 `agent.env` 里旧的 `SFLY_TOKEN`（不查前缀），导致升完仍被拒：
+
+  ```text
+  # 单台交互安装（普通用户；系统级把 sh 换成 sudo --preserve-env=SFLY_TOKEN sh）
+  (read -rs SFLY_TOKEN && export SFLY_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --name "<旧名称>")
+  ```
+
+  批量处理 `<0.5.0` 清单（单台直接用管道交给远程 `read`，多台循环则通过 stdin 传给子 shell，避免凭据进入进程参数）：
+
+  ```text
+  # 单台远程重装（普通用户；系统级把 sh 换成 sudo --preserve-env=SFLY_TOKEN sh）
+  sfly agent credentials issue worker-1 --project default --token-only | ssh worker-1 \
+    'read -r SFLY_TOKEN && export SFLY_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --name worker-1'
+
+  # 批量重装 <0.5.0 清单（agents-legacy.hosts 每行：SSH目标<空格>旧Agent名称）
+  while read -r host name; do
+    [ -z "$host" ] || [ "${host#\#}" != "$host" ] && continue
+    sfly agent credentials issue "$name" --project default --token-only | ssh "$host" "
+      set -eu
+      IFS= read -r tok
+      curl -fsSL {{SFLY_URL}}/install.sh | (export SFLY_TOKEN=\"\$tok\"; sh -s -- --name '$name')
+    "
+  done < agents-legacy.hosts
+  ```
+
+- **场景 B：`--no-auto-update`、容器或无 systemd 环境**
+  - 设了 `SFLY_NO_AUTO_UPDATE=1` 的机器：希望改走自动更新时先删掉 `agent.env` 里该行再重启；希望保持手动控版时用场景 A 重跑 `install.sh`（该设置会被保留）。
+  - 容器 / 无 systemd 环境（如 `--no-service`）：替换 `agent.env` 后重启容器或重启前台进程 `~/.sfly/bin/sfly-agent`；若容器镜像内置只读二进制，直接用新版二进制重打镜像并挂载含新 `SFLY_TOKEN` 的 `agent.env`。
+- **场景 C：开发机 `--dev` Agent**
+  - 新版 `install.sh --dev` 不给 `--name` 时，会用当前登录身份（`sfly login` 或 `SFLY_API_TOKEN`）向控制面注册名为 `dev-<登录名>-<主机>` 的开发 Agent（旧版为 `dev-<系统用户>-<主机>`），且**不沿用**旧共享令牌，也不允许同时存在环境变量 `SFLY_TOKEN`（残留时先 `unset SFLY_TOKEN`）。
+  - 如果系统用户名恰好等于登录名导致撞名（退出码 6）：可加 `--dev-host <新主机段>` 换名；若需保留旧名字以兼容现有联调场景，请管理员签发凭据后用 `--dev --name <旧名称>` 并经 `SFLY_TOKEN` 传入；若是自己已注册的新版开发 Agent，先 `sfly agent revoke-dev <名称>` 再重跑。
+- **场景 D：内网离线环境**
+  - Agent 二进制与 SDK wheel 已内置在控制面镜像中，**静默自动更新只访问控制面 HTTP 地址，不访问公网**。
+  - 首次环境准备或安装节点包依赖时，在控制面 `.env` 统一配置内网 `SFLY_PYPI_MIRROR` 与 `SFLY_GITHUB_RELEASE_MIRROR`（前者支持 `file://` 或绝对路径，后者支持 `file://`，见 [安装 Agent](install-agent.md#镜像)）；单机特殊覆盖用 `SFLY_INDEX_URL`、`SFLY_PYTHON_INSTALL_MIRROR`。务必确保 `SFLY_PUBLIC_URL` 与反向代理正确透传 `/simple/` 且不剥离响应头 `x-sfly-package-index`，否则 Agent 装依赖时以 `env_error` 拒装。
+
+### 2.5 迁移后一键验收
+
+```text
+# 1. 列表总览（检查状态均在线、与控制面版本一致）
+sfly agent list --project default
+
+# 2. 机读验收：逐台核对在线、版本匹配、凭据类型为 agent、无更新告警
+sfly agent list --project default --json | python3 -c '
+import json, sys
+agents = json.load(sys.stdin)
+bad = []
+for a in agents:
+    issues = []
+    if a["status"] != "online": issues.append(f"status={a[\"status\"]}")
+    if not a["version_matches"]: issues.append(f"ver={a[\"agent_version\"]}")
+    if a.get("auth_kind") != "agent": issues.append(f"auth={a.get(\"auth_kind\")}")
+    if a.get("disabled_at"): issues.append("disabled")
+    if issues: bad.append((a["name"], ", ".join(issues)))
+print(f"总计 {len(agents)} 台，异常 {len(bad)} 台")
+for name, msg in bad: print(f"  - {name}: {msg}")
+sys.exit(1 if bad else 0)
+'
+
+# 3. 抽检凭据与主机读数（确认无共享令牌残留、主机快照正常上报）
+sfly agent credentials list <名称> --project default
+sfly agent show <名称> --project default
+```
+
+在控制台 [Agent 管理](/agents) 页面同样应确认：无「需要手动升级」「更新失败」「没有凭据」「用共享令牌连接」告警。
+
+---
+
+## 三、API 客户端与 HTTP API 迁移指南
+
+### 3.1 升级 `@sfly/client`
+
+API 客户端在 1.0 之前不保证跨版本兼容，必须从升级后的控制面重新安装（内网不经过 npm 仓库）：
+
+```text
+npm install {{SFLY_URL}}/client/{{SFLY_VERSION}}/sfly-client-{{SFLY_VERSION}}.tgz
+# 或
+pnpm add {{SFLY_URL}}/client/{{SFLY_VERSION}}/sfly-client-{{SFLY_VERSION}}.tgz
+```
+
+### 3.2 `createClient` 认证改造（Before / After）
+
+删除 `nickname` 选项与 `Nickname` 类型，改为 `token`（类型 `Token`），`ClientErrorCode` 移除 `nickname_required`。同源页面直接复用控制台登录 Cookie（不传 `token`）；跨域自建页面或脚本必须通过 `token` 携带 `Authorization: Bearer <令牌>`（个人令牌 `sfly_pat_…` 或项目令牌 `sfly_prj_…`，后者不能含「管理」范围，更适合看板与自动化），未带令牌时控制面直接回 401，抛 `ApiError`（`code: "unauthorized"`）。
+
+```ts
+// Before (v0.5.0)
+import { ApiError, createClient, type Nickname } from "@sfly/client";
+
+const who: Nickname = () => localStorage.getItem("nick");
+const client = createClient({ baseUrl: "http://sfly.internal:8080", nickname: who });
+try {
+	await client.runs.cancel({ params: { id } });
+} catch (err) {
+	if (err instanceof ApiError && err.code === "nickname_required") { /* 提示填昵称 */ }
+}
+
+// After (0.6.0)
+import { ApiError, createClient, type Token } from "@sfly/client";
+
+// 跨域页面/Node 脚本用 token（推荐项目令牌 sfly_prj_ 或个人令牌 sfly_pat_）；同源页面可省略 token 走 Cookie
+const token: Token = () => localStorage.getItem("sfly-token");
+const client = createClient({ baseUrl: "http://sfly.internal:8080", token });
+try {
+	await client.runs.cancel({ params: { id } });
+} catch (err) {
+	if (err instanceof ApiError && err.code === "unauthorized") { /* 提示配置或更新令牌 */ }
+}
+```
+
+### 3.3 16 个搬到 `/projects/:project/…` 的方法对照
+
+以下 16 个 `@sfly/client` 方法全部新增必填 `params.project`（存量数据均在 `"default"`；另新增 `agents.get` 与 `secrets.{list,set,delete}` 同样带 `params.project`）：
+
+| 领域 | 新增必填 `params.project` 的方法 |
+|---|---|
+| `agents` | `list`、`updateNow`（及新增的 `get`） |
+| `packages` | `list`、`get`、`version`、`nodeType` |
+| `orchestrations` | `list`、`create` |
+| `runs` | `list` |
+| `dashboard` | `get` |
+| `feishuBots` | `list`、`create`、`update`（原 `replaceWebhook`）、`references`、`remove`、`test` |
+
+```ts
+// Before (v0.5.0)
+const { agents } = await client.agents.list();
+const { runs } = await client.runs.list({ query: { status: "failed" } });
+const { orchestrations } = await client.orchestrations.list({ query: { q: "回归" } });
+const pkg = await client.packages.version({ params: { name: "demo", version: "1.0.0" } });
+const dash = await client.dashboard.get();
+
+// After (0.6.0)
+const project = "default";
+const { agents } = await client.agents.list({ params: { project } });
+const { runs } = await client.runs.list({ params: { project }, query: { status: "failed" } });
+const { orchestrations } = await client.orchestrations.list({ params: { project }, query: { q: "回归" } });
+const pkg = await client.packages.version({ params: { project, name: "demo", version: "1.0.0" } });
+const dash = await client.dashboard.get({ params: { project } });
+```
+
+### 3.4 关键破坏性类型与契约变更（Before / After）
+
+**1. 飞书机器人更新接口改名并支持签名密钥（#1289）**
+
+```ts
+// Before (v0.5.0)
+await client.feishuBots.replaceWebhook({
+	params: { name: "ops" },
+	body: { webhook_url: "https://open.feishu.cn/open-apis/bot/v2/hook/..." },
+});
+
+// After (0.6.0)
+await client.feishuBots.update({
+	params: { project: "default", name: "ops" },
+	body: { webhook_url: "https://open.feishu.cn/open-apis/bot/v2/hook/...", signature_secret: "可选签名密钥" },
+});
+```
+
+**2. 场景文档类型分离、过滤 `RemovedNode`、`SubflowEntryNode.name` 必填（#483、#509、#523、#1000）**
+- 响应文档类型改名为 `StoredOrchestrationDocument`（`nodes: StoredNode[]`，可能含已移除的 `feishu_notify`/`timer`/`sleep` 节点 `RemovedNode`）；保存请求类型 `OrchestrationDocument` 不接受它们，也不接受非空 `sticky_notes`。
+- `SubflowEntryNode.name`（及 `SubflowEntryNodeInput.name`）由可选变为必填。
+
+```ts
+// Before (v0.5.0)
+const head = await client.orchestrations.head({ params: { id } });
+await client.orchestrations.saveVersion({
+	params: { id },
+	body: { base_version: head.number, document: head.document },
+});
+
+// After (0.6.0)：用显式类型谓词过滤已移除节点，并确保子流程入口都有 name
+import type { OrchestrationNode, StoredNode } from "@sfly/client";
+
+const REMOVED_KINDS = new Set(["feishu_notify", "timer", "sleep"]);
+const isCurrent = (n: StoredNode): n is OrchestrationNode => !REMOVED_KINDS.has(n.kind);
+
+const head = await client.orchestrations.head({ params: { id } });
+const nodes = head.document.nodes.filter(isCurrent).map((n) =>
+	n.kind === "subflow_entry" ? { ...n, name: n.name || n.id } : n,
+);
+await client.orchestrations.saveVersion({
+	params: { id },
+	body: { base_version: head.number, document: { ...head.document, nodes } },
+});
+```
+
+**3. 运行通知移除 `"always"`（#533）**
+
+```ts
+// Before (v0.5.0)
+await client.orchestrations.update({ params: { id }, body: { run_notify_trigger: "always" } });
+
+// After (0.6.0)：仅剩 "failed" | "failed_or_cancelled"；成功通知改由场景末尾节点调 ctx.notify
+await client.orchestrations.update({ params: { id }, body: { run_notify_trigger: "failed_or_cancelled" } });
+```
+
+**4. 运行预设与 secret 改造 + 触发时支持临时覆盖预设参数（#910、#913、#1448）**
+- `PresetParamInput` 删除 `keep`，新增 `secret_ref`；`PresetParamView` 变为联合类型（引用密钥时是 `{ name, secret: true, secret_ref }`，无 `value`）；`PresetProblemView.reason` 新增 `"secret_value"`；场景版本 secret 参数写 `default` 返回 400 `secret_param_default`。
+- **#1448 起取消 `preset_param_locked`**：按预设触发时允许在 `params` 或 `secret_refs` 中临时覆盖预设参数（仅本次运行生效，不改保存的预设），运行视图 `preset.overridden_params` 记录本次修改的预设参数名（传相同值或相同密钥名不计入；对 secret 参数传占位符 `"******"` 仍报 400 `invalid_params`）。
+
+```ts
+// Before (v0.5.0)：更新预设靠 keep 保留 secret，触发时修改预设参数会报 preset_param_locked
+await client.presets.update({
+	params: { id, presetId },
+	body: { params: [{ name: "host", value: "b.test" }, { name: "api_token", keep: true }] },
+});
+
+// After (0.6.0)：预设里 secret 参数写 secret_ref；渲染视图按联合类型区分；触发时允许临时覆盖
+import type { PresetParamView } from "@sfly/client";
+
+function formatPresetParam(p: PresetParamView): string {
+	if ("secret_ref" in p) return `${p.name} -> 项目密钥 ${p.secret_ref}`;
+	return `${p.name} = ${p.secret ? "******（需改为 secret_ref）" : JSON.stringify(p.value)}`;
+}
+
+await client.presets.update({
+	params: { id, presetId },
+	body: { params: [{ name: "host", value: "b.test" }, { name: "api_token", secret_ref: "ci-token" }] },
+});
+const run = await client.runs.trigger({
+	params: { id },
+	body: {
+		preset: presetId,
+		params: { host: "canary.test" },          // 临时覆盖预设中的普通参数
+		secret_refs: { api_token: "staging-tok" }, // 临时换用另一个项目密钥
+	},
+});
+console.log(run.preset?.overridden_params); // ["host", "api_token"]
+```
+
+**5. 关注项、可空字段与删掉的响应字段**
+- **关注项**（#1041）：`FocusAnomalyKind` 收窄为 `"stale" | "failed"`，`FocusAnomaly` 删掉 `level` 和 `count`；节点的日志告警与重试异常迁到 `focus.node_anomalies`（`kind: "log" | "retry"`）。
+- **可空与删字段**：`AgentView.dev_packages` 改为 `DevPackageView[] | null`（`null` 表示旧 Agent 未上报，新增 `dev_packages_reported_at`，#1351）；`MetricSummary.first_time`/`last_time`、`MetricBucket.time`、`LogLineView.time`、`TaskProgressView.time` 去掉 `null`（#1369、#1377、#1378）；删除 `AttemptView.wake_at`、`RunListActiveNode.wake_at`、`PlatformMetrics.nodes[].wait_ms`（#509）与 `RunLogLine.task_started_at`（#1377）。类型别名调整：`DashboardRunningRun.active_nodes` 改为 `DashboardActiveNode[]`，`DashboardRunFailure.error` 改为 `ErrorView`。
+
+```ts
+// Before (v0.5.0)
+for (const a of agents) console.log(a.dev_packages.length);
+const retryWarn = focus.items.filter((i) => i.anomaly?.kind === "retry");
+
+// After (0.6.0)
+for (const a of agents) console.log(a.dev_packages === null ? "未知" : a.dev_packages.length);
+const retryWarn = focus.node_anomalies.filter((n) => n.kind === "retry");
+```
+
+### 3.5 直接调 HTTP API（curl / Python / 外部脚本）改造
+
+1. **18 条搬移到 `/projects/:project/…` 的旧路径**（直接访问旧路径返回 404，错误码 `route_moved`，消息内给出新路径模板与 `default` 示例）：
    - `/agents`（GET）、`/agents/:name/update-now`（POST）、`/runs`（GET）、`/dashboard`（GET）
    - `/packages`（GET、POST）、`/packages/:name`（GET）、`/packages/:name/versions/:version`（GET）、`/packages/:name/versions/:version/nodes/:node`（GET）、`/packages/:name/versions/:version/archive`（GET）
    - `/orchestrations`（GET、POST）
    - `/feishu-bots`（GET、POST）、`/feishu-bots/:name`（PATCH、DELETE）、`/feishu-bots/:name/references`（GET）、`/feishu-bots/:name/test`（POST）
+2. **认证与删除的接口**：删除请求头 `x-sfly-nickname`（跨域 CORS 允许头中也已移除），改带 `Authorization: Bearer <令牌>`；删除 3 条在线编辑者接口 `/orchestrations/:id/presence`（POST）、`/orchestrations/:id/presence/leave`（POST）、`/orchestrations/:id/presence/events`（GET），直接删除调用即可。
+3. **curl 与 Python 脚本 Before / After**：
 
-   **要改**：脚本和自建页面把路径加上 `/projects/<项目>/`（已有数据在 `default` 项目）；命令行升级即可。
-2. **所有接口都要凭据**（#494、#861、#867）：不带凭据的请求一律 401。公开例外只有系统类只读接口（`/health`、`/sdk/python`、`/simple/`、`/install.sh`、`/client`、`/docs`、`/llms.txt` 等）和账号类的状态、初始化、登录、登出。原来靠写操作带请求头 `x-sfly-nickname`（或请求里填昵称）的做法不再生效：跨域允许的请求头里删掉了它（#1391），改成 `Authorization: Bearer <令牌>`（个人令牌 `sfly_pat_`、项目令牌 `sfly_prj_`、Agent 凭据 `sfly_agt_`）。
+```text
+# Before (v0.5.0)
+curl -fsS -H 'x-sfly-nickname: ops' '{{SFLY_URL}}/runs?status=failed'
 
-   **要改**：自建页面创建客户端时给 `token`（同源页面靠登录 Cookie）；脚本和 CI 设 `SFLY_API_TOKEN`；跨域页面只能用请求头里的令牌，带不了登录 Cookie。
-3. **在线编辑者（presence）三条接口删除**（#527）：`/orchestrations/:id/presence`（POST）、`/orchestrations/:id/presence/leave`（POST）、`/orchestrations/:id/presence/events`（GET），没有替代，旧客户端删掉这些调用。
-4. **同路径但契约有变**：
-   - `PATCH /projects/:project/feishu-bots/:name` 的接口在 API 客户端里改名（见下一小节 #1289）。
-   - `RunNotificationTrigger` 去掉 `"always"`（#533）；写 `"always"` 回 400 `invalid_request`，存量「总是」已被迁移改成 `failed_or_cancelled`。
-   - `AgentView.dev_packages` 可以为 `null`（未知，旧 Agent 没上报；`[]` 表示确实没有），新增 `dev_packages_reported_at`（#1351、#1355）。
-   - 场景文档里 `subflow_entry` 的 `name` 必填（#1000）；保存不带 `name` 回 400 `invalid_document`。存量缺名称的版本已由迁移填成节点 id。
-   - 保存含已移除节点（`feishu_notify`、`timer`、`sleep`）或非空 `sticky_notes` 的文档回 400 `invalid_document`（#483、#509、#523）；读出来的历史文档里这些节点仍在（类型 `RemovedNode`），原样存回去之前要先去掉（见 [用 API 客户端做自己的页面](api-client.md)「查询场景和运行」）。
-   - 场景版本里 secret 参数写 `default`、普通参数写 `secret_ref` 回 400 `secret_param_default`（#913）；运行预设里 secret 参数只收 `secret_ref`（或 `value`），写 `keep` 回 400 `invalid_preset`（#910）；引用不存在的密钥是警告 `secret_ref_unknown`，被最新版本引用的密钥删除回 409 `secret_in_use`（#902）。
-   - 参数名、预设名不能用 `__proto__`（ADR 0034），节点输入输出名不能用 `__proto__`（#998）。
-   - `tasks` 的 `error_location`、`runs` 的 `secret_refs`、`late_reports_dropped` 等新字段只增不减；`MetricSummary.first_time`、`last_time`、`MetricBucket.time`、`LogLineView.time`、`TaskProgressView.time` 不再可空，`RunLogLine.task_started_at` 删除，节点异常和重试从关注项的 `anomaly` 挪到按节点的 `node_anomalies`（`FocusAnomalyKind` 只剩 `stale`、`failed`）（#1041、#1369、#1377、#1378）。
-   - `/simple/` 包索引只提供公共项目里的 `sfly` 和 `sfly-std`；原来按项目名访问索引的 `SFLY_INDEX_URL` 要去掉或改成控制面下发的值（#856）。
-   - 新接口（只增）：账号、用户、项目、项目成员、项目密钥、项目令牌、`/projects/:project/agents/:name/credentials` 等，见 [部署控制面](deploy.md) 和 [用 API 客户端做自己的页面](api-client.md)。
-5. **开发包清单不再在 Hello 里上报**（#1215、#1351、#1355，ADR 0038）：这是 Agent 与网关之间的协议，API 客户端只需把 `dev_packages` 当可空处理。
+# After (0.6.0)
+curl -fsS -H "Authorization: Bearer $SFLY_API_TOKEN" '{{SFLY_URL}}/projects/default/runs?status=failed'
+```
 
-### API 客户端 `@sfly/client`
+```python
+# Before (v0.5.0)
+import httpx
+r = httpx.post(f"{url}/orchestrations/{oid}/runs", headers={"x-sfly-nickname": "ci"}, json={"params": {"env": "qa"}})
 
-按「1.0 之前不保证跨版本兼容」的约定，下面是不兼容的变化（客户端包版本是 `0.6.0+beta.1`；从控制面重新安装，见 [用 API 客户端做自己的页面](api-client.md)「安装」）：
+# After (0.6.0)：带 Bearer 令牌；项目级路径加 /projects/default；secret 参数改传 secret_refs
+import os, httpx
+headers = {"Authorization": f"Bearer {os.environ['SFLY_API_TOKEN']}"}
+runs = httpx.get(f"{url}/projects/default/runs", headers=headers, params={"status": "failed"}).json()
+r = httpx.post(
+    f"{url}/orchestrations/{oid}/runs",
+    headers=headers,
+    json={"params": {"env": "qa"}, "secret_refs": {"api_key": "qa-api-key"}},
+)
+```
 
-1. **`nickname` 选项删除，换成 `token`**（#572、#867）：`createClient({ baseUrl, token })`；不再导出 `Nickname` 类型，改导出 `Token`；`ClientErrorCode` 去掉 `nickname_required`（没有令牌时请求照发、控制面回 401，抛 `ApiError`，`code` 是 `unauthorized`）。旧客户端从跨域页面连新控制面不可用（不发 `Authorization`，请求头 `x-sfly-nickname` 也不在 CORS 允许列表里）。
-2. **16 个方法加了必填 `params.project`，路径带 `/projects/:project`**（#834、#838、#841）：`agents.list`、`agents.updateNow`、`packages.list`、`packages.get`、`packages.version`、`packages.nodeType`、`orchestrations.list`、`orchestrations.create`、`runs.list`、`dashboard.get`、`feishuBots.list`、`feishuBots.create`、`feishuBots.references`、`feishuBots.remove`、`feishuBots.test`、`feishuBots.update`。例如 `client.runs.list({ params: { project: "default" }, query: { status: "failed" } })`。
-3. **`feishuBots.replaceWebhook` 改名为 `feishuBots.update`**（#1289，请求体 `webhook_url?`、`signature_secret?`）。
-4. **场景文档类型**（#483、#509、#523）：删除 `FeishuNotifyNode`、`FeishuNotifyNodeInput`、`FeishuMessageFormat`、`FeishuCardColor`、`TimerNode`、`TimerNodeInput`、`SleepNode`、`SleepNodeInput`、`StickyNote`；`OrchestrationDocumentInput` 改名为 `OrchestrationDocument`（保存用，不含已移除种类），响应类型 `OrchestrationDocument` 改名为 `StoredOrchestrationDocument`（`nodes: StoredNode[]`，含 `RemovedNode`）；响应字段 `document` 的类型跟着变；`OrchestrationDocument.nodes` 变 `OrchestrationNodeInput[]`、`annotations` 变 `AnnotationInput[]`。读到的文档原样存回去前先过滤掉 `RemovedNode`（写法见 [用 API 客户端做自己的页面](api-client.md)「查询场景和运行」）。
-5. **删掉的响应字段**：`AttemptView.wake_at`、`RunListActiveNode.wake_at`、`PlatformMetrics.nodes[].wait_ms`（#509）；`RunLogLine.task_started_at`（#1377）。
-6. **运行通知枚举**：`RunNotificationTrigger` 去掉 `"always"`（#533）。
-7. **子流程入口**：`SubflowEntryNode.name`、`SubflowEntryNodeInput.name` 由可选变必填（#1000）。
-8. **预设和 secret**（#910、#913）：`PresetParamInput.keep` 删除，新增 `secret_ref?`；`PresetParamView` 变联合类型（引用参数是 `{ name, secret: true, secret_ref }`，没有 `value`）；`PresetProblemView.reason` 增加 `"secret_value"`；`ParamDeclaration`、`ParamDeclarationInput`、`ParamDeclView` 新增 `secret_ref?`，保存时 secret 参数写 `default` 回 400 `secret_param_default`。
-9. **关注项**（#1041）：`FocusAnomalyKind` 只剩 `"stale" | "failed"`，`FocusAnomaly` 删除 `level`、`count`；新增 `RunFocus.node_anomalies`（`NodeAnomaly[]`，`kind` 为 `"log" | "retry"`）。
-10. **字段可空或收紧**：`AgentView.dev_packages` 变 `DevPackageView[] | null`（#1351）；`MetricSummary.first_time`、`last_time`、`MetricBucket.time`、`LogLineView.time`、`TaskProgressView.time` 去掉 `null`（#1369、#1377、#1378）。
-11. **边界情况**（结构兼容，但类型引用名变了，列出来备查）：`DashboardRunningRun.active_nodes` 的类型名从 `RunListActiveNode[]` 变为 `DashboardActiveNode[]`（多了 `queue_wait`、`queued_at`，#602）；`DashboardRunFailure.error` 由内联对象变为 `ErrorView`（多了 `location`，#513）；`OrchestrationView.project`、`RunView.project` 等只增字段。
+4. **常见新错误码与状态码速查**（外部脚本做错误处理时对照）：
 
-### 命令行 `sfly`
+| HTTP 状态 | `error.code` | 触发场景与应对 |
+|---|---|---|
+| `401` | `unauthorized` | 未带凭据、个人/项目令牌过期或被吊销 → 检查 `Authorization: Bearer` 头 |
+| `403` | `forbidden` | 令牌范围不足（如项目令牌尝试管理操作、非平台管理员发布到 `public`）→ 换足权限令牌 |
+| `404` | `route_moved` | 访问了上述 18 条旧路径 → 改为 `/projects/<项目>/…`（响应 `details` 带 `{ method, path }`） |
+| `400` | `secret_param_default` | 保存场景版本时 secret 参数写了 `default` 或普通参数写了 `secret_ref` → 改用 `secret_ref` |
+| `409` | `preset_invalid` | 触发用了失效预设（含原普通参数改 secret 导致的 `secret_value`）→ 更新预设参数 |
+| `409` | `secret_in_use` | 删除仍被最新版本或预设引用的项目密钥 → 先解除引用再删除 |
 
-1. **身份只由令牌决定**：脚本里 `--nickname` 删除，原来用来传昵称的环境变量也不再读取。交互使用先 `sfly login`（令牌存 `~/.sfly/credentials.json`），脚本和 CI 设 `SFLY_API_TOKEN`；命令行不读 `SFLY_TOKEN`（那是 Agent 凭据）。
-2. **`--project` 成为平台命令的公共选项**（#940、#499）：按 `--project` > 环境变量 `SFLY_PROJECT` > 登录时记下的项目 > `default` 取项目。`sfly debug`、`sfly skill update` 原来的节点包目录选项 `--project` 改名为 `--package-dir`；再传 `--project <目录>` 会报错（退出码 2）并提示改名。`sfly build`、`sfly dev` 的位置参数改名 `<package_dir>`（照旧可不传）。
-3. **退出码**：新增 `4`（`scenario check`、`scenario push --strict`、`scenario edit --dry-run` 有警告但跑通时）、`5`（`agent register-dev` 未登录）、`6`（`register-dev` 名字已被占用）。按「非 0 即失败」判断警告的脚本要单独判断 `4`。
-4. **新增命令**：`sfly login`、`sfly logout`、`sfly project list` 和 `sfly project use`、`sfly secret list`、`sfly secret set` 和 `sfly secret delete`、`sfly agent show` 和 `sfly agent deregister`、`sfly agent credentials issue`、`list` 和 `revoke`、`sfly agent register-dev` 和 `sfly agent revoke-dev`、`sfly scenario check`、`diff` 和 `edit`、`sfly run actions` 和 `sfly run metrics`；`sfly run start --secret <参数=密钥名>`；`sfly api` 加 `--project`、`--describe`。`sfly run show --outputs` 遇到特别大的输出时只给大小和 `outputs_omitted_bytes`（要和命令行一起升级）。
-5. **`install.sh`**：`--token` 只应给 Agent 凭据（`sfly_agt_` 开头；脚本本身不检查前缀，是控制面只接受 Agent 凭据，给别的值会在 Agent 连接时被拒）；`--dev` 不给 `--name` 时用登录状态注册开发 Agent（名字 `dev-<登录名>-<主机>`），这时不能同时给 `--token`/`SFLY_TOKEN`；`--dev` 重新运行时只沿用 `agent.env` 里控制面地址相同、名字是 `dev-*` 的 `sfly_agt_` 凭据（旧共享令牌不沿用；通用的 `--name` 路径见「二、升级顺序与凭据」的做法二，会沿用任何已存的 `SFLY_TOKEN`，要显式给新凭据）。
-6. **`sfly debug`/`cli` 的本地节点计划**：不再接受已移除的节点和顶层 `sticky_notes`、含 `__proto__` 的参数名，本地校验报错。
+5. **随时自查契约**：使用新版 CLI 的 `sfly api --list` 查看全部路由，用 `sfly api --describe GET /projects/:project/runs` 查看任一接口的说明、请求和响应字段。
 
-### 环境变量和启动检查
+---
 
-1. **删除 / 不再支持**：`SFLY_AGENT_TOKEN`（非空直接拒绝启动；启动时删掉库里 `kind='shared'` 的旧共享令牌记录，#848）；命令行/SDK 的昵称环境变量删除（#494）。
-2. **新增（控制面）**：`SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD`、`SFLY_ADMIN_DISPLAY_NAME`、`SFLY_TRUST_PROXY`、`SFLY_LOGIN_IDLE_HOURS`、`SFLY_BACKGROUND_MIN_INTERVAL_SECONDS`、`SFLY_RUN_INPUT_LIMIT_MB`、`SFLY_RUN_OUTPUT_LIMIT_MB`、`SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE`、`SFLY_AGENT_MAX_PREHANDSHAKE`、`SFLY_DEV_ORIGINS`、`SFLY_PERF_EVENT_LOOP_PORT`（后两个生产勿设）。SDK/命令行新增 `SFLY_API_TOKEN`、`SFLY_PROJECT`、`SFLY_TOKEN`、`SFLY_TASK_TOKEN` 等。
-3. **compose 开始传进容器的变量**：除了上面「升级前检查 `.env`」提到的六个，还有 `SFLY_PUBLIC_GRPC_URL`、`SFLY_TRUST_PROXY`、`SFLY_AGENT_MAX_PREHANDSHAKE`、`SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE`、`SFLY_BACKGROUND_MIN_INTERVAL_SECONDS`。`.env` 里写着的值升级后开始生效，写错会让控制面启动失败。
-4. **启动时校验变严**：数字类写 `Infinity`、`1e400`、`0x1E` 等现在启动失败；地址类必须带协议；`DATABASE_URL` 空串不再读 `PG*`；`SFLY_DATA_DIR` 要绝对路径且启动时试写；`SFLY_HTTP_HOST`、`SFLY_GRPC_HOST` 空串只监听 IPv4 `0.0.0.0`（要双栈写 `::`）；端口空串用默认端口。详见 [部署控制面](deploy.md)「升级前检查 `.env`」。
-5. **`secrets.key`**：新版第一次启动生成并登记指纹；之后库里有加密数据而钥匙文件丢失、被换或权限过宽时拒绝启动。要和数据库分开备份（#505）。
+## 四、节点开发与 `sfly-std` 迁移指南
 
-### 移除的功能和节点
+### 4.1 升级 Python SDK 0.6.0 与 `requires-sdk` 规则
 
-1. **飞书通知节点 `feishu_notify` 移除**（#483，ADR 0028）：改成在节点代码里调用 `ctx.notify(...)`，或场景设置里的「运行通知」。场景里用到这个节点的要在升级前改掉；升级后保存会 400 `invalid_document`，历史版本和运行仍可读（显示「已移除的节点类型」）。
-2. **定时节点 `timer`、Sleep 节点 `sleep` 移除**（#509，ADR 0028）：用节点代码等待到那个时刻，或拆成两次运行。升级时处于等待中的这类任务启动后以 `config_error` 失败；升级前开始、还没走到它的运行走到时也 `config_error`。
-3. **便签 `sticky_notes` 移除**（#523）：升级前把要留的内容导出（`sfly scenario pull --version`，或接口读版本），写进节点备注或注释框备注。读取时丢掉，保存有内容的数组被拒。
-4. **在线编辑者（presence）移除**（#527）：控制台不再显示谁在线编辑；自建客户端删掉三条接口调用。
-5. **运行通知的「总是」移除**（#533）：触发条件只剩 `failed`、`failed_or_cancelled`；成功运行想通知，在场景末尾用 `ctx.notify`。存量的「总是」已被迁移改写，成功通知不再发。
-6. **标准节点包 `sfly-std` 0.4.0 只剩三个节点**（#575，ADR 0030）：v0.5.0 带的 0.3.0 有 17 个节点，0.4.0 只保留 `shell`、`start_process`、`stop_process`，其余十四个节点（系统监控、进程监控、等待端口或文件或日志、跟踪日志、收集产物、拉取文件、监视文件、HTTP 请求，以及四种断言）全部删掉，完整清单和替换办法见 [标准节点](standard-nodes.md)「从 0.3.0 升级」。用到被删节点的场景要先改用对应的 `sfly_std` 辅助函数（如 `resources.monitor_system`、`waiting.wait_for_port`、`logs.wait_for_log_line`）。同一个 Agent 的共享 venv 只能有一个 sfly-std 版本，0.3.0 和 0.4.0 不能共存：依赖 sfly-std 的节点包要把 `requires` 调到 `>=0.4.0` 并改代码。
-7. **节点包的其他变化**：未声明的节点输入在调用前就报 `config_error`（#426）；产物预览改为 sandbox iframe（#460）；容量和上限变严（节点输入总量、场景文档大小、深嵌套请求体 400、日志行超过 64 KiB 拆分等，#1171、#1200、#1385）。
+1. **升级开发依赖**（在节点包项目目录运行；开发机重新运行 `install.sh --dev` 也会同步更新全局 `sfly` CLI）：
 
-### secret 参数改成项目密钥引用
+   ```text
+   uv add --dev "sfly[cli]=={{SFLY_VERSION}}"
+   ```
 
-- **项目密钥**（#902）：在项目里加密存放（用数据目录的 `secrets.key`），值只写不读；命令 `sfly secret list`、`sfly secret set`、`sfly secret delete`，控制台项目设置里的「密钥」页。
-- **场景版本**（#913）：secret 参数不能写 `default`，默认值写 `secret_ref: <密钥名>`；引用不存在的密钥是警告 `secret_ref_unknown`。升级时启动迁移把存量版本里的 secret 默认值搬成了项目密钥（名字「场景名-参数」，见第一节），可以用 `sfly secret set` 或密钥页改名、合并。
-- **运行预设**（#910）：secret 参数只存 `secret_refs`（参数名 → 密钥名），视图里只给密钥名、不给值；去掉了 `keep`。升级时启动迁移把存量预设里的 secret 值搬成了项目密钥（名字「场景名-预设名-参数」），自动起的名字可以在密钥页改。原来填普通值、后来参数改成 secret 的预设会失效，要重填成密钥引用（见 [运行场景](run-scenario.md)「失效的运行预设」）。
-- **触发**：用 `secret_refs`（命令行 `sfly run start --secret <参数=密钥名>`）代替在请求里传 secret 的值；运行只记引用，重试和子流程重新解析当时的密钥值。secret 值的大小上限是 1048576 个 UTF-16 码元；写入时打码，另存加密副本（#505）。
-- **升级前的历史运行**：由后台任务分批打码改写（第一节），进度看 `GET /admin/secret-migration`。
+2. **`pyproject.toml` 与 `requires-sdk` 规则**（切勿将 `sfly` 写进 `[project].dependencies`，由 Agent 共享 venv 提供运行时）：
 
-### Agent、节点包、飞书机器人和项目的隔离
+   ```toml
+   [tool.sfly]
+   requires-sdk = ">=0.6.0"    # 用到 timeout / limit_bytes / RunState 等 0.6.0 特性时至少写 >=0.6.0
+   requires-agent = ">=0.2.0"  # 节点用 ctx.agent() 跨 Agent 读写文件时声明
+   ```
 
-1. **按项目隔离，所有已有数据都在 `default` 项目**（#502、#512）：升级时 `default` 和 `public` 两个项目自动建好；场景、运行、Agent、飞书机器人、节点包记录都归 `default`，标准包 `sfly-std` 归 `public`（#856）。公共项目只有平台管理员能写。
-2. **节点包归档路径改变**（#920）：从 `packages/<名>/<版本>.sflypkg` 变为 `packages/<项目>/<名>/<版本>.sflypkg`，启动时自动搬（失败拒绝启动，见第一节）。备份、同步脚本要按新路径改；按 `(name, version)` 直接写 `node_packages` 的脚本要加 `project_id`。
-3. **Agent 按项目唯一**（#928）：一台 Agent 只属于一个项目（由凭据决定）；一台机器要给两个项目用，要装两台 Agent（不同系统用户和 `--listen-port`，见 [安装 Agent](install-agent.md)「一台机器给两个项目用」）。`agents` 主键变成 `(project_id, name)`。
-4. **飞书机器人按项目隔离**（#922、#925、#1289）：主键变成 `(project_id, name)`，Webhook 地址加密存放（启动迁移，见第一节）；新增签名校验 secret。`feishu_messages` 按运行、同名机器人、`default` 的顺序回填 `project_id`。
-5. **名称规则**（#918、#936、#1276）：项目内的 Agent、机器人、密钥、令牌名称不能是 `.`、`..`、含不可见字符、首尾空白或引号，最多 64 个字符。升级前已有的不合规名字（Agent 等）读得出来，新签发时按新规则校验。
-6. **节点包发布**：`sfly publish` 要「发布」范围；发布到公共项目用 `--project public`，要平台管理员本人凭据。按名字取包先找本项目再找公共项目，普通项目之间可以同名。
+   - 未显式写 `requires-sdk` 时，`sfly build` 自动写入 `>=<构建时 SDK 版本>`（测试版如 `>=0.6.0+beta.2`）。版本比较只看 `+` 之前的基础版本 `0.6.0`，所以在 0.6.0 系列测试版和正式版控制面上均满足。
+   - **必须先升级控制面再发布带新元信息的包**：`@node(timeout=...)` 和函数文档字符串（写入 `description`）是节点类型元信息新增字段，旧版控制面严格校验元信息会拒收。
 
-### SDK 0.6.0（节点包开发）
+### 4.2 `@node` 元信息与运行时约束变化
 
-- 节点类型可以设 `timeout` 默认超时（[SDK 参考](sdk-reference.md) 的 `timeout`）；用到它的节点包 `requires-sdk >=0.6.0`，旧控制面严格检查元信息时会拒收，要先升控制面。
-- `ctx.artifacts.limit_bytes` 和 `ArtifactLimitExceeded`；`${{ run.state }}` 和 `RunState`；`sfly.context.cancelled_error(消息)` 改为 `raise sfly.Cancelled(消息)`；`node_type` 的 `description` 元信息旧控制面会拒收。
-- `requires_sdk` 默认 `>=<构建它的 SDK 版本>`（[发布](publish.md)）；测试版构建出来的是 `>=0.6.0+beta.1`，比较时只看 `+` 之前的基础版本 `0.6.0`，在 0.6.0 系列的控制面上都满足。
+- **节点类型默认超时 `@node(timeout=秒)`**（SDK 0.6.0 新增）：正整数（1–4294967295 秒）。生效顺序：**场景节点覆盖 > `@node(timeout=...)` > 平台默认 1 小时**。因平台默认 1 小时超时的任务会在报错中提示补设超时。
+- **函数文档字符串 → `description`**：去掉缩进后写入元信息（上限 4000 个 Unicode 字符，超限 `sfly build` 报错），纯文本展示在「添加节点」菜单与检查器「说明与指标」页。
+- **未声明输入调用前即报 `config_error`**（#426）：场景或 `sfly debug` 传入函数签名中未声明的参数名时，在进入节点函数前直接失败。
+- **名称与容量收紧**：参数名与输入输出键禁用 `__proto__`（#998）；节点输出上限 1 MiB，运行总输入/输出字节数受 `SFLY_RUN_INPUT_LIMIT_MB`/`SFLY_RUN_OUTPUT_LIMIT_MB` 限制，深嵌套 JSON 请求返回 400（#1171、#1200）。
+- **非有限数（`NaN` / `Infinity` / `-Infinity`）严格拒收**（#481）：返回值中出现任意非有限数（含嵌套字段，报错标出如 `stats["items"][2]`）直接以 `node_error` 失败，请改返回 `None` 或字符串；在 `ctx.progress`、`ctx.metric`、`ctx.notify` 原始消息中出现则丢弃本次上报并写 warn 日志。
+- **日志行与产物预览**：单条日志超过 64 KiB 自动拆分为多行（#1385）；产物 HTML 预览改为 `sandbox="allow-scripts"` iframe，无同源权限（#460）。
 
-## 四、测试版和正式版的差异
+### 4.3 `Context`（`ctx`）与 SDK API 迁移示例（Before / After）
 
-- **测试版是 `dev` 分支上的全部改动**，以 `X.Y.Z+beta.N` 为版本号（这次是 `0.6.0+beta.1`，tag `v0.6.0+beta.1`）：控制面镜像标签写成 `0.6.0-beta.1`（docker tag 不能含 `+`），只有这一个标签、没有 `X.Y` 浮动标签；Agent、SDK wheel、API 客户端安装包的文件名和 URL 里保留 `+`（如 `sfly-0.6.0+beta.1-py3-none-any.whl`、`sfly-agent-0.6.0+beta.1-x86_64-unknown-linux-musl.tar.gz`）。GitHub Release 标为 prerelease，不占 Latest。
-- **正式版以之后发布的 `v0.6.0` 为准**：Release 说明从上一个稳定版 `v0.5.0` 起算，正式版可能再包含测试版之后的新改动，也可能修掉测试版里的问题；正式版的变更以 `v0.6.0` 的 Release 说明为准。从测试版升到正式版时，同一份迁移不会重跑（已执行过的按时间戳跳过），启动迁移和日志与这次相同。
-- 测试版的控制面、Agent、SDK 仍必须用同一个版本号（含 `+beta.N`）：控制面只给版本相同的 Agent 派任务，SDK 运行时按版本精确匹配。从测试版换到正式版时，Agent 会走同样的版本不一致→自动更新流程。
-- 正式版只从 `main` 发布；测试版从 `dev` 发布，发布步骤见仓库的 `docs/agents/branching-and-release.md`「测试版发布」。
+**1. `ctx.notify` + `sfly.feishu.card` 替代移除的飞书通知节点（#483）**
+参数注解为 `FeishuBot`（控制面派发时校验名单；发送失败只写任务日志，不改变节点与运行状态）：
+
+```python
+from typing import Annotated
+import sfly
+from sfly import Context, Doc, FeishuBot, node
+
+@node(title="发送压测结果通知")
+def send_report(
+    ctx: Context,
+    bot: Annotated[FeishuBot, Doc("飞书机器人")],
+    qps: float,
+    passed: bool,
+) -> None:
+    """将压测摘要以飞书卡片发到群里。"""
+    color = "green" if passed else "red"
+    card = sfly.feishu.card("压测完成", f"**QPS**: {qps:.1f}\n**结论**: {'通过' if passed else '失败'}", color)
+    ctx.notify(bot, message=card)           # Markdown 卡片（超 20 KB 扣 79B 签名余量自动截断正文）
+    # 纯文本可用：ctx.notify(bot, f"QPS={qps:.1f}", at_all=not passed)
+```
+
+**2. 节点内等待逻辑替代移除的定时 / Sleep 节点（#509）**
+需要等某个条件用 `sfly_std.waiting`（见 4.4）；只需等待固定时长或到指定时刻时，在节点内短步长睡眠并检查 `ctx.cancelled()`，确保收到取消/停止信号能及时退出：
+
+```python
+import time
+from sfly import Cancelled, Context, node
+
+@node(title="等待冷却", timeout=3600)
+def wait_cooldown(ctx: Context, seconds: int = 30) -> None:
+    """等待指定秒数，期间响应取消信号。"""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if ctx.cancelled():
+            raise Cancelled("等待冷却被取消")
+        time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
+```
+
+**3. `raise sfly.Cancelled(...)` 替代已弃用的 `sfly.context.cancelled_error(...)`**
+主线程处于 `except Cancelled` 或因它进入的 `finally` 清理阶段时，后续送达的 SIGTERM 不再二次打断清理代码：
+
+```python
+# Before (v0.5.0)：sfly.context.cancelled_error 已弃用（会打 sdk warn 日志）
+import sfly.context
+if ctx.cancelled():
+    raise sfly.context.cancelled_error("收到取消信号")
+
+# After (0.6.0)
+import sfly
+if ctx.cancelled():
+    raise sfly.Cancelled("收到取消信号")
+```
+
+**4. `ctx.artifacts.limit_bytes` 与 `ArtifactLimitExceeded`**
+在保存大文件前可主动读取任务总产物上限（本地调试为 `None`），或捕获 `ArtifactLimitExceeded` 改为只输出本机路径：
+
+```python
+from pathlib import Path
+from sfly import ArtifactLimitExceeded, Context, node
+
+@node(title="收集大报告")
+def save_dump(ctx: Context, file_path: str) -> dict[str, str | None]:
+    """优先上传产物，超过任务上限时退回保留本机路径。"""
+    p = Path(file_path)
+    if ctx.artifacts.limit_bytes is not None and p.stat().st_size > ctx.artifacts.limit_bytes:
+        ctx.log.warn("文件超出产物上限，保留在本机：%s", p)
+        return {"artifact": None, "local_path": str(p)}
+    try:
+        ref = ctx.artifacts.save("dump.bin", p)
+        return {"artifact": ref, "local_path": None}
+    except ArtifactLimitExceeded:
+        return {"artifact": None, "local_path": str(p)}
+```
+
+**5. `${{ run.state }}` 与 `RunState`、`ctx.action`、`ctx.agent()`、secret 参数与 `sfly.testing`**
+- **读取运行状态**（适合场景末尾 always 汇总/通知节点）：参数注解为 `RunState`，场景输入填 `${{ run.state }}`；注意 `run["status"]` 在节点执行时恒为 `"running"`，判断结果看 `run["result_so_far"]`（`"success" | "failed" | "cancelled"`），失败节点列表按先后排在 `run["failures"]`。
+- **动作与标记**：用 `with ctx.action("下单", 订单="1001") as act:`、`act.note(...)`、`act.fail(...)`、`ctx.mark("首笔成交")` 记录节点内部阶段，控制台与 `sfly run actions` 自动展示。
+- **跨 Agent 文件操作**：参数注解 `AgentName`，节点内调用 `ctx.agent(source).files.{list,stat,read,download,write,delete,watch}`，在 `pyproject.toml` 声明 `requires-agent = ">=0.2.0"`；注意不要在节点超时/取消的 `finally` 里发新的 `ctx.agent()` 调用或 `ctx.artifacts.download()`（会直接抛 `Cancelled`），跨机取证请放到独立的 always 节点。
+- **secret 参数**：节点函数签名照常接收普通 `str`/`dict` 等参数，无需感知项目密钥名——控制面在派发前已按 `secret_refs` 解析出当时密钥值并完成日志/错误/产物写入打码。
+- **单元测试 `sfly.testing`**：新增 `run_state(nodes=..., self_node=...)` 快捷构造 `RunState` 夹具；`run_node` 支持 `signal_delay`（模拟取消标记先于 SIGTERM 到达）、`downloads`（本地模拟上游产物引用）、`agents`（本地目录映射模拟跨 Agent 能力）。
+
+```python
+from pathlib import Path
+from typing import Annotated
+from sfly import AgentName, Context, Doc, RunState, node
+from sfly.testing import run_node, run_state
+
+@node(title="汇总运行结果")
+def summarize(ctx: Context, run: RunState) -> dict[str, object]:
+    """根据运行状态返回最终结论与首个失败原因。"""
+    with ctx.action("分析失败节点"):
+        nodes = {n["node_id"]: n for c in run["chains"] for n in c["nodes"]}
+        first = run["failures"][0] if run["failures"] else None
+        headline = nodes[first]["error"]["headline"] if first and nodes[first]["error"] else None
+    return {"result": run["result_so_far"], "first_error": headline}
+
+@node(title="跨 Agent 拉取最新日志")
+def pull_latest(
+    ctx: Context,
+    source: Annotated[AgentName, Doc("日志所在的 Agent")],
+    remote_dir: str = "/var/log/app",
+) -> dict[str, str]:
+    """从另一台 Agent 下载最新 app.log 并保存为产物（两台 Agent 直连，不经控制面）。"""
+    info = ctx.agent(source).files.download(f"{remote_dir}/app.log", "app.log", timeout=60)
+    return {"artifact": ctx.artifacts.save("app.log", Path("app.log")), "size": str(info.size)}
+
+def test_nodes(tmp_path: Path) -> None:
+    state = run_state(nodes={"step1": ("failed", "ValueError: 超时"), "summary": "running"}, self_node="summary")
+    res = run_node(summarize, {"run": state})
+    assert res.status == "success" and res.outputs == {"result": "failed", "first_error": "ValueError: 超时"}
+
+    # 用本地目录映射模拟另一台 Agent（无需真实网络与控制面）
+    remote = tmp_path / "remote"
+    (remote / "var/log/app").mkdir(parents=True)
+    (remote / "var/log/app/app.log").write_text("ok\n", encoding="utf-8")
+    pulled = run_node(pull_latest, {"source": "app-1"}, work_dir=tmp_path / "work", agents={"app-1": remote})
+    assert pulled.status == "success" and pulled.outputs["size"] == "3"
+```
+
+### 4.4 `sfly-std` 0.3.0 → 0.4.0 迁移指南
+
+`sfly-std` 0.4.0（ADR 0030）从「17 个独立画布节点」调整为**「3 个保留节点 + 节点代码里直接调用的辅助函数」**：
+- **保留的 3 个节点**：`shell`（Shell 命令）、`start_process`（启动后台进程）、`stop_process`（停止后台进程），行为与 0.3.0 一致。
+- **删除的 14 个节点改为 `sfly_std` 辅助函数**（旧节点英文裸名逐项对照表见 [标准节点](standard-nodes.md#从-030-升级)）：
+
+| 原 0.3.0 节点功能 | 0.4.0 替换为（在自己的业务节点里调用） | 需在 `@node` 声明的指标 / 要点 |
+|---|---|---|
+| 系统资源监控 | `sfly_std.resources.monitor_system` | `metrics=SYSTEM_METRICS, charts=SYSTEM_CHARTS` |
+| 进程资源监控 | `sfly_std.resources.monitor_processes` | `metrics=PROCESS_METRICS, charts=PROCESS_CHARTS`；支持 `refind_within` 追踪重启进程，`appear_within` 等进程出现，明细引用在结果 `csv_ref` |
+| 等待端口就绪 | `sfly_std.waiting.wait_for_port` | 返回 `PortReady`，时间单位均为秒 |
+| 等待文件就绪 | `sfly_std.waiting.wait_for_file` | 支持 `stable` 判断文件不再续写 |
+| 等待日志出现匹配行 | `sfly_std.logs.wait_for_log_line` | `read_from="start"` 或 `"end"` |
+| 持续跟随日志 | `sfly_std.logs.follow_log_file`（底层 `LogFile`） | `metrics=FOLLOW_METRICS`，自动处理轮转与截断 |
+| 收集文件为产物 | `ctx.artifacts.save(名称, Path(文件))` | 传 `Path` 复制文件，传 `str` 会把路径当正文 |
+| 跨 Agent 拉取/监听文件 | `sfly_std.agent_files.pull_files_from_agent`、`watch_agent_files` | `directory`、`local_dir` 仅限关键字传参；监听声明 `metrics=WATCH_METRICS` |
+| 发起 HTTP 请求 | 自行依赖 `httpx`，重试配合 `sfly_std.waiting.poll_until` | **0.4.0 已剥离 `httpx` 依赖**（只依赖 `psutil`），用到需写进自己包的 `dependencies` |
+| 通用断言、文件/进程/端口断言 | 业务节点内直接判断不满足即抛异常；查进程用 `sfly_std.processes.find_processes(..., include_children=False)`，查端口用 `socket.create_connection` | `find_processes` 的 `pid`/`name`/`match` 为「任一满足」，需同时满足时先按其一查询再捕获 `psutil.Error` 过滤（示例见 [标准节点](standard-nodes.md#从-030-升级)） |
+| 命令执行与后台进程管理 | `sfly_std.commands.run_command`、`sfly_std.processes.{start,stop}_background_process`、`background_exit_status` | 同一节点内可多次调用，自动区分产物/日志名 |
+
+在自己节点包引入 `sfly-std` 辅助函数示例（`pyproject.toml` 写 `dependencies = ["sfly-std>=0.4", "httpx>=0.27"]`，`sfly-std` 由控制面 `{{SFLY_URL}}/simple/` 自动提供，无需放进内网 PyPI）：
+
+```python
+import httpx
+from sfly import Context, node
+from sfly_std.logs import wait_for_log_line
+from sfly_std.processes import start_background_process, stop_background_process
+from sfly_std.resources import PROCESS_CHARTS, PROCESS_METRICS, monitor_processes
+from sfly_std.waiting import poll_until, wait_for_port
+
+@node(title="服务启动与冒烟", metrics=PROCESS_METRICS, charts=PROCESS_CHARTS, primary_metric="cpu_percent")
+def smoke_service(ctx: Context, cmd: str, port: int) -> dict[str, object]:
+    """启动服务，等待端口与健康检查就绪，采样 10 秒后停止并保存日志。"""
+    proc = start_background_process(ctx, cmd)
+    try:
+        wait_for_log_line(ctx, proc.log_path, r"listening", read_from="start", wait=30)
+        wait_for_port(ctx, port, wait=10)
+        poll_until(ctx, lambda: httpx.get(f"http://127.0.0.1:{port}/health", timeout=2).status_code == 200, wait=15)
+        mon = monitor_processes(ctx, pid=proc.pid, duration=10)
+    finally:
+        stop_background_process(ctx, proc.pid)
+        log_ref = ctx.artifacts.save("service.log", proc.log_path)
+    return {"samples": mon.samples, "log": log_ref}
+```
+
+**同机共享 venv 冲突与分批滚动切换策略（极重要）**：
+- 一台 Agent 上全部节点包共用同一个 venv，**`sfly-std` 0.3.0 与 0.4.0 绝对不能在同一台 Agent 上共存**。
+- 如果某台 Agent 已经执行过依赖 `sfly-std>=0.4` 的节点包，再派发锁定 `sfly-std@0.3.0` 的旧场景会直接以 `env_error` 失败（uv 报 `No solution found when resolving dependencies`，Agent 会追加「依赖冲突：…」标明冲突双方）；反之先跑 0.3.0 再跑依赖 `>=0.4` 的包，0.3.0 会被升级掉导致旧场景下次失败。
+- **推荐滚动切换步骤**：
+  1. 先由平台管理员上传 `sfly-std` 0.4.0 到**公共项目**（`sfly publish sfly-std-0.4.0.sflypkg --project public`，见 [标准节点](standard-nodes.md#上传-sfly-std)）；
+  2. 按 Agent 分组迁移：挑选一批测试机，先把**所有会派发到这批 Agent 的场景**都改用业务节点（配合 `sfly_std` 辅助函数）并把锁定的 `sfly-std` 升到 `0.4.0`；
+  3. 确认这批 Agent 上不再有锁定 0.3.0 的场景后，再向它们派发依赖 `sfly-std>=0.4` 的新版节点包；
+  4. 尚未改造的 0.3.0 场景留在另一组独立 Agent 上继续运行，直到全部迁完。
+
+### 4.5 节点开发与发布 CLI 变更
+
+- **身份与项目选择**：不再接受旧的昵称参数或昵称环境变量，先 `sfly login`（存 `~/.sfly/credentials.json` 权限 `0600`）或在脚本/CI 设 `SFLY_API_TOKEN`（注意命令行不读 `SFLY_TOKEN`）。平台命令统一支持 `--project`（优先级：`--project` > `SFLY_PROJECT` > `sfly project use` 记下的项目 > `default`）。
+- **节点包目录选项改名**（#940）：`sfly debug` 与 `sfly skill update` 指定节点包目录的选项改为 `--package-dir`（传旧名 `--project` 会报退出码 2 并提示改名）；`sfly build`、`sfly dev` 的位置参数为 `<package_dir>`（可省略）。
+- **常用新旧命令对照**：
+
+| 场景 | 0.6.0 推荐命令 | 说明 |
+|---|---|---|
+| 登录与切项目 | `sfly login --server {{SFLY_URL}}` / `sfly project use <项目>` | 凭据与默认项目分离存储，`sfly project list` 查看当前项目 |
+| 更新 AI 编程助手 skill | `uv run sfly skill update --package-dir .` | 按哈希检测是否改过，强制覆盖加 `--force` |
+| 本地调试与构建 | `uv run sfly debug <节点> --package-dir . --params '{...}'` / `uv run sfly build` | 旧写法 `sfly run <节点>` 报错退出码 2 |
+| 联调与发布 | `uv run sfly dev` / `uv run sfly publish --project <项目>` | 发布要「发布」范围；发布公共包 `sfly-std` 写 `--project public`（需平台管理员个人令牌） |
+| 场景检查与严格保存 | `sfly scenario check <文件>` / `sfly scenario push <文件> --strict` | 仅本次改动带进**新警告**且无错误时退出码为 **`4`**（`push --strict` 不保存）；按「非 0 即失败」的 CI 脚本需单独处理退出码 `4` |
+| 其余新增退出码 | `sfly agent register-dev` | 未登录退出码 **`5`**，名字被占用退出码 **`6`** |
+
+---
+
+## 五、测试版与正式版的差异
+
+- **测试版构建与命名**：测试版由 `.github/workflows/release-beta.yml` 在构建期动态注入版本号 `0.6.0+beta.N`（无需在 `dev` 提交改版本号的 PR，全部构建与推送成功后才原子打不可变 tag `v0.6.0+beta.N` 并发布为 Pre-release，不占 Latest）。Docker 镜像标签写成 `0.6.0-beta.N`（docker tag 不能含 `+`，且不打 `0.6` / `latest` 浮动标签）；Agent 压缩包、SDK wheel 与 `@sfly/client` 安装包文件名均保留 `+`（如 `sfly-0.6.0+beta.2-py3-none-any.whl`、`sfly-agent-0.6.0+beta.2-x86_64-unknown-linux-musl.tar.gz`）。
+- **测试版升到正式版 `v0.6.0`**：正式版从 `main` 发布，变更清单从 `v0.5.0` 起算，可能包含测试版之后的修复或新增迁移。从 `0.6.0+beta.N` 升到 `v0.6.0` 时，已执行过的 SQL 迁移按时间戳跳过、启动迁移幂等，已启用按台凭据的 Agent 直接走版本不一致 → 静默自动更新，无需重新签发凭据。
