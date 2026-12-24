@@ -41,6 +41,7 @@ export const ADMIN_DONE_BY_ROUTE = {
 	// Agent
 	"POST /projects/:project/agents/:name/update-now": ["agent_updated_now"],
 	"POST /projects/:project/agents/:name/credentials": ["agent_credential_issued"],
+	"POST /projects/:project/agents/:name/credentials/import": ["agent_credential_imported"],
 	"DELETE /projects/:project/agents/:name/credentials/:id": ["agent_credential_revoked"],
 	"POST /projects/:project/agents/:name/disable": ["agent_disabled"],
 	"POST /projects/:project/agents/:name/enable": ["agent_enabled"],
