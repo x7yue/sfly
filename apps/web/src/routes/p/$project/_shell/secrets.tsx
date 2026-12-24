@@ -1,7 +1,7 @@
 import { type SecretView, secretsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { KeyRoundIcon } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { KeyRoundIcon, LockIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
@@ -12,7 +12,8 @@ import { formatDateTime } from "#/lib/format";
 import { ManageRequired, useManageAccess } from "#/projects/manage-required";
 import { DeleteSecretDialog, SetSecretDialog } from "#/secrets/dialogs";
 import { SecretUses } from "#/secrets/SecretUses";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Notice } from "@/components/ui/small-parts";
 import {
 	Table,
 	TableBody,
@@ -47,45 +48,63 @@ function ProjectSecretsRoute() {
 			<PageHeader
 				title={PAGE.projectSecrets}
 				count={secrets.data?.secrets.length}
+				description={access === "denied" ? undefined : "加密参数 · 供运行预设引用"}
 				actions={
-					// 读到过列表之后才变成没有「管理」（被降级、切到别的身份）：缓存里的列表还在，按钮照样不显示（#1075）。
-					access === "allowed" &&
-					secrets.data &&
-					secrets.data.secrets.length > 0 && (
-						<Button variant="primary" onClick={() => setCreating(true)}>
-							设置密钥
-						</Button>
+					access === "denied" ? (
+						<Link
+							to="/p/$project/settings"
+							params={{ project }}
+							className={buttonVariants({ variant: "primary" })}
+						>
+							前往项目设置
+						</Link>
+					) : (
+						// 读到过列表之后才变成没有「管理」（被降级、切到别的身份）：缓存里的列表还在，按钮照样不显示（#1075）。
+						access === "allowed" &&
+						secrets.data &&
+						secrets.data.secrets.length > 0 && (
+							<Button variant="primary" onClick={() => setCreating(true)}>
+								<LockIcon />
+								设置密钥
+							</Button>
+						)
 					)
 				}
 			/>
-			<p className="m-0 mb-4 text-body text-fg-2">{intro}</p>
-			<Panel>
-				{access === "denied" ? (
-					<ManageRequired project={project} what={PAGE.projectSecrets} />
-				) : access === "pending" ? (
-					<TableSkeleton columns={5} />
-				) : (
-					<QueryView
-						query={secrets}
-						loading={<TableSkeleton columns={5} />}
-						errorTitle="无法加载项目密钥"
-						isEmpty={(d) => d.secrets.length === 0}
-						empty={
-							<EmptyState
-								icon={<KeyRoundIcon />}
-								title="还没有项目密钥"
-								description="把数据库密码、接口令牌这类值设成项目密钥，加密存放、读不回来。"
-							>
-								<Button variant="primary" onClick={() => setCreating(true)}>
-									设置密钥
-								</Button>
-							</EmptyState>
-						}
-					>
-						{(data) => <SecretTable project={project} secrets={data.secrets} />}
-					</QueryView>
-				)}
-			</Panel>
+			{access !== "denied" && (
+				<Notice icon={<LockIcon />} className="mb-3">
+					{intro}
+				</Notice>
+			)}
+			{access === "denied" ? (
+				<ManageRequired project={project} what={PAGE.projectSecrets} />
+			) : (
+				<Panel>
+					{access === "pending" ? (
+						<TableSkeleton columns={5} />
+					) : (
+						<QueryView
+							query={secrets}
+							loading={<TableSkeleton columns={5} />}
+							errorTitle="无法加载项目密钥"
+							isEmpty={(d) => d.secrets.length === 0}
+							empty={
+								<EmptyState
+									icon={<KeyRoundIcon />}
+									title="还没有项目密钥"
+									description="把数据库密码、接口令牌这类值设成项目密钥，加密存放、读不回来。"
+								>
+									<Button variant="primary" onClick={() => setCreating(true)}>
+										设置密钥
+									</Button>
+								</EmptyState>
+							}
+						>
+							{(data) => <SecretTable project={project} secrets={data.secrets} />}
+						</QueryView>
+					)}
+				</Panel>
+			)}
 			<SetSecretDialog project={project} open={creating} onOpenChange={setCreating} />
 		</Page>
 	);
@@ -93,24 +112,30 @@ function ProjectSecretsRoute() {
 
 function SecretTable({ project, secrets }: { project: string; secrets: SecretView[] }) {
 	return (
-		<Table aria-label="项目密钥列表">
-			<TableHeader>
-				<TableRow>
-					<TableHead width="fit">名字</TableHead>
-					<TableHead>引用</TableHead>
-					<TableHead width="fit">最后设置</TableHead>
-					<TableHead width="fit">设置的人</TableHead>
-					<TableHead width="fit">
-						<span className="sr-only">操作</span>
-					</TableHead>
-				</TableRow>
-			</TableHeader>
-			<TableBody>
-				{secrets.map((secret) => (
-					<SecretRow key={secret.name} project={project} secret={secret} />
-				))}
-			</TableBody>
-		</Table>
+		<>
+			<Table aria-label="项目密钥列表">
+				<TableHeader>
+					<TableRow>
+						<TableHead width="fit">名字</TableHead>
+						<TableHead>引用</TableHead>
+						<TableHead width="fit">最后设置</TableHead>
+						<TableHead width="fit">设置的人</TableHead>
+						<TableHead width="fit">
+							<span className="sr-only">操作</span>
+						</TableHead>
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{secrets.map((secret) => (
+						<SecretRow key={secret.name} project={project} secret={secret} />
+					))}
+				</TableBody>
+			</Table>
+			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-2.5 text-caption text-fg-3">
+				<span>共 {secrets.length} 个密钥 · 列表不含值</span>
+				<span>值加密存放 · 页面、接口与命令行都读不回原值</span>
+			</div>
+		</>
 	);
 }
 
@@ -136,11 +161,12 @@ function SecretRow({ project, secret }: { project: string; secret: SecretView })
 				<MemberText field="account.name" text={secret.updated_by} />
 			</TableCell>
 			<TableCell>
-				<div className="flex justify-end gap-1">
-					<Button size="sm" variant="ghost" onClick={() => setReplacing(true)}>
+				<div className="flex justify-end gap-2">
+					<Button size="sm" onClick={() => setReplacing(true)}>
 						替换
 					</Button>
-					<Button size="sm" variant="ghost" onClick={() => setDeleting(true)}>
+					<Button size="sm" variant="danger" onClick={() => setDeleting(true)}>
+						<Trash2Icon />
 						删除
 					</Button>
 				</div>
