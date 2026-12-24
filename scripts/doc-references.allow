@@ -36,9 +36,7 @@ docs/guide/platform-cli.md | SFLY_NICKNAME | 说明命令行不读这个变量�
 # · pages-admin.md 的 sfly … 是页面规格里照抄的设计稿界面文案（示例命令），不是真实 CLI 引用。
 docs/design/iris/M3-palettes/themes/THEMES.md | §9 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
 docs/design/iris/M3-palettes/themes/THEMES.md | §6 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
-docs/design/iris/M3-palettes/themes/THEMES.md | §3 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
 docs/design/iris/M3-palettes/themes/THEMES.md | §4 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
-docs/design/iris/M3-palettes/themes/THEMES.md | §3.6 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/CHANGE-LOG.md | §0.4 | 冻结件变更日志引用同目录 SPEC.md 的章节，不是仓库三份编号文档
 docs/design/iris/M4-spec/CHANGE-LOG.md | §7.3 | 冻结件变更日志引用同目录 SPEC.md 的章节，不是仓库三份编号文档
 docs/design/iris/M4-spec/ISSUES.md | §8.7 | 冻结件 issue 索引引用同目录 SPEC.md 的章节，不是仓库三份编号文档
@@ -267,3 +265,7 @@ docs/design/iris/REFINED.md | §11 | 冻结件 REFINED.md 自身的章节互引�
 docs/design/iris/REFINED.md | §12 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/REFINED.md | §7 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/REFINED.md | §4 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/CHANGE-LOG.md | §1.4 | 冻结件变更日志记录 themes-1.1（#1425）同步的是同目录 SPEC.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/CHANGE-LOG.md | §7.1 | 冻结件变更日志记录 themes-1.1（#1425）同步的是同目录 SPEC.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §1.4 | 冻结件 SPEC.md 10.4 节记录 spec-1.2（#1425）同步的是本文件自己的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §7.2 | 冻结件 SPEC.md 10.4 节记录 spec-1.2（#1425）同步的是本文件自己的章节，不是仓库三份编号文档

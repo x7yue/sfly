@@ -1,10 +1,10 @@
-# 夜航玻璃舱 Iris · 冻结设计规格（spec-1.0）
+# 夜航玻璃舱 Iris · 冻结设计规格（spec-1.2）
 
 > 状态：**已冻结**（M4 评审冻结，2026-12-20）。本目录是 sfly 前端重设计「夜航玻璃舱 Iris Night Deck」的冻结设计规格在仓库里的只读镜像，是 M5 落地（epic #1392）的设计真源；实现 PR 以这里为准。
 
 ## 这是什么
 
-- **冻结版本**：`spec-1.0` = `refined-1.0`（设计契约 REFINED）+ `themes-1.0`（五套配色主题包）+ 默认主题 **极简白**（`zinc`）。
+- **冻结版本**：`spec-1.0` = `refined-1.0`（设计契约 REFINED）+ `themes-1.0`（五套配色主题包）+ 默认主题 **极简白**（`zinc`）；2026-12-24 按 #1425 升为 **`spec-1.2` / `themes-1.1`**（清零对比度缺口与色盲 ΔE 白名单，变更见 `M4-spec/CHANGE-LOG.md`）。
 - **范围**：5 套主题（极简白 `zinc` 默认 · 鸢尾紫 `iris` · 极光青 `aurora` · 余烬琥珀 `ember` · 石墨青柠 `lime`）；65 个变量（46 配色 + 4 效果色 + 15 FLOAT）；3 个 Figma 文件共 21 块产品画板（核心流程 9 块 + 列表与管理 12 块）与 2 块规范板；11 个页面。
 - **评审结论**：`M4-spec/REVIEW.md` —— blocker 0 · major 12 · minor 25 · 待拍板 15，冻结通过。
 - **落地 issue**：1 epic（#1392）+ 23 子 issue（#1393 … #1415）；编号对照、标签、阻塞关系与执行波次见 `M4-spec/ISSUES.md`。每条的正文仍是建到 GitHub 上的那份；本目录只镜像冻结件。
@@ -16,7 +16,7 @@
 | 文件 | 一句话 |
 |---|---|
 | `REFINED.md` | 设计契约 refined-1.0：方向 5「夜航玻璃舱」精调定稿的视觉与交互真源（字号 / 圆角 / 阴影 / 玻璃配方 / 组件 / 壳层几何 / 五条签名 / 11 页 IA）。 |
-| `M4-spec/SPEC.md` | **冻结设计规格 spec-1.0**：主题与 token、玻璃配方与降级、排版 / 圆角 / 描边 / 阴影、壳层几何与导航 IA、组件、动效、可访问性、`apps/web` 实现映射、页面索引与验收门槛（共 11 章，从冻结信息到验收）。 |
+| `M4-spec/SPEC.md` | **冻结设计规格 spec-1.2**：主题与 token、玻璃配方与降级、排版 / 圆角 / 描边 / 阴影、壳层几何与导航 IA、组件、动效、可访问性、`apps/web` 实现映射、页面索引与验收门槛（共 11 章，从冻结信息到验收）。 |
 | `M4-spec/REVIEW.md` | M4 评审总集：评论评审、一致性评审、可访问性评审、迁移缺口、问题清单（blocker / major / minor / 待拍板）与冻结结论。 |
 | `M4-spec/pages-core.md` | 核心流程 9 块画板（01 场景编排画布 4 块 · 02 运行监控 3 块 · 03 工作台 2 块）的逐块页面规格。 |
 | `M4-spec/pages-admin.md` | 列表与管理 12 块画板（04-A … 04-L）的逐块页面规格与组件契约。 |
@@ -27,7 +27,7 @@
 | `M4-spec/audit/README.md` | 只读审计证据说明：每份 JSON 的内容、口径与复跑命令。 |
 | `M4-spec/audit/*.json` | 15 份只读审计证据（变量比对、样式与离阶梯文本、壳层一致性、Modal 圆角、节点树、交叉评审复核）。 |
 | `M4-spec/audit/scripts/` | 11 个只读探针与比对脚本（生成上面证据用）。 |
-| `M3-palettes/themes/iris-themes.json` | 主题包真源（themes-1.0）：5 套主题 × 46 配色 + 4 效果色 + 15 FLOAT + 常量（字号 / 间距 / 壳层 / 密度 / 动效 / 断点 / 降级文字）。 |
+| `M3-palettes/themes/iris-themes.json` | 主题包真源（themes-1.1）：5 套主题 × 46 配色 + 4 效果色 + 15 FLOAT + 常量（字号 / 间距 / 壳层 / 密度 / 动效 / 断点 / 降级文字）。 |
 | `M3-palettes/themes/iris-themes.css` | 主题包的 CSS 变量：`:root` 为 zinc 默认，另有 4 个 `[data-theme="…"]` 块。 |
 | `M3-palettes/themes/THEMES.md` | 五套配色主题包方案说明：选色、切换、对比度与色盲 ΔE、Figma modes、落地注意。 |
 | `M3-palettes/themes/audit.txt` | 主题包生成时的校验输出（数字与对比度审计）。 |

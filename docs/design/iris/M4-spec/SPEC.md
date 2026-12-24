@@ -13,7 +13,7 @@
 | 项 | 冻结值 |
 |---|---|
 | 设计契约 | `REFINED.md` **refined-1.0**（2026-12-19 定稿） |
-| 主题包 | `M3-palettes/themes/` **themes-1.0**（2026-12-20 生成；`iris-themes.json` / `iris-themes.css` / `iris-theme-switcher.html` / `audit.txt`） |
+| 主题包 | `M3-palettes/themes/` **themes-1.1**（2026-12-20 生成，2026-12-24 按 #1425 调色；`iris-themes.json` / `iris-themes.css` / `iris-theme-switcher.html` / `audit.txt`） |
 | 默认主题 | **极简白 Zinc Minimal**（`zinc`，方案 4） |
 | 可切主题 | 鸢尾紫 `iris`（Iris Night Deck，原 refined-1.0 默认）· 极光青 `aurora` · 余烬琥珀 `ember` · 石墨青柠 `lime` |
 | 变量集合 | `Iris Night Deck · Tokens`：**65 个变量 = 50 COLOR（46 配色 + 4 效果色）+ 15 FLOAT**；5 个 modes |
@@ -26,7 +26,7 @@
 | 来源 | 位置 | 用途 |
 |---|---|---|
 | 设计契约 | `/Users/x7yue/Projects/sfly-m3-figma/iris-refine/REFINED.md`（431 行，§0–§15） | 规则、组件、动效、a11y 的唯一文字源 |
-| 变量数据 | `iris-refine/tokens.json` · `M3-palettes/themes/iris-themes.json`（themes-1.0） | 46 色 × 5 套、15 float、4 效果色、constants |
+| 变量数据 | `iris-refine/tokens.json` · `M3-palettes/themes/iris-themes.json`（themes-1.1） | 46 色 × 5 套、15 float、4 效果色、constants |
 | 主题 CSS | `M3-palettes/themes/iris-themes.css`（`:root` 4–99 行；`[data-theme="iris"]` 100 行、`aurora` 172 行、`ember` 244 行、`lime` 316 行） | 落地可直接引用；只含 token，不含降级规则（见 §2.4） |
 | 主题说明 | `M3-palettes/themes/THEMES.md`（§1–§12） | 切换方式、对比度/ΔE 摘要、落地注意、取舍 |
 | 切换原型 | `M3-palettes/themes/iris-theme-switcher.html` | 交互参考（含降级 CSS、切换控件）；**不是产品代码** |
@@ -117,42 +117,42 @@
 | 6 | `glass` | surface | 玻璃底色（回退实色 / 文档用） | `#18181B` | `#1B1B27` | `#102833` | `#221B15` | `#1C1F24` |
 | 7 | `border` | line | 默认 1px 线、节点/面板/芯片边、表格行线 | `#27272A` | `#262638` | `#1C3642` | `#382D22` | `#2B3038` |
 | 8 | `border-strong` | line | 次按钮边、kbd 边、强调分隔 | `#3F3F46` | `#3E3E5A` | `#2E5263` | `#574636` | `#414852` |
-| 9 | `border-field` | line | 输入/下拉/搜索控件边（方案 4：对 raised 3.67:1，对 raised-2 3.44:1，满足非文本 3:1） | `#71717A` | `#6A6A94` | `#5E8D9E` | `#846F5B` | `#6E7684` |
+| 9 | `border-field` | line | 输入/下拉/搜索控件边（方案 4：对 raised 3.67:1，对 raised-2 3.44:1；iris 对 raised 3.59 / raised-2 3.25 / selection 3.04，ember 对 raised 3.79 / raised-2 3.44 / selection 3.04，满足非文本 3:1） | `#71717A` | `#706F99` | `#5E8D9E` | `#89735F` | `#6E7684` |
 | 10 | `fg-1` | text | 标题、节点名、正文、数值 | `#FAFAFA` | `#F2F2F8` | `#EAF6F7` | `#F8F1E6` | `#F3F5F7` |
 | 11 | `fg-2` | text | 次要文字、表头、字段名、chip 文字 | `#D4D4D8` | `#BFBFD6` | `#B6D2D9` | `#D6C7B3` | `#C3C9D1` |
 | 12 | `fg-3` | text | 占位符、元信息、时间戳、不活跃 tab | `#A1A1AA` | `#9797B3` | `#8DABB5` | `#A99883` | `#9AA2AD` |
-| 13 | `accent` | accent | 主按钮底（近白 #FAFAFA + 近黑 accent-fg 字）、选中描边/左条、tabs 下划线、链接、minimap 视口（方案 4：极简白） | `#FAFAFA` | `#8F80FF` | `#5FD7D3` | `#F29C36` | `#BCE955` |
+| 13 | `accent` | accent | 主按钮底（近白 #FAFAFA + 近黑 accent-fg 字）、选中描边/左条、tabs 下划线、链接、minimap 视口（方案 4：极简白；iris 为 #887BFF，与 running 在色盲模拟下 ΔE ≥ 10） | `#FAFAFA` | `#887BFF` | `#5FD7D3` | `#F29C36` | `#BCE955` |
 | 14 | `accent-hover` | accent | 主按钮 hover（略暗的 #E4E4E7）、选中 chip 文字、玻璃行选中图标（方案 4） | `#E4E4E7` | `#A79CFF` | `#8BE9E5` | `#FFC06A` | `#CFF472` |
 | 15 | `accent-fg` | accent | accent 实底上的文字与图标 | `#09090B` | `#0B0B10` | `#03161A` | `#1A1107` | `#0B1403` |
 | 16 | `selection` | accent | 选中行/选中节点 chip/活跃导航/草稿 tag | `#27272A` | `#2A2350` | `#0C3C3E` | `#3D2A13` | `#283014` |
 | 17 | `hover` | accent | 实色面行/按钮 hover 底 | `#212124` | `#222232` | `#16313D` | `#2C231B` | `#23272D` |
-| 18 | `focus` | accent | 焦点环 2px、聚焦控件描边（方案 4：近白 #FAFAFA；蓝 #0A84FF 留给 running） | `#FAFAFA` | `#A79CFF` | `#8BE9E5` | `#FFC06A` | `#CFF472` |
-| 19 | `ok` | status | 成功：文字/图标/条（方案 4：Apple 系统绿微调偏薄荷 #3ED68A，与 warn 在 protan 下 ΔE 14.7） | `#3ED68A` | `#5FD98F` | `#8DECB9` | `#63D8B2` | `#35D0B5` |
+| 18 | `focus` | accent | 焦点环 2px、聚焦控件描边（方案 4：近白 #FAFAFA；蓝 #1E8FFF 留给 running） | `#FAFAFA` | `#A79CFF` | `#8BE9E5` | `#FFC06A` | `#CFF472` |
+| 19 | `ok` | status | 成功：文字/图标/条（方案 4：Apple 系统绿微调偏薄荷 #3ED68A，与 warn 在 protan 下 ΔE 14.7；iris 为 #51D9A2） | `#3ED68A` | `#51D9A2` | `#8DECB9` | `#63D8B2` | `#35D0B5` |
 | 20 | `ok-bg` | status | 成功：胶囊底/软填充 | `#0E2619` | `#11291D` | `#0B2A1F` | `#12291F` | `#0C2A26` |
 | 21 | `warn` | status | 重试/警告：文字/图标/高亮下划线（方案 4：Apple 系统黄提亮 #FFDF3A，与 ok 拉开） | `#FFDF3A` | `#F5BC5A` | `#FBC041` | `#F7EA86` | `#F58A2E` |
 | 22 | `warn-bg` | status | 重试/警告：胶囊底/高亮底 | `#2B2410` | `#33260F` | `#33260E` | `#302B0F` | `#32210D` |
-| 23 | `danger` | status | 失败：文字/图标/危险描边（方案 4：Apple 系统红 #FF453A） | `#FF453A` | `#FF7A8A` | `#F26A6E` | `#E97A72` | `#FF6B7A` |
+| 23 | `danger` | status | 失败：文字/图标/危险描边（方案 4：近 Apple 系统红 #FF4F40，对 selection 4.57:1；iris #FF7677、aurora #FA7575） | `#FF4F40` | `#FF7677` | `#FA7575` | `#E97A72` | `#FF6B7A` |
 | 24 | `danger-bg` | status | 失败：胶囊底/危险 hover | `#2E1211` | `#3A1620` | `#3A1917` | `#3B1614` | `#3A1619` |
-| 25 | `running` | status | 运行中：点/胶囊文字/流动虚线/时间条（方案 4：Apple 系统蓝 #0A84FF，只表示“正在发生”） | `#0A84FF` | `#7FA6FF` | `#6692FF` | `#5FB0FF` | `#6EA8FF` |
+| 25 | `running` | status | 运行中：点/胶囊文字/流动虚线/时间条（方案 4：近 Apple 系统蓝 #1E8FFF，只表示“正在发生”；iris #87AAFF、aurora #6E9CFF） | `#1E8FFF` | `#87AAFF` | `#6E9CFF` | `#5FB0FF` | `#6EA8FF` |
 | 26 | `running-bg` | status | 运行中：胶囊底 | `#0B1D33` | `#16223F` | `#13234A` | `#122039` | `#13233F` |
 | 27 | `queued` | status | 排队中：静止时钟环/文字（方案 4：中性灰 #A1A1AA） | `#A1A1AA` | `#9C9CB8` | `#9DB4BD` | `#BAAE9F` | `#A1A9B5` |
 | 28 | `queued-bg` | status | 排队中：胶囊底 | `#1C1C1F` | `#1E1E2C` | `#17272E` | `#2A221B` | `#1F2329` |
-| 29 | `skipped` | status | 已跳过：斜杠环/文字（方案 4：中性灰 #8B8B94） | `#8B8B94` | `#8A8AA6` | `#8299A3` | `#9C8F80` | `#8C94A0` |
+| 29 | `skipped` | status | 已跳过：斜杠环/文字（方案 4：中性灰 #8D8D96，对 selection 4.53:1；iris #8E8EAB、aurora #87A3AC、ember #A09384） | `#8D8D96` | `#8E8EAB` | `#87A3AC` | `#A09384` | `#8C94A0` |
 | 30 | `skipped-bg` | status | 已跳过：胶囊底 | `#151517` | `#191924` | `#121F26` | `#211A14` | `#1A1D22` |
-| 31 | `wire` | derived | 连线基线 1.5px（方案 4：对 sunk 4.22 / surface 3.90，≥3:1） | `#71717A` | `#666694` | `#55899A` | `#86725E` | `#6A7282` |
+| 31 | `wire` | derived | 连线基线 1.5px（方案 4：对 sunk 4.22 / surface 3.90；iris #6B709C 对 sunk 4.24 / surface 3.89 / selection 3.04，ember #87745F 对 sunk 4.46 / surface 4.08 / selection 3.05，lime #6D7786 对 sunk 4.39 / surface 4.00 / selection 3.04，≥3:1） | `#71717A` | `#6B709C` | `#55899A` | `#87745F` | `#6D7786` |
 | 32 | `glass-72` | derived | 玻璃底：侧栏、检查器、命令面板、菜单、Toast | `#18181B` @.72 | `#1B1B27` @.72 | `#102833` @.72 | `#221B15` @.72 | `#1C1F24` @.72 |
 | 33 | `glass-60` | derived | 玻璃底：顶栏 | `#18181B` @.6 | `#1B1B27` @.6 | `#102833` @.6 | `#221B15` @.6 | `#1C1F24` @.6 |
 | 34 | `glass-border` | derived | 玻璃 1px 外描边（真 alpha，paint opacity=1） | `#FFFFFF` @.1 | `#FFFFFF` @.1 | `#BEF0F5` @.1 | `#FFF1DF` @.1 | `#FFFFFF` @.1 |
 | 35 | `glass-line` | derived | 玻璃内分隔线（顶栏底边、面板分区） | `#FFFFFF` @.06 | `#FFFFFF` @.06 | `#BEF0F5` @.06 | `#FFF1DF` @.06 | `#FFFFFF` @.06 |
 | 36 | `hairline` | derived | 实色面顶部内高光 inset 0 1px 0 | `#FFFFFF` @.05 | `#FFFFFF` @.05 | `#D2F6FA` @.05 | `#FFF1DF` @.05 | `#FFFFFF` @.05 |
 | 37 | `dot-grid` | derived | 画布点阵 20px 节距 2px 点（方案 4：同精调 .07） | `#FFFFFF` @.07 | `#FFFFFF` @.07 | `#A0E8EE` @.07 | `#FFF1DF` @.07 | `#FFFFFF` @.07 |
-| 38 | `glow` | derived | 顶部柔光唯一一层 radial（方案 4：近白中性柔光 α .08） | `#FAFAFA` @.08 | `#8F80FF` @.1 | `#5FD7D3` @.1 | `#F29C36` @.1 | `#BCE955` @.1 |
-| 39 | `sel-glow` | derived | 选中节点 4px 外发光（方案 4：近白 α .18） | `#FAFAFA` @.18 | `#8F80FF` @.18 | `#5FD7D3` @.18 | `#F29C36` @.18 | `#BCE955` @.18 |
-| 40 | `run-glow` | derived | 运行中点 3px 光晕 | `#0A84FF` @.24 | `#7FA6FF` @.24 | `#6692FF` @.24 | `#5FB0FF` @.24 | `#6EA8FF` @.24 |
+| 38 | `glow` | derived | 顶部柔光唯一一层 radial（方案 4：近白中性柔光 α .08） | `#FAFAFA` @.08 | `#887BFF` @.1 | `#5FD7D3` @.1 | `#F29C36` @.1 | `#BCE955` @.1 |
+| 39 | `sel-glow` | derived | 选中节点 4px 外发光（方案 4：近白 α .18） | `#FAFAFA` @.18 | `#887BFF` @.18 | `#5FD7D3` @.18 | `#F29C36` @.18 | `#BCE955` @.18 |
+| 40 | `run-glow` | derived | 运行中点 3px 光晕 | `#1E8FFF` @.24 | `#87AAFF` @.24 | `#6E9CFF` @.24 | `#5FB0FF` @.24 | `#6EA8FF` @.24 |
 | 41 | `scrim` | derived | 命令面板/Modal 遮罩 | `#050506` @.58 | `#07070B` @.58 | `#040C10` @.58 | `#0B0806` @.58 | `#08090B` @.58 |
 | 42 | `focus-halo` | derived | 控件聚焦 3px 柔光环（方案 4：近白 α .22） | `#FAFAFA` @.22 | `#A79CFF` @.22 | `#8BE9E5` @.22 | `#FFC06A` @.22 | `#CFF472` @.22 |
 | 43 | `disabled-bg` | derived | 禁用底（替代整块 opacity .45） | `#1C1C1F` | `#181824` | `#102028` | `#1E1712` | `#191C21` |
-| 44 | `disabled-fg` | derived | 禁用文字/图标（方案 4：对 disabled-bg 5.03，对 raised-2 4.92） | `#8B8B94` | `#8E8EAB` | `#87A5AF` | `#9C8C79` | `#8E96A3` |
+| 44 | `disabled-fg` | derived | 禁用文字/图标（方案 4：对 disabled-bg 5.17，对 raised-2 5.05，对 selection 4.53；ember 对 disabled-bg 5.89 / raised-2 5.14 / selection 4.54） | `#8D8D96` | `#8E8EAB` | `#87A5AF` | `#A1937E` | `#8E96A3` |
 | 45 | `disabled-border` | derived | 禁用描边 | `#2E2E33` | `#2A2A3C` | `#1F3A46` | `#3C3126` | `#2C3138` |
 | 46 | `hover-glass` | derived | 玻璃面行 hover 底（叠加在玻璃上，不遮玻璃） | `#FFFFFF` @.07 | `#FFFFFF` @.07 | `#BEF0F5` @.07 | `#FFF1DF` @.07 | `#FFFFFF` @.07 |
 
@@ -164,10 +164,10 @@
 
 | 变量 | 语义（Figma 效果） | zinc | iris | aurora | ember | lime |
 |---|---|---|---|---|---|---|
-| `sel-glow-strong` | Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端） | `#FAFAFA` @0.55 | `#8F80FF` @0.55 | `#5FD7D3` @0.55 | `#F29C36` @0.55 | `#BCE955` @0.55 |
-| `run-glow-strong` | Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕） | `#0A84FF` @0.8 | `#7FA6FF` @0.8 | `#6692FF` @0.8 | `#5FB0FF` @0.8 | `#6EA8FF` @0.8 |
-| `danger-glow` | Figma 效果：失败态弱光晕（danger 选中/提示的柔光） | `#FF453A` @0.16 | `#FF7A8A` @0.16 | `#F26A6E` @0.16 | `#E97A72` @0.16 | `#FF6B7A` @0.16 |
-| `danger-glow-strong` | Figma 效果：失败态选中强光晕（danger 卡片描光） | `#FF453A` @0.45 | `#FF7A8A` @0.45 | `#F26A6E` @0.45 | `#E97A72` @0.45 | `#FF6B7A` @0.45 |
+| `sel-glow-strong` | Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端） | `#FAFAFA` @0.55 | `#887BFF` @0.55 | `#5FD7D3` @0.55 | `#F29C36` @0.55 | `#BCE955` @0.55 |
+| `run-glow-strong` | Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕） | `#1E8FFF` @0.8 | `#87AAFF` @0.8 | `#6E9CFF` @0.8 | `#5FB0FF` @0.8 | `#6EA8FF` @0.8 |
+| `danger-glow` | Figma 效果：失败态弱光晕（danger 选中/提示的柔光） | `#FF4F40` @0.16 | `#FF7677` @0.16 | `#FA7575` @0.16 | `#E97A72` @0.16 | `#FF6B7A` @0.16 |
+| `danger-glow-strong` | Figma 效果：失败态选中强光晕（danger 卡片描光） | `#FF4F40` @0.45 | `#FF7677` @0.45 | `#FA7575` @0.45 | `#E97A72` @0.45 | `#FF6B7A` @0.45 |
 
 ### 1.6 15 个 FLOAT 变量（圆角 8 + 描边 7）
 
@@ -624,33 +624,33 @@ box-shadow: inset 0 1px 0 var(--hairline),      /* 白 5% 内高光 */
 
 ## 7. 可访问性
 
-### 7.1 对比度底线（WCAG 2.2，实测；逐套引用各自方案，未重算）
+### 7.1 对比度底线（WCAG 2.2，实测；按 themes-1.1 由 `design-rules-themes.test.ts` 加③④ 逐值复算）
 
 | 主题 | 文字最低（必需项） | 非文本最低 | accent-fg on accent | 色盲模拟 ΔE2000 最低（8 对 × protan / deutan） |
 |---|---|---|---|---|
-| **zinc**（默认） | `running` on `raised-2` = **4.55**:1（全页必需项最低）；正文 `fg-3` on `raised-2` 6.48；玻璃最坏 `fg-3` on glass-60/selection 6.49 | `border-field` / `wire` on `raised-2` = **3.44** | 19.06 | **14.7**（ok vs warn · protan）；无 <10 对 |
-| iris | 正文 `fg-3` on `raised-2` 5.44；状态色在其 `-bg` 上最低 skipped 5.20；accent-hover on selection 6.08 | `wire` on `raised-2` = 2.86（参考）；`border-field` on `raised-2` = 3.02 | 6.26 | **4.1**（ok vs danger · deutan）；另有 3 对 <10（见 7.2） |
-| aurora | 所有 ≥4.5 项里最低 **4.70**（skipped on glass-60 最坏合成）；状态色 on 自己 `-bg` 最低 running 5.21、danger 5.30 | `wire` on `raised-2` = **3.31** | 10.72 | **15.7**（accent vs ok）；无 <10 对 |
-| ember | 文字必检项最低 **4.88**（`fg-3` on selection）；其次 skipped on raised-2 4.90、disabled-fg on raised-2 4.74 | `border-field` on `raised-2` = **3.24** | 8.50 | **12.9**（accent vs warn / accent vs danger · deutan）；无 <10 对 |
-| lime | 文字类最低 **4.83**（skipped on raised-2 回退底）；fg-3 on raised-2 5.74；禁用文字最低 4.96 | `wire` on `raised-2` = **3.06** | 13.38 | **10.7**（accent vs warn · deutan）；无 <10 对 |
+| **zinc**（默认） | `disabled-fg` on `hover` = **4.88**:1（全页必需项最低）；`danger` on `hover` 4.93；正文 `fg-3` on `selection` 5.81；玻璃最坏 `fg-3` on glass-60/selection 6.49；状态文字最坏 `skipped` on glass-60/selection 5.05 | `border-field` on `raised` 3.67 / `hover` 3.32（全底最低 `selection` 3.08）；`wire` on `selection` 3.08、on `raised` 3.67 | 19.06 | **13.83**（ok vs danger · deutan；全部 ≥ 10） |
+| iris | `disabled-fg` on `raised-2` = **4.86**:1（全页必需项最低）；状态文字最坏 `skipped` on glass-60/selection 5.05；正文 `fg-3` on `selection` 5.08；`danger` on `hover` 6.04 | `border-field` on `raised-2` 3.25 / `selection` 3.04；`wire` on `raised-2` 3.25 / `selection` 3.04（`raised` 3.59、`sunk` 4.24） | 5.91 | **10.32**（accent vs running · deutan；protan 11.19，ok vs danger deutan 10.37；全部 ≥ 10，见 7.2） |
+| aurora | `disabled-fg` on `raised-2` = **4.90**:1；正文 `fg-3` on `selection` 4.98（全页必需项最低）；`danger` on `hover` 5.11；状态文字最坏 `running` on glass-60/selection 5.25 | `border-field` on `raised-2` 3.52 / `selection` 3.34；`wire` on `selection` 3.14、on `raised-2` 3.31 | 10.72 | **14.37**（ok vs danger · deutan；全部 ≥ 10） |
+| ember | 文字必检项最低 **4.88**（`fg-3` on `selection`）；`disabled-fg` on `hover` 5.13 / on `raised-2` 5.14；状态文字最坏 `skipped` on glass-60/selection 5.23 | `border-field` on `raised-2` 3.44 / `hover` 3.43 / `selection` 3.04；`wire` on `selection` 3.05、on `raised-2` 3.45（`raised` 3.80） | 8.50 | **12.88**（accent vs danger · deutan；全部 ≥ 10） |
+| lime | `disabled-fg` on `raised-2` = **4.96**:1；状态文字最坏 `skipped` on glass-60/selection 5.05；正文 `fg-3` on `selection` 5.35 | `border-field` on `raised-2` 3.23 / `selection` 3.01；`wire` on `selection` 3.04、on `raised-2` 3.26（`raised` 3.65） | 13.38 | **10.72**（accent vs warn · deutan；全部 ≥ 10） |
 
-- 门槛：正文 / 状态文字 ≥ 4.5:1；非文本（控件边、连线、图表线、焦点环）≥ 3:1；禁用文字 ≥ 4.5:1；色盲模拟 8 对 ΔE2000 ≥ 10（iris 例外，见 7.2）。
+- 门槛：正文 / 状态文字 ≥ 4.5:1；非文本（控件边、连线、图表线、焦点环）≥ 3:1；禁用文字 ≥ 4.5:1；色盲模拟 8 对 ΔE2000 ≥ 10（5 套主题全部达标，无例外 / 无白名单，见 7.2）。
 - 玻璃按**最坏合成 / 回退实底**验证：glass-72 over `raised-2` / `selection`；回退 = `raised-2` 实底。
-- zinc 关键值（默认主题，`scheme-4/iris-scheme-4.md` §3）：raised-2 上 `fg-1` 15.92 / `fg-2` 11.24 / `fg-3` 6.48（正文最坏）；accent-fg on accent 19.06、on accent-hover 15.68；accent-hover on selection 11.74；状态 on 自己 `-bg`：ok 8.54 · warn 11.65 · danger 5.09 · running 4.65 · queued 6.63 · skipped 5.40；`fg-3` on glass-60/selection 6.49；`border-field` on raised 3.67 / raised-2 3.44；`wire` on sunk 4.22 / surface 3.90。
-- iris 关键值（REFINED §4）：bg 上 fg-1 17.61 / fg-2 10.88 / fg-3 6.91；raised-2 13.85 / 8.56 / 5.44；selection 12.95 / 8.00 / 5.08；glass-72 over raised-2 14.89 / 9.20 / 5.84；glass-60 over bg 16.32 / 10.09 / 6.41；状态 on `-bg`：ok 8.69 · warn 8.58 · danger 6.39 · running 6.59 · queued 6.15 · skipped 5.20；accent-fg on accent 6.26 / on accent-hover 8.27；accent-hover on selection 6.08；focus on bg 8.27；disabled-fg on disabled-bg 5.53 / on raised-2 4.86；wire on sunk 3.73 / surface 3.43 / raised 3.16 / raised-2 2.86；border-field on raised 3.33 / raised-2 3.02；回退 raised-2：fg 13.85 / 8.56 / 5.44、skipped 4.61。
+- 全部底逐条达标（#1425 清零）：`design-rules-themes.test.ts` 加③ 的「全部底逐条达标」对 5 套主题 × 每条检查 × 每个底（含 `selection` / `hover` / 玻璃）都要求 ≥ 门槛，低于门槛的组合为空——原 `KNOWN_CONTRAST_GAPS` 登记表已删除。
+- zinc 关键值（默认主题，`scheme-4/iris-scheme-4.md` §3 的 themes-1.1 复算）：raised-2 上 `fg-1` 15.92 / `fg-2` 11.24 / `fg-3` 6.48；accent-fg on accent 19.06、on accent-hover 15.68；accent-hover on selection 11.74；状态 on 自己 `-bg`：ok 8.54 · warn 11.65 · danger 5.32 · running 5.19 · queued 6.63 · skipped 5.54；`fg-3` on selection 5.81、on glass-60/selection 6.49；`border-field` on raised 3.67 / raised-2 3.44 / selection 3.08；`wire` on sunk 4.22 / surface 3.90 / selection 3.08；selection 上 `fg-1` 14.27、`disabled-fg` 4.53、`skipped` 4.53、`danger` 4.57；`disabled-fg` on disabled-bg 5.17 / on raised-2 5.05。
+- iris 关键值：bg 上 fg-1 17.61 / fg-2 10.88 / fg-3 6.91；raised-2 13.85 / 8.56 / 5.44；selection 12.95 / 8.00 / 5.08；glass-72 over raised-2 14.89 / 9.20 / 5.84；glass-60 over bg 16.32 / 10.09 / 6.41；状态 on `-bg`：ok 8.68 · warn 8.58 · danger 6.16 · running 6.91 · queued 6.15 · skipped 5.48；accent-fg on accent 5.91 / on accent-hover 8.27；accent-hover on selection 6.08；focus on bg 8.27；disabled-fg on disabled-bg 5.53 / on raised-2 4.86 / on selection 4.54；wire on sunk 4.24 / surface 3.89 / raised 3.59 / raised-2 3.25 / selection 3.04；border-field on raised 3.59 / raised-2 3.25 / selection 3.04；回退 raised-2：fg 13.85 / 8.56 / 5.44、skipped 4.86。
 - **禁止**：iris 下 `fg-3` on glass-72 over accent = 3.85 ✗、over running = 3.48 ✗ → 玻璃下禁止 accent / 状态实底大色块经过（zinc 同规则，其数值见 scheme-4 §3）。
 
-### 7.2 色盲 ΔE 与 iris 的 3 对例外
+### 7.2 色盲 ΔE（5 套全部 ≥ 10，无白名单）
 
-- 8 对状态色 / 强调色两两在 protan / deutan 模拟下算 OKLab ΔE2000；四套（zinc / aurora / ember / lime）全部 ≥ 10；**iris 有 3 对 < 10**（`M3-palettes/scheme-2/iris-scheme-2.md` §4 基线引用）：
-  1. `ok` vs `danger` · deutan = **4.1**
-  2. `accent` vs `running` · deutan = **6.9**、protan = **8.5**
-  3. `ok` vs `warn` · protan = **8.2**
-- **非颜色冗余**（iris 因此可用）：
+- 8 对状态色 / 强调色两两在 protan / deutan 模拟下算 OKLab ΔE2000（先按 Machado 2009 模拟色盲，再算 CIEDE2000）：**5 套主题 × 8 对 × 2 种模拟共 80 项全部 ≥ 10**，`CVD_WHITELIST` 已删除（#1425，themes-1.1）。
+- 贴线的几项（仍在门槛之上）：iris `accent` vs `running` deutan **10.32** / protan 11.19、`ok` vs `danger` deutan 10.37、`ok` vs `warn` protan 12.47；lime `accent` vs `warn` deutan 10.72；ember `accent` vs `danger` deutan 12.88；zinc `ok` vs `danger` deutan 13.83；aurora `ok` vs `danger` deutan 14.37。
+- themes-1.0 的 iris 旧值曾低于 10（`ok` vs `danger` deutan 4.13、`accent` vs `running` deutan 6.93 / protan 8.49、`ok` vs `warn` protan 8.16）；themes-1.1 微调 iris 的 `accent` / `running` / `ok` / `danger` 后全部过线，测试保留这组旧色值作为反例（证明旧值会被拦）。
+- **非颜色冗余**（即使 ΔE 已过线仍保留）：
   - 状态永远「形状 + 颜色 + 文字」三重编码：胶囊 = 前导图标（✓ / ⚠ / ✕ / 圆点 / 时钟 / 斜杠）+ 中文短名（成功 / 重试 / 失败 / 运行中 / 排队中 / 已跳过）；状态点 = 形状（实心圆 / 静止时钟环 / 斜杠环）+ 仅 running 有呼吸动画。
   - `accent` 与 `running` 分工不靠色相区分：accent = 块与线（实底主按钮、选中 1.5px 环、2px 下划线、2px 左条、选中行 `selection`）；running = 圆点、流动虚线、呼吸与运行中胶囊。
   - 表格状态列只用状态胶囊（图标 + 文字），不单独用色点。
-- **已知边界**（REVIEW A-05）：节点卡上的 8px 状态点对 `ok` / `warn` / `danger` 同为实心圆，只靠颜色区分；在 iris（ok vs danger deutan ΔE 4.1）下不可辨。缓解：节点卡须带可访问名称（含状态文字，如 `aria-label="写入报告 · 失败"`），且检查器 / 表格 / 日志里状态以胶囊（图标 + 文字）出现。是否给节点卡状态点加形状区分（如 ok=圆、warn=三角、danger=方）列入待拍板 D-09。
+- **节点卡状态点**（REVIEW A-05 / 待拍板 D-09）：节点卡上的 8px 状态点对 `ok` / `warn` / `danger` 同为实心圆，只靠颜色区分；themes-1.1 下三者两两 ΔE 已 ≥ 10，但节点卡仍须带可访问名称（含状态文字，如 `aria-label="写入报告 · 失败"`），检查器 / 表格 / 日志里状态以胶囊（图标 + 文字）出现。是否给节点卡状态点加形状区分列入待拍板 D-09。
 
 ### 7.3 焦点可见
 
@@ -809,7 +809,7 @@ box-shadow: inset 0 1px 0 var(--hairline),      /* 白 5% 内高光 */
 | `text-skipped` 只允许在 `status.tsx` | 新体系状态色有 6 个 | 状态色文字 `text-(ok|warn|danger|running|queued|skipped)` 只允许在 `components/status.tsx`（胶囊组件） |
 | `text-(warn|signal|danger)` 只允许在 `status.tsx` | `signal` 不存在了 | 并入上一条；删除 `signal` |
 | `fg-1..3` on `bg..raised-2` ≥ 4.5 | 只算了一套 | 改为读 `iris-themes.json`，5 套 × 全部允许表面（含 `selection` / `hover` / 玻璃最坏合成 / 回退 `raised-2`）≥ 4.5 |
-| 状态线 ≥ 3:1、软底 1.1–1.2 | 旧 `-line` / `-soft` 没了 | 改为：状态色 on 自己 `-bg` ≥ 4.5；`border-field` / `wire` on 允许底 ≥ 3（iris wire on raised-2 2.86 记为白名单，仅画布底 ≥ 3） |
+| 状态线 ≥ 3:1、软底 1.1–1.2 | 旧 `-line` / `-soft` 没了 | 改为：状态色 on 自己 `-bg` ≥ 4.5；`border-field` / `wire` on 全部底 ≥ 3（themes-1.1 起 `wire` 在 raised-2 / selection 上也 ≥ 3，不再有白名单） |
 | `border-control` / `canvas-port` / `scrollbar-thumb` ≥ 3 | 改名 | `border-field` on `raised` / `raised-2` ≥ 3；`scrollbar-thumb` = `raised-2` on `surface` ≥ 3；`focus` on 各底 ≥ 3 |
 | 图表线 ≥ 3 & ΔE ≥ 7 | 图表未入 Iris | 待 D-07；暂时保留旧断言并标 `skip` 原因 |
 | `selection-bg` 上 `fg-1` ≥ 4.5 | 改名 | `selection` 上 `fg-1` ≥ 4.5（5 套） |
@@ -835,7 +835,7 @@ box-shadow: inset 0 1px 0 var(--hairline),      /* 白 5% 内高光 */
 1. **主题完整性**：`iris-themes.json` 的 5 套 × 46 色 + 4 效果色 + 15 float 与 `iris-themes.css` 的 `:root` / 4 个 `[data-theme]` 块逐值一致（生成器 + 测试双重）。
 2. **主题切换**：`data-theme` 只改颜色——`--r-*` / `--sw-*` / 字体 / 动效变量在各主题下相同；非法 `data-theme` 值解析为 zinc；`data-theme="zinc"` 与无属性等价。
 3. **5 套对比度**：文字 ≥ 4.5（含玻璃最坏合成 / 回退实底）；非文本 ≥ 3；禁用文字 ≥ 4.5；`accent-fg` on `accent` / `accent-hover` ≥ 4.5。
-4. **色盲 ΔE**：8 对 × protan / deutan ≥ 10（zinc / aurora / ember / lime 全过；iris 允许 3 对白名单：ok vs danger deutan 4.1、accent vs running deutan 6.9 / protan 8.5、ok vs warn protan 8.2，且必须在测试注释里写明「依赖形状 + 文字冗余」）。
+4. **色盲 ΔE**：8 对 × protan / deutan × 5 套全部 ≥ 10（themes-1.1 起无白名单；#1425 清掉了 iris 的 3 对例外，测试保留旧色值反例，证明旧值会被拦）。
 5. **真 alpha**：带 alpha 的 token 必须是 `rgba()` 且 alpha < 1；禁止在绑定 token 的元素上用 `opacity-*` 表达透明度；禁止 `color-mix` 现算 token。
 6. **降级规则存在**：`app.css`（或 `degrade.css`）必须含 `prefers-reduced-motion: reduce`、`prefers-reduced-transparency: reduce`、`@supports not (… backdrop-filter …)`、`[data-deco="low"]` 四个选择器，并断言 reduced-motion 下 animation/transition 为 0ms。
 7. **焦点**：全局 `:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }`；`outline-none` 只允许在 `components/ui`；禁止对 `:focus-visible` 写 transition。
@@ -951,5 +951,5 @@ box-shadow: inset 0 1px 0 var(--hairline),      /* 白 5% 内高光 */
 
 ### 10.4 冻结确认
 
-- 本规格自 2026-12-20 起冻结为 **spec-1.0（refined-1.0 + themes-1.0 + 默认极简白）**。
+- 本规格自 2026-12-20 起冻结为 **spec-1.0（refined-1.0 + themes-1.0 + 默认极简白）**；2026-12-24 按 #1425 升为 **spec-1.2（themes-1.1：清零对比度缺口与色盲 ΔE 白名单；§1.4、§1.5、§7.1、§7.2、§8.7 同步）**，变更见 `CHANGE-LOG.md`。
 - 已知未决项 15 条（`REVIEW.md` §6 待拍板 D-01…D-15）不阻塞冻结：相关页面按「沿用现状 / 按 REVIEW 建议」落地，拍板后按 §0.4 流程更新本规格。
