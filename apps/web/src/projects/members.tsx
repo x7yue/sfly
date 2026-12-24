@@ -116,8 +116,8 @@ function MemberTable({
 					<TableHead width="fit">角色</TableHead>
 					<TableHead width="fit">加入时间</TableHead>
 					{manage && (
-						<TableHead width="fit">
-							<span className="sr-only">操作</span>
+						<TableHead width="fit" className="text-right">
+							操作
 						</TableHead>
 					)}
 				</TableRow>
@@ -206,12 +206,12 @@ function MemberRow({
 							value={member.role}
 							disabled={change.isPending}
 							onChange={(e) => change.mutate(e.target.value as ProjectRoleName)}
-							className="h-7 cursor-pointer appearance-none rounded-pill bg-transparent pr-7 pl-3 text-caption font-medium disabled:cursor-not-allowed disabled:border disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg"
+							className="h-7 cursor-pointer appearance-none rounded-pill bg-transparent pr-7 pl-3 text-caption font-medium outline-0 focus-visible:focus-glow disabled:cursor-not-allowed disabled:border disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg"
 						>
 							{ROLE_OPTIONS.map((option) => (
-								<option key={option.value} value={option.value}>
+								<NativeSelectOption key={option.value} value={option.value}>
 									{option.label}
-								</option>
+								</NativeSelectOption>
 							))}
 						</select>
 						<ChevronDownIcon
