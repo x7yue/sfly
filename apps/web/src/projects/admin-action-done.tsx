@@ -243,12 +243,17 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 				</>
 			);
 		case "agent_credential_issued":
+		case "agent_credential_imported":
 		case "agent_credential_revoked":
 			return (
 				<>
-					{done.kind === "agent_credential_issued" ? "为 " : "吊销了 "}
+					{done.kind === "agent_credential_revoked" ? "吊销了 " : "为 "}
 					{agent(done.agent)}
-					{done.kind === "agent_credential_issued" ? " 签发了凭据" : " 的凭据"}
+					{done.kind === "agent_credential_issued"
+						? " 签发了凭据"
+						: done.kind === "agent_credential_imported"
+							? " 导入了凭据哈希"
+							: " 的凭据"}
 					{done.prefix !== "" && (
 						<>
 							（前缀 <span className="font-mono">{done.prefix}</span>）

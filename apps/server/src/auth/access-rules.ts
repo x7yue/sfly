@@ -108,6 +108,8 @@ export const ACCOUNT_ROUTES = {
 	"POST /auth/logout": "logout",
 	"POST /auth/logout-all": "login",
 	"GET /auth/me": "login",
+	"GET /auth/me/preferences": "login",
+	"PUT /auth/me/preferences": "login",
 	"POST /auth/password": "login",
 	"GET /users": "platform_admin",
 	"POST /users": "platform_admin",

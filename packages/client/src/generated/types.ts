@@ -202,6 +202,19 @@ export interface AddNodeOperation {
 	queue_timeout?: number;
 }
 
+/**
+ * 一个 Agent 凭据（不含原值）：`prefix` 是展示用的前缀（`sfly_agt_` 加原值开头的几个字符），认得出是哪一个，不够用来连接；
+ * `user` 是开发 Agent 的凭据所属的用户的显示名（按台签发的没有用户，为 null）。
+ */
+export interface AgentCredentialView {
+	id: string;
+	prefix: string;
+	created_at: Timestamp;
+	last_used_at: Timestamp | null;
+	revoked_at: Timestamp | null;
+	user: string | null;
+}
+
 /** 其它 Agent 连接这台 Agent、调用它的能力用的地址（ADR 0019），按最近一次连接上报的。 */
 export interface AgentEndpointView {
 	/**
@@ -219,6 +232,21 @@ export interface AgentEndpointView {
 	 */
 	unavailable_reason: string | null;
 }
+
+/**
+ * 签发 Agent 凭据时的 Agent 名称：和 Agent 在 Hello 里报的名称同一个规则（#670）——不含 `text-safety.ts` 里那张明确的表里的字符，
+ * 最多 `AGENT_NAME_MAX_LENGTH` 个字符（按字符数）。名称是身份，会显示在命令行、控制台和场景里，凭据签发之后 Agent
+ * 才连得上来，所以在签发这一步就拦住；不合格的说明带第几个字符、哪个码位，不回显名称。名称在路径里：路径参数的长度上限
+ * 是 128 个 UTF-16 码元（解码之后，控制面的路由设置），放得下 64 个 emoji 的名称。
+ *
+ * 首尾也不能有空白（#791）：Agent 读 `agent.env` 时去掉每个值两侧的空白（`agent/src/home.rs` 的 `parse_env_file`），
+ * 签发时若不拒，Hello 报的名字就和凭据上的对不上，怎么重启都连不上。
+ * 首尾也不能是引号（#791）：同一个函数会把成对的 `'…'`、`"…"` 剥掉，`'abc'` 报上来是 `abc`，`''` 直接变成空值丢掉，
+ * 同样是「报的名字和凭据对不上」。中间的引号（`a'b`）照常能签发。
+ * 控制台、命令行和这里同一条规则；**首尾带空白或引号的老凭据不受影响**（列出、吊销用的是 `AgentNameParams`，
+ * 不检查这两条），它们照旧能吊销。
+ */
+export type AgentNameText = string;
 
 /**
  * Agent 的更新状态（ADR 0014，Agent 在 Heartbeat 中上报）：none 不需要更新；downloading 下载、校验新版本；
@@ -1263,6 +1291,12 @@ export interface HostTaskUsageView {
 	/** 占整台机器的 CPU 比例（百分数），与 host.cpu.percent 可以直接比较；还没有两个采样点时为 null。 */
 	cpu_percent: number | null;
 	rss_bytes: number;
+}
+
+/** 导入预生成 Agent 凭据哈希的响应：`created` 为 true 表示新建，false 表示同一凭据已存在（幂等）。 */
+export interface ImportedAgentCredential {
+	credential: AgentCredentialView;
+	created: boolean;
 }
 
 /** 最近一次节点包安装状态（Agent 上报 InstallStatus）。 */

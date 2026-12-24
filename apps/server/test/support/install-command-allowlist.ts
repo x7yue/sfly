@@ -218,7 +218,37 @@ export const ALLOW: AllowEntry[] = [
 	},
 	{
 		file: "docs/guide/migrate-0-6.md",
+		text: `grep -v -E '^[[:space:]]*SFLY_TOKEN[[:space:]]*=' \\"\\$env_file\\" || true`,
+		count: 1,
+	},
+	{
+		file: "docs/guide/migrate-0-6.md",
+		text: `printf '%s=%s\\n' 'SFLY_TOKEN' \\"\\$tok\\"`,
+		count: 1,
+	},
+	{
+		file: "docs/guide/migrate-0-6.md",
+		text: `(umask 077; { [ -f \\"\\$env_file\\" ] && grep -v -E \\"^[[:space:]]*SFLY_TOKEN[[:space:]]*=\\" \\"\\$env_file\\" || true; printf \\"%s=%s\\\\n\\" SFLY_TOKEN \\"\\$t\\"; } > \\"\\$tmp\\")`,
+		count: 1,
+	},
+	{
+		file: "docs/guide/migrate-0-6.md",
 		text: '(read -rs SFLY_TOKEN && export SFLY_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --name "<旧名称>")',
+		count: 1,
+	},
+	{
+		file: "docs/guide/migrate-0-6.md",
+		text: "sfly agent credentials issue worker-1 --project default --token-only | ssh worker-1 'read -r SFLY_TOKEN && export SFLY_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --name worker-1'",
+		count: 1,
+	},
+	{
+		file: "docs/guide/migrate-0-6.md",
+		text: `curl -fsSL {{SFLY_URL}}/install.sh | (export SFLY_TOKEN=\\"\\$tok\\"; sh -s -- --name '$name')`,
+		count: 1,
+	},
+	{
+		file: "docs/guide/migrate-0-6.md",
+		text: `curl -fsS -H "Authorization: Bearer $SFLY_API_TOKEN" '{{SFLY_URL}}/projects/default/runs?status=failed'`,
 		count: 1,
 	},
 ];

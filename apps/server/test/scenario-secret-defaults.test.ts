@@ -645,6 +645,8 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			"POST /projects/:project/agents/:name/update-now": "只让 Agent 自更新，响应是被终止的任务数",
 			"POST /projects/:project/agents/:name/credentials":
 				"签发 Agent 凭据：原值只在响应里出现一次，另见 agent-credentials-http.test.ts",
+			"POST /projects/:project/agents/:name/credentials/import":
+				"导入预生成 Agent 凭据哈希：只收前缀和哈希、不带场景和参数，另见 agent-credentials-http.test.ts",
 			"DELETE /projects/:project/agents/:name/credentials/:id": "同上",
 			"POST /projects/:project/agents/:name/disable": "停用 Agent，不带场景和参数",
 			"POST /projects/:project/agents/:name/enable": "同上",
@@ -666,6 +668,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			"POST /auth/logout": "同上",
 			"POST /auth/logout-all": "同上",
 			"POST /auth/password": "同上",
+			"PUT /auth/me/preferences": "同上",
 			"POST /users": "同上",
 			"POST /users/:id/disable": "同上",
 			"POST /users/:id/enable": "同上",

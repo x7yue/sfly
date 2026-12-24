@@ -287,6 +287,30 @@ export const IssuedAgentCredential = z.object({
 	token: z.string(),
 });
 
+/** 导入预生成 Agent 凭据哈希时的前缀：严格 `sfly_agt_` 加 4 位小写十六进制（共 13 字符）。 */
+const AgentCredentialPrefix = z
+	.string()
+	.regex(/^sfly_agt_[0-9a-f]{4}$/, "凭据前缀必须为 sfly_agt_ 后跟 4 位小写十六进制字符");
+
+/** 导入预生成 Agent 凭据哈希时的 SHA-256：严格 64 位小写十六进制字符（绝不接收明文 token）。 */
+const AgentCredentialHash = z
+	.string()
+	.regex(/^[0-9a-f]{64}$/, "凭据哈希必须为 64 位小写 SHA-256 十六进制字符串");
+
+/** 导入预生成 Agent 凭据哈希的请求体（严格对象，绝不接收明文 `token` 或多余字段）。 */
+const ImportAgentCredentialBody = z.strictObject({
+	/** 展示用前缀（`sfly_agt_` 加原值随机段前 4 位小写十六进制，共 13 字符）。 */
+	prefix: AgentCredentialPrefix,
+	/** 凭据原值的 SHA-256 十六进制哈希（64 位小写，绝不接收明文）。 */
+	token_hash: AgentCredentialHash,
+});
+
+/** 导入预生成 Agent 凭据哈希的响应：`created` 为 true 表示新建，false 表示同一凭据已存在（幂等）。 */
+export const ImportedAgentCredential = z.object({
+	credential: AgentCredentialView,
+	created: z.boolean(),
+});
+
 const AgentNameParams = ProjectParams.extend({
 	/** Agent 名称。 */
 	name: z.string().min(1),
@@ -422,6 +446,27 @@ export const agentsApi = {
 		params: NewAgentNameParams,
 		response: IssuedAgentCredential,
 	}),
+	/**
+	 * 为「项目 + Agent 名字」导入预生成的 Agent 凭据哈希（只接收 `prefix` 与 `token_hash`，绝不接收明文 `token`）。
+	 * 要「管理」范围（项目管理员）。
+	 * - `token_hash` 尚未存在：写入新凭据，返回 201 `{ credential, created: true }`。
+	 * - `token_hash` 已存在且属于同一项目、同一 Agent、`kind === "agent"`、`prefix` 一致且未吊销：
+	 *   幂等返回 200 `{ credential, created: false }`。
+	 * - `token_hash` 属于其他项目或 Agent、`prefix` 不一致、不是 `agent` 凭据或已被吊销：
+	 *   返回 409 `credential_conflict`（绝不复活已吊销凭据或跨 Agent / 项目抢占）。
+	 */
+	importCredential: endpoint({
+		method: "POST",
+		path: "/projects/:project/agents/:name/credentials/import",
+		summary: "为一台 Agent 导入预生成的凭据哈希（仅收前缀与 SHA-256，不收明文）",
+		effect: "write",
+		resource: { kind: "agent", target: { params: "name" } },
+		client: true,
+		key: ["agents", "importCredential"],
+		params: NewAgentNameParams,
+		body: ImportAgentCredentialBody,
+		response: ImportedAgentCredential,
+	}),
 	/** 吊销一台 Agent 的凭据，立即失效，用它连着的 Agent 连接被断开。要「管理」范围；已经吊销的再吊销是 204。 */
 	revokeCredential: endpoint({
 		method: "DELETE",
@@ -535,6 +580,7 @@ export const devAgentsApi = {
 export type AgentView = z.infer<typeof AgentView>;
 export type AgentCredentialView = z.infer<typeof AgentCredentialView>;
 export type IssuedAgentCredential = z.infer<typeof IssuedAgentCredential>;
+export type ImportedAgentCredential = z.infer<typeof ImportedAgentCredential>;
 export type AgentUpdateState = z.infer<typeof AgentUpdateState>;
 export type AgentUpdateView = z.infer<typeof AgentUpdateView>;
 export type DevPackageView = z.infer<typeof DevPackageView>;

@@ -80,6 +80,19 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 		await send(cp, "登录：请求不合格", "POST", "/auth/login", { body: { login_name: "" } });
 		await send(cp, "当前用户", "GET", "/auth/me", { cookie: adminCookie });
 		await send(cp, "当前用户：没登录", "GET", "/auth/me");
+		await send(cp, "账号偏好", "GET", "/auth/me/preferences", { cookie: adminCookie });
+		await send(cp, "账号偏好：没登录", "GET", "/auth/me/preferences");
+		await send(cp, "更新账号偏好", "PUT", "/auth/me/preferences", {
+			cookie: adminCookie,
+			body: { theme: "iris" },
+		});
+		await send(cp, "更新账号偏好：没登录", "PUT", "/auth/me/preferences", {
+			body: { theme: "iris" },
+		});
+		await send(cp, "更新账号偏好：请求不合格", "PUT", "/auth/me/preferences", {
+			cookie: adminCookie,
+			body: { theme: "iris", extra: true },
+		});
 		await send(cp, "状态", "GET", "/auth/status");
 
 		// 建用户：合格的、密码太短（zod 的 issues 会进 details）、登录名不合规矩、重名。
@@ -212,6 +225,13 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 		await send(cp, "令牌签发令牌", "POST", "/account/tokens", {
 			bearer: t1.token ?? "",
 			body: { name: "套娃" },
+		});
+		await send(cp, "账号偏好：用个人令牌", "GET", "/auth/me/preferences", {
+			bearer: t1.token ?? "",
+		});
+		await send(cp, "更新账号偏好：用个人令牌", "PUT", "/auth/me/preferences", {
+			bearer: t1.token ?? "",
+			body: { theme: "ember" },
 		});
 		await send(cp, "列出个人令牌（Cookie）", "GET", "/account/tokens", { cookie: adminCookie });
 		await send(cp, "列出个人令牌（令牌）", "GET", "/account/tokens", { bearer: t1.token ?? "" });

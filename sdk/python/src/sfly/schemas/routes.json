@@ -4497,6 +4497,156 @@
       ]
     },
     {
+      "method": "POST",
+      "path": "/projects/:project/agents/:name/credentials/import",
+      "key": [
+        "agents",
+        "importCredential"
+      ],
+      "kind": "endpoint",
+      "summary": "为一台 Agent 导入预生成的凭据哈希（仅收前缀与 SHA-256，不收明文）",
+      "effect": "write",
+      "resource": {
+        "kind": "agent",
+        "target": {
+          "params": "name"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Agent 名称。"
+          }
+        },
+        "required": [
+          "project",
+          "name"
+        ]
+      },
+      "body": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "pattern": "^sfly_agt_[0-9a-f]{4}$",
+            "description": "展示用前缀（`sfly_agt_` 加原值随机段前 4 位小写十六进制，共 13 字符）。"
+          },
+          "token_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "凭据原值的 SHA-256 十六进制哈希（64 位小写，绝不接收明文）。"
+          }
+        },
+        "required": [
+          "prefix",
+          "token_hash"
+        ],
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "credential": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "last_used_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "revoked_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "user": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "created_at",
+              "last_used_at",
+              "revoked_at",
+              "user"
+            ]
+          },
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "credential",
+          "created"
+        ]
+      },
+      "notes": [
+        {
+          "part": "params",
+          "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称里不能有控制字符（换行、转义序列等）、双向文字的控制字符和零宽空格这类看不见的字符；零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面；要有至少一个看得见的字符"
+        },
+        {
+          "part": "params",
+          "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称不能是 . 或 ..（放进请求路径会被改写成别的路径）"
+        },
+        {
+          "part": "params",
+          "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称首尾不能有空白（Agent 读 agent.env 时会去掉两侧空白，连接时报的名字和凭据对不上）"
+        },
+        {
+          "part": "params",
+          "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称首尾不能是引号（Agent 读 agent.env 时会剥掉成对的首尾引号，连接时报的名字和凭据对不上）"
+        },
+        {
+          "part": "params",
+          "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称不能超过 64 个字符"
+        }
+      ]
+    },
+    {
       "method": "DELETE",
       "path": "/projects/:project/agents/:name/credentials/:id",
       "key": [
@@ -5186,6 +5336,87 @@
           "display_name",
           "is_platform_admin",
           "scopes"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "GET",
+      "path": "/auth/me/preferences",
+      "key": [
+        "auth",
+        "preferences"
+      ],
+      "kind": "endpoint",
+      "summary": "读当前登录用户的账号偏好",
+      "effect": "read",
+      "resource": {
+        "kind": "account",
+        "target": "self"
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "zinc",
+              "iris",
+              "aurora",
+              "ember",
+              "lime"
+            ],
+            "description": "主题名称（`zinc` / `iris` / `aurora` / `ember` / `lime`），未设置或未知时回落 `zinc`。"
+          }
+        },
+        "required": [
+          "theme"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "PUT",
+      "path": "/auth/me/preferences",
+      "key": [
+        "auth",
+        "update-preferences"
+      ],
+      "kind": "endpoint",
+      "summary": "更新当前登录用户的账号偏好",
+      "effect": "write",
+      "resource": {
+        "kind": "account",
+        "target": "self"
+      },
+      "body": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "主题名称；省略时保留当前已保存的合法主题，传入未知字符串时规范化为 `zinc`。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "zinc",
+              "iris",
+              "aurora",
+              "ember",
+              "lime"
+            ],
+            "description": "主题名称（`zinc` / `iris` / `aurora` / `ember` / `lime`），未设置或未知时回落 `zinc`。"
+          }
+        },
+        "required": [
+          "theme"
         ]
       },
       "notes": []
@@ -20436,6 +20667,26 @@
                             "kind": {
                               "type": "string",
                               "const": "agent_credential_issued"
+                            },
+                            "agent": {
+                              "type": "string"
+                            },
+                            "prefix": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent",
+                            "prefix"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "agent_credential_imported"
                             },
                             "agent": {
                               "type": "string"

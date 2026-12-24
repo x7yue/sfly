@@ -53,8 +53,9 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"POST /projects/:project/packages": "publish",
 	// Agent 立即更新、飞书机器人的增删改与测试消息（写）→ 管理
 	"POST /projects/:project/agents/:name/update-now": "manage",
-	// Agent 凭据的签发、吊销，停用和恢复（Agent，写）→ 管理
+	// Agent 凭据的签发、导入哈希、吊销，停用和恢复（Agent，写）→ 管理
 	"POST /projects/:project/agents/:name/credentials": "manage",
+	"POST /projects/:project/agents/:name/credentials/import": "manage",
 	"DELETE /projects/:project/agents/:name/credentials/:id": "manage",
 	"POST /projects/:project/agents/:name/disable": "manage",
 	"POST /projects/:project/agents/:name/enable": "manage",
@@ -366,6 +367,8 @@ describe("账号类接口（ADR 0029「凭据」的表：不属于项目，不�
 			"POST /auth/logout": "logout",
 			"POST /auth/logout-all": "login",
 			"GET /auth/me": "login",
+			"GET /auth/me/preferences": "login",
+			"PUT /auth/me/preferences": "login",
 			"POST /auth/password": "login",
 			"GET /users": "platform_admin",
 			"POST /users": "platform_admin",

@@ -8,12 +8,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import re
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 from serving import serve_in_background, stop_server
@@ -36,6 +39,9 @@ class FakeControlPlane:
         self.dev_error: tuple[int, str, str] | None = None
         # 非空时 POST /projects/:project/agents/:name/credentials 回这个错误。
         self.issue_error: tuple[int, str, str] | None = None
+        # 非空时按 Agent 名覆写 POST /projects/:project/agents/:name/credentials/import 的响应：
+        # 值是 (status, body)
+        self.import_responses: dict[str, tuple[int, dict[str, Any]]] = {}
         # 非空时 DELETE /projects/:project/agents/:name 回这个错误。
         self.deregister_error: tuple[int, str, str] | None = None
         outer = self
@@ -78,6 +84,23 @@ class FakeControlPlane:
                         {
                             "credential": _credential(CREDENTIAL_ID, AGENT_TOKEN),
                             "token": AGENT_TOKEN,
+                        },
+                    )
+                imp = re.fullmatch(r"/projects/[^/]+/agents/([^/]+)/credentials/import", self.path)
+                if imp:
+                    agent_name = unquote(imp.group(1))
+                    if agent_name in outer.import_responses:
+                        status, payload = outer.import_responses[agent_name]
+                        return self._send(status, payload)
+                    prefix = body["prefix"]
+                    return self._send(
+                        201,
+                        {
+                            "credential": {
+                                **_credential(CREDENTIAL_ID, AGENT_TOKEN),
+                                "prefix": prefix,
+                            },
+                            "created": True,
                         },
                     )
                 if self.path == "/projects/default/dev-agents":
@@ -388,6 +411,230 @@ class TestListAndRevoke:
         )
 
 
+class TestImport:
+    HASH_A = hashlib.sha256(AGENT_TOKEN.encode()).hexdigest()
+    PREFIX_A = AGENT_TOKEN[:13]
+    HASH_B = hashlib.sha256(DEV_TOKEN.encode()).hexdigest()
+    PREFIX_B = DEV_TOKEN[:13]
+
+    def test_single_import_created_and_idempotent(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, out, err = run(
+            capsys,
+            "agent",
+            "credentials",
+            "import",
+            "worker-1",
+            "--prefix",
+            self.PREFIX_A,
+            "--hash",
+            self.HASH_A,
+        )
+        assert code == 0, err
+        assert err == ""
+        assert "已为 worker-1 导入凭据哈希" in out and self.PREFIX_A + "…" in out
+        req = logged_in.requests[-1]
+        assert (req["method"], req["path"]) == (
+            "POST",
+            "/projects/default/agents/worker-1/credentials/import",
+        )
+        assert req["body"] == {"prefix": self.PREFIX_A, "token_hash": self.HASH_A}
+
+        # 幂等命中（created: false）与 --json 输出
+        logged_in.import_responses["worker-1"] = (
+            200,
+            {
+                "credential": {**_credential(CREDENTIAL_ID, AGENT_TOKEN), "prefix": self.PREFIX_A},
+                "created": False,
+            },
+        )
+        code, out, err = run(
+            capsys,
+            "agent",
+            "credentials",
+            "import",
+            "worker-1",
+            "--prefix",
+            self.PREFIX_A,
+            "--hash",
+            self.HASH_A,
+        )
+        assert code == 0, err
+        assert "已存在，已跳过" in out
+
+        code, out, err = run(
+            capsys,
+            "agent",
+            "credentials",
+            "import",
+            "worker-1",
+            "--prefix",
+            self.PREFIX_A,
+            "--hash",
+            self.HASH_A,
+            "--project",
+            "beta",
+            "--json",
+        )
+        assert code == 0, err
+        assert logged_in.requests[-1]["path"] == "/projects/beta/agents/worker-1/credentials/import"
+        data = json.loads(out)
+        assert data["name"] == "worker-1" and data["created"] is False
+        assert data["credential"]["id"] == CREDENTIAL_ID
+
+    def test_batch_plain_text_ignores_comments_and_blank_lines(
+        self, logged_in: FakeControlPlane, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        logged_in.import_responses["worker-2"] = (
+            200,
+            {
+                "credential": {**_credential(CREDENTIAL_ID, DEV_TOKEN), "prefix": self.PREFIX_B},
+                "created": False,
+            },
+        )
+        f = tmp_path / "hashes.txt"
+        f.write_text(
+            f"# 注释行\n\nworker-1 {self.PREFIX_A} {self.HASH_A}\n"
+            f"  # 缩进注释\nworker-2\t{self.PREFIX_B}\t{self.HASH_B}\n\n",
+            encoding="utf-8",
+        )
+        code, out, err = run(capsys, "agent", "credentials", "import", "--from-file", str(f))
+        assert code == 0, err
+        assert "新建" in out and "已存在（跳过）" in out
+        assert "共 2 条：新建 1，已存在 1，失败 0" in out
+        assert len(logged_in.requests) == 2
+
+    def test_batch_json_and_stdin(
+        self,
+        logged_in: FakeControlPlane,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        payload = json.dumps(
+            [
+                {"name": "worker 1", "prefix": self.PREFIX_A, "token_hash": self.HASH_A},
+                {"name": "worker-2", "prefix": self.PREFIX_B, "token_hash": self.HASH_B},
+            ]
+        )
+        monkeypatch.setattr("sys.stdin", io.StringIO(payload))
+        code, out, err = run(capsys, "agent", "credentials", "import", "--from-file", "-", "--json")
+        assert code == 0, err
+        res = json.loads(out)
+        assert res["total"] == 2 and res["created"] == 2 and res["failed"] == 0
+        assert (
+            logged_in.requests[0]["path"]
+            == "/projects/default/agents/worker%201/credentials/import"
+        )
+
+    def test_batch_partial_failure_returns_exit_2_without_swallowing_errors(
+        self, logged_in: FakeControlPlane, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        logged_in.import_responses["worker-2"] = (
+            409,
+            {
+                "error": {
+                    "code": "credential_conflict",
+                    "message": "该凭据哈希已被吊销，不能重新导入",
+                }
+            },
+        )
+        f = tmp_path / "mixed.txt"
+        f.write_text(
+            f"worker-1 {self.PREFIX_A} {self.HASH_A}\n"
+            f"worker-2 {self.PREFIX_B} {self.HASH_B}\n"
+            f"broken-line-only-two-cols {self.PREFIX_A}\n",
+            encoding="utf-8",
+        )
+        code, out, err = run(
+            capsys, "agent", "credentials", "import", "--from-file", str(f), "--json"
+        )
+        assert code == 2
+        assert err == ""
+        res = json.loads(out)
+        assert res["total"] == 3 and res["created"] == 1 and res["failed"] == 2
+        assert res["results"][0]["status"] == "created"
+        assert res["results"][1]["status"] == "failed"
+        assert res["results"][1]["error"]["code"] == "credential_conflict"
+        assert res["results"][2]["status"] == "failed"
+
+    def test_invalid_arguments_and_plaintext_rejection(
+        self, logged_in: FakeControlPlane, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        f = tmp_path / "one.txt"
+        f.write_text(f"worker-1 {self.PREFIX_A} {self.HASH_A}\n", encoding="utf-8")
+        # 互斥与缺参
+        for argv in (
+            ("agent", "credentials", "import"),
+            ("agent", "credentials", "import", "worker-1", "--prefix", self.PREFIX_A),
+            (
+                "agent",
+                "credentials",
+                "import",
+                "worker-1",
+                "--prefix",
+                self.PREFIX_A,
+                "--hash",
+                self.HASH_A,
+                "--from-file",
+                str(f),
+            ),
+            ("agent", "credentials", "import", "--from-file", str(tmp_path / "missing.txt")),
+        ):
+            code, out, err = run(capsys, *argv)
+            assert code == 2 and out == "", argv
+            assert err != "", argv
+
+        # 误传明文 token 到 --prefix 或 --hash：报错且绝不回显明文
+        code, out, err = run(
+            capsys,
+            "agent",
+            "credentials",
+            "import",
+            "worker-1",
+            "--prefix",
+            AGENT_TOKEN,
+            "--hash",
+            self.HASH_A,
+        )
+        assert code == 2 and out == ""
+        assert AGENT_TOKEN not in err and "凭据前缀格式无效" in err
+
+        code, out, err = run(
+            capsys,
+            "agent",
+            "credentials",
+            "import",
+            "worker-1",
+            "--prefix",
+            self.PREFIX_A,
+            "--hash",
+            AGENT_TOKEN,
+        )
+        assert code == 2 and out == ""
+        assert AGENT_TOKEN not in err and "凭据哈希格式无效" in err
+
+        # JSON 中出现明文 token 字段时拒绝且不发请求、不回显明文
+        bad_json = tmp_path / "bad.json"
+        bad_json.write_text(
+            json.dumps(
+                [
+                    {
+                        "name": "worker-1",
+                        "prefix": self.PREFIX_A,
+                        "token_hash": self.HASH_A,
+                        "token": AGENT_TOKEN,
+                    }
+                ]
+            ),
+            encoding="utf-8",
+        )
+        code, out, err = run(capsys, "agent", "credentials", "import", "--from-file", str(bad_json))
+        assert code == 2
+        assert AGENT_TOKEN not in out + err
+        assert logged_in.requests == [], "本地校验失败前不发请求"
+
+
 class TestDeregister:
     def test_deregister_deletes_that_agent_and_says_the_name_is_free(
         self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
@@ -560,6 +807,16 @@ def test_the_agent_name_in_receipts_cannot_forge_the_untrusted_markers(
     for argv in (
         ("agent", "credentials", "issue", name),
         ("agent", "credentials", "issue", name, "--token-only"),
+        (
+            "agent",
+            "credentials",
+            "import",
+            name,
+            "--prefix",
+            TestImport.PREFIX_A,
+            "--hash",
+            TestImport.HASH_A,
+        ),
         ("agent", "credentials", "revoke", name, CREDENTIAL_ID),
         ("agent", "revoke-dev", name),
     ):

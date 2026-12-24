@@ -137,6 +137,10 @@ const JSON_BODIES: Record<string, unknown> = {
 	"POST /projects/:project/tokens": { name: "新令牌", scopes: ["read"] },
 	"PUT /projects/:project/secrets/:name": { value: "mallory-was-here" },
 	"POST /projects/:project/dev-agents": { host: "laptop" },
+	"POST /projects/:project/agents/:name/credentials/import": {
+		prefix: "sfly_agt_0000",
+		token_hash: "0".repeat(64),
+	},
 	// 项目和成员（#499）：项目甲的凭据对项目乙是 404，和别的项目的管理面一样。
 	"PATCH /projects/:project": { display_name: "改名" },
 	"PUT /projects/:project/members/:login_name": { role: "project_admin" },
