@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { PlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 import { Page, PageHeader } from "#/components/page";
 import { MemberText } from "#/components/untrusted-text";
@@ -8,6 +9,7 @@ import { AdminActionsPanel } from "#/projects/admin-actions";
 import { MembersPanel } from "#/projects/members";
 import { RenameProjectDialog } from "#/projects/RenameProjectDialog";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/small-parts";
 
 export const Route = createFileRoute("/p/$project/_shell/settings")({
 	staticData: { crumb: PAGE.projectSettings },
@@ -23,6 +25,7 @@ function ProjectSettingsRoute() {
 	const manage = hasScope(useProjectScopes(), "manage");
 	const current = useProjects().data?.projects.find((p) => p.id === project);
 	const [renaming, setRenaming] = useState(false);
+	const [adding, setAdding] = useState(false);
 	return (
 		<Page>
 			<PageHeader
@@ -40,9 +43,22 @@ function ProjectSettingsRoute() {
 						</span>
 					</>
 				}
-				actions={manage && <Button onClick={() => setRenaming(true)}>{PROJECTS.rename}</Button>}
+				actions={
+					manage && (
+						<div className="flex items-center gap-2">
+							<Button onClick={() => setRenaming(true)}>{PROJECTS.rename}</Button>
+							<Button variant="primary" onClick={() => setAdding(true)}>
+								<PlusIcon aria-hidden="true" />
+								{PROJECTS.addMember}
+							</Button>
+						</div>
+					)
+				}
 			/>
-			<MembersPanel project={project} manage={manage} />
+			<Notice className="mb-4" icon={<UsersIcon aria-hidden="true" />}>
+				项目里所有人都能看到成员名单和角色；加成员、改角色、移除需要「管理」范围。
+			</Notice>
+			<MembersPanel project={project} manage={manage} adding={adding} onAddingChange={setAdding} />
 			<AdminActionsPanel project={project} />
 			{current && (
 				<RenameProjectDialog
