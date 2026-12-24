@@ -100,8 +100,8 @@ v0.5.0 的迁移是 `0000`–`0026` 加 `0028_log_issues`、`0029_action_details
    **成套回退**：停掉新控制面 → 还原上述 SQL 备份 → 还原数据目录（保持 `secrets.key` 权限 `600`）→ 拉起 v0.5.0 镜像。切勿只回退程序或只还原其中一份。
 2. **检查 `.env` 与更新 compose**（详见 [部署控制面](deploy.md#升级前检查-env)）：
    - **必须删除 `SFLY_AGENT_TOKEN`**（非空导致控制面拒绝启动）。
-   - 用新版 `deploy/docker-compose.yml` 与 `.env.example`：原 compose 未透传的 6 个变量（`SFLY_RETENTION_DAYS`、`SFLY_METRIC_RETENTION_DAYS`、`SFLY_LOG_LIMIT_MB`、`SFLY_ARTIFACT_LIMIT_MB`、`SFLY_METRIC_LIMIT_MB`、`SFLY_LOGIN_IDLE_HOURS`）及 `SFLY_PUBLIC_GRPC_URL`、`SFLY_TRUST_PROXY`、`SFLY_AGENT_MAX_PREHANDSHAKE`、`SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE`、`SFLY_BACKGROUND_MIN_INTERVAL_SECONDS` 升级后开始透传生效，请核对旧 `.env` 里是否留有意外取值（尤其是保留期，生效后会清理超期数据）。
-   - 启动校验变严：数字类不再接受 `Infinity`/`1e400`/`0x1E`；地址类（`SFLY_PUBLIC_URL`、`SFLY_PUBLIC_GRPC_URL`、`SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`）必须带协议；`DATABASE_URL` 留空不再回退 `PG*`；`SFLY_DATA_DIR` 必须是绝对路径且可写；`SFLY_HTTP_HOST`/`SFLY_GRPC_HOST` 空串只监听 `0.0.0.0`（双栈写 `::`）。
+   - 用新版 `deploy/docker-compose.yml` 与 `.env.example`：原 compose 未透传的 6 个变量（`SFLY_RETENTION_DAYS`、`SFLY_METRIC_RETENTION_DAYS`、`SFLY_LOG_LIMIT_MB`、`SFLY_ARTIFACT_LIMIT_MB`、`SFLY_METRIC_LIMIT_MB`、`SFLY_LOGIN_IDLE_HOURS`）及 `SFLY_RUN_INPUT_LIMIT_MB`、`SFLY_RUN_OUTPUT_LIMIT_MB`、`SFLY_PUBLIC_GRPC_URL`、`SFLY_TRUST_PROXY`、`SFLY_AGENT_MAX_PREHANDSHAKE`、`SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE`、`SFLY_BACKGROUND_MIN_INTERVAL_SECONDS` 升级后开始透传生效，请核对旧 `.env` 里是否留有意外取值（尤其是保留期，生效后会清理超期数据）。
+   - 启动校验变严：数字类不再接受 `Infinity`/`1e400`/`0x1E`；地址类（`SFLY_PUBLIC_URL`、`SFLY_PUBLIC_GRPC_URL`、`SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`）必须带协议；`DATABASE_URL` 留空不再回退 `PG*`；`SFLY_DATA_DIR` 默认 `./data`（相对路径合法，只拒绝带 `://` 的地址或 `~` 开头，并在启动时试写检查目录及已有子目录可写）；`SFLY_HTTP_HOST`/`SFLY_GRPC_HOST` 空串只监听 `0.0.0.0`（双栈写 `::`）。
    - 镜像版本 `SFLY_VERSION` 指向目标测试版标签（如 `0.6.0-beta.2`，docker tag 不能含 `+`）；离线部署先 `gunzip -c sfly-server-<镜像标签>-linux-amd64.tar.gz | docker load`。
 3. **停旧启新**：
 
@@ -142,7 +142,7 @@ v0.5.0 控制面没有按台 Agent 凭据，新控制面又拒绝共享令牌（
 | 条件 | 要求 | 不满足时的表现与退路 |
 |---|---|---|
 | 旧 Agent 版本 | `>= 0.5.0`（`MIN_AGENT_VERSION = "0.5.0"`） | `<0.5.0` 握手直接被拒，不能自动更新 → 走 2.4 批量重跑 `install.sh` |
-| 未关闭自动更新 | 未传 `--no-auto-update` 且 `agent.env` 无 `SFLY_NO_AUTO_UPDATE=1/true/yes` | 上报「需要手动升级」→ 删掉该项后重启，或重跑 `install.sh` |
+| 未关闭自动更新 | 未传 `--no-auto-update` 且 `agent.env` 无 `SFLY_NO_AUTO_UPDATE=1/true/yes/y/t/on` | 上报「需要手动升级」→ 删掉该项后重启，或重跑 `install.sh` |
 | 二进制位置与权限 | 二进制位于 `$SFLY_HOME/bin` 下且目录对运行用户可写 | 上报「需要手动升级」→ 用对应安装方式重装，或手工替换二进制 |
 | 可下载控制面 HTTP | Agent 所在机器能直连 Welcome 下发的控制面 HTTP 二进制地址 | 上报「更新失败」，下次重连重试 → 核对 `SFLY_PUBLIC_URL` 与网络策略 |
 
@@ -216,11 +216,13 @@ while read -r host name mode; do
       rm -f \"\$tmp\"
       (
         umask 077
-        if [ -f \"\$env_file\" ]; then
-          grep -v -E '^[[:space:]]*SFLY_TOKEN[[:space:]]*=' \"\$env_file\" || true
-        fi
-        printf '%s=%s\n' 'SFLY_TOKEN' \"\$tok\"
-      ) > \"\$tmp\"
+        {
+          if [ -f \"\$env_file\" ]; then
+            grep -v -E '^[[:space:]]*SFLY_TOKEN[[:space:]]*=' \"\$env_file\" || true
+          fi
+          printf '%s=%s\n' 'SFLY_TOKEN' \"\$tok\"
+        } > \"\$tmp\"
+      )
       chmod 600 \"\$tmp\"
       mv -f \"\$tmp\" \"\$env_file\"
     }
@@ -231,7 +233,7 @@ while read -r host name mode; do
         env_file=/root/.sfly/agent.env
         tmp=\"\${env_file}.tmp.\$\$\"
         rm -f \"\$tmp\"
-        (umask 077; [ -f \"\$env_file\" ] && grep -v -E \"^[[:space:]]*SFLY_TOKEN[[:space:]]*=\" \"\$env_file\" || true; printf \"%s=%s\\n\" SFLY_TOKEN \"\$t\") > \"\$tmp\"
+        (umask 077; { [ -f \"\$env_file\" ] && grep -v -E \"^[[:space:]]*SFLY_TOKEN[[:space:]]*=\" \"\$env_file\" || true; printf \"%s=%s\\n\" SFLY_TOKEN \"\$t\"; } > \"\$tmp\")
         chmod 600 \"\$tmp\"
         mv -f \"\$tmp\" \"\$env_file\"
         systemctl restart sfly-agent
@@ -244,7 +246,7 @@ while read -r host name mode; do
 done < agents.hosts
 ```
 
-- **绝对不要省错 `--project default`**：Agent 的归属由凭据决定，签发到别的项目会变成新 Agent，`default` 里的旧记录保持离线，已有场景会找不到它。
+- **绝对不要漏写或写错 `--project default`**：Agent 的归属由凭据决定，签发到别的项目会变成新 Agent，`default` 里的旧记录保持离线，已有场景会找不到它。
 - **凭据不落盘到命令参数与历史**：原值全程只走管道与 stdin，不出现在 `ps` 列表和 shell 历史中。
 - 如果 v0.5.0 时没配共享令牌，原 `agent.env` 里没有 `SFLY_TOKEN=` 行，上述脚本会自动追加；重启后 v0.5.0 Agent 认证通过即自动下载新版并 `execve` 升级，等待约 10–30 秒即可恢复接任务。
 - **有长任务排空不想干等时**：当 Agent 处于「下载中」或「等待任务结束」状态，可在控制台 [Agent 管理](/agents) 页点「立即更新」或调用 `POST /projects/:project/agents/:name/update-now`——控制面先将其手上任务记为 `agent_lost`（按节点重试策略重新排队），再通知 Agent 终止任务并立刻替换重启。
@@ -283,7 +285,7 @@ done < agents.hosts
   - 容器 / 无 systemd 环境（如 `--no-service`）：替换 `agent.env` 后重启容器或重启前台进程 `~/.sfly/bin/sfly-agent`；若容器镜像内置只读二进制，直接用新版二进制重打镜像并挂载含新 `SFLY_TOKEN` 的 `agent.env`。
 - **场景 C：开发机 `--dev` Agent**
   - 新版 `install.sh --dev` 不给 `--name` 时，会用当前登录身份（`sfly login` 或 `SFLY_API_TOKEN`）向控制面注册名为 `dev-<登录名>-<主机>` 的开发 Agent（旧版为 `dev-<系统用户>-<主机>`），且**不沿用**旧共享令牌，也不允许同时存在环境变量 `SFLY_TOKEN`（残留时先 `unset SFLY_TOKEN`）。
-  - 如果系统用户名恰好等于登录名导致撞名（退出码 6）：可加 `--dev-host <新主机段>` 换名；若需保留旧名字以兼容现有联调场景，请管理员签发凭据后用 `--dev --name <旧名称>` 并经 `SFLY_TOKEN` 传入；若是自己已注册的新版开发 Agent，先 `sfly agent revoke-dev <名称>` 再重跑。
+  - 如果系统用户名恰好等于登录名导致撞名（`sfly agent register-dev` 返回退出码 6，`install.sh` 捕获后以退出码 1 退出并提示改名）：可加 `--dev-host <新主机段>` 换名；若需保留旧名字以兼容现有联调场景，请管理员签发凭据后用 `--dev --name <旧名称>` 并经 `SFLY_TOKEN` 传入；若是自己已注册的新版开发 Agent，先 `sfly agent revoke-dev <名称>` 再重跑。
 - **场景 D：内网离线环境**
   - Agent 二进制与 SDK wheel 已内置在控制面镜像中，**静默自动更新只访问控制面 HTTP 地址，不访问公网**。
   - 首次环境准备或安装节点包依赖时，在控制面 `.env` 统一配置内网 `SFLY_PYPI_MIRROR` 与 `SFLY_GITHUB_RELEASE_MIRROR`（前者支持 `file://` 或绝对路径，后者支持 `file://`，见 [安装 Agent](install-agent.md#镜像)）；单机特殊覆盖用 `SFLY_INDEX_URL`、`SFLY_PYTHON_INSTALL_MIRROR`。务必确保 `SFLY_PUBLIC_URL` 与反向代理正确透传 `/simple/` 且不剥离响应头 `x-sfly-package-index`，否则 Agent 装依赖时以 `env_error` 拒装。
@@ -291,19 +293,20 @@ done < agents.hosts
 ### 2.5 迁移后一键验收
 
 ```text
-# 1. 列表总览（检查状态均在线、与控制面版本一致）
-sfly agent list --project default
+# 1. 列表总览（检查状态均在线、与控制面版本一致；--limit 调大避免默认 50 台截断）
+sfly agent list --project default --limit 1000
 
-# 2. 机读验收：逐台核对在线、版本匹配、凭据类型为 agent、无更新告警
-sfly agent list --project default --json | python3 -c '
+# 2. 机读验收：逐台核对在线、版本匹配、凭据类型为 agent、无停用（超过 1000 台可继续调大 --limit）
+sfly agent list --project default --limit 1000 --json | python3 -c '
 import json, sys
 agents = json.load(sys.stdin)
 bad = []
 for a in agents:
     issues = []
-    if a["status"] != "online": issues.append(f"status={a[\"status\"]}")
-    if not a["version_matches"]: issues.append(f"ver={a[\"agent_version\"]}")
-    if a.get("auth_kind") != "agent": issues.append(f"auth={a.get(\"auth_kind\")}")
+    status, ver, auth = a["status"], a["agent_version"], a.get("auth_kind")
+    if status != "online": issues.append(f"status={status}")
+    if not a["version_matches"]: issues.append(f"ver={ver}")
+    if auth != "agent": issues.append(f"auth={auth}")
     if a.get("disabled_at"): issues.append("disabled")
     if issues: bad.append((a["name"], ", ".join(issues)))
 print(f"总计 {len(agents)} 台，异常 {len(bad)} 台")
@@ -441,10 +444,10 @@ await client.orchestrations.saveVersion({
 
 ```ts
 // Before (v0.5.0)
-await client.orchestrations.update({ params: { id }, body: { run_notify_trigger: "always" } });
+await client.orchestrations.update({ params: { id }, body: { run_notification: { trigger: "always" } } });
 
 // After (0.6.0)：仅剩 "failed" | "failed_or_cancelled"；成功通知改由场景末尾节点调 ctx.notify
-await client.orchestrations.update({ params: { id }, body: { run_notify_trigger: "failed_or_cancelled" } });
+await client.orchestrations.update({ params: { id }, body: { run_notification: { trigger: "failed_or_cancelled" } } });
 ```
 
 **4. 运行预设与 secret 改造 + 触发时支持临时覆盖预设参数（#910、#913、#1448）**
@@ -733,7 +736,14 @@ def smoke_service(ctx: Context, cmd: str, port: int) -> dict[str, object]:
     try:
         wait_for_log_line(ctx, proc.log_path, r"listening", read_from="start", wait=30)
         wait_for_port(ctx, port, wait=10)
-        poll_until(ctx, lambda: httpx.get(f"http://127.0.0.1:{port}/health", timeout=2).status_code == 200, wait=15)
+        def health_ok() -> int | None:
+            try:
+                r = httpx.get(f"http://127.0.0.1:{port}/health", timeout=2)
+                return r.status_code if r.status_code == 200 else None
+            except httpx.HTTPError:
+                return None
+
+        poll_until(health_ok, what="健康检查返回 200", wait=15, poll=1)
         mon = monitor_processes(ctx, pid=proc.pid, duration=10)
     finally:
         stop_background_process(ctx, proc.pid)

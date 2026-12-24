@@ -228,7 +228,7 @@ export const ALLOW: AllowEntry[] = [
 	},
 	{
 		file: "docs/guide/migrate-0-6.md",
-		text: `(umask 077; [ -f \\"\\$env_file\\" ] && grep -v -E \\"^[[:space:]]*SFLY_TOKEN[[:space:]]*=\\" \\"\\$env_file\\" || true; printf \\"%s=%s\\\\n\\" SFLY_TOKEN \\"\\$t\\") > \\"\\$tmp\\"`,
+		text: `(umask 077; { [ -f \\"\\$env_file\\" ] && grep -v -E \\"^[[:space:]]*SFLY_TOKEN[[:space:]]*=\\" \\"\\$env_file\\" || true; printf \\"%s=%s\\\\n\\" SFLY_TOKEN \\"\\$t\\"; } > \\"\\$tmp\\")`,
 		count: 1,
 	},
 	{
