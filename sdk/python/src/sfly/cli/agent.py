@@ -22,6 +22,7 @@ import socket
 from datetime import datetime, timezone
 from typing import Any
 
+from sfly.cli.agent_import import run_import
 from sfly.cli.client import check_address, segment
 from sfly.cli.errors import CliError
 from sfly.cli.output import add_limit_option, apply_limit, format_table, more_note, write
@@ -47,6 +48,7 @@ EXIT_NAME_TAKEN = 6
 # 开发 Agent 名字里「主机」那一段的上限
 # （`DEV_AGENT_HOST_MAX`，`packages/schema/src/http/agents.ts`）。
 _HOST_MAX = 32
+_AGENT_NAME_MAX = 64
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -436,12 +438,12 @@ def _list(session: Session, args: argparse.Namespace) -> None:
 def _register_credentials(group: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     creds = group.add_parser(
         "credentials",
-        help="Agent 凭据：为一台 Agent 签发、列出、吊销（要「管理」范围）",
-        description="Agent 凭据（sfly_agt_ 开头）按台签发：只对签发时指定的名字有效，"
+        help="Agent 凭据：为一台 Agent 签发、导入哈希、列出、吊销（要「管理」范围）",
+        description="Agent 凭据（sfly_agt_ 开头）按台签发或导入预生成哈希：只对指定名字有效，"
         "Agent 用它连控制面、"
         "下载节点包、上传产物。同一台 Agent 可以同时有几个有效的凭据（轮换：先签发新的、"
         "换进那台 Agent 的 agent.env、重启它，再吊销旧的）。"
-        "第一次给 Agent 签发之前要先有管理员账号并登录（sfly login）。",
+        "第一次给 Agent 签发或导入之前要先有管理员账号并登录（sfly login）。",
     )
     sub = creds.add_subparsers(dest="credentials_command", required=True)
 
@@ -494,6 +496,43 @@ def _register_credentials(group: argparse._SubParsersAction[argparse.ArgumentPar
     revoke.add_argument("id", metavar="凭据 id", help="凭据的 id（credentials list 里的第一列）")
     revoke.set_defaults(func=command(_revoke))
 
+    imp = sub.add_parser(
+        "import",
+        parents=[common_options()],
+        help="为 Agent 导入预生成的凭据哈希（支持单台或 --from-file 批量，绝不接收明文）",
+        description="为 Agent 导入在本机预生成的凭据哈希"
+        "（只接收 13 位前缀和 64 位小写 SHA-256 哈希，绝不接收明文 token）。"
+        "单台模式：sfly agent credentials import <名称> --prefix <前缀> --hash <sha256>；"
+        "批量模式：sfly agent credentials import --from-file <路径|->"
+        '（自动识别 JSON 数组 [{"name", "prefix", "token_hash"}] '
+        "或逐行 <name> <prefix> <token_hash>，忽略空行和 # 注释）。"
+        "相同项目、Agent、前缀且未吊销的哈希幂等跳过；存在任意条目失败时退出码 2。",
+    )
+    imp.add_argument(
+        "name",
+        nargs="?",
+        metavar="名称",
+        help="Agent 的名称（单台模式必填；不能与 --from-file 同用）",
+    )
+    imp.add_argument(
+        "--prefix",
+        metavar="前缀",
+        help="凭据展示前缀（严格 sfly_agt_ 后跟 4 位小写十六进制；单台模式必填）",
+    )
+    imp.add_argument(
+        "--hash",
+        dest="token_hash",
+        metavar="sha256",
+        help="凭据原值的 64 位小写 SHA-256 十六进制哈希（绝不传明文；单台模式必填）",
+    )
+    imp.add_argument(
+        "--from-file",
+        metavar="路径|-",
+        help="批量导入文件（传 - 从标准输入读取）：支持 JSON 数组"
+        "或每行 <name> <prefix> <token_hash>",
+    )
+    imp.set_defaults(func=command(_import_credentials))
+
 
 def _one_form(args: argparse.Namespace, flag: str) -> None:
     """`--json` 和 `--token-only`、`--env` 是三种不同的输出格式，只能选一种。"""
@@ -501,19 +540,27 @@ def _one_form(args: argparse.Namespace, flag: str) -> None:
         raise CliError("invalid_arguments", f"--json 和 {flag} 是两种输出格式，只能给一个")
 
 
+def _validate_agent_name(name: str) -> str | None:
+    """和控制面签发/导入接口、控制台同一条规则、同一个先后（#791）。"""
+    unsafe = name_problem("Agent 的名称", name)
+    if unsafe is not None:
+        return unsafe
+    if is_dot_segment(name):
+        return dot_segment_message("Agent 的名称")
+    if has_edge_whitespace(name):
+        return edge_whitespace_message("Agent 的名称")
+    if has_edge_quote(name):
+        return edge_quote_message("Agent 的名称")
+    if len(name) > _AGENT_NAME_MAX:
+        return f"Agent 的名称不能超过 {_AGENT_NAME_MAX} 个字符"
+    return None
+
+
 def _issue(session: Session, args: argparse.Namespace) -> None:
     _one_form(args, "--token-only")
-    # 和控制面签发接口、控制台同一条规则、同一个先后（#791）：先看不见的字符、再 `.`/`..`、
-    # 再首尾空白和首尾引号——同一个名称在三处报出同一句话，发出去也是白签。
-    unsafe = name_problem("Agent 的名称", args.name)
-    if unsafe is not None:
-        raise CliError("invalid_arguments", unsafe)
-    if is_dot_segment(args.name):
-        raise CliError("invalid_arguments", dot_segment_message("Agent 的名称"))
-    if has_edge_whitespace(args.name):
-        raise CliError("invalid_arguments", edge_whitespace_message("Agent 的名称"))
-    if has_edge_quote(args.name):
-        raise CliError("invalid_arguments", edge_quote_message("Agent 的名称"))
+    bad = _validate_agent_name(args.name)
+    if bad is not None:
+        raise CliError("invalid_arguments", bad)
     issued = session.client.request(
         "POST", session.client.in_project(f"/agents/{segment(args.name)}/credentials"), body={}
     )
@@ -599,6 +646,10 @@ def _revoke(session: Session, args: argparse.Namespace) -> None:
         {"name": args.name, "id": args.id, "revoked": True},
         f"已吊销 {args.name} 的凭据 {args.id}：用它连着的连接已断开，之后它连不上来",
     )
+
+
+def _import_credentials(session: Session, args: argparse.Namespace) -> int:
+    return run_import(session, args, _validate_agent_name)
 
 
 # ---------------------------------------------------------------- 注销

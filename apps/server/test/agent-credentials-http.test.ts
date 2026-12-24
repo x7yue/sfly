@@ -1,10 +1,13 @@
 // Agent 凭据的签发、吊销、停用和「我的开发 Agent」经 HTTP（ADR 0029「凭据」，规格 #492）：真实控制面和数据库。
 // 签发和吊销要「管理」范围；开发 Agent 要「编辑」范围并且只认有用户的人的凭据；原值只在签发的响应里出现一次，库里只有哈希和前缀。
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AgentAuthenticator } from "../src/agents/agent-auth.js";
 import { hashCredential } from "../src/auth/credential-hash.js";
+import { openDatabase } from "../src/db/database.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
+import { FakeAgent } from "./support/fake-agent.js";
 import type { ManualClock } from "./support/manual-clock.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
@@ -308,6 +311,212 @@ describe("Agent 凭据和开发 Agent", () => {
 				).status,
 			).toBe(404);
 			expect((await rows("worker-2"))[0]?.revoked_at).toBeNull();
+		});
+	});
+
+	describe("导入预生成凭据哈希", () => {
+		const pregen = () => {
+			const token = `sfly_agt_${randomBytes(24).toString("hex")}`;
+			return { token, prefix: token.slice(0, 13), token_hash: hashCredential(token) };
+		};
+		const importCred = (name: string, body: unknown, headers = boss, project = "default") =>
+			send("POST", `/projects/${project}/agents/${name}/credentials/import`, headers, body);
+
+		it("首次导入返回 201 且 created=true；原始凭据可通过 AgentAuthenticator 与 gRPC 握手认证", async () => {
+			const { token, prefix, token_hash } = pregen();
+			const imported = await json<{ credential: Issued["credential"]; created: boolean }>(
+				await importCred("worker-import", { prefix, token_hash }),
+				201,
+			);
+			expect(imported.created).toBe(true);
+			expect(imported.credential).toMatchObject({
+				prefix,
+				last_used_at: null,
+				revoked_at: null,
+				user: null,
+			});
+			const [row] = await rows("worker-import");
+			expect(row).toMatchObject({
+				kind: "agent",
+				project_id: "default",
+				agent_name: "worker-import",
+				prefix,
+				token_hash,
+				user_id: null,
+				revoked_at: null,
+			});
+			// 原值从未发过，也不存在于库中。
+			expect(JSON.stringify(row)).not.toContain(token);
+
+			// AgentAuthenticator 直接认证通过。
+			const authDb = openDatabase(cp.database.url, (err) => {
+				throw err;
+			});
+			try {
+				const authenticator = new AgentAuthenticator({
+					db: authDb.db,
+					clock: cp.clock,
+				});
+				const outcome = await authenticator.authenticate(token, "worker-import");
+				expect(outcome).toEqual({
+					ok: true,
+					auth: { kind: "agent", credentialId: imported.credential.id },
+					project: "default",
+				});
+			} finally {
+				await authDb.close();
+			}
+
+			// 真实 gRPC 握手认证通过。
+			const agent = await FakeAgent.connect(cp.grpcUrl, { name: "worker-import", token });
+			try {
+				await agent.sync();
+				const detail = await json<{ name: string; status: string; auth_kind: string | null }>(
+					await send("GET", "/projects/default/agents/worker-import", boss),
+					200,
+				);
+				expect(detail).toMatchObject({
+					name: "worker-import",
+					status: "online",
+					auth_kind: "agent",
+				});
+			} finally {
+				await agent.disconnect();
+			}
+		});
+
+		it("重复导入同一 (project, name, prefix, token_hash) 幂等返回 200 且 created=false、id 相同；并发导入同样安全", async () => {
+			const { prefix, token_hash } = pregen();
+			const first = await json<{ credential: Issued["credential"]; created: boolean }>(
+				await importCred("worker-idem", { prefix, token_hash }),
+				201,
+			);
+			const second = await json<{ credential: Issued["credential"]; created: boolean }>(
+				await importCred("worker-idem", { prefix, token_hash }),
+				200,
+			);
+			expect(second.created).toBe(false);
+			expect(second.credential.id).toBe(first.credential.id);
+			expect(await rows("worker-idem")).toHaveLength(1);
+
+			// 并发导入全新哈希：只有一个 201 (created=true)，其余 200 (created=false)，全部返回同一 id。
+			const race = pregen();
+			const responses = await Promise.all(
+				Array.from({ length: 6 }, () =>
+					importCred("worker-race", { prefix: race.prefix, token_hash: race.token_hash }),
+				),
+			);
+			const statuses = responses.map((r) => r.status).sort((a, b) => a - b);
+			expect(statuses).toEqual([200, 200, 200, 200, 200, 201]);
+			const payloads = await Promise.all(
+				responses.map(
+					(r) => r.json() as Promise<{ credential: Issued["credential"]; created: boolean }>,
+				),
+			);
+			expect(payloads.filter((p) => p.created)).toHaveLength(1);
+			expect(new Set(payloads.map((p) => p.credential.id)).size).toBe(1);
+			expect(await rows("worker-race")).toHaveLength(1);
+		});
+
+		it("跨 Agent、跨项目、prefix 不一致、或已吊销后再次导入同一 token_hash 均返回 409 credential_conflict", async () => {
+			const { prefix, token_hash } = pregen();
+			const first = await json<{ credential: Issued["credential"]; created: boolean }>(
+				await importCred("worker-a", { prefix, token_hash }),
+				201,
+			);
+
+			// 1. 同一项目另一台 Agent → 409 credential_conflict
+			const otherAgent = await importCred("worker-b", { prefix, token_hash });
+			expect(otherAgent.status).toBe(409);
+			expect(await otherAgent.json()).toMatchObject({ error: { code: "credential_conflict" } });
+
+			// 2. 另一个项目 → 409 credential_conflict（且不泄露原项目或原 Agent 名）
+			await accounts.project("beta");
+			const betaAdminId = await accounts.user("beta_boss");
+			await accounts.member("beta", betaAdminId, "project_admin");
+			const betaBoss = bearer(await accounts.personalToken(betaAdminId));
+			const otherProject = await importCred("worker-a", { prefix, token_hash }, betaBoss, "beta");
+			expect(otherProject.status).toBe(409);
+			const otherProjectBody = (await otherProject.json()) as {
+				error: { code: string; message: string };
+			};
+			expect(otherProjectBody.error.code).toBe("credential_conflict");
+			expect(otherProjectBody.error.message).not.toContain("default");
+			expect(otherProjectBody.error.message).not.toContain("worker-a");
+
+			// 3. 同项目同名同哈希但 prefix 不一致 → 409 credential_conflict
+			const altPrefix = prefix === "sfly_agt_0000" ? "sfly_agt_1111" : "sfly_agt_0000";
+			const wrongPrefix = await importCred("worker-a", { prefix: altPrefix, token_hash });
+			expect(wrongPrefix.status).toBe(409);
+			expect(await wrongPrefix.json()).toMatchObject({ error: { code: "credential_conflict" } });
+
+			// 4. 吊销后再次导入同一 token_hash → 409 credential_conflict，绝不复活
+			expect(
+				(
+					await send(
+						"DELETE",
+						`/projects/default/agents/worker-a/credentials/${first.credential.id}`,
+						boss,
+					)
+				).status,
+			).toBe(204);
+			const afterRevoke = await importCred("worker-a", { prefix, token_hash });
+			expect(afterRevoke.status).toBe(409);
+			expect(await afterRevoke.json()).toMatchObject({ error: { code: "credential_conflict" } });
+			expect((await rows("worker-a"))[0]?.revoked_at).not.toBeNull();
+		});
+
+		it("prefix / token_hash 格式非法、传明文 token、多余字段或非法 Agent 名称返回 400", async () => {
+			const valid = pregen();
+			const invalidBodies: unknown[] = [
+				// 传明文 token（含多余字段）
+				{ prefix: valid.prefix, token_hash: valid.token_hash, token: valid.token },
+				// 只有明文 token
+				{ token: valid.token },
+				// prefix 长度不对（传成完整 token 或少了字符）
+				{ prefix: valid.token, token_hash: valid.token_hash },
+				{ prefix: "sfly_agt_abc", token_hash: valid.token_hash },
+				// prefix 含大写 hex 或前缀名不对
+				{ prefix: "sfly_agt_ABCD", token_hash: valid.token_hash },
+				{ prefix: "sfly_pat_abcd", token_hash: valid.token_hash },
+				// token_hash 大写、长度不对或非 hex
+				{ prefix: valid.prefix, token_hash: valid.token_hash.toUpperCase() },
+				{ prefix: valid.prefix, token_hash: valid.token_hash.slice(0, 63) },
+				{ prefix: valid.prefix, token_hash: `${"g".repeat(64)}` },
+				// 多余字段（strictObject 拒收）
+				{ prefix: valid.prefix, token_hash: valid.token_hash, extra: true },
+			];
+			for (const body of invalidBodies) {
+				const res = await importCred("worker-bad", body);
+				expect(res.status, JSON.stringify(body)).toBe(400);
+			}
+			// 非法 Agent 名称（首尾空白）也按 NewAgentNameParams 返回 400
+			expect(
+				(
+					await importCred(encodeURIComponent(" worker "), {
+						prefix: valid.prefix,
+						token_hash: valid.token_hash,
+					})
+				).status,
+			).toBe(400);
+			expect(await rows("worker-bad")).toHaveLength(0);
+		});
+
+		it("需要「管理」范围：编辑者、只读、项目令牌为 403；不带凭据或共享令牌为 401", async () => {
+			const { prefix, token_hash } = pregen();
+			for (const who of [editor, reader, projectToken]) {
+				expect((await importCred("worker-perm", { prefix, token_hash }, who)).status).toBe(403);
+			}
+			expect((await importCred("worker-perm", { prefix, token_hash }, {})).status).toBe(401);
+			const sharedToken = "shared-secret-import-test";
+			await db.query(
+				"insert into agent_credentials (id, kind, project_id, agent_name, prefix, token_hash, created_at) values (gen_random_uuid(), 'shared', 'default', null, 'shared', $1, now())",
+				[hashCredential(sharedToken)],
+			);
+			expect(
+				(await importCred("worker-perm", { prefix, token_hash }, bearer(sharedToken))).status,
+			).toBe(401);
+			expect(await rows("worker-perm")).toHaveLength(0);
 		});
 	});
 

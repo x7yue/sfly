@@ -424,6 +424,10 @@ test.describe("项目设置", () => {
 				"为 Agent agent-a 签发了凭据（前缀 sfly_agt_1a2b）",
 			],
 			[
+				{ kind: "agent_credential_imported", agent: "agent-a", prefix: "sfly_agt_1a2b" },
+				"为 Agent agent-a 导入了凭据哈希（前缀 sfly_agt_1a2b）",
+			],
+			[
 				{ kind: "agent_credential_revoked", agent: "agent-a", prefix: "sfly_agt_1a2b" },
 				"吊销了 Agent agent-a 的凭据（前缀 sfly_agt_1a2b）",
 			],
