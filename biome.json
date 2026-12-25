@@ -131,7 +131,14 @@
 			}
 		},
 		{
-			"includes": ["**/*.tsx", "**/*.jsx", "!apps/web/src/components/ui/**"],
+			"includes": [
+				"**/*.tsx",
+				"**/*.jsx",
+				"**/*.js",
+				"**/*.mjs",
+				"**/*.cjs",
+				"!apps/web/src/components/ui/**"
+			],
 			"plugins": ["./biome-plugins/no-raw-table.grit"]
 		},
 		{

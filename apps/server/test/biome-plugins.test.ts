@@ -14,7 +14,8 @@
 //     2. `overrides[].linter.rules.style.noRestrictedImports` 对同一文件是「整条替换」不合并，所以 components/ui/**、
 //        components/feedback/** 重复写全了别名规则；而只有 `plugins` 字段的 override 不会影响前面设置的 linter 规则。
 //     3. 4 条在 `.grit` 内无正向 `$filename` 约束的规则保持等价全仓作用域：`e2e-fixed-wait`、`run-view-cache`、`single-entry`
-//        留在顶层 `plugins`，`no-raw-table`（仅匹配 JSX 元素）按 `["**/*.tsx", "**/*.jsx", "!apps/web/src/components/ui/**"]` 生效。
+//        留在顶层 `plugins`，`no-raw-table`（仅匹配 JSX 元素；Biome 默认 jsxEverywhere: true，.js/.mjs/.cjs 同样解析 JSX）
+//        按 `["**/*.tsx", "**/*.jsx", "**/*.js", "**/*.mjs", "**/*.cjs", "!apps/web/src/components/ui/**"]` 生效。
 import { spawnSync } from "node:child_process";
 import {
 	copyFileSync,
@@ -532,12 +533,18 @@ describe("真实 biome.json 配置回归（overrides[].plugins 作用域与叠�
 				"export const TableA = () => <table><tbody><tr /></tbody></table>;",
 				"export const TableB = () => <table />;",
 			].join("\n"),
-			// packages/ 下的 .jsx：no-raw-table 同样须命中
+			// packages/ 下的 .jsx / .js / .mjs / .cjs（Biome 默认 jsxEverywhere: true）：no-raw-table 同样须命中
 			"packages/probe/bar.jsx": ["export const TableJsx = () => <table />;"].join("\n"),
-			// apps/web/src/components/ui/ 下仍保持排除，不误报 no-raw-table
+			"packages/probe/foo.js": ["export const TableJs = () => <table />;"].join("\n"),
+			"packages/probe/foo.mjs": ["export const TableMjs = () => <table />;"].join("\n"),
+			"packages/probe/foo.cjs": ["module.exports = () => <table />;"].join("\n"),
+			// apps/web/src/components/ui/ 下仍保持排除，不误报 no-raw-table（含 .tsx 与 .js）
 			"apps/web/src/components/ui/table-probe.tsx": [
 				"export const UiTable = () => <table />;",
 			].join("\n"),
+			"apps/web/src/components/ui/probe.js": ["export const UiTableJs = () => <table />;"].join(
+				"\n",
+			),
 		};
 
 		const probeFiles = Object.keys(probes).sort();
@@ -590,7 +597,11 @@ describe("真实 biome.json 配置回归（overrides[].plugins 作用域与叠�
 			[2, "控制台里不手写 <table>"],
 		]);
 		expectPluginHits("packages/probe/bar.jsx", [[1, "控制台里不手写 <table>"]]);
+		expectPluginHits("packages/probe/foo.js", [[1, "控制台里不手写 <table>"]]);
+		expectPluginHits("packages/probe/foo.mjs", [[1, "控制台里不手写 <table>"]]);
+		expectPluginHits("packages/probe/foo.cjs", [[1, "控制台里不手写 <table>"]]);
 		expectPluginHits("apps/web/src/components/ui/table-probe.tsx", []);
+		expectPluginHits("apps/web/src/components/ui/probe.js", []);
 	});
 
 	it("重叠目录下 plugins 累加生效，且不顶掉 noRestrictedImports 与 noTemplateCurlyInString", () => {
