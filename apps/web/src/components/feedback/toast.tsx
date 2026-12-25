@@ -27,21 +27,21 @@ export function Toast({
 			role="status"
 			aria-live="polite"
 			aria-atomic="true"
-			className="pointer-events-none fixed inset-x-0 bottom-7 z-50 flex justify-center"
+			className="pointer-events-none fixed inset-x-0 bottom-8 z-(--z-toast) flex justify-center"
 		>
 			{phase !== "hidden" && (
 				<div
 					data-slot="toast"
 					data-phase={phase}
 					className={cn(
-						"border border-border bg-popover pointer-events-auto flex h-11.5 w-75 max-w-[calc(100vw-32px)] items-center gap-2.5 rounded-lg px-3.5 text-meta text-foreground shadow-menu transition-[opacity,translate] ease-out",
+						"border border-border bg-popover pointer-events-auto flex h-12 w-80 max-w-[calc(100vw-32px)] items-center gap-3 rounded-lg px-4 text-meta text-foreground shadow-menu transition-[opacity,translate] ease-out duration-(--dur-2)",
 						phase === "exiting" ? "duration-(--dur-1)" : "duration-(--dur-3) ease-out-strong",
 						visible || reducedMotion ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
 						reducedMotion && "transition-none translate-y-0",
 						className,
 					)}
 				>
-					<InfoIcon aria-hidden="true" className="size-3.5 shrink-0 text-(--primary)" />
+					<InfoIcon aria-hidden="true" className="size-4 shrink-0 text-(--primary)" />
 					<span className="min-w-0 flex-1 truncate">{message}</span>
 				</div>
 			)}

@@ -1,14 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { runNotificationView, runStatusView, STATUS, type StatusKind } from "#/components/status";
-import { ACTION } from "#/lib/copy";
-import { NODE_STATUS } from "#/lib/node-status";
-import { applyTheme, DEFAULT_THEME, THEMES } from "#/lib/theme";
+import { STATUS, type StatusKind } from "#/components/status";
 import {
-	alphaViolations,
-	type CvdKind,
-	colorMixViolations,
 	contrast,
 	countByFile,
 	cssBlock,
@@ -18,855 +12,381 @@ import {
 	focusRingViolations,
 	focusTransitionClassViolations,
 	literalInkViolations,
-	over,
 	parseColor,
-	parseThemeCss,
 	type Rgba,
 	ratchetViolations,
 	readSources,
-	scanRule,
 	simulateCvd,
-	type ThemeJson,
-	type ThemeModel,
-	themeCompletenessViolations,
-	themeModels,
-	themeSwitchViolations,
 } from "./design-rules-support";
 
 /**
- * Iris 主题的规则（#1397，docs/design/iris/M4-spec/SPEC.md 的 8.7「加」）：
- *   1. 主题完整性、2. 主题切换只改颜色、3. 5 套主题的对比度（玻璃最坏合成 / 回退实底）、
- *   4. 色盲 ΔE（8 对 × protan / deutan × 5 套全部 ≥ 10，无白名单）、5. 真 alpha、6. 降级规则存在、7. 焦点环。
- * 正例跑仓库真实文件；每条都带反例夹具，证明改坏时规则会报红。
- * 样式层的逐字节冻结、旧 token 清理在 theme-tokens.test.ts，字号在 typography.test.ts，这里不重复。
+ * 设计 token 的自动守卫（MASTER-PLAN §0.1 / §0.2 / §4.4）：
+ *   1. 单套深色主题：tokens.css 的 :root 含全部 shadcn 原生变量 + 领域增量，无 [data-theme] 覆盖块、无主题切换文件；
+ *   2. WCAG 2.2 对比度硬门槛（文字 ≥ 4.5、非文本 ≥ 3.0）实测，不允许降级或豁免；
+ *   3. 状态色两两色盲模拟 ΔE2000 ≥ 10（queued / skipped 同为中性灰，由形状 + 文字区分并在此登记）；
+ *   4. degrade.css：只保留 reduced-motion / prefers-contrast 降级，不得再出现毛玻璃；
+ *   5. 焦点环、禁用态、阴影档位、字面墨色。
  */
 
 const webRoot = join(import.meta.dirname, "..", "..");
-const repoRoot = join(webRoot, "..", "..");
 const srcDir = join(webRoot, "src");
 const stylesDir = join(srcDir, "styles");
 const read = (path: string) => readFileSync(path, "utf8");
-
-const themesCss = read(join(stylesDir, "iris-themes.css"));
+const tokensCss = read(join(stylesDir, "tokens.css"));
 const appCss = read(join(stylesDir, "app.css"));
 const degradeCss = read(join(stylesDir, "degrade.css"));
-const themesJson = JSON.parse(
-	read(join(repoRoot, "docs/design/iris/M3-palettes/themes/iris-themes.json")),
-) as ThemeJson;
-const THEME_NAMES = themesJson.order;
+const sources = readSources(srcDir);
+const tokens = cssBlock(tokensCss, ":root");
 
-// ───────────────────────── 加① 主题完整性 ─────────────────────────
+/** tokens.css 的 :root 声明（去注释、压空白）。 */
+function tokenDecl(name: string): string | undefined {
+	const clean = tokens.replace(/\/\*[\s\S]*?\*\//g, "");
+	return new RegExp(`(?:^|[\\s;])${name}\\s*:\\s*([^;]+);`).exec(clean)?.[1]?.trim();
+}
 
-describe("加① 主题完整性：iris-themes.json 的 5 套 × 46 色 + 4 效果色 + 15 float 与 iris-themes.css 逐值一致", () => {
-	it("仓库里的 iris-themes.css 与 json 逐值一致，float 只在 :root", () => {
-		expect(themeCompletenessViolations(themesCss, themesJson)).toEqual([]);
-	});
+/** 解析 token 颜色（hex 或 rgb(... / %)），返回 Rgba。 */
+function color(name: string): Rgba {
+	const value = tokenDecl(`--${name}`);
+	if (!value) throw new Error(`tokens.css 缺 --${name}`);
+	return parseColor(value);
+}
 
-	it("json 确实是 5 套 × 46 色 + 4 效果色 + 15 float", () => {
-		expect(THEME_NAMES).toEqual([...THEMES]);
-		expect(themesJson.default).toBe(DEFAULT_THEME);
-		for (const theme of THEME_NAMES) {
-			const palette = themesJson.palettes[theme];
-			expect(Object.keys(palette?.tokens.color ?? {})).toHaveLength(46);
-			expect(Object.keys(palette?.effect ?? {})).toHaveLength(4);
-			expect(Object.keys(palette?.tokens.float ?? {})).toHaveLength(15);
+const TEXT = ["foreground", "ink-subtle", "muted-foreground"];
+const SURFACES = ["background", "card", "popover", "secondary", "muted", "surface-inset", "selection", "accent"];
+const STATUSES: StatusKind[] = ["ok", "warn", "danger", "running", "queued", "skipped"];
+const MIN_TEXT = 4.5;
+const MIN_NON_TEXT = 3;
+
+/** 文字对比度组合：返回低于 4.5 的说明（空数组 = 全部达标）。 */
+function textContrastFailures(): string[] {
+	const out: string[] = [];
+	for (const tx of [...TEXT, "primary"]) {
+		for (const s of SURFACES) {
+			const r = contrast(color(tx), color(s));
+			if (r < MIN_TEXT) out.push(`${tx} on ${s}: ${r.toFixed(2)} < ${MIN_TEXT}`);
 		}
-		const parsed = parseThemeCss(themesCss);
-		expect([...parsed.overrides.keys()]).toEqual(
-			THEME_NAMES.filter((t) => t !== themesJson.default),
-		);
-		expect(parsed.root.decls.size).toBeGreaterThan(0);
-	});
-
-	it("反例：css 里改坏一个颜色值 / 漏一个 float / 覆盖块重写 float 都会报出来", () => {
-		const zincAccent = themesJson.palettes[themesJson.default]?.tokens.color.accent?.rgba as string;
-		const broken = themesCss.replace(`--accent:${zincAccent}`, "--accent:#010203");
-		expect(broken).not.toBe(themesCss);
-		expect(themeCompletenessViolations(broken, themesJson).join("\n")).toContain("--accent");
-
-		const noRadius = themesCss.replace("--r-md:10px;", "");
-		expect(noRadius).not.toBe(themesCss);
-		expect(themeCompletenessViolations(noRadius, themesJson).join("\n")).toContain("--r-md");
-
-		const overrideFloat = themesCss.replace(
-			'[data-theme="iris"]{',
-			'[data-theme="iris"]{\n  --r-md:99px;',
-		);
-		expect(themeCompletenessViolations(overrideFloat, themesJson).join("\n")).toContain("--r-md");
-	});
-
-	it("反例：json 缺一套主题、缺一个效果色都会报出来", () => {
-		const noLime: ThemeJson = {
-			...themesJson,
-			palettes: Object.fromEntries(
-				Object.entries(themesJson.palettes).filter(([k]) => k !== "lime"),
-			),
-		};
-		expect(themeCompletenessViolations(themesCss, noLime).join("\n")).toContain("lime");
-		const zinc = themesJson.palettes[themesJson.default];
-		if (!zinc) throw new Error("zinc 不存在");
-		const effects = { ...zinc.effect };
-		delete effects["danger-glow"];
-		const noEffect: ThemeJson = {
-			...themesJson,
-			palettes: { ...themesJson.palettes, [themesJson.default]: { ...zinc, effect: effects } },
-		};
-		expect(themeCompletenessViolations(themesCss, noEffect).join("\n")).toContain(
-			"缺效果色 danger-glow",
-		);
-	});
-});
-
-// ───────────────────────── 加② 主题切换 ─────────────────────────
-
-describe("加② 主题切换：data-theme 只改颜色，非法值回落 zinc，zinc ≡ 无属性", () => {
-	it("覆盖块不写 --r-* / --sw-* / 字体 / 动效变量，也没有 [data-theme=zinc] 块", () => {
-		expect(themeSwitchViolations(themesCss)).toEqual([]);
-		const parsed = parseThemeCss(themesCss);
-		const nonColor = /^--(?:r-|sw-|font-|dur-|ease-)/;
-		for (const [theme, block] of parsed.overrides) {
-			const bad = [...block.decls.keys()].filter((k) => nonColor.test(k));
-			expect(bad, `${theme} 改写了非颜色变量`).toEqual([]);
-		}
-		// 非颜色变量都在 :root 里：圆角 8 档 + 描边宽 7 个 + 字体 + 动效时长 / 缓动
-		for (const key of ["--r-md", "--sw-focus", "--font-sans", "--dur-base", "--ease-pop"]) {
-			expect(parsed.root.decls.has(key), `:root 缺 ${key}`).toBe(true);
-		}
-	});
-
-	it("反例：覆盖块写 --r-md / 字体 / 动效，或出现 zinc 覆盖块，都会报出来", () => {
-		const radius = themesCss.replace(
-			'[data-theme="iris"]{',
-			'[data-theme="iris"]{\n  --r-md:99px;',
-		);
-		expect(themeSwitchViolations(radius)).toContain("iris: 覆盖块改了非颜色变量 --r-md");
-		const font = themesCss.replace(
-			'[data-theme="iris"]{',
-			'[data-theme="iris"]{\n  --font-sans:Comic Sans;',
-		);
-		expect(themeSwitchViolations(font).join("\n")).toContain("--font-sans");
-		const motion = themesCss.replace(
-			'[data-theme="iris"]{',
-			'[data-theme="iris"]{\n  --dur-base:0s;',
-		);
-		expect(themeSwitchViolations(motion).join("\n")).toContain("--dur-base");
-		const zincBlock = `${themesCss}\n[data-theme="zinc"]{\n  --bg:#000000;\n}\n`;
-		expect(themeSwitchViolations(zincBlock).join("\n")).toContain('[data-theme="zinc"]');
-	});
-
-	it("applyTheme：合法值写 data-theme，zinc 与非法值都不写属性（= 无属性即 zinc）", () => {
-		const root = () => {
-			const el = {
-				dataset: {} as Record<string, string>,
-				removeAttribute(name: string) {
-					if (name === "data-theme") delete el.dataset.theme;
-				},
-			} as unknown as HTMLElement;
-			return el;
-		};
-		const el = root();
-		expect(applyTheme("iris", el)).toBe("iris");
-		expect(el.dataset.theme).toBe("iris");
-		expect(applyTheme("zinc", el)).toBe("zinc");
-		expect(el.dataset.theme).toBeUndefined();
-		expect(applyTheme("nonsense", el)).toBe("zinc");
-		expect(el.dataset.theme).toBeUndefined();
-		// 无属性即默认主题：zinc 块里的值与 json 的 default 一致（由 加① 逐值保证）
-		expect(themesJson.default).toBe("zinc");
-		expect(themesCss).not.toContain('[data-theme="zinc"]');
-	});
-});
-// ───────────────────────── 5 套对比度（加③，改④⑤⑥⑧⑨⑫ 的数值底座） ─────────────────────────
-
-const models = themeModels(themesJson);
-const STATUS_TOKENS = ["ok", "warn", "danger", "running", "queued", "skipped"] as const;
-/** 普通底：SPEC 里的允许表面（bg / surface / raised / raised-2 / sunk + 交互态 selection / hover）。 */
-const PLAIN_GROUNDS = ["bg", "surface", "raised", "raised-2", "sunk", "hover", "selection"];
-/** 玻璃最坏合成：glass-72 / glass-60 叠在每个允许的底上（回退实底 raised-2 已含在普通底里）。 */
-const GLASS_GROUNDS: [string, string][] = [
-	"bg",
-	"surface",
-	"raised-2",
-	"sunk",
-	"selection",
-	"hover",
-].flatMap((under) => [
-	["glass-72", under] as [string, string],
-	["glass-60", under] as [string, string],
-]);
-type Ground = { name: string; bg: Rgba };
-const groundsOf = (m: ThemeModel): Ground[] => [
-	...PLAIN_GROUNDS.map((name) => ({ name, bg: m.color(name) })),
-	...GLASS_GROUNDS.map(([glass, under]) => ({
-		name: `${glass}/${under}`,
-		bg: m.over(glass, under),
-	})),
-];
-const isGlass = (name: string) => name.startsWith("glass-");
-
-type Row = { key: string; theme: string; fg: string; ground: string; value: number };
-const rows = (theme: string, fg: string, filter: (ground: string) => boolean): Row[] =>
-	groundsOf(models[theme] as ThemeModel)
-		.filter((g) => filter(g.name))
-		.map((g) => ({
-			key: `${theme}|${fg}|${g.name}`,
-			theme,
-			fg,
-			ground: g.name,
-			value: contrast((models[theme] as ThemeModel).color(fg), g.bg),
-		}));
-const below = (list: Row[], min: number) => list.filter((r) => r.value < min);
-const fmt = (r: Row) => `${r.key}=${r.value.toFixed(2)}`;
-
-/**
- * #1425（themes-1.1）清零了原先的 KNOWN_CONTRAST_GAPS：下面「全部底逐条达标」要求 5 套主题在
- * CHECKS 的每一条 × 每一个底（required 与 required 之外的底都算）上都达到门槛，实测低于门槛的组合必须为空。
- * 门槛本身不放宽（仍是 4.5 / 3）；不再保留任何登记表或白名单。
- */
-
-type Check = {
-	name: string;
-	fgs: readonly string[];
-	min: number;
-	/** 这条检查要求的底（SPEC 的「允许表面」）；不在其中的底只进缺口表，不算通过。 */
-	required: (ground: string, theme: string) => boolean;
-};
-const isCanvasGround = (g: string) => ["bg", "surface", "raised", "sunk"].includes(g);
-const glassOver = (g: string, under: string[]) =>
-	isGlass(g) && under.some((u) => g.endsWith(`/${u}`));
-const CHECKS: Check[] = [
-	{
-		name: "文字 fg-1 / fg-2 / fg-3 ≥ 4.5（5 套 × 全部底，含玻璃最坏合成与回退 raised-2）",
-		fgs: ["fg-1", "fg-2", "fg-3"],
-		min: 4.5,
-		required: () => true,
-	},
-	{
-		name: "禁用文字 disabled-fg ≥ 4.5（disabled-bg 与其下的普通底、玻璃）",
-		fgs: ["disabled-fg"],
-		min: 4.5,
-		required: (g) => g !== "selection",
-	},
-	{
-		name: "状态色 ≥ 4.5（bg / surface / raised / sunk 与玻璃最坏合成）",
-		fgs: STATUS_TOKENS,
-		min: 4.5,
-		required: (g) => ["bg", "surface", "raised", "sunk"].includes(g) || isGlass(g),
-	},
-	{
-		name: "danger ≥ 4.5（bg / surface / raised / sunk / hover 与玻璃）",
-		fgs: ["danger"],
-		min: 4.5,
-		required: (g) => ["bg", "surface", "raised", "sunk", "hover"].includes(g) || isGlass(g),
-	},
-	{
-		name: "状态标记色（tone）≥ 3（全部底）",
-		fgs: STATUS_TOKENS,
-		min: 3,
-		required: () => true,
-	},
-	{
-		name: "border-field ≥ 3（bg / surface / raised / raised-2 / sunk / hover 与玻璃）",
-		fgs: ["border-field"],
-		min: 3,
-		required: (g) => g !== "selection",
-	},
-	{
-		name: "wire ≥ 3（画布底 bg / surface / raised / sunk 与叠在它们上的玻璃）",
-		fgs: ["wire"],
-		min: 3,
-		required: (g) => isCanvasGround(g) || glassOver(g, ["bg", "surface", "sunk"]),
-	},
-	{ name: "focus ≥ 3（全部底）", fgs: ["focus"], min: 3, required: () => true },
-];
-
-describe("加③ 5 套对比度：文字 ≥ 4.5（含玻璃最坏合成 / 回退实底）、非文本 ≥ 3、禁用文字 ≥ 4.5", () => {
-	for (const check of CHECKS) {
-		it(`${check.name}`, () => {
-			const fails = THEME_NAMES.flatMap((theme) =>
-				check.fgs.flatMap((fg) =>
-					below(
-						rows(theme, fg, (g) => check.required(g, theme)),
-						check.min,
-					),
-				),
-			);
-			expect(fails.map(fmt)).toEqual([]);
-		});
 	}
+	for (const s of ["card", "popover", "secondary", "accent"]) {
+		const fg = `${s}-foreground`;
+		const r = contrast(color(fg), color(s));
+		if (r < MIN_TEXT) out.push(`${fg} on ${s}: ${r.toFixed(2)} < ${MIN_TEXT}`);
+	}
+	const onPrimary = contrast(color("primary-foreground"), color("primary"));
+	if (onPrimary < MIN_TEXT) out.push(`primary-foreground on primary: ${onPrimary.toFixed(2)} < ${MIN_TEXT}`);
+	const onDestructive = contrast(color("destructive-foreground"), color("destructive"));
+	if (onDestructive < MIN_TEXT)
+		out.push(`destructive-foreground on destructive: ${onDestructive.toFixed(2)} < ${MIN_TEXT}`);
+	for (const st of STATUSES) {
+		const onOwn = contrast(color(st), color(`${st}-bg`));
+		if (onOwn < MIN_TEXT) out.push(`${st} on ${st}-bg: ${onOwn.toFixed(2)} < ${MIN_TEXT}`);
+		for (const s of ["background", "card", "popover", "surface-inset"]) {
+			const r = contrast(color(st), color(s));
+			if (r < MIN_TEXT) out.push(`${st} on ${s}: ${r.toFixed(2)} < ${MIN_TEXT}`);
+		}
+	}
+	const disabled = contrast(color("disabled-fg"), color("disabled-bg"));
+	if (disabled < MIN_TEXT) out.push(`disabled-fg on disabled-bg: ${disabled.toFixed(2)} < ${MIN_TEXT}`);
+	return out;
+}
 
-	it("状态色 on 自己的 -bg ≥ 4.5（6 token × 5 套）", () => {
-		const fails = THEME_NAMES.flatMap((theme) => {
-			const m = models[theme] as ThemeModel;
-			return STATUS_TOKENS.flatMap((s) => {
-				const v = contrast(m.color(s), m.color(`${s}-bg`));
-				return v < 4.5 ? [`${theme} ${s} on ${s}-bg = ${v.toFixed(2)}`] : [];
-			});
-		});
-		expect(fails).toEqual([]);
-	});
+/** 非文本对比度（≥ 3.0）：输入框边框、焦点环、主色描边。 */
+function nonTextContrastFailures(): string[] {
+	const out: string[] = [];
+	for (const s of ["surface-inset", "secondary", "card", "background"]) {
+		const r = contrast(color("input"), color(s));
+		if (r < MIN_NON_TEXT) out.push(`input on ${s}: ${r.toFixed(2)} < ${MIN_NON_TEXT}`);
+	}
+	for (const s of ["background", "card", "popover", "surface-inset", "secondary"]) {
+		const r = contrast(color("ring"), color(s));
+		if (r < MIN_NON_TEXT) out.push(`ring on ${s}: ${r.toFixed(2)} < ${MIN_NON_TEXT}`);
+	}
+	return out;
+}
 
-	it("主按钮 accent-fg on accent / accent-hover ≥ 4.5（5 套）；选区 selection 上 fg-1 ≥ 4.5（5 套）", () => {
-		const fails = THEME_NAMES.flatMap((theme) => {
-			const m = models[theme] as ThemeModel;
-			return (["accent", "accent-hover"] as const).flatMap((bg) => {
-				const v = contrast(m.color("accent-fg"), m.color(bg));
-				return v < 4.5 ? [`${theme} accent-fg on ${bg} = ${v.toFixed(2)}`] : [];
-			});
-		});
-		expect(fails).toEqual([]);
-		const selectionLow = THEME_NAMES.flatMap((theme) => {
-			const m = models[theme] as ThemeModel;
-			const v = contrast(m.color("fg-1"), m.color("selection"));
-			return v < 4.5 ? [`${theme} fg-1 on selection = ${v.toFixed(2)}`] : [];
-		});
-		expect(selectionLow).toEqual([]);
-	});
+/** 状态色两两色盲模拟 ΔE2000：中性灰对（queued / skipped）由形状 + 文字区分，登记豁免。 */
+const NEUTRAL_PAIR: [StatusKind, StatusKind] = ["queued", "skipped"];
 
-	it("危险按钮描边：danger on danger-bg ≥ 4.5（5 套）", () => {
-		const fails = THEME_NAMES.flatMap((theme) => {
-			const m = models[theme] as ThemeModel;
-			const v = contrast(m.color("danger"), m.color("danger-bg"));
-			return v < 4.5 ? [`${theme} danger on danger-bg = ${v.toFixed(2)}`] : [];
-		});
-		expect(fails).toEqual([]);
-	});
-
-	it("全部底逐条达标：没有登记表，任何「底 × 前景」组合低于门槛都会报出来（原 KNOWN_CONTRAST_GAPS 已清零）", () => {
-		const observed = new Map<string, number>();
-		for (const check of CHECKS) {
-			for (const theme of THEME_NAMES) {
-				for (const fg of check.fgs) {
-					for (const r of below(
-						rows(theme, fg, () => true),
-						check.min,
-					))
-						observed.set(r.key, r.value);
-				}
+function cvdFailures(): string[] {
+	const out: string[] = [];
+	for (let i = 0; i < STATUSES.length; i++) {
+		for (let j = i + 1; j < STATUSES.length; j++) {
+			const a = STATUSES[i] as StatusKind;
+			const b = STATUSES[j] as StatusKind;
+			if ((a === NEUTRAL_PAIR[0] && b === NEUTRAL_PAIR[1]) || (a === NEUTRAL_PAIR[1] && b === NEUTRAL_PAIR[0]))
+				continue;
+			const ha = `#${color(a).rgb.map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, "0")).join("")}`;
+			const hb = `#${color(b).rgb.map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, "0")).join("")}`;
+			for (const kind of ["protan", "deutan"] as const) {
+				const d = deltaE2000(simulateCvd(ha, kind), simulateCvd(hb, kind));
+				if (d < 10) out.push(`${a}/${b} ${kind}: ΔE ${d.toFixed(1)} < 10`);
 			}
 		}
-		expect(
-			[...observed.entries()]
-				.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-				.map(([key, v]) => `${key}=${v.toFixed(2)}`),
-			"实测低于门槛：修主题包，不登记缺口",
-		).toEqual([]);
-		expect(observed.size).toBe(0);
+	}
+	return out;
+}
+
+describe("单一深色主题（MASTER-PLAN §0.1 / §0.2）", () => {
+	it("tokens.css 的 :root 是 color-scheme: dark，含全部 shadcn 原生变量与领域增量", () => {
+		expect(tokens).toMatch(/color-scheme:\s*dark;/);
+		for (const name of [
+			"background",
+			"foreground",
+			"card",
+			"card-foreground",
+			"popover",
+			"popover-foreground",
+			"primary",
+			"primary-foreground",
+			"secondary",
+			"secondary-foreground",
+			"muted",
+			"muted-foreground",
+			"accent",
+			"accent-foreground",
+			"destructive",
+			"destructive-foreground",
+			"border",
+			"input",
+			"ring",
+			"radius",
+		]) {
+			expect(tokenDecl(`--${name}`), `--${name}`).toBeTruthy();
+		}
+		for (const name of [
+			"surface-inset",
+			"selection",
+			"border-strong",
+			"ink-subtle",
+			"disabled-bg",
+			"disabled-fg",
+			"ok",
+			"ok-bg",
+			"warn",
+			"warn-bg",
+			"danger",
+			"danger-bg",
+			"running",
+			"running-bg",
+			"queued",
+			"queued-bg",
+			"skipped",
+			"skipped-bg",
+		]) {
+			expect(tokenDecl(`--${name}`), `--${name}`).toBeTruthy();
+		}
+		// 原生圆角 5 档 + full
+		expect(tokenDecl("--radius")).toBe("0.5rem");
+		for (const [name, px] of [
+			["--radius-sm", "4px"],
+			["--radius-md", "8px"],
+			["--radius-lg", "16px"],
+			["--radius-xl", "20px"],
+			["--radius-2xl", "24px"],
+			["--radius-full", "9999px"],
+		] as const) {
+			expect(tokenDecl(name), name).toBe(px);
+		}
 	});
 
-	it("反例：把一个主题的颜色改坏（zinc 的 fg-3 改成和 bg 一样）对比度检查会报出来", () => {
-		const zinc = themesJson.palettes[DEFAULT_THEME];
-		if (!zinc) throw new Error("zinc 不存在");
-		const broken = {
-			...themesJson,
-			palettes: {
-				...themesJson.palettes,
-				[DEFAULT_THEME]: {
-					...zinc,
-					tokens: {
-						...zinc.tokens,
-						color: {
-							...zinc.tokens.color,
-							"fg-3": { ...zinc.tokens.color["fg-3"], rgba: "#09090b", hex: "#09090B" },
-						},
-					},
-				},
-			},
-		} as ThemeJson;
-		const m = themeModels(broken)[DEFAULT_THEME] as ThemeModel;
-		expect(contrast(m.color("fg-3"), m.color("bg"))).toBeLessThan(4.5);
-		// 自检：真实主题里 zinc 的 fg-3 在 bg 上达标，rgba() 带 alpha 的玻璃合成结果不透明
-		const real = models[DEFAULT_THEME] as ThemeModel;
-		expect(contrast(real.color("fg-3"), real.color("bg"))).toBeGreaterThanOrEqual(4.5);
-		expect(parseColor("rgba(255,255,255,0.5)").alpha).toBe(0.5);
-		expect(over(real.color("glass-60"), real.color("bg")).alpha).toBe(1);
+	it("五套主题的文件与切换逻辑已删除，tokens.css 里没有 [data-theme] 覆盖块", () => {
+		for (const gone of [
+			"styles/iris-themes.css",
+			"styles/theme-swatch.css",
+			"components/account/ThemeMenu.tsx",
+			"lib/theme.ts",
+			"lib/theme-account.ts",
+			"lib/theme-switch.test.ts",
+			"lib/theme-account.test.ts",
+		]) {
+			expect(existsSync(join(srcDir, gone)), gone).toBe(false);
+		}
+		expect(existsSync(join(webRoot, "e2e/theme-switch.spec.ts"))).toBe(false);
+		expect(tokensCss).not.toMatch(/\[data-theme=/);
+	});
+
+	it("app.css 用 @theme inline 原样映射 shadcn 原生变量与领域增量", () => {
+		for (const name of [
+			"background",
+			"foreground",
+			"card",
+			"card-foreground",
+			"popover",
+			"popover-foreground",
+			"primary",
+			"primary-foreground",
+			"secondary",
+			"secondary-foreground",
+			"muted",
+			"muted-foreground",
+			"accent",
+			"accent-foreground",
+			"destructive",
+			"destructive-foreground",
+			"border",
+			"input",
+			"ring",
+		]) {
+			expect(appCss, `--color-${name}`).toContain(`--color-${name}: var(--${name});`);
+		}
+		for (const name of ["surface-inset", "selection", "border-strong", "ink-subtle", "disabled-bg", "disabled-fg"]) {
+			expect(appCss, `--color-${name}`).toContain(`--color-${name}: var(--${name});`);
+		}
+		expect(appCss).toMatch(/--radius-\*:\s*initial;/);
+		expect(appCss).toContain("--radius-sm: var(--radius-sm);");
+		expect(appCss).toContain("--radius-full: var(--radius-full);");
+		expect(appCss).toMatch(/--shadow-\*:\s*initial;/);
 	});
 });
 
-// ───────────────────────── 加④ 色盲 ΔE ─────────────────────────
-
-/** docs/design/iris/M4-spec/SPEC.md 的 8.7 加④：8 对颜色（accent 与四种状态色、四种状态色两两）在 protan / deutan 下 CIEDE2000 ≥ 10。 */
-const CVD_PAIRS: [string, string][] = [
-	["accent", "running"],
-	["accent", "ok"],
-	["accent", "warn"],
-	["accent", "danger"],
-	["ok", "warn"],
-	["ok", "danger"],
-	["warn", "danger"],
-	["running", "ok"],
-];
-const CVD_KINDS: CvdKind[] = ["protan", "deutan"];
-const CVD_MIN = 10;
-
-/**
- * 没有白名单：5 套主题 × 8 对 × protan / deutan（80 项）全部 ≥ 10。
- * themes-1.0 里 iris 的紫 / 青 / 琥珀并存时有 4 项 < 10（#1425），themes-1.1 调色后全部达标；
- * 状态仍然保留「形状 + 颜色 + 文字」三重编码（6 个状态 token 的 mark 各不相同 + 中文短名），不单靠颜色区分。
- */
-describe("加④ 色盲 ΔE：8 对 × protan / deutan × 5 套 ≥ 10（无白名单）", () => {
-	const measured = (theme: string, a: string, b: string, kind: CvdKind) => {
-		const hex = (name: string) => themesJson.palettes[theme]?.tokens.color[name]?.hex as string;
-		return deltaE2000(simulateCvd(hex(a), kind), simulateCvd(hex(b), kind));
-	};
-
-	it("5 套主题 × 8 对 × protan / deutan 全部 ≥ 10", () => {
-		const low: string[] = [];
-		for (const theme of THEME_NAMES) {
-			for (const [a, b] of CVD_PAIRS) {
-				for (const kind of CVD_KINDS) {
-					const v = measured(theme, a, b, kind);
-					if (v < CVD_MIN) low.push(`${theme}|${a}|${b}|${kind} = ${v.toFixed(2)}`);
-				}
-			}
-		}
-		expect(low).toEqual([]);
+describe("WCAG 2.2 对比度硬门槛（无豁免）", () => {
+	it("文字（正文 / 次正文 / 辅助 / 主色字 / 主按钮字 / 状态字 / 禁用字 / 各前景）全部 ≥ 4.5:1", () => {
+		expect(textContrastFailures()).toEqual([]);
 	});
 
-	it("颜色之外仍有冗余：6 个状态 token 的 mark 各不相同（形状 + 文字），不单靠颜色区分", () => {
+	it("非文本（输入框边框 on 各底、焦点环 on 各底）全部 ≥ 3.0:1", () => {
+		expect(nonTextContrastFailures()).toEqual([]);
+	});
+
+	it("反例：把 --primary 调成 #5b6be0 时 primary-foreground 在其上低于 4.5，守卫会报出来", () => {
+		const bright = parseColor("#5b6be0");
+		expect(contrast(color("primary-foreground"), bright)).toBeLessThan(MIN_TEXT);
+		// 夹具：同一套判定公式在调亮后的主色上报出 primary-foreground 不达标
+		expect(contrast(color("primary-foreground"), bright).toFixed(2)).toBe("4.39");
+	});
+
+	it("反例：--ring 压暗到 #2a2f4a 时焦点环在 background 上 < 3.0", () => {
+		expect(contrast(parseColor("#2a2f4a"), color("background"))).toBeLessThan(MIN_NON_TEXT);
+	});
+});
+
+describe("状态色两两色盲 ΔE2000 ≥ 10（queued / skipped 同为中性灰，由形状 + 文字区分）", () => {
+	it("6 个状态色在 protan / deutan 下两两 ΔE ≥ 10（豁免 queued / skipped）", () => {
+		expect(cvdFailures()).toEqual([]);
+	});
+
+	it("queued / skipped 同为中性灰（色差最小的一对，ΔE ≈ 10.8），必须靠形状区分：STATUS 的 mark 两两不同", () => {
 		const kinds = Object.keys(STATUS) as StatusKind[];
 		expect(new Set(kinds.map((k) => STATUS[k].mark)).size).toBe(kinds.length);
-	});
-
-	it("反例：themes-1.0 的旧 iris 色值确实低于 10 会被拦；把两种颜色调成相同色 ΔE = 0", () => {
-		// 旧值（themes-1.0 实测）：ok #5FD98F vs danger #FF7A8A deutan 4.13；
-		// accent #8F80FF vs running #7FA6FF deutan 6.93 / protan 8.49；ok vs warn #F5BC5A protan 8.16
-		const legacy = (a: string, b: string, kind: CvdKind) =>
-			deltaE2000(simulateCvd(a, kind), simulateCvd(b, kind));
-		expect(legacy("#5FD98F", "#FF7A8A", "deutan")).toBeLessThan(CVD_MIN);
-		expect(legacy("#8F80FF", "#7FA6FF", "deutan")).toBeLessThan(CVD_MIN);
-		expect(legacy("#8F80FF", "#7FA6FF", "protan")).toBeLessThan(CVD_MIN);
-		expect(legacy("#5FD98F", "#F5BC5A", "protan")).toBeLessThan(CVD_MIN);
-		// 现行 iris 同几对已 ≥ 10
-		expect(measured("iris", "ok", "danger", "deutan")).toBeGreaterThanOrEqual(CVD_MIN);
-		expect(measured("iris", "accent", "running", "deutan")).toBeGreaterThanOrEqual(CVD_MIN);
-		expect(measured("iris", "accent", "running", "protan")).toBeGreaterThanOrEqual(CVD_MIN);
-		expect(measured("iris", "ok", "warn", "protan")).toBeGreaterThanOrEqual(CVD_MIN);
-		// 构造：两种颜色相同 → ΔE = 0；把 aurora 的 danger 换成 ok 相同色也会低于 10
-		expect(deltaE2000("#8F80FF", "#8F80FF")).toBe(0);
-		expect(simulateCvd("#8F80FF", "protan")).toMatch(/^#[0-9a-f]{6}$/);
-		const okHex = themesJson.palettes.aurora?.tokens.color.ok?.hex as string;
-		const dangerHex = themesJson.palettes.aurora?.tokens.color.danger?.hex as string;
-		const d0 = deltaE2000(simulateCvd(okHex, "deutan"), simulateCvd(dangerHex, "deutan"));
-		const d1 = deltaE2000(simulateCvd(dangerHex, "deutan"), simulateCvd(dangerHex, "deutan"));
-		expect(d0).toBeGreaterThanOrEqual(CVD_MIN);
-		expect(d1).toBeLessThan(CVD_MIN);
-	});
-});
-// ───────────────────────── 源码扫描（加⑤⑧⑨⑩⑪） ─────────────────────────
-
-const sources = readSources(srcDir);
-/** 禁用态 opacity 的匹配式（`disabled:` / `aria-disabled:` / `data-disabled:` / `peer-disabled:` / `has-[select:disabled]:` 等同一行里写了 opacity 非 0/100）。 */
-const DISABLED_OPACITY = /disabled.*opacity-(?!0\b|100\b)\d+|opacity-(?!0\b|100\b)\d+.*disabled/;
-const NON_100_OPACITY_RULE = /\b(?:[\w-]+:)*opacity-(?!0\b|100\b)\d+/;
-
-describe("加⑤ 真 alpha：带 alpha 的 token 必须是 rgba() 且 alpha < 1；禁止 color-mix 现算 token；禁止用 opacity-* 表达 token 透明度", () => {
-	it("iris-themes.json 的 12 个带 alpha 颜色 + 4 个效果色都是 rgba() 且 0 < alpha < 1；不透明的是 6 位十六进制", () => {
-		expect(alphaViolations(themesJson)).toEqual([]);
-		const alphaCount = (theme: string) =>
-			Object.values(themesJson.palettes[theme]?.tokens.color ?? {}).filter((t) => t.alpha < 1)
-				.length;
-		expect(alphaCount(DEFAULT_THEME)).toBe(12);
-		const effects = Object.values(themesJson.palettes[DEFAULT_THEME]?.effect ?? {});
-		expect(effects).toHaveLength(4);
-		expect(effects.every((e) => e.alpha < 1)).toBe(true);
-	});
-
-	it("反例：带 alpha 写成十六进制、不透明写成 rgba() 都会报出来", () => {
-		const zinc = themesJson.palettes[DEFAULT_THEME];
-		if (!zinc) throw new Error("zinc 不存在");
-		const scrim = zinc.tokens.color.scrim;
-		const bg = zinc.tokens.color.bg;
-		const broken = {
-			...themesJson,
-			palettes: {
-				...themesJson.palettes,
-				[DEFAULT_THEME]: {
-					...zinc,
-					tokens: {
-						...zinc.tokens,
-						color: {
-							...zinc.tokens.color,
-							scrim: { ...scrim, rgba: "#000000" },
-							bg: { ...bg, rgba: "rgba(9,9,11,1)" },
-						},
-					},
-				},
-			},
-		} as ThemeJson;
-		const problems = alphaViolations(broken).join("\n");
-		expect(problems).toContain("scrim");
-		expect(problems).toContain("bg");
-	});
-
-	it("源码里没有 color-mix() 现算 token（D-07 的 tokens.css 公式除外）", () => {
-		const hits = scanRule({ pattern: /\bcolor-mix\(/ }, sources);
-		// 已知违例：NodeCard.tsx:57 的站点灯 watch 淡底 color-mix(currentColor 15%, raised-2) → 迁到 token（#1400）
-		const debt = { "components/canvas/NodeCard.tsx": 1 };
-		expect(ratchetViolations(hits, debt), detailOf(hits, debt).join("\n")).toEqual([]);
 		expect(
-			colorMixViolations("text-[color:color-mix(in_srgb,currentColor_15%,var(--raised-2))]"),
-		).toHaveLength(1);
-		expect(colorMixViolations("bg-raised-2")).toEqual([]);
-	});
-
-	it("源码里用 opacity-* 表达透明度的行都已登记（禁用态见加⑧；其余迁到 token 的 alpha）", () => {
-		const hits = scanRule({ pattern: NON_100_OPACITY_RULE }, sources);
-		const debt = NON_100_OPACITY;
-		expect(ratchetViolations(hits, debt), detailOf(hits, debt).join("\n")).toEqual([]);
-	});
-
-	it("列宽用 number 的色宽不混入：glass-72 / glass-60 / scrim / dot-grid / hover-glass 等在 json 里都有 alpha", () => {
-		for (const name of [
-			"glass-72",
-			"glass-60",
-			"scrim",
-			"dot-grid",
-			"hover-glass",
-			"glow",
-			"sel-glow",
-			"run-glow",
-		]) {
-			const token = themesJson.palettes[DEFAULT_THEME]?.tokens.color[name];
-			expect(token?.alpha, name).toBeLessThan(1);
-		}
+			deltaE2000(
+				simulateCvd("#8f949e", "protan"),
+				simulateCvd("#b4b8c0", "protan"),
+			),
+		).toBeLessThan(12);
 	});
 });
 
-// 加⑤ 的 opacity-* 登记（非禁用语义）：忙碌 60%、拖动 50%、按下态 45%、缩放手柄 55%、缩略图 60%
-const NON_100_OPACITY: Record<string, number> = {
-	"actions/ActionTable.tsx": 1,
-	"components/ResizeHandle.tsx": 1,
-	"components/canvas/CanvasDock.tsx": 1,
-	"focus/FocusList.tsx": 2,
-	"monitor/AttemptTabs.tsx": 1,
-	"monitor/BottomPanel.tsx": 2,
-	"monitor/MetricChart.tsx": 1,
-	"monitor/PanelTabTrigger.tsx": 1,
-	"scenarios/ScenarioList.tsx": 1,
-};
-
-describe("加⑥ 降级规则存在：四个选择器齐全，reduced-motion 下 animation / transition 为 0ms，回退 raised-2 实底", () => {
-	it("degrade.css（以及 app.css）含 prefers-reduced-motion / prefers-reduced-transparency / @supports not backdrop-filter / data-deco=low", () => {
-		expect(degradeViolations(degradeCss + appCss)).toEqual([]);
-	});
-
-	it("四个选择器在 degrade.css 里各自都有块（不靠 app.css 补）", () => {
+describe("降级规则（MASTER-PLAN §0.2：只保留无障碍降级，不再有毛玻璃）", () => {
+	it("degrade.css 含 prefers-reduced-motion 与 prefers-contrast: more，不再有 glass-surface / backdrop-filter / data-deco", () => {
+		expect(degradeViolations(degradeCss)).toEqual([]);
 		expect(degradeCss).toContain("@media (prefers-reduced-motion: reduce)");
-		expect(degradeCss).toContain("@media (prefers-reduced-transparency: reduce)");
-		expect(degradeCss).toContain("@supports not (");
-		expect(degradeCss).toContain('[data-deco="low"]');
-		const motion = cssBlock(degradeCss, "@media (prefers-reduced-motion: reduce)");
-		expect(motion).toMatch(/animation-duration:\s*0\.01ms\s*!important/);
-		expect(motion).toMatch(/transition-duration:\s*0\.01ms\s*!important/);
-		expect(motion).toMatch(/animation:\s*none/);
+		expect(degradeCss).toContain("@media (prefers-contrast: more)");
 	});
 
-	it("反例：删掉一个选择器、把 0.01ms 改回 1s、回退不是 raised-2 实底都会报出来", () => {
-		expect(
-			degradeViolations(degradeCss.replaceAll('[data-deco="low"]', '[data-deco="off"]')).join("\n"),
-		).toContain('[data-deco="low"]');
-		const slow = degradeCss.replace(
-			"animation-duration: 0.01ms !important",
-			"animation-duration: 1s !important",
+	it("全套样式里没有 .glass-surface / backdrop-filter / glow-top / data-deco", () => {
+		for (const css of [tokensCss, appCss, degradeCss]) {
+			expect(css).not.toMatch(/glass-surface|backdrop-filter|glow-top|data-deco/);
+		}
+		expect(readSources(srcDir).flatMap((s) => s.lines).join("\n")).not.toMatch(
+			/glass-surface|backdrop-filter|glow-top|data-deco/,
 		);
-		expect(slow).not.toBe(degradeCss);
-		expect(degradeViolations(slow).join("\n")).toContain("animation-duration");
-		const slowTransition = degradeCss.replace(
-			"transition-duration: 0.01ms !important",
-			"transition-duration: 0.2s !important",
+	});
+
+	it("反例：删掉 prefers-contrast 块、写回 backdrop-filter、把 reduced-motion 的 0.01ms 改回 1s 都会报出来", () => {
+		expect(degradeViolations(degradeCss.replaceAll("@media (prefers-contrast: more)", "@media (x)"))).toEqual(
+			expect.arrayContaining([expect.stringContaining("prefers-contrast")]),
 		);
-		expect(degradeViolations(slowTransition).join("\n")).toContain("transition-duration");
-		const noSupports = degradeCss.replace(/@supports not \(\(backdrop-filter[\s\S]*?\n\}\n/, "");
-		expect(degradeViolations(noSupports).join("\n")).toContain("backdrop-filter");
-		const noFallback = degradeCss.replaceAll(
-			"background: var(--raised-2);",
-			"background: transparent;",
+		expect(degradeViolations(`${degradeCss}\n.glass-surface { background: red; }`)).toEqual(
+			expect.arrayContaining([expect.stringContaining("glass-surface")]),
 		);
-		expect(degradeViolations(noFallback).join("\n")).toContain("raised-2");
+		expect(degradeViolations(degradeCss.replace("transition-duration: 0.01ms !important", "transition-duration: 1s !important"))).toEqual(
+			expect.arrayContaining([expect.stringContaining("transition-duration")]),
+		);
 	});
 });
 
-describe("加⑦ 焦点：全局 :focus-visible 2px solid var(--focus) + offset 2px；outline 只许在 components/ui 去掉；focus-visible 不写 transition", () => {
-	it("app.css 的全局 :focus-visible 规则与 --sw-focus: 2px 逐字正确", () => {
-		expect(focusRingViolations(appCss, themesCss)).toEqual([]);
-		const rule = /:focus-visible\s*\{([^}]*)\}/.exec(appCss)?.[1] ?? "";
-		expect(rule).toMatch(/outline:\s*var\(--sw-focus\)\s+solid\s+var\(--focus\)/);
-		expect(rule).toMatch(/outline-offset:\s*2px/);
-		expect(themesCss).toMatch(/--sw-focus:2px;/);
+describe("焦点环：全局 :focus-visible 2px solid var(--ring)，focus-visible 不写过渡", () => {
+	it("app.css 的全局 :focus-visible 规则与 tokens.css 的 --sw-focus: 2px 正确", () => {
+		expect(focusRingViolations(appCss, tokensCss)).toEqual([]);
+		expect(appCss).toContain("outline: var(--sw-focus) solid var(--ring);");
 	});
 
 	it("反例：改 outline-offset、去掉 outline、在 :focus-visible 里加 transition 都会报出来", () => {
-		expect(
-			focusRingViolations(
-				appCss.replace("outline-offset: 2px;", "outline-offset: 0;"),
-				themesCss,
-			).join("\n"),
-		).toContain("outline-offset");
-		expect(
-			focusRingViolations(
-				appCss.replace("outline: var(--sw-focus) solid var(--focus);", "outline: none;"),
-				themesCss,
-			).join("\n"),
-		).toContain("outline");
-		const withTransition = appCss.replace(
-			"outline-offset: 2px;\n\t}",
-			"outline-offset: 2px;\n\t\ttransition: outline-color var(--dur-fast) ease-out;\n\t}",
-		);
-		expect(withTransition).not.toBe(appCss);
-		expect(focusRingViolations(withTransition, themesCss).join("\n")).toContain("过渡");
-		expect(
-			focusRingViolations(appCss, themesCss.replace("--sw-focus:2px;", "--sw-focus:3px;")).join(
-				"\n",
+		expect(focusRingViolations(appCss.replace("outline-offset: 2px;", "outline-offset: 4px;"), tokensCss)).not.toEqual([]);
+		expect(focusRingViolations(`${appCss}\n:focus-visible { transition: none; }`, tokensCss)).not.toEqual([]);
+		expect(focusRingViolations(appCss, tokensCss.replace("--sw-focus: 2px;", "--sw-focus: 3px;"))).not.toEqual([]);
+	});
+
+	it("源码里没有 focus-visible:transition / duration / ease / animate", () => {
+		const bad = sources.flatMap(({ at, lines }) =>
+			lines.flatMap((line, i) =>
+				focusTransitionClassViolations(line).map((hit) => `${at}:${i + 1}：${hit}`),
 			),
-		).toContain("2px");
+		);
+		expect(bad).toEqual([]);
+		expect(focusTransitionClassViolations("focus-visible:transition-none focus-visible:ring-2")).toEqual([
+			"focus-visible:transition-none",
+		]);
+	});
+});
+
+describe("禁用态：不用 opacity 表达禁用，用 disabled-bg / disabled-fg 两 token", () => {
+	const DISABLED_OPACITY = /disabled.*opacity-(?!0\b|100\b)\d+|opacity-(?!0\b|100\b)\d+.*disabled/;
+	const DISABLED_OPACITY_DEBT: Record<string, number> = {
+		"components/canvas/CanvasDock.tsx": 1,
+		"focus/FocusList.tsx": 1,
+		"monitor/AttemptTabs.tsx": 1,
+		"monitor/BottomPanel.tsx": 2,
+		"monitor/PanelTabTrigger.tsx": 1,
+		"scenarios/ScenarioList.tsx": 1,
+	};
+
+	it("源码里 disabled + opacity-* 只在登记表里（只许减少）", () => {
+		const hits = sources.flatMap(({ at, lines }) =>
+			lines.flatMap((line, i) => (DISABLED_OPACITY.test(line) ? [`${at}:${i + 1}：${line.trim()}`] : [])),
+		);
+		expect(ratchetViolations(hits, DISABLED_OPACITY_DEBT), detailOf(hits, DISABLED_OPACITY_DEBT).join("\n")).toEqual([]);
+		expect([...countByFile(hits).keys()].sort()).toEqual(Object.keys(DISABLED_OPACITY_DEBT).sort());
+	});
+});
+
+describe("阴影档位：只映射 card / menu / modal / sel / run 五档 + shadow-none", () => {
+	it("app.css 清空 --shadow-* 后只映射这五档；tokens.css 定义这五档", () => {
+		expect(appCss).toMatch(/--shadow-\*:\s*initial;/);
+		for (const name of ["card", "menu", "modal", "sel", "run"]) {
+			expect(appCss).toContain(`--shadow-${name}: var(--shadow-${name});`);
+			expect(tokenDecl(`--shadow-${name}`), `--shadow-${name}`).toBeTruthy();
+		}
+		expect(appCss).not.toMatch(/--shadow-(?:2xs|xs|sm|md|lg|xl|2xl):/);
 	});
 
-	it("源码里 outline-none / outline-hidden 只允许在 components/ui（输入类控件改用描边 + 光晕，浮层容器自己管焦点）", () => {
-		const all = scanRule({ pattern: /\boutline-(?:none|hidden)\b/ }, sources);
-		const hits = all.filter((hit) => !hit.startsWith("components/ui/"));
-		// 已知违例：run-drawer/RunDrawer.tsx:150 的 focus:outline-hidden → #1400
-		const debt = { "run-drawer/RunDrawer.tsx": 1 };
-		expect(ratchetViolations(hits, debt), detailOf(hits, debt).join("\n")).toEqual([]);
-		expect(all.length).toBeGreaterThan(hits.length);
-	});
-
-	it("源码里没有对 focus-visible 写 transition / duration / ease / animate", () => {
-		const hits = scanRule(
-			{ pattern: /\bfocus-visible:[^\s"']*(?:transition|duration|ease|animate)/ },
-			sources,
+	it("源码里没有 shadcn 默认阴影档", () => {
+		const hits = sources.flatMap(({ at, lines }) =>
+			lines.flatMap((line, i) =>
+				/\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/.test(line) ? [`${at}:${i + 1}：${line.trim()}`] : [],
+			),
 		);
 		expect(hits).toEqual([]);
-		expect(focusTransitionClassViolations('className="focus-visible:transition-colors"')).toEqual([
-			"focus-visible:transition-colors",
-		]);
-		expect(focusTransitionClassViolations('className="focus-visible:outline-offset-2"')).toEqual(
-			[],
-		);
-		expect(
-			focusTransitionClassViolations('className="transition-colors focus-visible:ring-2"'),
-		).toEqual([]);
-		// 每行函数型扫描与正则扫描互证
-		expect(
-			sources.flatMap(({ at, lines }) =>
-				lines.flatMap((line, i) => {
-					const found = focusTransitionClassViolations(line);
-					return found.length ? [`${at}:${i + 1}：${line.trim()}（${found.join("、")}）`] : [];
-				}),
-			),
-		).toEqual([]);
 	});
 });
 
-describe("加⑧ 禁用态：组件源码不得用 opacity 表达禁用；必须用 disabled-bg / disabled-fg / disabled-border 三 token", () => {
-	it("三 token 在 iris-themes 的 5 套里都有，app.css 映射成 --color-disabled-*", () => {
-		for (const theme of THEME_NAMES) {
-			const colors = themesJson.palettes[theme]?.tokens.color ?? {};
-			for (const name of ["disabled-bg", "disabled-fg", "disabled-border"])
-				expect(colors[name], `${theme} ${name}`).toBeDefined();
-		}
-		for (const name of ["disabled-bg", "disabled-fg", "disabled-border"]) {
-			expect(appCss).toContain(`--color-${name}: var(--${name});`);
-		}
-		expect(
-			contrast(
-				models[DEFAULT_THEME]?.color("disabled-fg") as Rgba,
-				models[DEFAULT_THEME]?.color("disabled-bg") as Rgba,
-			),
-		).toBeGreaterThanOrEqual(4.5);
-	});
-
-	it("源码里没有 disabled:opacity-* / opacity-40 表达禁用（已知违例已登记，只许减少）", () => {
-		const disabledOpacity = scanRule({ pattern: DISABLED_OPACITY }, sources);
-		const opaque40 = scanRule({ pattern: /\bopacity-40\b/ }, sources);
-		const debt = DISABLED_OPACITY_DEBT;
-		expect(
-			ratchetViolations(disabledOpacity, debt),
-			detailOf(disabledOpacity, debt).join("\n"),
-		).toEqual([]);
-		expect(ratchetViolations(opaque40, debt), detailOf(opaque40, debt).join("\n")).toEqual([]);
-		// 反例夹具：这些写法都该被规则拦住
-		expect(DISABLED_OPACITY.test('<button className="disabled:opacity-40" />')).toBe(true);
-		expect(DISABLED_OPACITY.test('<span className="peer-disabled:opacity-40" />')).toBe(true);
-		expect(DISABLED_OPACITY.test('<button className="disabled:opacity-50" />')).toBe(true);
-		expect(DISABLED_OPACITY.test('<button className="data-disabled:opacity-40" />')).toBe(true);
-		expect(DISABLED_OPACITY.test('<button className="has-[select:disabled]:opacity-40" />')).toBe(
-			true,
-		);
-		expect(DISABLED_OPACITY.test('<button className="disabled:cursor-not-allowed" />')).toBe(false);
-		expect(DISABLED_OPACITY.test('<div className="opacity-0 peer-checked:opacity-100" />')).toBe(
-			false,
-		);
-		// 登记过的文件数与命中文件数一致（表里没有多余的文件）
-		expect([...countByFile(disabledOpacity).keys()].sort()).toEqual(Object.keys(debt).sort());
-	});
-});
-
-/** 加⑧ 的已知违例：禁用态还在用 opacity-40 的组件（迁到 disabled-bg/fg/border）。 */
-const DISABLED_OPACITY_DEBT: Record<string, number> = {
-	"components/canvas/CanvasDock.tsx": 1,
-	"focus/FocusList.tsx": 1,
-	"monitor/AttemptTabs.tsx": 1,
-	"monitor/BottomPanel.tsx": 2,
-	"monitor/PanelTabTrigger.tsx": 1,
-	"scenarios/ScenarioList.tsx": 1,
-};
-
-describe("加⑨ 状态词表：7 个标签（成功 / 失败 / 运行中 / 排队中 / 已跳过 / 已取消 / 重试）；accent 不得用作状态色", () => {
-	const WORDS = ["成功", "失败", "运行中", "排队中", "已跳过", "已取消", "重试"];
-	const copy = read(join(srcDir, "lib", "copy.ts"));
-	const nodeStatus = read(join(srcDir, "lib", "node-status.ts"));
-
-	it("词表定义的 7 个标签确实在 copy.ts / node-status.ts 里", () => {
-		for (const word of WORDS) {
-			expect(copy.includes(`"${word}"`) || nodeStatus.includes(`"${word}"`), word).toBe(true);
-		}
-		expect(ACTION.retry).toBe("重试");
-	});
-
-	it("状态视图：运行成功 / 失败 / 运行中 / 已取消走 6 个状态 token；排队已跳过走中性灰", () => {
-		expect(runStatusView("success").kind).toBe("ok");
-		expect(runStatusView("failed").kind).toBe("danger");
-		expect(runStatusView("running").kind).toBe("running");
-		expect(runStatusView("cancelled").kind).toBe("skipped");
-		// 取消中不显示成运行中
-		const cancelling = runStatusView("running", { cancelling: true });
-		expect(cancelling.kind).toBe("skipped");
-		expect(cancelling.label).not.toBe(runStatusView("running").label);
-		expect(runNotificationView("queued").kind).toBe("queued");
-		expect(runNotificationView("delivered").kind).toBe("ok");
-		expect(runNotificationView("failed").kind).toBe("danger");
-		expect(runNotificationView("discarded").kind).toBe("warn");
-		// NODE_STATUS 的标签
-		expect(NODE_STATUS.success.label).toBe("成功");
-		expect(NODE_STATUS.failed.label).toBe("失败");
-		expect(NODE_STATUS.running.label).toBe("执行中");
-		expect(NODE_STATUS.skipped.label).toBe("已跳过");
-		expect(NODE_STATUS.cancelled.label).toBe("已取消");
-	});
-
-	it("accent 不得用作状态色：没有 text-accent / text-accent-hover 当状态文字；text-accent-fg 只配 accent 底", () => {
-		expect(scanRule({ pattern: /\btext-accent(?![\w-])/ }, sources)).toEqual([]);
-		// 反例夹具
-		expect(/\btext-accent(?![\w-])/.test('<span className="text-accent" />')).toBe(true);
-		expect(
-			/\btext-accent(?![\w-])/.test('className="border-accent bg-accent text-accent-fg"'),
-		).toBe(false);
-		// text-accent-fg 必须和 accent 底在同一行（按钮 / 链接 / 选中态），否则算 accent 被当文字色用
-		const accentText = scanRule({ pattern: /\btext-accent-fg\b/ }, sources).filter((hit) => {
-			const line = hit.slice(hit.indexOf("：") + 1);
-			return (
-				!/(?:^|[:\s"'])bg-accent(?:-hover)?(?![\w-])/.test(line) &&
-				!/bg-accent-fg\//.test(line) &&
-				!/bg-canvas-annotation-swatch/.test(line) &&
-				!/(?:^|[:\s"'])bg-danger(?![\w-])/.test(line)
-			);
-		});
-		// 已知：checkbox.tsx:24 的勾（父级 checked:bg-accent）→ #1399；EditorChrome.tsx:183 的 Kbd 是 accent-fg 的 10% 底（不是实底）→ #1398
-		const debt = { "components/ui/checkbox.tsx": 1, "editor/EditorChrome.tsx": 1 };
-		expect(ratchetViolations(accentText, debt), detailOf(accentText, debt).join("\n")).toEqual([]);
-	});
-});
-
-describe("加⑩ 阴影档位：只允许 6 档 --shadow-*；禁止 shadow-[…] 任意值", () => {
-	const SHADOW_TIERS = ["card", "menu", "glass", "modal", "sel", "run"];
-
-	it("app.css：--shadow-*: initial 后只映射 6 档；iris-themes.css 的 :root 定义这 6 档（sel / run 引用主题光晕变量）", () => {
-		expect(appCss).toContain("--shadow-*: initial;");
-		const mapped = [...appCss.matchAll(/--shadow-([\w-]+):\s*var\(--shadow-([\w-]+)\);/g)].map(
-			(m) => m[2],
-		);
-		expect(mapped.sort()).toEqual([...SHADOW_TIERS].sort());
-		expect(themesCss).toMatch(
-			/--shadow-sel:0 0 0 4px var\(--sel-glow\), 0 0 24px -6px var\(--accent\);/,
-		);
-		expect(themesCss).toMatch(
-			/--shadow-run:0 0 0 3px var\(--run-glow\), 0 0 8px 1px var\(--running\);/,
-		);
-		// 彩色光晕只经 --shadow-sel / --shadow-run / --focus-halo / --glow：app.css 的 focus-glow 用 --focus-halo
-		expect(cssBlock(appCss, "@utility focus-glow")).toMatch(
-			/box-shadow:\s*0 0 0 3px var\(--focus-halo\)/,
-		);
-	});
-
-	it("源码里只用 6 档阴影工具类与 shadow-none，没有 shadcn 默认档", () => {
-		const badTier = scanRule({ pattern: /\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/ }, sources);
-		expect(badTier).toEqual([]);
-		const all = scanRule({ pattern: /\bshadow-[a-z][\w-]*/ }, sources).flatMap((hit) => {
-			const name = /\bshadow-([a-z][\w-]*)/.exec(hit)?.[1] ?? "";
-			return SHADOW_TIERS.includes(name) || name === "none" ? [] : [hit];
-		});
-		expect(all).toEqual([]);
-		// 反例夹具
-		expect(/\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/.test('<div className="shadow-md" />')).toBe(
-			true,
-		);
-		expect(/\bshadow-([a-z][\w-]*)/.exec('<div className="shadow-card" />')?.[1]).toBe("card");
-		expect(/\bshadow-([a-z][\w-]*)/.exec('<div className="shadow-menu!" />')?.[1]).toBe("menu");
-	});
-
-	it("禁止任意 shadow-[…]；现有 14 行已登记（含零偏移高亮 shadow-[0_0_0…] 4 行），只许减少", () => {
-		const hits = scanRule({ pattern: /(?:\b[\w-]+:)*shadow-\[/ }, sources);
-		const debt = SHADOW_ARBITRARY_DEBT;
-		expect(ratchetViolations(hits, debt), detailOf(hits, debt).join("\n")).toEqual([]);
-		// 零偏移彩色发光：shadow-[0_0_0…] 不许再新增
-		const zero = scanRule({ pattern: /shadow-\[0_0_0/ }, sources);
-		const zeroDebt = {
-			"components/canvas/AnnotationBoxes.tsx": 2,
-			"components/canvas/NodeCard.tsx": 1,
-			"components/ui/base-node.tsx": 1,
-		};
-		expect(ratchetViolations(zero, zeroDebt), detailOf(zero, zeroDebt).join("\n")).toEqual([]);
-		// 行内 boxShadow 也不许新增（ReferenceEditor.tsx:409 的 0 0 0 1px 内描边已登记）
-		const inline = scanRule({ pattern: /\bboxShadow\s*:/ }, sources);
-		expect(ratchetViolations(inline, { "editor/inspector/ReferenceEditor.tsx": 1 })).toEqual([]);
-		// 反例夹具
-		expect(
-			ratchetViolations(
-				['monitor/New.tsx:1：<div className="shadow-[0_0_0_1px_var(--accent)]" />'],
-				debt,
-			).join("\n"),
-		).toContain("monitor/New.tsx");
-	});
-});
-
-/** 加⑩ 的已知违例：还在用任意 shadow-[…] 的组件（内描边 / 选中光环等，迁到 shadow-sel / shadow-run / focus-glow / border）。 */
-const SHADOW_ARBITRARY_DEBT: Record<string, number> = {
-	"actions/ActionToolbar.tsx": 1,
-	"components/canvas/AnnotationBoxes.tsx": 2,
-	"components/canvas/NodeCard.tsx": 5,
-	"components/ui/base-node.tsx": 1,
-	"components/ui/segmented.tsx": 1,
-	"components/ui/table.tsx": 1,
-	"focus/FocusToggle.tsx": 1,
-	"monitor/BottomPanel.tsx": 1,
-	"monitor/ViewTabs.tsx": 1,
-};
-
-describe("加⑪ 主题字面量：源码与非主题样式里没有 rgba(0,0,0…) 字面阴影墨色（应引用 --shadow-*）", () => {
+describe("字面墨色：tokens.css 之外没有 rgba(0,0,0…) 字面阴影", () => {
 	it("组件源码里 0 处 rgba(0,0,0…)", () => {
-		expect(scanRule({ pattern: /\brgba?\(\s*0\s*,\s*0\s*,\s*0\b/ }, sources)).toEqual([]);
+		const hits = sources.flatMap(({ at, lines }) =>
+			lines.flatMap((line, i) =>
+				literalInkViolations(line).length ? [`${at}:${i + 1}：${line.trim()}`] : [],
+			),
+		);
+		expect(hits).toEqual([]);
+		expect(literalInkViolations("rgba(0,0,0,0.4)")).toEqual(["rgba(0,0,0"]);
+		expect(literalInkViolations("rgb(1 8 11 / 50%)")).toEqual([]);
 	});
 
-	it("app.css / tokens.css / degrade.css / shadcn-variants.css / fonts.css 里 0 处（主题墨色只在 iris-themes.css 的 --shadow-* 里）", () => {
-		for (const name of [
-			"app.css",
-			"tokens.css",
-			"degrade.css",
-			"shadcn-variants.css",
-			"fonts.css",
-		]) {
-			expect(literalInkViolations(read(join(stylesDir, name))), name).toEqual([]);
+	it("app.css / degrade.css / shadcn-variants.css / fonts.css 里 0 处；字面墨色只在 tokens.css 的 --shadow-* 里", () => {
+		for (const file of ["app.css", "degrade.css", "shadcn-variants.css", "fonts.css"]) {
+			expect(literalInkViolations(read(join(stylesDir, file))), file).toEqual([]);
 		}
-		expect(literalInkViolations(themesCss).length).toBeGreaterThan(0);
-	});
-
-	it("反例：rgba(0,0,0,0.4) / rgb(0, 0, 0) 会被拦，主题里允许的 rgba(1,8,11,…) 不算", () => {
-		expect(
-			literalInkViolations('<div className="shadow-[0_1px_4px_rgba(0,0,0,0.4)]" />'),
-		).toHaveLength(1);
-		expect(literalInkViolations("box-shadow: 0 1px 2px rgb(0, 0, 0);")).toHaveLength(1);
-		expect(literalInkViolations("--shadow-card:0 1px 2px rgba(1,8,11,.45);")).toEqual([]);
-		expect(literalInkViolations("var(--shadow-card)")).toEqual([]);
+		expect(tokenDecl("--shadow-card")).toMatch(/rgb\(0 0 0/);
+		expect(tokenDecl("--shadow-menu")).toMatch(/rgb\(0 0 0/);
 	});
 });

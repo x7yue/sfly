@@ -102,7 +102,7 @@ export function SubflowRegions({
 						/>
 						<div
 							className={cn(
-								"absolute top-0 right-3 left-3 flex h-11 items-center gap-2 whitespace-nowrap text-foreground",
+								"absolute top-0 right-3 left-3 flex h-12 items-center gap-2 whitespace-nowrap text-foreground",
 								ZOOM_TEXT_12,
 								"leading-none",
 							)}

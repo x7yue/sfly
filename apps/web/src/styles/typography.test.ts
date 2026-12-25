@@ -5,8 +5,8 @@ import { hasCjk, titleTracking } from "#/lib/typography";
 
 /**
  * 字体与字号阶梯的静态检查（#1396，docs/design/iris/M4-spec/SPEC.md 的 3.1 / 3.2 / 8.4 / 8.7）：
- *   1. 字体栈与规格逐字一致（iris-themes.css），只打包 Geist / Geist Mono / Noto Sans SC，旧字体 IBM Plex Sans / JetBrains Mono 不再出现；
- *   2. app.css 的 @theme inline 只有 SPEC（docs/design/iris/M4-spec/SPEC.md）的 3.2 的 10 级字号（字号 / 行高 / 字重逐值），没有 11px 的 --text-2xs，字距只有 --tracking-title: -0.04em；
+ *   1. 字体栈与规格逐字一致（tokens.css），只打包 Geist / Geist Mono / Noto Sans SC，旧字体 IBM Plex Sans / JetBrains Mono 不再出现；
+ *   2. app.css 的 @theme inline 只有 10 级字号（字号 / 行高 / 字重逐值；行高全部落在 4px 网格 12/16、13/20、14/20、16/24、20/28、24/32、32/40），没有 11px 的 --text-2xs，字距只有 --tracking-title: -0.04em；
  *   3. 源码不用旧字号名（text-2xs / text-xs / text-sm … 已从主题清空，写了也不会生成样式），字重不叠在自带字重的级别上；
  *   4. 任何文字 ≥ 12px：不写小于 12px 的字号（Tailwind 任意值、行内 style、CSS 声明），画布只有 zoom-text.ts 的 max(…≥0.75rem) 例外；
  *   5. 字距只有 title 的 tracking-title，由 titleTracking() 按标题文字决定（纯拉丁 / 数字才加，含 CJK 不加）。
@@ -57,7 +57,7 @@ const declsOf = (block: string): Map<string, string> => {
 	return decls;
 };
 
-const themesCss = read(join(stylesDir, "iris-themes.css"));
+const themesCss = read(join(stylesDir, "tokens.css"));
 const appCss = read(join(stylesDir, "app.css"));
 const fontsCss = read(join(stylesDir, "fonts.css"));
 const rootDecls = declsOf(themeBlock(themesCss, ":root"));
@@ -65,10 +65,11 @@ const themeDecls = declsOf(themeBlock(appCss, "@theme inline"));
 
 describe("字体栈与字体包（SPEC 的 3.1）", () => {
 	it("--font-sans / --font-mono 与规格逐字一致", () => {
-		expect(rootDecls.get("--font-sans")).toBe(
+		const compact = (value: string | undefined) => (value ?? "").replace(/,\s*/g, ",");
+		expect(compact(rootDecls.get("--font-sans"))).toBe(
 			'"Geist","Noto Sans SC",ui-sans-serif,system-ui,-apple-system,"PingFang SC",sans-serif',
 		);
-		expect(rootDecls.get("--font-mono")).toBe(
+		expect(compact(rootDecls.get("--font-mono"))).toBe(
 			'"Geist Mono","Noto Sans SC",ui-monospace,SFMono-Regular,Menlo,monospace',
 		);
 	});
@@ -113,15 +114,15 @@ describe("字号阶梯（SPEC 的 3.2：10 级，最小 12px）", () => {
 	// 规格表：名称 → [字号, 行高, 字重]。字重为 400 的级别不写 --font-weight（继承默认 400）。
 	const SCALE: [string, string, string, string | null][] = [
 		["caption", "0.75rem", "1rem", null],
-		["meta", "0.8125rem", "1.125rem", null],
-		["mono", "0.8125rem", "1.3125rem", null],
+		["meta", "0.8125rem", "1.25rem", null],
+		["mono", "0.8125rem", "1.25rem", null],
 		["mono-sm", "0.75rem", "1rem", null],
-		["body", "0.875rem", "1.375rem", null],
-		["body-strong", "0.875rem", "1.375rem", "500"],
+		["body", "0.875rem", "1.25rem", null],
+		["body-strong", "0.875rem", "1.25rem", "500"],
 		["lead", "1rem", "1.5rem", "500"],
 		["section", "1.25rem", "1.75rem", "600"],
 		["title", "1.5rem", "2rem", "600"],
-		["hero", "1.75rem", "2.125rem", "600"],
+		["hero", "2rem", "2.5rem", "600"],
 	];
 
 	it("清空默认字号名，只有这 10 级（--text-* 恰好 10 个，没有 11px 的 --text-2xs）", () => {
@@ -154,11 +155,11 @@ describe("字号阶梯（SPEC 的 3.2：10 级，最小 12px）", () => {
 			expect(themeDecls.get(`--text-${name}--letter-spacing`)).toBeUndefined();
 	});
 
-	it("body 基准：正文字体 + body 字号 + 22/14 行高 + 等宽数字", () => {
+	it("body 基准：正文字体 + body 字号 + 20/14 行高 + 等宽数字", () => {
 		const body = /body\s*\{([\s\S]*?)\n\t\}/.exec(stripComments(appCss))?.[1] ?? "";
 		expect(body).toContain("font-family: var(--font-sans);");
 		expect(body).toContain("font-size: var(--text-body);");
-		expect(body).toContain("line-height: calc(22 / 14);");
+		expect(body).toContain("line-height: calc(20 / 14);");
 		expect(body).toContain("font-variant-numeric: tabular-nums;");
 	});
 

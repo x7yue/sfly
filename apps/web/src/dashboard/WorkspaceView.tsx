@@ -259,7 +259,7 @@ function FirstUse({
 			>
 				<div
 					aria-hidden="true"
-					className="grid size-13 place-items-center rounded-full border border-border bg-muted text-muted-foreground"
+					className="grid size-12 place-items-center rounded-full border border-border bg-muted text-muted-foreground"
 				>
 					<WorkflowIcon className="size-5" />
 				</div>

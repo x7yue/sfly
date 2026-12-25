@@ -35,7 +35,7 @@ function ScrollArea({
 			<ScrollAreaPrimitive.Scrollbar
 				data-slot="scroll-area-scrollbar"
 				orientation="vertical"
-				className="z-(--z-sticky) flex w-2 touch-none p-0.5 transition-opacity data-[hidden]:opacity-0"
+				className="z-(--z-sticky) flex w-2 touch-none pr-px pl-px transition-opacity data-[hidden]:opacity-0"
 			>
 				<ScrollAreaPrimitive.Thumb
 					data-slot="scroll-area-thumb"
@@ -45,7 +45,7 @@ function ScrollArea({
 			<ScrollAreaPrimitive.Scrollbar
 				data-slot="scroll-area-scrollbar"
 				orientation="horizontal"
-				className="z-(--z-sticky) flex h-2 touch-none flex-col p-0.5 transition-opacity data-[hidden]:opacity-0"
+				className="z-(--z-sticky) flex h-2 touch-none flex-col pt-px pb-px transition-opacity data-[hidden]:opacity-0"
 			>
 				<ScrollAreaPrimitive.Thumb
 					data-slot="scroll-area-thumb"

@@ -79,7 +79,7 @@ export function ManageRequiredCard({
 		>
 			<span
 				aria-hidden
-				className="mx-auto mb-4 grid size-13 place-items-center rounded-lg border border-border bg-muted text-muted-foreground [&_svg]:size-5"
+				className="mx-auto mb-4 grid size-12 place-items-center rounded-lg border border-border bg-muted text-muted-foreground [&_svg]:size-5"
 			>
 				<LockKeyholeIcon />
 			</span>

@@ -20,6 +20,6 @@ export const BACKDROP_MOTION =
 
 /**
  * 菜单、弹出层、弹窗、Toast 的面板：实体浮层底 --popover + 1px --border + 同心大圆角（菜单/弹出层 r-lg 16，弹窗 r-xl 20），
- * 浮起阴影 --shadow-menu（弹窗用 --shadow-modal）。不再有玻璃与 backdrop-filter。
+ * 浮起阴影 --shadow-menu（弹窗用 --shadow-modal）。实体表面，不做模糊。
  */
 export const MENU_SURFACE = "border border-border bg-popover rounded-lg text-popover-foreground shadow-menu outline-none";

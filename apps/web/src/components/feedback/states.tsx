@@ -42,7 +42,7 @@ export function EmptyState({
 			className={cn("px-5 py-14 text-center text-ink-subtle", className)}
 		>
 			{icon && (
-				<div className="mx-auto mb-3.5 grid size-13 place-items-center rounded-lg border border-border bg-muted text-muted-foreground [&_svg]:size-5">
+				<div className="mx-auto mb-3.5 grid size-12 place-items-center rounded-lg border border-border bg-muted text-muted-foreground [&_svg]:size-5">
 					{icon}
 				</div>
 			)}

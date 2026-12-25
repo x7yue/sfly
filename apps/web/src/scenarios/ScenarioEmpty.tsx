@@ -44,7 +44,7 @@ export function ScenarioEmptyCard({
 		>
 			<span
 				aria-hidden="true"
-				className="inline-grid size-13 flex-none place-items-center rounded-lg border border-border bg-muted text-muted-foreground"
+				className="inline-grid size-12 flex-none place-items-center rounded-lg border border-border bg-muted text-muted-foreground"
 			>
 				<LayersIcon className="size-5" />
 			</span>

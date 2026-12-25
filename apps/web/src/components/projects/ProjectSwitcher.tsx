@@ -78,7 +78,7 @@ export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) 
 			aria-label={`${PROJECTS.switcher}，${PROJECTS.current}：${name}`}
 			className={cn(
 				"flex cursor-pointer items-center rounded-lg text-left hover:bg-accent aria-expanded:bg-accent",
-				collapsed ? "size-9 justify-center" : "h-11 w-full gap-2.5 px-2",
+				collapsed ? "size-10 justify-center" : "h-12 w-full gap-3 px-2",
 			)}
 		>
 			<span

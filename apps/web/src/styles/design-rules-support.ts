@@ -363,21 +363,18 @@ export function alphaViolations(json: ThemeJson): string[] {
 }
 
 /**
- * 加⑥「降级规则存在」：app.css（或 degrade.css）必须含四个选择器（reduced-motion / reduced-transparency /
- * 无 backdrop-filter 的 @supports not / data-deco="low"），reduced-motion 下 animation / transition 压到 0ms，
- * 减少透明与无 backdrop-filter 两种回退都是 raised-2 实底 + 无 blur。
+ * 降级规则（MASTER-PLAN §0.2）：单套深色、实体表面，不再有毛玻璃。
+ * degrade.css 必须含 prefers-reduced-motion（animation / transition 压到 0.01ms、脉冲与连线停下、浮层不缩放）
+ * 与 prefers-contrast: more（把描边、辅助文字、连线提亮一档，焦点环加粗）；不得再出现 .glass-surface / backdrop-filter / data-deco。
  */
 export function degradeViolations(css: string): string[] {
 	const clean = stripComments(css);
 	const out: string[] = [];
-	const headers = [
-		"@media (prefers-reduced-motion: reduce)",
-		"@media (prefers-reduced-transparency: reduce)",
-		'[data-deco="low"]',
-	];
-	for (const header of headers) if (!clean.includes(header)) out.push(`缺选择器 ${header}`);
-	if (!/@supports\s+not\s*\([^{]*backdrop-filter/.test(clean))
-		out.push("缺 @supports not (… backdrop-filter …) 选择器");
+	for (const header of ["@media (prefers-reduced-motion: reduce)", "@media (prefers-contrast: more)"]) {
+		if (!clean.includes(header)) out.push(`缺选择器 ${header}`);
+	}
+	for (const banned of ["glass-surface", "backdrop-filter", "prefers-reduced-transparency", "data-deco"])
+		if (clean.includes(banned)) out.push(`不应再有 ${banned}（平面玻璃已删除，MASTER-PLAN §0.2）`);
 	let motion = "";
 	try {
 		motion = cssBlock(clean, "@media (prefers-reduced-motion: reduce)");
@@ -390,45 +387,37 @@ export function degradeViolations(css: string): string[] {
 			out.push("prefers-reduced-motion: 缺 animation-duration: 0.01ms !important");
 		if (!/transition-duration:\s*0(?:\.0+1)?m?s\s*!important/.test(motion))
 			out.push("prefers-reduced-motion: 缺 transition-duration: 0.01ms !important");
-		if (!/animation:\s*none/.test(motion))
-			out.push("prefers-reduced-motion: 缺 animation: none 停掉脉冲 / 连线");
+		if (!/animation:\s*none/.test(motion)) out.push("prefers-reduced-motion: 缺 animation: none 停掉脉冲 / 连线");
+		if (!/translate:\s*none/.test(motion) || !/scale:\s*none/.test(motion))
+			out.push("prefers-reduced-motion: 浮层进出场应清掉 translate / scale");
 	} else if (clean.includes("@media (prefers-reduced-motion: reduce)")) {
 		out.push("prefers-reduced-motion 块无法解析");
 	}
-	for (const header of [
-		"@media (prefers-reduced-transparency: reduce)",
-		"@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))",
-	]) {
-		let block = "";
-		try {
-			block = cssBlock(clean, header);
-		} catch {
-			out.push(`无法解析 ${header}`);
-			continue;
-		}
-		if (!/background:\s*var\(--raised-2\)/.test(block))
-			out.push(`${header}: 回退不是 raised-2 实底`);
-		if (!/backdrop-filter:\s*none/.test(block)) out.push(`${header}: 回退没有去掉 backdrop-filter`);
-	}
-	// 低装饰：去掉外发光（--glow 透明）与呼吸 / 流动光晕，保留状态色
-	let low = "";
+	let more = "";
 	try {
-		low = cssBlock(clean, ':root[data-deco="low"]');
+		more = cssBlock(clean, "@media (prefers-contrast: more)");
 	} catch {
-		out.push('无法解析 :root[data-deco="low"]');
+		out.push("无法解析 @media (prefers-contrast: more)");
 	}
-	if (low) {
-		if (!/--glow:\s*transparent/.test(low)) out.push('data-deco="low": 没有去掉 --glow');
-		if (!/--shadow-run:\s*none/.test(low)) out.push('data-deco="low": 没有去掉 --shadow-run');
+	if (more) {
+		for (const [name, value] of [
+			["--border", "var(--border-strong)"],
+			["--input", "var(--ink-subtle)"],
+			["--muted-foreground", "var(--ink-subtle)"],
+		] as const) {
+			if (!new RegExp(`${name}:\\s*${value.replace(/[()]/g, "\\$&")}\\s*;`).test(more))
+				out.push(`prefers-contrast: more 缺 ${name}: ${value}`);
+		}
+		if (!/--sw-focus:\s*3px\s*;/.test(more)) out.push("prefers-contrast: more 缺 --sw-focus: 3px");
 	}
 	return out;
 }
 
 /**
- * 加⑦「焦点」：全局 `:focus-visible { outline: var(--sw-focus) solid var(--focus); outline-offset: 2px; }`
- * （--sw-focus = 2px），且任何 `:focus-visible` 规则里都不写 transition / duration / ease / animation（0ms 立即出现）。
+ * 全局焦点环：`app.css` 的 `:focus-visible { outline: var(--sw-focus) solid var(--ring); outline-offset: 2px; }`
+ * （tokens.css 的 --sw-focus = 2px），且任何 `:focus-visible` 规则里都不写 transition / duration / ease / animation（立即出现）。
  */
-export function focusRingViolations(appCss: string, themesCss = ""): string[] {
+export function focusRingViolations(appCss: string, tokensCss = ""): string[] {
 	const clean = stripComments(appCss);
 	const out: string[] = [];
 	const rule = /:focus-visible\s*\{([^}]*)\}/.exec(clean);
@@ -436,12 +425,12 @@ export function focusRingViolations(appCss: string, themesCss = ""): string[] {
 		out.push("app.css 里找不到全局 :focus-visible 规则");
 	} else {
 		const body = rule[1] as string;
-		if (!/outline:\s*var\(--sw-focus\)\s+solid\s+var\(--focus\)\s*;/.test(body))
-			out.push(":focus-visible 的 outline 不是 var(--sw-focus) solid var(--focus)");
+		if (!/outline:\s*var\(--sw-focus\)\s+solid\s+var\(--ring\)\s*;/.test(body))
+			out.push(":focus-visible 的 outline 不是 var(--sw-focus) solid var(--ring)");
 		if (!/outline-offset:\s*2px\s*;/.test(body)) out.push(":focus-visible 缺 outline-offset: 2px");
 	}
-	if (themesCss && !/--sw-focus:\s*2px\s*;/.test(themesCss))
-		out.push("iris-themes.css 的 --sw-focus 不是 2px");
+	if (tokensCss && !/--sw-focus:\s*2px\s*;/.test(tokensCss))
+		out.push("tokens.css 的 --sw-focus 不是 2px");
 	for (const m of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
 		const selector = m[1] as string;
 		const body = m[2] as string;
