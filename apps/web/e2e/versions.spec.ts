@@ -162,7 +162,7 @@ test("版本历史：时间线列出草稿 / 已发布、作者与时间；默�
 	);
 });
 
-test("打开版本页：首屏是版本时间线和完整的字段差异，画布收起；面板固定 522 高、小差异不在里面滚；键盘能展开、收起画布（#813）", async ({
+test("打开版本页：首屏是版本时间线和完整的字段差异，画布收起；面板固定 600 高、小差异不在里面滚；键盘能展开、收起画布（#813）", async ({
 	page,
 	controlPlane,
 	clock,
@@ -174,8 +174,8 @@ test("打开版本页：首屏是版本时间线和完整的字段差异，画�
 	const diff = page.getByRole("region", { name: "差异" });
 	const list = diff.getByRole("list", { name: "字段差异" });
 	await expect(list).toContainText("https://example.test/v2");
-	// diff 面板固定 522 高（设计稿）；5 行小差异不出现内部滚动，整块都在首屏里。
-	expect(Math.round((await box(diff)).height)).toBe(522);
+	// diff 面板固定 600 高（含顶部按节点筛选的 chip）；5 行小差异不出现内部滚动，整块都在首屏里。
+	expect(Math.round((await box(diff)).height)).toBe(600);
 	const shown = await box(diff);
 	expect(shown.y + shown.height).toBeLessThanOrEqual(800);
 	expect(
@@ -237,6 +237,79 @@ test("展开对照画布后，改动的节点在缩小视图里也有醒目的�
 		expect(border).toBeGreaterThanOrEqual(1.5);
 	}
 	await expect(b.locator('[data-node-id="ping"] [data-diff-mark]')).toHaveCount(0);
+});
+
+test("Diff 顶部按节点筛选：chip 列出每个节点的变更数和「其他变更」，点哪个只看哪一组，换版本回到「全部」", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	const id = await twoVersions(controlPlane, clock);
+	await page.goto(`/orchestrations/${id}/versions`);
+	const diff = page.getByRole("region", { name: "差异" });
+	const chips = diff.getByRole("group", { name: "按节点筛选差异" });
+	await expect(chips.getByRole("button")).toHaveText([
+		/^全部\s*5$/,
+		/^report\s*1$/,
+		/^sub_ping\s*1$/,
+		/^fetch\s*1$/,
+		/^其他变更\s*2$/,
+	]);
+	await expect(chips.getByRole("button", { name: /^全部/ })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	const rows = diff.getByRole("list", { name: "字段差异" }).getByRole("listitem");
+	await expect(rows).toHaveCount(5);
+
+	// 只看改动的节点 fetch：只剩「fetch · 参数 url」一行。
+	await chips.getByRole("button", { name: /^fetch/ }).click();
+	await expect(chips.getByRole("button", { name: /^fetch/ })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(rows).toHaveCount(1);
+	await expect(rows.first()).toContainText("fetch · 参数 url");
+	await expect(rows.first().locator("ins")).toHaveText("https://example.test/v2");
+
+	// 只看「其他变更」：连线的新增和删除。
+	await chips.getByRole("button", { name: /^其他变更/ }).click();
+	await expect(rows).toHaveCount(2);
+	await expect(rows.nth(0)).toContainText("新增连线");
+	await expect(rows.nth(1)).toContainText("删除连线");
+
+	// 换版本回到「全部」，别的版本的 chip 计数跟着变。
+	await versionRow(page, 1).getByRole("button").click();
+	await expect(page.getByRole("group", { name: "按节点筛选差异" })).toHaveCount(0);
+	await expect(diff.getByRole("list", { name: "字段差异" })).toHaveCount(0);
+});
+
+test("1920 宽下对照画布上下分屏、每块画布占满整行宽度，节点在可读缩放里（不再是缩小的缩略图）", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	await page.setViewportSize({ width: 1920, height: 1080 });
+	const id = await twoVersions(controlPlane, clock);
+	await page.goto(`/orchestrations/${id}/versions`);
+	await showCanvases(page);
+	const a = pane(page, 1);
+	const b = pane(page, 2);
+	await expect(a.locator('[data-node-id="fetch"]')).toBeVisible();
+	await expect(b.locator('[data-node-id="report"]')).toBeVisible();
+	const boxA = await box(a);
+	const boxB = await box(b);
+	// 上 A 下 B，两块一样高，各占整行宽度（远宽于并排时的一半）。
+	expect(boxB.y).toBeGreaterThan(boxA.y + boxA.height);
+	expect(Math.round(boxB.width)).toBe(Math.round(boxA.width));
+	expect(boxA.width).toBeGreaterThan(1200);
+	// 画布不再落在缩小视图：data-lod=false，缩放不小于可读阈值，也能看到卡片第二行的小字。
+	await expect(a).toHaveAttribute("data-lod", "false");
+	await expect(b).toHaveAttribute("data-lod", "false");
+	const zoom = await a.evaluate((el) =>
+		Number.parseFloat(getComputedStyle(el).getPropertyValue("--canvas-zoom")),
+	);
+	expect(zoom).toBeGreaterThanOrEqual(0.65);
 });
 
 test("回滚旧版本：确认后用它的内容生成一个新版本，历史版本不变", async ({

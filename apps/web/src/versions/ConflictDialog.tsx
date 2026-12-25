@@ -123,7 +123,7 @@ export function ConflictDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
-					<div className="rounded-lg border border-border bg-surface-inset px-3 py-2.5">
+					<div className="rounded-lg border border-border bg-surface-inset px-3 py-3">
 						{latest.error ? (
 							<p role="alert" className="m-0 text-body text-danger">
 								读取最新版本失败：

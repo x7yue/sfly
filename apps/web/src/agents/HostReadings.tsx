@@ -22,7 +22,7 @@ export function HostReadings({ agent }: { agent: AgentView }) {
 			data-slot="host-readings"
 			data-state={view.state}
 			data-stale={view.snapshot?.stale || undefined}
-			className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-border px-4 py-2 text-meta"
+			className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-border px-4 py-2 text-meta"
 		>
 			{view.readings.map((reading) => (
 				<ReadingItem key={reading.key} reading={reading} />
@@ -41,7 +41,7 @@ const TONE_CLASS: Record<Tone, string> = {
 
 function ReadingItem({ reading }: { reading: Reading }) {
 	return (
-		<span data-reading={reading.key} className="flex min-w-0 max-w-full items-baseline gap-1.5">
+		<span data-reading={reading.key} className="flex min-w-0 max-w-full items-baseline gap-2">
 			<span className="flex-none text-muted-foreground">
 				<UntrustedParts parts={reading.label} />
 			</span>

@@ -252,12 +252,12 @@ export const PACKAGE_ENTRY_MAP: readonly PackageEntryMapping[] = [
 	{
 		id: "package-list",
 		old: "左侧「节点包」列表（本项目 / 公共项目分组，显示节点类型数与场景锁定数）",
-		now: "页头下方的节点包表（本项目在前、公共项目在后；列：包名、来源、引用数、最近更新、操作「查看」）",
+		now: "页头下方的节点包表（本项目在前、公共项目在后；列：包名与版本、来源、引用数）。宽屏（≥1536）是主从分栏：左侧 380 列表、右侧详情工作区，选中行直接联动右侧详情；窄屏上下排",
 	},
 	{
 		id: "package-detail",
 		old: "右侧详情面板（包名、版本徽标、sha256、节点类型、版本）",
-		now: "表格下方详情面板（aria-label「<包名> 详情」），三 tab：概览 / 版本 / 引用",
+		now: "右侧（窄屏在列表下方）详情面板（aria-label「<包名> 详情」），三 tab：概览 / 版本 / 引用",
 	},
 	{
 		id: "node-types",
@@ -282,7 +282,7 @@ export const PACKAGE_ENTRY_MAP: readonly PackageEntryMapping[] = [
 	{
 		id: "public-badge",
 		old: "包名旁「公共项目」徽标与悬浮说明",
-		now: "包表「来源」列与详情概览的「来源」KV：本项目 / 公共项目（选中行以 KindChip 选中态标出）",
+		now: "包表「来源」列与详情概览的元信息条「来源」：本项目 / 公共项目（选中行以 KindChip 选中态标出）",
 	},
 	{
 		id: "keyboard-nav",
@@ -302,7 +302,7 @@ export const PACKAGE_ENTRY_MAP: readonly PackageEntryMapping[] = [
 	{
 		id: "sha256",
 		old: "详情里完整显示的 sha256",
-		now: "概览「来源」KV 的 sha256 短码（前 4 位…后 4 位，title 为完整值）与「版本」tab 每行的短码",
+		now: "概览元信息条「来源」的 sha256 短码（前 4 位…后 4 位，title 为完整值）与「版本」tab 每行的短码",
 	},
 	{
 		id: "import-entry",

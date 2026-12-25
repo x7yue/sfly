@@ -80,7 +80,7 @@ export function AgentRack({
 			 * 要排在一行里（e2e/agents-versions 按各自的中线比）。#1398 把间距从 14px 收到 12px；#1399 按 SPEC 5.2 改成 sm 按钮 30px 高、
 			 * 左右 12px 后，四个按钮多出 24px，外层的各段间距再从 12px 收到 8px（事实那一组 14px → 12px），留出行尾的余量。
 			 * 不改按钮的尺寸（SPEC 5.2）。 */}
-			<header className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-4 py-3">
+			<header className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-border px-4 py-3">
 				<RackStatus agent={agent} />
 				<h2 id={headingId} className="m-0 font-mono text-body-strong">
 					<UntrustedText text={agent.name} />
@@ -103,7 +103,7 @@ export function AgentRack({
 			{/* 主机读数不受 `hasBody` 限制：没有任务和排队时也显示这次快照或「还没有收到过快照」（#287）。 */}
 			<HostReadings agent={agent} />
 			{hasBody && (
-				<div className="flex flex-col gap-3 px-4 pt-3 pb-3.5">
+				<div className="flex flex-col gap-3 px-4 pt-3 pb-4">
 					{showSlots && (
 						<div>
 							<div className="mb-2 flex items-center gap-2">
@@ -133,7 +133,7 @@ export function AgentRack({
 			)}
 			<dl
 				className={cn(
-					"m-0 grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1 border-border px-4 py-2.5 text-meta",
+					"m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-border px-4 py-3 text-meta",
 					hasBody && "border-t",
 				)}
 			>
@@ -172,7 +172,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 		online && agent.endpoint.port !== null ? agent.endpoint.unavailable_reason : null;
 	const status = agentStatusView(agent);
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+		<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
 			<StatusPill kind={status.kind}>{status.label}</StatusPill>
 			{agent.disabled_at !== null && (
 				<span
@@ -258,7 +258,7 @@ function RackFacts({
 }) {
 	const online = agent.status === "online";
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption text-muted-foreground">
+		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-caption text-muted-foreground">
 			<span className="font-mono text-ink-subtle">
 				<UntrustedText text={agent.info.agent_version || "—"} />
 			</span>
@@ -289,7 +289,7 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 	const headingId = useId();
 	return (
 		<div>
-			<div className="mb-1.5 flex items-center gap-2">
+			<div className="mb-2 flex items-center gap-2">
 				<h3 id={headingId} className="m-0 text-caption font-medium text-ink-subtle">
 					排队的任务
 				</h3>
@@ -299,11 +299,11 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 				{tasks.map((task) => (
 					<li
 						key={task.task_id}
-						className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5 text-meta"
+						className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-meta"
 					>
 						<StatusDot kind={nodeStatusView("queued").kind} />
 						<NodeName node={task} className="text-body" />
-						<span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-muted-foreground">
+						<span className="flex min-w-0 flex-1 items-baseline gap-2 text-muted-foreground">
 							<Truncate
 								parts={[
 									member("scenario.name", task.orchestration_name),

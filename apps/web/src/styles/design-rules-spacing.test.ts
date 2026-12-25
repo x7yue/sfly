@@ -236,14 +236,6 @@ const SPACING_DEBT: Record<string, number> = {
 	"actions/ActionTable.tsx": 13,
 	"actions/ActionToolbar.tsx": 6,
 	"actions/InspectorActions.tsx": 14,
-	"agents/AgentRack.tsx": 8,
-	"agents/AgentsView.tsx": 7,
-	"agents/ConnectPanel.tsx": 4,
-	"agents/HostReadings.tsx": 2,
-	"agents/RejectedAgents.tsx": 1,
-	"agents/TaskSlot.tsx": 3,
-	"agents/UpdateNowButton.tsx": 3,
-	"agents/credentials/CredentialsDialog.tsx": 5,
 	"components/ResizeHandle.tsx": 5,
 	"components/account/AccountMenu.tsx": 3,
 	"components/account/AuthPage.tsx": 1,
@@ -264,7 +256,6 @@ const SPACING_DEBT: Record<string, number> = {
 	"components/projects/ProjectSwitcher.tsx": 1,
 	"components/run-lines.tsx": 3,
 	"components/shortcuts.tsx": 2,
-	"components/slot-cell.tsx": 5,
 	"components/status.tsx": 3,
 	"dashboard/WorkspaceView.tsx": 3,
 	"docs/DocsPage.tsx": 2,
@@ -319,7 +310,6 @@ const SPACING_DEBT: Record<string, number> = {
 	"monitor/Timeline.tsx": 14,
 	"monitor/TimelineRows.tsx": 8,
 	"monitor/ViewTabs.tsx": 1,
-	"packages/PackagesView.tsx": 6,
 	"presets/GoneParams.tsx": 2,
 	"presets/RunPresetsDialog.tsx": 3,
 	"presets/SecretNameInput.tsx": 1,
@@ -349,10 +339,6 @@ const SPACING_DEBT: Record<string, number> = {
 	"users/AccountCards.tsx": 5,
 	"users/UsersPanel.tsx": 5,
 	"users/password-dialogs.tsx": 1,
-	"versions/ConflictDialog.tsx": 1,
-	"versions/DocumentDiffView.tsx": 1,
-	"versions/FieldDiffView.tsx": 3,
-	"versions/VersionHistory.tsx": 8,
 };
 
 // ───────────────────────── S2 ─────────────────────────
@@ -449,7 +435,6 @@ const RAW_CONTROL_DEBT: Record<string, number> = {
 	"projects/members.tsx": 1,
 	"run-records/RunDetailPanel.tsx": 2,
 	"scenarios/ScenarioList.tsx": 1,
-	"versions/VersionHistory.tsx": 1,
 };
 
 // ───────────────────────── C2 / C3 ─────────────────────────

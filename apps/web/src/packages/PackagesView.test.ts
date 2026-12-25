@@ -116,14 +116,18 @@ describe("04-F 节点包管理：页头与包表", () => {
 		expect(html.match(/data-variant="primary"/g)).toHaveLength(1);
 	});
 
-	it("包表：表头 5 列，行高 48（h-12）、表头 36（h-9）；本项目在前、公共项目在后", () => {
+	it("包表：左栏 3 列（包名 / 来源 / 引用数），行高 48（h-12）、表头 36（h-9）；本项目在前、公共项目在后；不再有「查看」操作列", () => {
 		const html = render();
 		expect(html).toContain('aria-label="节点包表"');
 		expect(html).toContain("包名");
 		expect(html).toContain("来源");
 		expect(html).toContain("引用数");
-		expect(html).toContain("最近更新");
-		expect(html).toContain("操作");
+		expect(html).not.toContain("最近更新");
+		expect(html).not.toContain(">查看<");
+		const packageTable = html.slice(html.indexOf('data-slot="package-table"'));
+		expect(
+			packageTable.slice(0, packageTable.indexOf("</table>")).match(/<th /g) ?? [],
+		).toHaveLength(3);
 		expect(html).toContain("h-12");
 		expect(html).toContain("h-9");
 		const first = html.indexOf('data-package="flow-core"');
@@ -163,12 +167,34 @@ describe("04-F 节点包管理：页头与包表", () => {
 		expect(html).toMatch(/引用.*?>14</);
 	});
 
-	it("概览 tab：包名、来源、sha256 短码、发布时间与版本、大小、节点类型表", () => {
+	it("宽屏主从分栏：左侧 380 列表 + 右侧详情工作区（2xl 起），窄屏上下排", () => {
+		const html = render();
+		expect(html).toContain(
+			"grid grid-cols-1 items-start gap-4 2xl:grid-cols-[380px_minmax(0,1fr)]",
+		);
+		// 包表和详情面板是同一个分栏里的两个子元素。
+		expect(html.indexOf('data-slot="package-table"')).toBeGreaterThan(-1);
+		expect(html.indexOf('data-slot="package-detail"')).toBeGreaterThan(
+			html.indexOf('data-slot="package-table"'),
+		);
+	});
+
+	it("概览 tab：包名、紧凑的一行元信息条（包 ID / 来源 sha256 短码 / 发布时间与版本 / 大小）、节点类型表占据剩余宽度", () => {
 		const html = render();
 		expect(html).toContain('aria-label="flow-core 详情"');
+		expect(html).toContain('data-slot="package-meta"');
 		expect(html).toContain("包 ID");
 		expect(html).toContain("本项目 · sha256:9f2c…4a1e");
 		expect(html).toContain("2.0 KB");
+		// 元信息条是横向 flex 换行，不再是 72px 标签列的 4 行竖排 dl。
+		const meta = html.slice(html.indexOf('data-slot="package-meta"'));
+		expect(meta.slice(0, meta.indexOf(">"))).toContain("flex flex-wrap");
+		expect(meta.slice(0, 600)).not.toContain("grid-cols-[72px");
+		// 完整 sha256 在 dd 的 title 里。
+		expect(meta).toMatch(/<dd[^>]*title="9f2c1111[0-9a-f]*4a1e"/);
+		// 节点类型表占满剩余宽度：第一列 grow，描述不再限死 w-72。
+		expect(html).toContain(">节点类型</th>");
+		expect(html).not.toContain("w-72");
 		expect(html).toContain('aria-label="节点类型"');
 		expect(html).toContain("http_check");
 		expect(html).toContain("HTTP 检查");

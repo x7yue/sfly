@@ -232,6 +232,81 @@ export function fieldDiffRows(diff: DocumentDiff): FieldDiffRow[] {
 	return rows;
 }
 
+// ───────────────────────── 按节点筛选 / 摘要 chip ─────────────────────────
+
+/** 节点筛选的归属 id：`node:<id>`；不属于任何节点的变更（场景设置、连线、注释框、布局）都算 `other`。 */
+export type DiffFilterId = "all" | "other" | `node:${string}`;
+
+export interface DiffFilter {
+	id: DiffFilterId;
+	/** 节点筛选时是该节点的标签（显示名称（节点 ID）或节点 ID）；「全部」「其他变更」没有。 */
+	node?: NodeRef;
+	/** `all` / `other` 的固定标签；节点筛选的标签从 node 算。 */
+	label?: string;
+	/** 这个筛选下有几行变更。 */
+	count: number;
+}
+
+/** 一行变更加到哪个节点上：节点整块、节点字段、节点移动都归节点；其余归「其他变更」。 */
+function rowNodeId(row: FieldDiffRow): string | undefined {
+	if (row.kind === "node") return row.node.id;
+	if (row.kind === "field" && row.owner?.kind === "node") return row.owner.node.id;
+	return undefined;
+}
+
+/**
+ * Diff 顶部的节点筛选 / 摘要 chip：先是「全部」（总变更行数），再按差异里出现的顺序列出每个涉及的节点及它的变更行数，
+ * 最后有别的变更（场景设置、连线、注释框、布局）时加上「其他变更」。没有变更时只返回「全部 0」。
+ */
+export function diffFilters(diff: DocumentDiff): DiffFilter[] {
+	const rows = fieldDiffRows(diff);
+	const counts = new Map<string, number>();
+	const nodes = new Map<string, NodeRef>();
+	let other = 0;
+	for (const row of rows) {
+		if (row.kind === "moved") {
+			// 只移动、内容没改的节点：没有节点整块或字段行，按节点 ID 列出。
+			for (const id of row.ids) {
+				if (!nodes.has(id)) nodes.set(id, { id, kind: "" });
+				counts.set(id, (counts.get(id) ?? 0) + 1);
+			}
+			continue;
+		}
+		const id = rowNodeId(row);
+		if (id === undefined) {
+			other += 1;
+			continue;
+		}
+		if (!nodes.has(id)) {
+			const node =
+				row.kind === "node"
+					? row.node
+					: row.kind === "field" && row.owner?.kind === "node"
+						? row.owner.node
+						: { id, kind: "" };
+			nodes.set(id, node);
+		}
+		counts.set(id, (counts.get(id) ?? 0) + 1);
+	}
+	const filters: DiffFilter[] = [{ id: "all", label: "全部", count: rows.length }];
+	for (const node of nodes.values()) {
+		filters.push({ id: `node:${node.id}`, node, count: counts.get(node.id) ?? 0 });
+	}
+	if (other > 0) filters.push({ id: "other", label: "其他变更", count: other });
+	return filters;
+}
+
+/** 按筛选取字段级 diff 的行：「全部」原样返回；节点筛选只留该节点的行；「其他变更」只留不属于节点的行。 */
+export function filterFieldDiffRows(
+	rows: readonly FieldDiffRow[],
+	filter: DiffFilterId,
+): FieldDiffRow[] {
+	if (filter === "all") return [...rows];
+	if (filter === "other") return rows.filter((row) => rowNodeId(row) === undefined);
+	const id = filter.slice("node:".length);
+	return rows.filter((row) => rowNodeId(row) === id);
+}
+
 export interface DiffStats {
 	/** 变更行数（diff 面板的「N 处变更」）。 */
 	changes: number;

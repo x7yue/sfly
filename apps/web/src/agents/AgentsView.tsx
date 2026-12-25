@@ -19,7 +19,6 @@ import { StatusCapsule, StatusDot } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { MESSAGE, TERM } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
-import { CodeBlock } from "@/components/ui/code-block";
 import { PlusIcon, ServerIcon } from "@/components/ui/icon";
 import {
 	Table,
@@ -51,8 +50,9 @@ export interface AgentsViewProps {
 }
 
 /**
- * 04-E Agent 管理：页头（唯一 accent 主按钮「接入 Agent」）+ KPI 4 卡 + 槽位表（含空机位行）+ 接入面板，
- * 下方保留每台 Agent 的机架面板（行内「详情 / 排查」跳到它）。数据请求在路由里，这里只摆布 model 算好的东西。
+ * 04-E Agent 管理：页头（唯一 accent 主按钮「接入 Agent」）+ KPI 4 卡 + 槽位表（含空机位行），
+ * 下方是每台 Agent 的机架面板（行内「详情 / 排查」跳到它；1920 宽下两列网格）。三步接入说明只在 0-Agent 空态里内联；
+ * 有 Agent 时接入入口只有页头的「接入 Agent」弹窗。数据请求在路由里，这里只摆布 model 算好的东西。
  */
 export function AgentsView({
 	project,
@@ -98,16 +98,17 @@ export function AgentsView({
 						icon={<ServerIcon />}
 						title={AGENTS_EMPTY.title}
 						description={emptyStateDescription(canAdmin)}
-					>
-						<CodeBlock code={command} wrap="mono" className="mx-auto max-w-3xl" />
-					</EmptyState>
+					/>
+					{/* 0-Agent 空态里内联三步接入说明：第 1 步带注册命令（整页只有这一份命令，不重复画）。 */}
+					<ConnectPanel command={command} />
 				</Panel>
 			) : (
 				<div className="flex flex-col gap-5">
 					<KpiRow agents={agents} nowMs={nowMs} />
 					<SlotTable agents={agents} nowMs={nowMs} canAdmin={canAdmin} onConnect={onConnect} />
-					<ConnectPanel command={command} />
-					{details && <div className="flex flex-col gap-3.5">{details}</div>}
+					{details && (
+						<div className="grid grid-cols-1 items-start gap-4 2xl:grid-cols-2">{details}</div>
+					)}
 				</div>
 			)}
 		</Page>
@@ -124,7 +125,7 @@ function KpiRow({ agents, nowMs }: { agents: readonly AgentView[]; nowMs: number
 					data-slot="kpi-card"
 					data-kpi={card.id}
 					data-pending={card.pending ? "true" : undefined}
-					className="flex h-28 min-w-0 flex-col justify-between rounded-lg border border-border bg-card px-4 py-3.5"
+					className="flex h-[112px] min-w-0 flex-col justify-between rounded-lg border border-border bg-card px-4 py-4"
 				>
 					<span className="text-meta text-ink-subtle">{card.label}</span>
 					<div className="flex min-w-0 flex-col">
@@ -204,7 +205,7 @@ function AgentRow({ row }: { row: AgentSlotRow }) {
 				/>
 			</TableCell>
 			<TableCell width="fit">
-				<span className="inline-flex items-center gap-1.5">
+				<span className="inline-flex items-center gap-2">
 					<StatusDot kind={row.heartbeat.online ? "ok" : "skipped"} size="sm" />
 					<span
 						className={
@@ -241,11 +242,11 @@ function AgentRow({ row }: { row: AgentSlotRow }) {
 function SlotBar({ used, total, muted = false }: { used: number; total: number; muted?: boolean }) {
 	const cells = Math.max(0, total);
 	return (
-		<span className="inline-flex items-center gap-1.5">
+		<span className="inline-flex items-center gap-2">
 			<span
 				role="img"
 				aria-label={`槽位 ${used}/${cells}`}
-				className="inline-flex items-center gap-0.75"
+				className="inline-flex items-center gap-1"
 			>
 				{Array.from({ length: cells }, (_, index) => (
 					<span
@@ -284,10 +285,10 @@ function EmptyBayRow({
 	return (
 		<TableRow data-slot="empty-bay-row" data-bay={bay.bay}>
 			<TableCell width="grow">
-				<div className="flex min-w-0 items-center gap-2.5">
+				<div className="flex min-w-0 items-center gap-3">
 					<span
 						aria-hidden="true"
-						className="grid size-6.5 flex-none place-items-center rounded-md border border-border bg-secondary text-muted-foreground"
+						className="grid size-6 flex-none place-items-center rounded-md border border-border bg-secondary text-muted-foreground"
 					>
 						<PlusIcon className="size-4" />
 					</span>

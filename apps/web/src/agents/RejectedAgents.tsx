@@ -13,7 +13,7 @@ export function RejectedAgents({ agents }: { agents: readonly RejectedAgentView[
 	if (first === undefined) return null;
 	return (
 		<Banner tone="warn" title={`${agents.length} 台 Agent 版本太旧，连接被拒绝`}>
-			<ul className="flex flex-col gap-0.5">
+			<ul className="flex flex-col gap-1">
 				{agents.map((agent) => (
 					<li key={agent.name}>
 						<span className="font-medium text-foreground">

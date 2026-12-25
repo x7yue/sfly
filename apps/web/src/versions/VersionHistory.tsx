@@ -14,6 +14,7 @@ import {
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, ErrorState } from "#/components/feedback/states";
+import { NodeNameInline } from "#/components/node-name";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ViaTag } from "#/components/via-tag";
@@ -43,8 +44,10 @@ import {
 	Undo2Icon,
 	UploadIcon,
 } from "@/components/ui/icon";
+import { RowButton } from "@/components/ui/row-button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { VersionTag } from "@/components/ui/small-parts";
+import { FilterChip, VersionTag } from "@/components/ui/small-parts";
+import { nodeName } from "./DocumentDiffView";
 import { clearDraft, hasDraft } from "./draft";
 import { FieldDiffView } from "./FieldDiffView";
 import { versionQuery } from "./queries";
@@ -53,6 +56,8 @@ import {
 	adjacentVersion,
 	canPublish,
 	columnLabels,
+	type DiffFilterId,
+	diffFilters,
 	diffMeta,
 	diffTitle,
 	emptyDiffMessage,
@@ -87,7 +92,8 @@ const useVersion = (orchestrationId: string, number: number | undefined) =>
  * - 点时间线卡片选中版本，与它的上一个版本对比（`pickVersion`）；URL 的 `?a=&b=` 照旧记录左右两个版本。
  * - 「回滚到 vN」（沿用原「恢复版本」的能力）= 用该版本的内容新建一个版本，不改写历史。
  * - 「发布 vN」：控制面没有单独的发布动作（在编排画布里保存即生效），点开说明这一点。
- * - 只读画布（节点级 新增 / 修改 / 删除 标记）默认收起，展开后并排显示（#813）。
+ * - 只读画布（节点级 新增 / 修改 / 删除 标记）默认收起；展开后窄屏并排（#813），宽屏（≥1536）上下分屏、
+ *   每块画布占满一整行宽度，节点缩放可读。
  */
 export function VersionHistory({
 	orchestrationId,
@@ -131,6 +137,11 @@ export function VersionHistory({
 	);
 	const [rollingBack, setRollingBack] = useState<VersionSummaryView | null>(null);
 	const [publishOpen, setPublishOpen] = useState(false);
+	// Diff 顶部按节点筛选：换对比的版本时回到「全部」。
+	const [filter, setFilter] = useState<DiffFilterId>("all");
+	const selectionKey = `${selection.a ?? ""}:${selection.b ?? ""}`;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: selectionKey 代表选中的一对版本，变了才重置筛选
+	useEffect(() => setFilter("all"), [selectionKey]);
 
 	const name = orchestration.data?.name ?? "…";
 	const subtitle = <UntrustedParts parts={versionsHeaderSubtitle(name, list)} />;
@@ -211,7 +222,7 @@ export function VersionHistory({
 		targetVersion !== undefined &&
 		next !== undefined &&
 		latest !== undefined ? (
-			<div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2 border-t border-border pt-5">
+			<div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-5">
 				<Button onClick={() => setRollingBack(targetVersion)}>
 					<Undo2Icon />
 					{rollbackLabel(target)}
@@ -250,8 +261,8 @@ export function VersionHistory({
 					</div>
 				}
 			/>
-			{/* 1440 宽下与设计稿同尺寸：时间线 380（轨道 12 + 卡片 352），间距 16，diff 面板 696；更窄时上下排。 */}
-			<div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[380px_minmax(0,696px)]">
+			{/* 时间线 380（轨道 12 + 卡片 352），间距 16，diff 面板吃掉剩余宽度（1920 下约 1248）；更窄时上下排。 */}
+			<div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[380px_minmax(0,1fr)]">
 				<Timeline
 					orchestrationId={orchestrationId}
 					list={list}
@@ -262,6 +273,11 @@ export function VersionHistory({
 					title={diffTitle(list, selection) ?? "差异"}
 					meta={metaParts}
 					columns={columns}
+					filter={
+						diff && selection.comparing ? (
+							<DiffFilterChips diff={diff} value={filter} onChange={setFilter} />
+						) : undefined
+					}
 					footer={footer}
 				>
 					{diffError ? (
@@ -269,7 +285,7 @@ export function VersionHistory({
 					) : message !== undefined ? (
 						<p className="m-0 text-meta text-muted-foreground">{message}</p>
 					) : diff && selection.comparing ? (
-						<FieldDiffView diff={diff} />
+						<FieldDiffView diff={diff} filter={filter} />
 					) : (
 						<p className="m-0 text-meta text-muted-foreground">{MESSAGE.loading}</p>
 					)}
@@ -277,7 +293,7 @@ export function VersionHistory({
 			</div>
 			<VersionCanvases comparing={selection.comparing}>
 				{panes.map((pane) => (
-					<Panel key={pane.side} className="flex flex-col">
+					<Panel key={pane.side} className="flex min-h-0 flex-col">
 						<div className="flex h-10 items-center gap-2 border-b border-border px-3 text-meta text-ink-subtle">
 							{selection.comparing && (
 								<span className="font-mono text-muted-foreground">{pane.side.toUpperCase()}</span>
@@ -384,13 +400,13 @@ function Timeline({
 				</ul>
 			</div>
 			{hidden > 0 && (
-				<Button variant="ghost" size="sm" className="mt-1.5 ml-4" onClick={() => setShowAll(true)}>
+				<Button variant="ghost" size="sm" className="mt-2 ml-4" onClick={() => setShowAll(true)}>
 					<ChevronDownIcon />
 					查看更早 {hidden} 个版本
 				</Button>
 			)}
 			{showAll && list.length > TIMELINE_VISIBLE && (
-				<Button variant="ghost" size="sm" className="mt-1.5 ml-4" onClick={() => setShowAll(false)}>
+				<Button variant="ghost" size="sm" className="mt-2 ml-4" onClick={() => setShowAll(false)}>
 					<ChevronUpIcon />
 					收起更早版本
 				</Button>
@@ -432,21 +448,21 @@ function TimelineRow({
 			<span
 				aria-hidden="true"
 				className={cn(
-					"absolute top-4.5 -left-5 size-2.25 rounded-full",
+					"absolute top-4 -left-5 size-2 rounded-full",
 					selected ? "bg-primary" : "bg-border-strong",
 				)}
 			/>
-			<button
+			<RowButton
 				type="button"
 				data-version={version.number}
 				aria-current={selected ? "true" : undefined}
 				onClick={onSelect}
 				onKeyDown={onKeyDown}
 				className={cn(
-					"relative flex w-full cursor-pointer flex-col overflow-hidden rounded-lg border px-4 pt-3 pb-1 text-left transition-colors",
+					"h-auto flex-col items-stretch gap-0 overflow-hidden rounded-lg border px-4 pt-3 pb-1 text-left",
 					selected
-						? "border-primary bg-selection before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary"
-						: "border-border bg-card hover:bg-secondary",
+						? "border-primary bg-selection text-foreground hover:bg-selection"
+						: "border-border bg-card text-ink-subtle hover:bg-secondary hover:text-foreground",
 				)}
 			>
 				<span className="flex items-center justify-between gap-2">
@@ -463,27 +479,63 @@ function TimelineRow({
 				</span>
 				{/* 摘要固定占一行高：差异还没取到时也不让卡片高度跳一下。 */}
 				<span className="block h-4 truncate text-caption text-ink-subtle">{summary ?? ""}</span>
-			</button>
+			</RowButton>
 		</li>
 	);
 }
 
-/** 右侧 diff 面板：固定 522 高（设计稿），内容多了在中间一段内部滚动；底部是回滚按钮和提示。 */
+/**
+ * Diff 顶部的摘要 / 筛选 chip：先是「全部 N」，再是每个涉及的节点（显示名称（节点 ID）或节点 ID + 它的变更行数），
+ * 有别的变更（场景设置、连线、注释框、布局）时再加「其他变更」。点哪个就只看哪一组；默认「全部」。
+ */
+function DiffFilterChips({
+	diff,
+	value,
+	onChange,
+}: {
+	diff: Parameters<typeof diffFilters>[0];
+	value: DiffFilterId;
+	onChange: (next: DiffFilterId) => void;
+}) {
+	const filters = diffFilters(diff);
+	if (filters.length <= 1) return null;
+	return (
+		<fieldset
+			aria-label="按节点筛选差异"
+			className="m-0 mt-3 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0"
+		>
+			{filters.map((f) => (
+				<FilterChip
+					key={f.id}
+					pressed={value === f.id}
+					count={f.count}
+					onClick={() => onChange(f.id)}
+				>
+					{f.node ? <NodeNameInline node={nodeName(f.node)} /> : f.label}
+				</FilterChip>
+			))}
+		</fieldset>
+	);
+}
+
+/** 右侧 diff 面板：固定 600 高（4px 刻度；含顶部按节点筛选的 chip 与底部回滚区），内容多了在中间一段内部滚动；底部是回滚按钮和提示。 */
 function DiffPanel({
 	title,
 	meta,
 	columns,
+	filter,
 	footer,
 	children,
 }: {
 	title: string;
 	meta: TextPart[] | null;
 	columns: { left: string; right: string } | undefined;
+	filter: ReactNode;
 	footer: ReactNode;
 	children: ReactNode;
 }) {
 	return (
-		<Panel aria-label="差异" className="flex h-[522px] min-w-0 flex-col px-6 pt-5 pb-7">
+		<Panel aria-label="差异" className="flex h-[600px] min-w-0 flex-col px-6 pt-5 pb-7">
 			<h2 className="m-0 text-lead text-foreground">{title}</h2>
 			{meta && (
 				<p className="m-0 mt-1 text-caption text-muted-foreground">
@@ -491,14 +543,15 @@ function DiffPanel({
 				</p>
 			)}
 			<div className="mt-3 border-t border-border" />
+			{filter}
 			{columns && (
-				<div className="mt-2 grid grid-cols-1 gap-1.5 text-caption font-medium lg:grid-cols-[minmax(0,312fr)_44px_minmax(0,292fr)]">
+				<div className="mt-3 grid grid-cols-1 gap-2 text-caption font-medium lg:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)]">
 					<span className="text-muted-foreground">{columns.left}</span>
 					<span aria-hidden="true" className="hidden lg:block" />
 					<span className="text-(--primary)">{columns.right}</span>
 				</div>
 			)}
-			<div className="mt-2.5 min-h-0 flex-1 overflow-y-auto">{children}</div>
+			<div className="mt-3 min-h-0 flex-1 overflow-y-auto">{children}</div>
 			{footer}
 		</Panel>
 	);
@@ -507,7 +560,8 @@ function DiffPanel({
 /**
  * 只读画布默认收起（#813）：差异列表已经说清改了什么，画布只在要对照位置、连线时展开。按钮是普通的展开按钮
  * （`aria-expanded`），键盘 Enter / 空格开关；展开后把按钮和画布一起滚进视野。左右是同一个版本或只有一个版本时
- * 只有一块画布，按钮写「查看画布」。
+ * 只有一块画布，按钮写「查看画布」。对照时窄屏两块并排；宽屏（≥1536，1920 等）上下分屏、每块占满整行宽度，
+ * 不再把节点缩成看不清的缩略图。
  */
 function VersionCanvases({ comparing, children }: { comparing: boolean; children: ReactNode }) {
 	const [open, setOpen] = useState(false);
@@ -534,7 +588,10 @@ function VersionCanvases({ comparing, children }: { comparing: boolean; children
 			{open && (
 				<div
 					id={id}
-					className={cn("grid h-[70vh] min-h-90 gap-3", comparing ? "grid-cols-2" : "grid-cols-1")}
+					className={cn(
+						"grid h-[70vh] min-h-90 gap-3",
+						comparing ? "grid-cols-2 2xl:h-[140vh] 2xl:grid-cols-1 2xl:grid-rows-2" : "grid-cols-1",
+					)}
 				>
 					{children}
 				</div>

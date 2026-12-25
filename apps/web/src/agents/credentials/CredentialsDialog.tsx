@@ -110,7 +110,7 @@ export function CredentialsDialog({
 			<DialogContent
 				showCloseButton={!locked}
 				finalFocus={returnFocus}
-				className="w-[760px]"
+				className="w-[720px]"
 				data-credential-dialog={flow.view}
 			>
 				{flow.view === "name" && (
@@ -324,12 +324,12 @@ function RotateGuide() {
 		<section
 			aria-label="轮换凭据"
 			data-slot="rotate-guide"
-			className="rounded-lg border border-border bg-background px-3 py-2.5 text-meta text-ink-subtle"
+			className="rounded-lg border border-border bg-background px-3 py-3 text-meta text-ink-subtle"
 		>
 			<h3 className="m-0 mb-1 text-caption font-medium text-foreground">
 				{AGENT_CREDENTIAL.rotate.title}
 			</h3>
-			<ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4">
+			<ol className="m-0 flex list-decimal flex-col gap-1 pl-4">
 				{AGENT_CREDENTIAL.rotate.steps.map((step) => (
 					<li key={step}>{step}</li>
 				))}
@@ -475,7 +475,7 @@ function IssuedStep({
 					</Button>
 				</div>
 				<p className="m-0 text-meta text-muted-foreground">{AGENT_CREDENTIAL.clipboardNote}</p>
-				<section aria-label="装到这台 Agent 上" className="flex flex-col gap-1.5">
+				<section aria-label="装到这台 Agent 上" className="flex flex-col gap-2">
 					<h3 className="m-0 text-caption font-medium text-foreground">
 						{AGENT_CREDENTIAL.install.title}
 					</h3>
@@ -483,11 +483,11 @@ function IssuedStep({
 					<CodeBlock code={installCommand(installUrl, name)} wrap="mono" />
 					<p className="m-0 text-meta text-muted-foreground">{AGENT_CREDENTIAL.install.note}</p>
 				</section>
-				<section aria-label="换掉已装好的 Agent 的凭据" className="flex flex-col gap-1.5">
+				<section aria-label="换掉已装好的 Agent 的凭据" className="flex flex-col gap-2">
 					<h3 className="m-0 text-caption font-medium text-foreground">
 						{AGENT_CREDENTIAL.replace.title}
 					</h3>
-					<ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4 text-meta text-ink-subtle">
+					<ol className="m-0 flex list-decimal flex-col gap-1 pl-4 text-meta text-ink-subtle">
 						{AGENT_CREDENTIAL.replace.steps.map((step) => (
 							<li key={step}>{step}</li>
 						))}

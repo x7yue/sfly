@@ -16,7 +16,8 @@ test.describe("接入命令", () => {
 		await page.goto("/agents");
 		const empty = page.getByRole("region", { name: "还没有 Agent 连接" });
 		await expect(empty).toBeVisible();
-		await expect(empty.locator('[data-slot="code-block"]')).toHaveText(command);
+		const panel = page.getByRole("region", { name: "接入一个新的 Agent" });
+		await expect(panel.locator('[data-slot="code-block"]')).toHaveText(command);
 	});
 
 	test("「接入 Agent」弹窗显示填好控制面地址的 install.sh 命令", async ({ page, connectAgent }) => {

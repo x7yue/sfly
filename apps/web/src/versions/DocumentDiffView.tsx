@@ -157,7 +157,7 @@ function DiffSection({ title, children }: { title: string; children: React.React
 function Row({ indent = false, children }: { indent?: boolean; children: React.ReactNode }) {
 	// 在空格处折行，只有一个串长到放不下一行时才在串内断开：路径、参数名不被拦腰截成两个词。
 	return (
-		<div className={indent ? "py-0.5 pl-4 wrap-anywhere" : "py-0.5 wrap-anywhere"}>{children}</div>
+		<div className={indent ? "py-1 pl-4 wrap-anywhere" : "py-1 wrap-anywhere"}>{children}</div>
 	);
 }
 

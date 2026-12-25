@@ -3,6 +3,7 @@ import { packageArchive, packageMetadata } from "../../server/test/support/packa
 import { publishIntoPublicProject } from "../../server/test/support/std-package.js";
 import { expect, test } from "./fixtures";
 import {
+	box,
 	createScenario,
 	expectFocusVisible,
 	failApi,
@@ -46,13 +47,7 @@ test("列表 + 详情：包表选中行、概览里的节点类型与 sha256 短
 
 	await page.goto("/packages");
 	const table = page.getByRole("table", { name: "节点包表" });
-	await expect(table.getByRole("columnheader")).toHaveText([
-		"包名",
-		"来源",
-		"引用数",
-		"最近更新",
-		"操作",
-	]);
+	await expect(table.getByRole("columnheader")).toHaveText(["包名", "来源", "引用数"]);
 	const rows = table.locator("tbody tr");
 	await expect(rows).toHaveCount(2);
 	await expect(rows.nth(0)).toContainText("alpha-tools");
@@ -125,6 +120,41 @@ test("列表 + 详情：包表选中行、概览里的节点类型与 sha256 短
 	await expect(detail).toContainText("01-01 08:00 · v1.2.0");
 	await detail.getByRole("tab", { name: /版本/ }).click();
 	await expect(detail.getByRole("link", { name: "1.2.0" })).toHaveAttribute("aria-current", "page");
+});
+
+test("1920 宽下是主从分栏：左侧 380 的节点包列表 + 右侧详情工作区，点行选中联动右侧详情；窄屏回退成上下排", async ({
+	page,
+	controlPlane,
+}) => {
+	await publishPackage(controlPlane, { name: "alpha-tools", version: "0.1.0" });
+	await publishPackage(controlPlane, { version: "1.2.0" });
+	await page.setViewportSize({ width: 1920, height: 1080 });
+	await page.goto("/packages?name=demo-checks");
+	const table = page.locator('[data-slot="package-table"]');
+	const detail = page.getByRole("region", { name: "demo-checks 详情" });
+	await expect(detail.getByRole("table", { name: "节点类型" })).toBeVisible();
+	const listBox = await box(table);
+	const detailBox = await box(detail);
+	// 左列表 380 宽，右详情在它右边，吃掉剩下的宽度（远宽于列表）。
+	expect(Math.round(listBox.width)).toBe(380);
+	expect(detailBox.x).toBeGreaterThan(listBox.x + listBox.width);
+	expect(Math.round(detailBox.y)).toBe(Math.round(listBox.y));
+	expect(detailBox.width).toBeGreaterThan(1100);
+	// 概览的元信息条是一行横向排的；节点类型表占满详情宽度。
+	const meta = await box(detail.locator('[data-slot="package-meta"]'));
+	expect(meta.height).toBeLessThanOrEqual(48);
+	expect(Math.round(meta.width)).toBeGreaterThan(detailBox.width - 60);
+	// 点左侧列表另一行的非链接区域选中它，右侧详情跟着换。
+	const rows = page.getByRole("table", { name: "节点包表" }).locator("tbody tr");
+	await rows.nth(0).getByRole("cell").nth(2).click();
+	await expect(page).toHaveURL(/\/packages\?name=alpha-tools&tab=overview$/);
+	await expect(page.getByRole("region", { name: "alpha-tools 详情" })).toBeVisible();
+
+	// 1280 宽（低于 2xl）：回退成上下排，详情在列表下面。
+	await page.setViewportSize({ width: 1280, height: 800 });
+	const narrowList = await box(table);
+	const narrowDetail = await box(page.getByRole("region", { name: "alpha-tools 详情" }));
+	expect(narrowDetail.y).toBeGreaterThan(narrowList.y + narrowList.height);
 });
 
 test("节点类型的「指标与图表」列：列出每个带标签的指标和它的标签键", async ({
