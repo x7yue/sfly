@@ -29,7 +29,7 @@ export function useMinimap(remember: boolean): [boolean, () => void] {
 
 /** 小地图的 CSS 变量（#1400）：JS 里不写死颜色字面量，五套主题跟着 token 走。 */
 export const MINIMAP_VIEWPORT_FILL = "var(--mini-view-fill)";
-export const MINIMAP_ACCENT = "var(--accent)";
+export const MINIMAP_ACCENT = "var(--primary)";
 export const MINIMAP_SUBFLOW_STROKE = "var(--border-strong)";
 
 /** 小地图上节点的颜色：编辑模式统一灰色，运行状态（#41）按状态着色。 */
@@ -46,6 +46,6 @@ export function minimapLook(run: NodeDecoration["run"]): { fill: string; stroke:
 		case "stopped":
 			return { fill: "var(--skipped-bg)", stroke: "var(--skipped)" };
 		default:
-			return { fill: "var(--wire)", stroke: "transparent" };
+			return { fill: "var(--input)", stroke: "transparent" };
 	}
 }

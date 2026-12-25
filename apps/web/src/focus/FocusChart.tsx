@@ -72,13 +72,13 @@ export function FocusChart({
 			data-focus-chart={item.chart}
 			aria-current={located ? "location" : undefined}
 			className={cn(
-				"flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-surface px-3.5 pt-3 pb-2.5",
-				located && "border-accent",
+				"flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-card px-3.5 pt-3 pb-2.5",
+				located && "border-primary",
 			)}
 		>
 			<header className="flex items-baseline gap-2">
 				<StatusDot kind={nodeStatusView(item.source.status).kind} className="self-center" />
-				<h3 id={titleId} className="m-0 min-w-0 text-lead wrap-anywhere text-fg-1">
+				<h3 id={titleId} className="m-0 min-w-0 text-lead wrap-anywhere text-foreground">
 					<MemberText field="focus_item.title" text={item.title} />
 				</h3>
 				{!item.unavailable && <FocusValue item={item} className="ml-auto flex-none truncate" />}
@@ -90,12 +90,12 @@ export function FocusChart({
 					suffix={[fixed` · `, ...sourceNodeName(item)]}
 				/>
 			) : (
-				<p className="m-0 font-mono text-mono text-fg-3">
+				<p className="m-0 font-mono text-mono text-muted-foreground">
 					<UntrustedParts parts={readingFoot(item, generatedAt, runEnded)} />
 				</p>
 			)}
 			{item.unavailable ? (
-				<p className="m-0 grid h-24 place-items-center text-meta text-fg-3">
+				<p className="m-0 grid h-24 place-items-center text-meta text-muted-foreground">
 					<UntrustedParts parts={chartMissingParts(item.chart)} />
 				</p>
 			) : (
@@ -122,7 +122,7 @@ export function FocusChart({
 				/>
 			)}
 			<footer className="mt-auto flex justify-end pt-1">
-				<Button variant="link" onClick={onOpen} className="text-meta text-fg-2">
+				<Button variant="link" onClick={onOpen} className="text-meta text-ink-subtle">
 					<UntrustedParts parts={viewInParts(MONITOR_VIEW_LABEL.detail, sourceNodeName(item))} />
 				</Button>
 			</footer>

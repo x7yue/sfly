@@ -100,7 +100,7 @@ export function ChainRows({
 		<li>
 			<div
 				data-chain-row={chain.id}
-				className="grid scroll-mt-5.5 items-center border-b border-fg-1/3 bg-fg-1/2"
+				className="grid scroll-mt-5.5 items-center border-b border-foreground/3 bg-foreground/2"
 				style={{ height: CHAIN_ROW_HEIGHT, gridTemplateColumns: `${LABEL_W} 1fr` }}
 			>
 				<button
@@ -115,10 +115,10 @@ export function ChainRows({
 					className="flex h-full min-w-0 items-center gap-1.5 pr-2.5 text-left text-meta whitespace-nowrap"
 					style={{ paddingLeft: 12 + indent }}
 				>
-					<span className="grid w-3.5 flex-none place-items-center text-fg-3">
+					<span className="grid w-3.5 flex-none place-items-center text-muted-foreground">
 						{chain.nodes.length > 0 && (
 							<ChevronRightIcon
-								className="size-3.5 transition-[rotate] duration-(--dur-base) ease-out motion-reduce:transition-none"
+								className="size-3.5 transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
 								style={{ rotate: open ? "90deg" : "0deg" }}
 							/>
 						)}
@@ -129,11 +129,11 @@ export function ChainRows({
 						<UntrustedParts parts={monitorChainName(chain)} />
 					</b>
 					{dispatcher && (
-						<span className="min-w-0 truncate font-mono text-mono-sm text-fg-3 @max-[1100px]:hidden">
+						<span className="min-w-0 truncate font-mono text-mono-sm text-muted-foreground @max-[1100px]:hidden">
 							← <UntrustedParts parts={nodeNameParts(dispatcher)} />
 						</span>
 					)}
-					<span className="ml-auto min-w-13 flex-none text-right font-mono text-mono-sm text-fg-3">
+					<span className="ml-auto min-w-13 flex-none text-right font-mono text-mono-sm text-muted-foreground">
 						{formatSpan(end - Date.parse(chain.started_at), !chain.ended_at)}
 					</span>
 				</button>
@@ -231,7 +231,7 @@ function NodeRow({
 			<div
 				data-node-row={node.node_id}
 				data-selected={selected || undefined}
-				className="grid items-center border-b border-fg-1/3 data-selected:selected-row"
+				className="grid items-center border-b border-foreground/3 data-selected:selected-row"
 				style={{ height: NODE_ROW_HEIGHT, gridTemplateColumns: `${LABEL_W} 1fr` }}
 			>
 				{/* 行上的节点名和说明被截断时，悬停或聚焦这个按钮就显示全文（按钮是唯一的停靠点，里面的 Truncate 只截断）。 */}
@@ -278,7 +278,7 @@ function NodeRow({
 					<span
 						data-truncate-wrap=""
 						className={cn(
-							"flex h-[1lh] min-w-0 flex-1 flex-wrap overflow-hidden text-meta text-fg-3",
+							"flex h-[1lh] min-w-0 flex-1 flex-wrap overflow-hidden text-meta text-muted-foreground",
 							packageNode && "font-mono",
 						)}
 					>
@@ -298,7 +298,7 @@ function NodeRow({
 						// 放不下时先收进度，节点名留着。
 						<span
 							data-progress
-							className="ml-auto min-w-0 shrink-[1000] truncate font-mono text-mono-sm text-fg-3"
+							className="ml-auto min-w-0 shrink-[1000] truncate font-mono text-mono-sm text-muted-foreground"
 						>
 							{progress}
 						</span>
@@ -308,7 +308,7 @@ function NodeRow({
 						// 这一格是总耗时（和轨道上的条一样长），不是执行时长：悬停写明，构成在选中节点的摘要里。
 						title={timingText}
 						className={cn(
-							"min-w-13 flex-none text-right font-mono text-mono-sm text-fg-3",
+							"min-w-13 flex-none text-right font-mono text-mono-sm text-muted-foreground",
 							!progress && "ml-auto",
 						)}
 					>
@@ -382,10 +382,10 @@ function SegmentBar({
 			<i
 				aria-hidden
 				className={cn(
-					"absolute inset-x-0 rounded-[2px]",
+					"absolute inset-x-0 rounded-sm",
 					area.tall ? "inset-y-0" : "inset-y-0.75",
 					area.box,
-					selected && "outline-[1.5px] outline-offset-1 outline-accent",
+					selected && "outline-[1.5px] outline-offset-1 outline-primary",
 				)}
 			/>
 			{seg.live && seg.kind === "run" && (
@@ -393,7 +393,7 @@ function SegmentBar({
 					aria-hidden
 					data-pulse-head
 					className={cn(
-						"absolute -top-0.5 -right-0.75 h-4 w-1.5 rounded-[2px] bg-running",
+						"absolute -top-0.5 -right-0.75 h-4 w-1.5 rounded-sm bg-running",
 						STATUS.running.tone,
 						pulse && "pulse-ring",
 					)}

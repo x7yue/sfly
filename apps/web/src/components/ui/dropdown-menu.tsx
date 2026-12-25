@@ -61,7 +61,7 @@ function DropdownMenuLabel({ className, ...props }: MenuPrimitive.GroupLabel.Pro
 	return (
 		<MenuPrimitive.GroupLabel
 			data-slot="dropdown-menu-label"
-			className={cn("px-2.5 py-1.5 text-caption text-fg-3", className)}
+			className={cn("px-2.5 py-1.5 text-caption text-muted-foreground", className)}
 			{...props}
 		/>
 	);
@@ -112,7 +112,7 @@ function DropdownMenuSubTrigger({
 			{...props}
 		>
 			{children}
-			<ChevronRightIcon className="ml-auto text-fg-3" />
+			<ChevronRightIcon className="ml-auto text-muted-foreground" />
 		</MenuPrimitive.SubmenuTrigger>
 	);
 }
@@ -149,9 +149,9 @@ function DropdownMenuCheckboxItem({
 			className={menuItemClass("default", cn("relative pr-8", className))}
 			{...props}
 		>
-			<span className="pointer-events-none absolute right-2.5 flex items-center justify-center text-(--accent)">
+			<span className="pointer-events-none absolute right-2.5 flex items-center justify-center text-(--primary)">
 				<MenuPrimitive.CheckboxItemIndicator>
-					<CheckIcon className="text-(--accent)" />
+					<CheckIcon className="text-(--primary)" />
 				</MenuPrimitive.CheckboxItemIndicator>
 			</span>
 			{children}
@@ -170,9 +170,9 @@ function DropdownMenuRadioItem({ className, children, ...props }: MenuPrimitive.
 			className={menuItemClass("default", cn("relative pr-8", className))}
 			{...props}
 		>
-			<span className="pointer-events-none absolute right-2.5 flex items-center justify-center text-(--accent)">
+			<span className="pointer-events-none absolute right-2.5 flex items-center justify-center text-(--primary)">
 				<MenuPrimitive.RadioItemIndicator>
-					<CheckIcon className="text-(--accent)" />
+					<CheckIcon className="text-(--primary)" />
 				</MenuPrimitive.RadioItemIndicator>
 			</span>
 			{children}
@@ -184,7 +184,7 @@ function DropdownMenuSeparator({ className, ...props }: MenuPrimitive.Separator.
 	return (
 		<MenuPrimitive.Separator
 			data-slot="dropdown-menu-separator"
-			className={cn("-mx-1.5 my-1 h-px bg-glass-line", className)}
+			className={cn("-mx-1.5 my-1 h-px bg-border", className)}
 			{...props}
 		/>
 	);

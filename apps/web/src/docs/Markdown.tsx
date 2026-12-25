@@ -78,21 +78,21 @@ const COMPONENTS: Components = {
 		<h2 className="mt-8 mb-3 border-b border-border pb-1.5 text-lead">{children}</h2>
 	),
 	h3: ({ children }) => <h3 className="mt-6 mb-2 text-body-strong">{children}</h3>,
-	h4: ({ children }) => <h4 className="mt-4 mb-2 text-meta font-medium text-fg-2">{children}</h4>,
+	h4: ({ children }) => <h4 className="mt-4 mb-2 text-meta font-medium text-ink-subtle">{children}</h4>,
 	p: ({ children }) => <p className={cn("my-3", PROSE)}>{children}</p>,
 	ul: ({ children }) => (
-		<ul className="my-3 list-disc space-y-1 pl-5 marker:text-fg-3 [&_ol]:my-1 [&_ul]:my-1">
+		<ul className="my-3 list-disc space-y-1 pl-5 marker:text-muted-foreground [&_ol]:my-1 [&_ul]:my-1">
 			{children}
 		</ul>
 	),
 	ol: ({ children }) => (
-		<ol className="my-3 list-decimal space-y-1 pl-5 marker:text-fg-3 [&_ol]:my-1 [&_ul]:my-1">
+		<ol className="my-3 list-decimal space-y-1 pl-5 marker:text-muted-foreground [&_ol]:my-1 [&_ul]:my-1">
 			{children}
 		</ol>
 	),
 	li: ({ children }) => <li className={PROSE}>{children}</li>,
 	blockquote: ({ children }) => (
-		<blockquote className="my-3 max-w-[42em] border-l-2 border-border-strong pl-3 text-fg-2 [&>p]:my-1">
+		<blockquote className="my-3 max-w-[42em] border-l-2 border-border-strong pl-3 text-ink-subtle [&>p]:my-1">
 			{children}
 		</blockquote>
 	),
@@ -100,7 +100,7 @@ const COMPONENTS: Components = {
 	a: ({ href, children }) => <DocLink href={href}>{children}</DocLink>,
 	strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
 	code: ({ children }) => (
-		<code className="rounded-sm bg-raised px-1 py-px font-mono text-mono text-fg-1 in-[h1]:bg-transparent in-[h1]:px-0 in-[h1]:text-lead in-[h2]:bg-transparent in-[h2]:px-0 in-[h2]:text-body in-[h3]:bg-transparent in-[h3]:px-0 in-[h3]:text-mono-sm in-[h4]:bg-transparent in-[h4]:px-0 in-[h4]:text-mono-sm">
+		<code className="rounded-md bg-secondary px-1 py-px font-mono text-mono text-foreground in-[h1]:bg-transparent in-[h1]:px-0 in-[h1]:text-lead in-[h2]:bg-transparent in-[h2]:px-0 in-[h2]:text-body in-[h3]:bg-transparent in-[h3]:px-0 in-[h3]:text-mono-sm in-[h4]:bg-transparent in-[h4]:px-0 in-[h4]:text-mono-sm">
 			{children}
 		</code>
 	),

@@ -265,7 +265,7 @@ export function ActionTable({
 							{agent ? (
 								<>
 									{ACTION_PAGE.startAgentTime}
-									<span className="block font-normal text-fg-3">
+									<span className="block font-normal text-muted-foreground">
 										{ACTION_PAGE.clockOffset(clockNote)}
 									</span>
 								</>
@@ -313,7 +313,7 @@ export function ActionTable({
 						type="button"
 						disabled={loadingOlder}
 						onClick={loadOlder}
-						className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
+						className="text-meta text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 					>
 						{loadingOlder ? MESSAGE.loading : "向下滚动或点击加载更早的明细"}
 					</button>
@@ -396,9 +396,9 @@ function ItemRow({
 				<th
 					scope="rowgroup"
 					colSpan={COLUMNS}
-					className="px-3 pt-2.5 pb-1 text-left text-meta font-normal text-fg-3"
+					className="px-3 pt-2.5 pb-1 text-left text-meta font-normal text-muted-foreground"
 				>
-					<span className="mr-2 font-medium text-fg-2">{groupLabel(item.group, failedOnly)}</span>
+					<span className="mr-2 font-medium text-ink-subtle">{groupLabel(item.group, failedOnly)}</span>
 					{item.note}
 				</th>
 			</tr>
@@ -410,7 +410,7 @@ function ItemRow({
 			<tr ref={measure} data-index={index} data-count-only={row.name}>
 				<td
 					colSpan={COLUMNS}
-					className="border-b border-border bg-[repeating-linear-gradient(135deg,var(--border)_0_6px,transparent_6px_12px)] px-3 py-1.5 text-fg-3"
+					className="border-b border-border bg-[repeating-linear-gradient(135deg,var(--border)_0_6px,transparent_6px_12px)] px-3 py-1.5 text-muted-foreground"
 				>
 					<UntrustedText text={countOnlyText(row, timeKind, format.periodTime)} />
 					{!row.failedGap && (
@@ -420,7 +420,7 @@ function ItemRow({
 								variant="link"
 								size="sm"
 								onClick={onFailedOnly}
-								className="inline align-baseline text-meta text-fg-2"
+								className="inline align-baseline text-meta text-ink-subtle"
 							>
 								{ACTION_PAGE.failedOnly}
 							</Button>
@@ -441,7 +441,7 @@ function ItemRow({
 			data-result={row.kind === "mark" ? "mark" : row.outcome.status}
 			style={{ scrollMarginTop: headHeight }}
 		>
-			<td className="px-3 py-1 align-top font-mono whitespace-nowrap text-fg-2">
+			<td className="px-3 py-1 align-top font-mono whitespace-nowrap text-ink-subtle">
 				<button
 					type="button"
 					data-locate
@@ -450,24 +450,24 @@ function ItemRow({
 					onClick={() => onLocate(Date.parse(row.startedAt))}
 					onFocus={onFocusRow}
 					onKeyDown={(event) => onRowKeyDown(event, index)}
-					className="cursor-pointer underline decoration-transparent underline-offset-3 hover:text-fg-1 hover:decoration-border-strong"
+					className="cursor-pointer underline decoration-transparent underline-offset-3 hover:text-foreground hover:decoration-border-strong"
 				>
 					{shown}
 				</button>
 			</td>
 			<td className="py-1 pr-3 align-top">
 				<span
-					className="flex min-w-0 items-center gap-1.5 text-fg-1"
+					className="flex min-w-0 items-center gap-1.5 text-foreground"
 					style={{ paddingLeft: 12 + row.indent * INDENT_PX }}
 				>
-					{row.kind === "mark" && <FlagIcon aria-hidden className="size-3 flex-none text-fg-3" />}
+					{row.kind === "mark" && <FlagIcon aria-hidden className="size-3 flex-none text-muted-foreground" />}
 					<Truncate untrusted>{row.name}</Truncate>
 				</span>
 			</td>
-			<td className="px-3 py-1 align-top font-mono text-fg-3">
+			<td className="px-3 py-1 align-top font-mono text-muted-foreground">
 				{fields && <Truncate untrusted>{fields}</Truncate>}
 			</td>
-			<td className="px-3 py-1 text-right align-top font-mono whitespace-nowrap text-fg-2">
+			<td className="px-3 py-1 text-right align-top font-mono whitespace-nowrap text-ink-subtle">
 				{row.kind === "mark" ? (
 					"—"
 				) : row.outcome.status === "running" ? (
@@ -508,7 +508,7 @@ function countOnlyText(
 function Result({ row }: { row: Exclude<ActionRow, { kind: "count-only" }> }) {
 	if (row.kind === "mark") {
 		return (
-			<span className="flex items-center gap-1.5 text-fg-3">
+			<span className="flex items-center gap-1.5 text-muted-foreground">
 				<FlagIcon aria-hidden className="size-3 flex-none" />
 				{NODE_ACTIONS.results.mark}
 			</span>
@@ -540,8 +540,8 @@ function Result({ row }: { row: Exclude<ActionRow, { kind: "count-only" }> }) {
 				</span>
 			);
 		case "unfinished":
-			return <span className="text-fg-2">{NODE_ACTIONS.results.unfinished}</span>;
+			return <span className="text-ink-subtle">{NODE_ACTIONS.results.unfinished}</span>;
 		case "success":
-			return <span className="text-fg-3">{NODE_ACTIONS.results.success}</span>;
+			return <span className="text-muted-foreground">{NODE_ACTIONS.results.success}</span>;
 	}
 }

@@ -32,7 +32,7 @@ export function FocusToggle({
 			aria-label={`把 ${untrustedPlain(chart)} 设为${TERM.focusItem}`}
 			disabled={!pressed && (focus.full || !enabled)}
 			onClick={() => focus.toggle(nodeId, chart, chartType, !pressed)}
-			className="aria-pressed:bg-raised-2 aria-pressed:text-fg-1 aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)]"
+			className="aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)]"
 		>
 			<EyeIcon aria-hidden="true" />
 			{ACTION.focus}
@@ -44,7 +44,7 @@ export function FocusToggle({
 export function QuotaCount({ focus }: { focus: FocusItems }) {
 	return (
 		<>
-			本场景的{TERM.focusItem}已用 <b className="font-mono font-medium text-fg-1">{focus.used}</b> /{" "}
+			本场景的{TERM.focusItem}已用 <b className="font-mono font-medium text-foreground">{focus.used}</b> /{" "}
 			{focus.limit}
 		</>
 	);
@@ -57,13 +57,13 @@ export function QuotaCount({ focus }: { focus: FocusItems }) {
 export function FocusQuota({ focus, saved }: { focus: FocusItems; saved: boolean }) {
 	return (
 		<>
-			<output className="m-0 mb-2 block text-meta text-fg-3">
+			<output className="m-0 mb-2 block text-meta text-muted-foreground">
 				<QuotaCount focus={focus} />
 				{focus.full &&
 					`，已满${focus.invalid > 0 ? FOCUS.invalidNote(focus.invalid) : ""}：先在${INSPECTOR_PAGE.sceneSettings}的「${INSPECTOR_PAGE.focus}」页移除一项`}
 			</output>
 			{!saved && (
-				<p className="m-0 mb-2 text-meta text-fg-3">
+				<p className="m-0 mb-2 text-meta text-muted-foreground">
 					保存成场景版本以后，才能把这个节点的{TERM.chart}设为{TERM.focusItem}。
 				</p>
 			)}

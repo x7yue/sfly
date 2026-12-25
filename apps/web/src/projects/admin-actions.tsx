@@ -51,7 +51,7 @@ export function AdminActionsPanel({ project }: { project: string }) {
 					{PROJECTS.adminActions}
 				</h2>
 			</div>
-			<p className="m-0 mb-3 text-body text-fg-2">{PROJECTS.adminActionsIntro}</p>
+			<p className="m-0 mb-3 text-body text-ink-subtle">{PROJECTS.adminActionsIntro}</p>
 			<Panel>
 				<QueryView
 					query={actions}
@@ -107,28 +107,28 @@ export function AdminActionTable({
 			<TableBody>
 				{actions.map((action) => (
 					<TableRow key={action.id} data-admin-action={action.id}>
-						<TableCell className="font-mono whitespace-nowrap text-fg-2">
+						<TableCell className="font-mono whitespace-nowrap text-ink-subtle">
 							{formatDateTime(action.at)}
 						</TableCell>
 						<TableCell className="whitespace-nowrap">
-							<span className="text-fg-1">
+							<span className="text-foreground">
 								<MemberText field="account.name" text={action.user.display_name} />
 							</span>{" "}
-							<span className="font-mono text-mono text-fg-3">{action.user.login_name}</span>
+							<span className="font-mono text-mono text-muted-foreground">{action.user.login_name}</span>
 						</TableCell>
 						<TableCell>
 							<DoneCell project={project} action={action} />
 						</TableCell>
-						<TableCell className="whitespace-nowrap text-fg-2">
+						<TableCell className="whitespace-nowrap text-ink-subtle">
 							<UntrustedParts parts={viaParts(action.token_name)} />
 						</TableCell>
-						<TableCell className="whitespace-nowrap text-fg-2">
+						<TableCell className="whitespace-nowrap text-ink-subtle">
 							{memberRoleText(action.member_role)}
 						</TableCell>
 						<TableCell
 							className={
 								actionOutcome(action.status) === "done"
-									? "whitespace-nowrap text-fg-2"
+									? "whitespace-nowrap text-ink-subtle"
 									: "whitespace-nowrap text-warn"
 							}
 						>
@@ -145,8 +145,8 @@ export function AdminActionTable({
 function RouteText({ project, action }: { project: string; action: AdminActionView }) {
 	return (
 		<span className="flex min-w-0 flex-col gap-0.5">
-			<span className="font-mono text-mono text-fg-1">{action.route}</span>
-			<span className="text-meta text-fg-3">
+			<span className="font-mono text-mono text-foreground">{action.route}</span>
+			<span className="text-meta text-muted-foreground">
 				<ResourceText project={project} action={action} />
 			</span>
 		</span>
@@ -161,14 +161,14 @@ function RouteText({ project, action }: { project: string; action: AdminActionVi
 function DoneCell({ project, action }: { project: string; action: AdminActionView }) {
 	if (action.done === null) return <RouteText project={project} action={action} />;
 	return (
-		<span className="inline-flex items-center gap-1.5 text-fg-1">
+		<span className="inline-flex items-center gap-1.5 text-foreground">
 			<span>
 				<DoneText project={project} done={action.done} />
 			</span>
 			<Tooltip>
 				<TooltipTrigger
 					render={
-						<Button variant="ghost" size="icon-sm" aria-label="接口和资源" className="text-fg-3" />
+						<Button variant="ghost" size="icon-sm" aria-label="接口和资源" className="text-muted-foreground" />
 					}
 				>
 					<InfoIcon />

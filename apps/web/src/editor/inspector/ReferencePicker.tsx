@@ -116,12 +116,12 @@ export function ReferenceChip({
 			data-slot="reference-chip"
 			data-invalid={control?.["aria-invalid"]}
 			className={cn(
-				"flex h-7.5 min-w-0 items-center gap-1 rounded-md border border-border-strong bg-raised-2 pr-0.5 pl-2 data-invalid:border-danger",
+				"flex h-7.5 min-w-0 items-center gap-1 rounded-md border border-border-strong bg-muted pr-0.5 pl-2 data-invalid:border-danger",
 			)}
 		>
 			{/* 引用里有前序节点的输出键（节点包里别人写的）。 */}
 			<span
-				className="min-w-0 flex-1 truncate font-mono text-mono text-fg-1"
+				className="min-w-0 flex-1 truncate font-mono text-mono text-foreground"
 				title={untrustedPlain(value)}
 			>
 				<UntrustedText text={value} />

@@ -242,7 +242,7 @@ export function RunLines({
 				{rows.map((row, r) => (
 					<li key={row.chain.id} className="col-span-full grid grid-cols-subgrid">
 						{/* 第一列取链名的全宽（最宽 10rem）：站名那几列分余量时不和它抢。 */}
-						<span className="flex min-w-0 max-w-40 pr-3 text-caption text-fg-3">
+						<span className="flex min-w-0 max-w-40 pr-3 text-caption text-muted-foreground">
 							<Truncate parts={row.chain.label} />
 						</span>
 						<ol className="col-[2/-2] m-0 grid list-none grid-cols-subgrid p-0">
@@ -272,7 +272,7 @@ export function RunLines({
 function ChainCount({ nodes }: { nodes: readonly LineNode[] }) {
 	const skipped = chainSkippedText(nodes);
 	return (
-		<span className="col-[-2/-1] flex flex-col items-end pl-2 text-caption whitespace-nowrap text-fg-3">
+		<span className="col-[-2/-1] flex flex-col items-end pl-2 text-caption whitespace-nowrap text-muted-foreground">
 			<span className="font-mono">{chainProgressText(nodes)}</span>
 			{skipped && <span data-skipped-count>{skipped}</span>}
 		</span>
@@ -336,19 +336,19 @@ function StationCell({
 					/>
 				)}
 				{/* 站点盖在线上：待执行的空心圈要有底色，线才不会从圈里穿过。 */}
-				<StatusDot kind={kind} className="rounded-full bg-surface" />
+				<StatusDot kind={kind} className="rounded-full bg-card" />
 			</span>
 			<span
 				// 站名最宽 18rem（列取站名的宽度，不被一个很长的节点 ID 撑开）；列被拉伸之后站点的格子比站名宽，连着下一站的线画满整格。
 				className={cn(
 					"flex min-w-0 max-w-72 pr-1 pl-2.5 text-caption",
 					station.kind === "fold"
-						? "text-fg-3"
+						? "text-muted-foreground"
 						: kind === "running"
 							? "font-mono text-running"
 							: node?.status === "pending"
-								? "font-mono text-fg-3"
-								: "font-mono text-fg-2",
+								? "font-mono text-muted-foreground"
+								: "font-mono text-ink-subtle",
 				)}
 			>
 				{node ? (

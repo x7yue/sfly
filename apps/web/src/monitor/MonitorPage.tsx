@@ -66,7 +66,7 @@ export function MonitorPage({ runId, address }: { runId: string; address: Monito
 	if (run) return <LoadedMonitor run={run} address={address} />;
 	if (runQuery.error) {
 		return (
-			<div className="fixed inset-0 grid place-items-center bg-bg p-8">
+			<div className="fixed inset-0 grid place-items-center bg-background p-8">
 				<ErrorState
 					title={MESSAGE.loadFailed(TERM.run)}
 					error={runQuery.error}
@@ -80,7 +80,7 @@ export function MonitorPage({ runId, address }: { runId: string; address: Monito
 		<output
 			aria-label={MESSAGE.loading}
 			aria-busy="true"
-			className="fixed inset-0 flex flex-col gap-3 bg-bg p-3"
+			className="fixed inset-0 flex flex-col gap-3 bg-background p-3"
 		>
 			<Skeleton className="h-10 w-full" />
 			<Skeleton className="h-40 w-full" />
@@ -161,7 +161,7 @@ function LoadedMonitor({ run, address }: { run: RunView; address: MonitorSearch 
 	return (
 		<MonitorProvider store={store} axis={axis}>
 			{/* 规格最小宽度 1280；更窄时顶栏收成图标按钮，到 1024 仍不裁切操作。 */}
-			<div className="fixed inset-0 flex min-w-[1024px] flex-col bg-bg">
+			<div className="fixed inset-0 flex min-w-[1024px] flex-col bg-background">
 				<MonitorTopBar
 					run={run}
 					name={name}

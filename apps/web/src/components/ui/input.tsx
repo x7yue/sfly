@@ -9,7 +9,7 @@ import { cn } from "#/lib/cn";
  * 不降整块不透明度。多行输入（Textarea）、等宽输入（MonoInput）、搜索（SearchInput）、原生下拉（NativeSelect）共用这一串。
  */
 export const inputClass =
-	"h-9 w-full min-w-0 rounded-md border border-border-field bg-raised px-3 text-body text-fg-1 transition-colors outline-none placeholder:text-fg-3 hover:bg-raised-2 focus:border-focus focus:outline-hidden focus:focus-glow disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:placeholder:text-disabled-fg disabled:hover:bg-disabled-bg aria-invalid:border-danger";
+	"h-9 w-full min-w-0 rounded-md border border-input bg-secondary px-3 text-body text-foreground transition-colors outline-none placeholder:text-muted-foreground hover:bg-muted focus:border-ring focus:outline-hidden focus:focus-glow disabled:cursor-not-allowed disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:placeholder:text-disabled-fg disabled:hover:bg-disabled-bg aria-invalid:border-danger";
 
 function Input({ className, type, ...props }: React.ComponentProps<"input">) {
 	return (
@@ -40,7 +40,7 @@ function SearchInput({ className, ...props }: React.ComponentProps<"input">) {
 		<div data-slot="search-input" className="relative w-full min-w-0">
 			<SearchIcon
 				aria-hidden="true"
-				className="pointer-events-none absolute top-1/2 left-3 size-3.75 -translate-y-1/2 text-fg-3"
+				className="pointer-events-none absolute top-1/2 left-3 size-3.75 -translate-y-1/2 text-muted-foreground"
 			/>
 			<InputPrimitive
 				type="search"

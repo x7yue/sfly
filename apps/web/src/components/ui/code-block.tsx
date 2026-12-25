@@ -96,8 +96,8 @@ const KIND_CLASS: Record<CodeTokenKind, string> = {
 	key: "text-(--running)",
 	string: "text-(--ok)",
 	number: "text-(--warn)",
-	comment: "text-fg-3",
-	punct: "text-fg-2",
+	comment: "text-muted-foreground",
+	punct: "text-ink-subtle",
 };
 
 export function CodeBlock({
@@ -115,14 +115,14 @@ export function CodeBlock({
 	return (
 		<div
 			data-slot="code-block"
-			className={cn("relative rounded-md border border-border bg-sunk", className)}
+			className={cn("relative rounded-md border border-border bg-surface-inset", className)}
 		>
 			<pre
 				className={cn(
 					"m-0 overflow-x-auto p-3 text-left",
 					wrap
-						? "pr-11 font-sans text-body break-words whitespace-pre-wrap text-fg-1"
-						: "font-mono text-mono whitespace-pre text-fg-1",
+						? "pr-11 font-sans text-body break-words whitespace-pre-wrap text-foreground"
+						: "font-mono text-mono whitespace-pre text-foreground",
 				)}
 				style={wrap ? undefined : { height: `${codeBlockHeight(lines.length)}px` }}
 			>

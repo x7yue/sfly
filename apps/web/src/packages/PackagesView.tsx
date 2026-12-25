@@ -138,7 +138,7 @@ export function PackagesView({
 						<CodeBlock code="uv run sfly publish" className="mx-auto w-fit" />
 						<p className="m-0 mt-4 text-body">
 							<DocPageLink page="quickstart" />
-							<span className="mx-2 text-fg-3">·</span>
+							<span className="mx-2 text-muted-foreground">·</span>
 							<DocPageLink page="publish" />
 						</p>
 					</EmptyState>
@@ -223,12 +223,12 @@ function PackageTable({
 										search={{ name: row.name, tab }}
 										data-list-primary
 										aria-current={isSelected ? "true" : undefined}
-										className="inline-flex items-baseline gap-1.5 text-fg-1 no-underline -outline-offset-2"
+										className="inline-flex items-baseline gap-1.5 text-foreground no-underline -outline-offset-2"
 									>
 										<span className="font-mono text-mono font-medium">
 											<UntrustedText text={row.name} />
 										</span>
-										<span className="font-mono text-mono-sm text-fg-3">
+										<span className="font-mono text-mono-sm text-muted-foreground">
 											v<UntrustedText text={row.version} />
 										</span>
 									</Link>
@@ -246,10 +246,10 @@ function PackageTable({
 									)}
 								</TableCell>
 								<TableCell width="fit">
-									<span className="font-mono text-mono text-fg-1 tabular-nums">{row.refs}</span>
+									<span className="font-mono text-mono text-foreground tabular-nums">{row.refs}</span>
 								</TableCell>
 								<TableCell width="fit">
-									<span className="font-mono text-mono text-fg-3 tabular-nums">
+									<span className="font-mono text-mono text-muted-foreground tabular-nums">
 										{row.updatedAt}
 									</span>
 								</TableCell>
@@ -258,7 +258,7 @@ function PackageTable({
 										to="/p/$project/packages"
 										params={{ project }}
 										search={{ name: row.name, tab }}
-										className="text-body text-accent-hover no-underline hover:underline"
+										className="text-body text-primary no-underline hover:underline"
 									>
 										查看
 									</Link>
@@ -326,7 +326,7 @@ function PackageDetailPanel({
 						<TabsTrigger key={t.id} value={t.id}>
 							{t.label}
 							{t.count !== undefined && (
-								<span className="font-mono text-caption text-fg-3">{t.count}</span>
+								<span className="font-mono text-caption text-muted-foreground">{t.count}</span>
 							)}
 						</TabsTrigger>
 					))}
@@ -392,7 +392,7 @@ function OverviewTab({
 			<div className="flex flex-wrap items-center gap-2.5">
 				<span
 					aria-hidden="true"
-					className="grid size-9 flex-none place-items-center rounded-md border border-border bg-raised-2 text-fg-3 [&_svg]:size-4"
+					className="grid size-9 flex-none place-items-center rounded-md border border-border bg-muted text-muted-foreground [&_svg]:size-4"
 				>
 					<BoxIcon />
 				</span>
@@ -408,7 +408,7 @@ function OverviewTab({
 					<KindChip selected>{row.sourceLabel}</KindChip>
 				)}
 				{current && (
-					<span className="ml-auto font-mono text-mono text-fg-2">
+					<span className="ml-auto font-mono text-mono text-ink-subtle">
 						v<UntrustedText text={current.version} />
 					</span>
 				)}
@@ -416,15 +416,15 @@ function OverviewTab({
 			<dl className="mt-4 mb-0 grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-meta">
 				{kv.map((item) => (
 					<Fragment key={item.label}>
-						<dt className="text-fg-3">{item.label}</dt>
-						<dd className="m-0 font-mono text-mono text-fg-2 wrap-anywhere" title={item.title}>
+						<dt className="text-muted-foreground">{item.label}</dt>
+						<dd className="m-0 font-mono text-mono text-ink-subtle wrap-anywhere" title={item.title}>
 							<UntrustedParts parts={item.value} />
 						</dd>
 					</Fragment>
 				))}
 			</dl>
 
-			<h3 className="mt-5 mb-2 flex items-center gap-2 text-caption font-medium text-fg-3 after:h-px after:flex-1 after:bg-border">
+			<h3 className="mt-5 mb-2 flex items-center gap-2 text-caption font-medium text-muted-foreground after:h-px after:flex-1 after:bg-border">
 				节点类型
 			</h3>
 			{versionView ? (
@@ -478,7 +478,7 @@ function VersionsTab({
 									params={{ project }}
 									search={{ name: pkg.name, version: v.version, tab }}
 									aria-current={v.isCurrent ? "true" : undefined}
-									className="font-mono text-mono text-fg-1 underline-offset-2 hover:underline"
+									className="font-mono text-mono text-foreground underline-offset-2 hover:underline"
 								>
 									<UntrustedText text={v.version} />
 								</Link>
@@ -487,17 +487,17 @@ function VersionsTab({
 							</span>
 						</TableCell>
 						<TableCell width="fit">
-							<span className="font-mono text-mono text-fg-2 tabular-nums">{v.publishedAt}</span>
+							<span className="font-mono text-mono text-ink-subtle tabular-nums">{v.publishedAt}</span>
 						</TableCell>
 						<TableCell width="fit">
-							<span className="font-mono text-mono text-fg-2 tabular-nums">{v.size}</span>
+							<span className="font-mono text-mono text-ink-subtle tabular-nums">{v.size}</span>
 						</TableCell>
 						<TableCell width="fit">
-							<span className="font-mono text-mono text-fg-3" title={v.shaFull}>
+							<span className="font-mono text-mono text-muted-foreground" title={v.shaFull}>
 								{v.sha}
 							</span>
 						</TableCell>
-						<TableCell width="grow" className="text-meta text-fg-2">
+						<TableCell width="grow" className="text-meta text-ink-subtle">
 							{v.lockedText}
 						</TableCell>
 						<TableCell width="fit">
@@ -544,8 +544,8 @@ function RefsTab({
 	if (refs.length === 0) {
 		return (
 			<div className="py-6 text-center">
-				<p className="m-0 text-body-strong text-fg-1">还没有场景引用这个节点包</p>
-				<p className="m-0 mt-1.5 text-meta text-fg-3">
+				<p className="m-0 text-body-strong text-foreground">还没有场景引用这个节点包</p>
+				<p className="m-0 mt-1.5 text-meta text-muted-foreground">
 					场景保存后，最新版本里锁定的节点包版本会出现在这里。
 				</p>
 			</div>
@@ -567,13 +567,13 @@ function RefsTab({
 								<Link
 									to="/p/$project/orchestrations/$id"
 									params={{ project, id: ref.orchestrationId }}
-									className="text-body text-fg-1 no-underline hover:underline"
+									className="text-body text-foreground no-underline hover:underline"
 								>
 									<UntrustedText text={ref.name} />
 								</Link>
 							</TableCell>
 							<TableCell width="fit">
-								<span className="font-mono text-mono text-fg-2">
+								<span className="font-mono text-mono text-ink-subtle">
 									<UntrustedText text={ref.version} />
 								</span>
 							</TableCell>
@@ -582,7 +582,7 @@ function RefsTab({
 				</TableBody>
 			</Table>
 			{total > refs.length && (
-				<p className="m-0 mt-3 text-meta text-fg-3">
+				<p className="m-0 mt-3 text-meta text-muted-foreground">
 					另有 {total - refs.length} 个场景锁定了旧版本（场景最新版本未引用这个节点包）
 				</p>
 			)}
@@ -615,7 +615,7 @@ export function ImportPackageDialog({
 					<CodeBlock code={PACKAGES_IMPORT.command} wrap="mono" />
 					<p className="m-0 mt-3 text-body">
 						<DocPageLink page="quickstart" />
-						<span className="mx-2 text-fg-3">·</span>
+						<span className="mx-2 text-muted-foreground">·</span>
 						<DocPageLink page="publish" />
 					</p>
 				</DialogBody>
@@ -650,7 +650,7 @@ function IoName({ name, description }: { name: string; description: string | und
 					<span
 						// biome-ignore lint/a11y/noNoninteractiveTabindex: 说明只在悬停或聚焦时出现，键盘用户要能 Tab 到名字上
 						tabIndex={0}
-						className="cursor-help underline decoration-fg-3 decoration-dotted underline-offset-2"
+						className="cursor-help underline decoration-muted-foreground decoration-dotted underline-offset-2"
 					/>
 				}
 			>
@@ -666,16 +666,16 @@ function IoName({ name, description }: { name: string; description: string | und
 /** 「·」跟在前一项后面、与它同属一个 `nowrap` 单元：换行只发生在单元之间，「·」不会落在行首。 */
 function IoList({ schema, star }: { schema: NodeTypeView["inputs"]; star: string }) {
 	const keys = ioKeys(schema);
-	if (keys.length === 0) return <span className="text-fg-3">—</span>;
+	if (keys.length === 0) return <span className="text-muted-foreground">—</span>;
 	return (
-		<span className="font-mono text-mono text-fg-2">
+		<span className="font-mono text-mono text-ink-subtle">
 			{keys.map(({ key, required, description }, i) => (
 				<Fragment key={key}>
 					{i > 0 && " "}
 					<span className="whitespace-nowrap">
 						<IoName name={key} description={description} />
 						{required && (
-							<span className="text-fg-2" title={star}>
+							<span className="text-ink-subtle" title={star}>
 								*
 							</span>
 						)}
@@ -695,7 +695,7 @@ function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 				(n) =>
 					ioKeys(n.inputs).some((k) => k.required) || ioKeys(n.outputs).some((k) => k.required),
 			) && (
-				<p className="m-0 mb-1 text-meta text-fg-3">名字后面带 * 的：输入必填，输出一定会有。</p>
+				<p className="m-0 mb-1 text-meta text-muted-foreground">名字后面带 * 的：输入必填，输出一定会有。</p>
 			)}
 			<Table aria-label="节点类型">
 				<TableHeader>
@@ -715,11 +715,11 @@ function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 									<span className="font-mono">
 										<UntrustedText text={node.name} />
 									</span>
-									<div className="text-meta text-fg-3">
+									<div className="text-meta text-muted-foreground">
 										<UntrustedText text={node.title} />
 									</div>
 									{summary && (
-										<p className="m-0 mt-1 w-72 whitespace-normal text-meta text-fg-2">
+										<p className="m-0 mt-1 w-72 whitespace-normal text-meta text-ink-subtle">
 											<UntrustedText text={summary} />
 										</p>
 									)}

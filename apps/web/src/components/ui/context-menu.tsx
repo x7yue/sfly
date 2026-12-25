@@ -180,7 +180,7 @@ function ContextMenuSeparator({ className, ...props }: MenuPrimitive.Separator.P
 	return (
 		<MenuPrimitive.Separator
 			data-slot="context-menu-separator"
-			className={cn("-mx-1.5 my-1 h-px bg-glass-line", className)}
+			className={cn("-mx-1.5 my-1 h-px bg-border", className)}
 			{...props}
 		/>
 	);
@@ -207,7 +207,7 @@ function ContextMenuSubTrigger({
 			{...props}
 		>
 			<MenuItemText reason={reason}>{children}</MenuItemText>
-			<ChevronRightIcon className="ml-auto text-fg-3" />
+			<ChevronRightIcon className="ml-auto text-muted-foreground" />
 		</MenuPrimitive.SubmenuTrigger>
 	);
 }

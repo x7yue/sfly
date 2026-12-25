@@ -122,12 +122,12 @@ function Overview({
 							data-slot="kpi-card"
 							data-kpi={id}
 							data-pending={pending ? "true" : undefined}
-							className="flex h-28 min-w-0 flex-col justify-between rounded-xl border border-border bg-surface px-4 py-3.5"
+							className="flex h-28 min-w-0 flex-col justify-between rounded-lg border border-border bg-card px-4 py-3.5"
 						>
-							<span className="text-meta text-fg-2">{label}</span>
+							<span className="text-meta text-ink-subtle">{label}</span>
 							<div className="flex min-w-0 flex-col">
-								<span className="font-mono text-hero text-fg-1 tabular-nums">{value}</span>
-								<span className="truncate text-caption text-fg-3">{note}</span>
+								<span className="font-mono text-hero text-foreground tabular-nums">{value}</span>
+								<span className="truncate text-caption text-muted-foreground">{note}</span>
 							</div>
 						</div>
 					);
@@ -135,13 +135,13 @@ function Overview({
 			</div>
 			<section aria-labelledby="workspace-recent-runs" className="flex min-w-0 flex-col gap-3">
 				<div className="flex items-center justify-between gap-3">
-					<h2 id="workspace-recent-runs" className="m-0 text-lead text-fg-1">
+					<h2 id="workspace-recent-runs" className="m-0 text-lead text-foreground">
 						最近运行
 					</h2>
 					<Link
 						to="/p/$project/runs"
 						params={{ project }}
-						className="inline-flex items-center gap-1 text-meta text-accent-hover no-underline hover:underline"
+						className="inline-flex items-center gap-1 text-meta text-primary no-underline hover:underline"
 					>
 						查看全部运行
 						<ChevronRightIcon aria-hidden="true" className="size-3.5" />
@@ -195,7 +195,7 @@ function RunRow({
 					to="/p/$project/runs/$id"
 					params={{ project, id: row.id }}
 					data-testid="run-status"
-					className="font-mono text-mono text-accent-hover no-underline hover:underline"
+					className="font-mono text-mono text-primary no-underline hover:underline"
 				>
 					{row.number}
 				</Link>
@@ -207,20 +207,20 @@ function RunRow({
 				<StatusCapsule kind={row.status.kind} label={row.status.label} />
 			</TableCell>
 			<TableCell width="fit">
-				<span className="font-mono text-mono text-fg-1 tabular-nums">{row.duration}</span>
+				<span className="font-mono text-mono text-foreground tabular-nums">{row.duration}</span>
 			</TableCell>
-			<TableCell width="fit" className="text-body text-fg-1">
+			<TableCell width="fit" className="text-body text-foreground">
 				{row.triggeredBy}
 			</TableCell>
 			<TableCell width="fit">
-				<span className="font-mono text-mono text-fg-3">{row.startedAt}</span>
+				<span className="font-mono text-mono text-muted-foreground">{row.startedAt}</span>
 			</TableCell>
 			<TableCell width="fit">
 				<span className="inline-flex items-center gap-2 text-meta whitespace-nowrap">
 					<Link
 						to="/p/$project/runs/$id"
 						params={{ project, id: row.id }}
-						className="text-accent-hover no-underline hover:underline"
+						className="text-primary no-underline hover:underline"
 					>
 						查看
 					</Link>
@@ -228,7 +228,7 @@ function RunRow({
 						<button
 							type="button"
 							onClick={() => actions.retry?.(row)}
-							className="cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-accent-hover hover:underline"
+							className="cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-primary hover:underline"
 						>
 							{ACTION.retry}
 						</button>
@@ -259,14 +259,14 @@ function FirstUse({
 			>
 				<div
 					aria-hidden="true"
-					className="grid size-13 place-items-center rounded-pill border border-border bg-raised-2 text-fg-3"
+					className="grid size-13 place-items-center rounded-full border border-border bg-muted text-muted-foreground"
 				>
 					<WorkflowIcon className="size-5" />
 				</div>
-				<h2 id="workspace-empty-title" className="m-0 mt-4 text-section text-fg-1">
+				<h2 id="workspace-empty-title" className="m-0 mt-4 text-section text-foreground">
 					{WORKSPACE_EMPTY.title}
 				</h2>
-				<p className="m-0 mt-2 max-w-[40em] text-body text-fg-2">{WORKSPACE_EMPTY.description}</p>
+				<p className="m-0 mt-2 max-w-[40em] text-body text-ink-subtle">{WORKSPACE_EMPTY.description}</p>
 				<Button variant="primary" className="mt-5" onClick={actions.newScenario}>
 					<PlusIcon />
 					{WORKSPACE_EMPTY.action}
@@ -296,18 +296,18 @@ function PrepRow({
 		<>
 			<span
 				aria-hidden="true"
-				className="grid size-6 flex-none place-items-center rounded-pill border border-border bg-raised-2 font-mono text-caption text-fg-2"
+				className="grid size-6 flex-none place-items-center rounded-full border border-border bg-muted font-mono text-caption text-ink-subtle"
 			>
 				{no}
 			</span>
 			<span className="flex min-w-0 flex-1 flex-col">
-				<span className="text-body text-fg-1">{title}</span>
-				<span className="truncate text-caption text-fg-3">{detail}</span>
+				<span className="text-body text-foreground">{title}</span>
+				<span className="truncate text-caption text-muted-foreground">{detail}</span>
 			</span>
 		</>
 	);
 	const shell =
-		"flex min-h-14 items-center gap-3.5 rounded-md border border-border bg-raised px-3.5 py-2.5 no-underline";
+		"flex min-h-14 items-center gap-3.5 rounded-md border border-border bg-secondary px-3.5 py-2.5 no-underline";
 	if (state === "next") {
 		return (
 			<li>
@@ -318,10 +318,10 @@ function PrepRow({
 					data-prep-state="next"
 					onClick={actions.newScenario}
 					aria-label={`${title}：${prepDetailPlain(item)}`}
-					className={`${shell} w-full cursor-pointer text-left hover:bg-hover`}
+					className={`${shell} w-full cursor-pointer text-left hover:bg-accent`}
 				>
 					{body}
-					<span className="flex-none rounded-pill bg-selection px-2.5 py-1 text-caption text-accent-hover">
+					<span className="flex-none rounded-full bg-selection px-2.5 py-1 text-caption text-primary">
 						{WORKSPACE_EMPTY.next}
 					</span>
 				</button>
@@ -337,13 +337,13 @@ function PrepRow({
 				data-slot="prep-item"
 				data-prep-no={no}
 				data-prep-state={state}
-				className={`${shell} hover:bg-hover`}
+				className={`${shell} hover:bg-accent`}
 			>
 				{body}
 				{state === "ready" ? (
 					<StatusCapsule kind="ok" label={WORKSPACE_EMPTY.ready} />
 				) : (
-					<span className="flex-none text-caption text-accent-hover">去处理</span>
+					<span className="flex-none text-caption text-primary">去处理</span>
 				)}
 			</Link>
 		</li>

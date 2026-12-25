@@ -35,7 +35,7 @@ export function MetricsAndChartsCell({ info }: { info: NodeMetricsInfo }) {
 	const metrics = metricsOf(info);
 	const charts = chartsOf(info);
 	if (metrics.length === 0 && charts.length === 0) {
-		return <span className="text-meta whitespace-nowrap text-fg-3">没有声明指标</span>;
+		return <span className="text-meta whitespace-nowrap text-muted-foreground">没有声明指标</span>;
 	}
 	return (
 		<div className="flex flex-col gap-1">
@@ -49,14 +49,14 @@ export function MetricsAndChartsCell({ info }: { info: NodeMetricsInfo }) {
 /** 指标名与单位，悬停看种类与说明。 */
 function MetricNames({ metrics }: { metrics: MetricDeclaration[] }) {
 	return (
-		<span className="font-mono text-mono text-fg-2">
+		<span className="font-mono text-mono text-ink-subtle">
 			{metrics.map((m, i) => (
 				<span key={m.name}>
 					{i > 0 && " · "}
 					<span title={metricTitle(m)}>
 						<UntrustedText text={m.name} />
 						{m.unit && (
-							<span className="text-fg-3">
+							<span className="text-muted-foreground">
 								{" "}
 								<UntrustedText text={m.unit} />
 							</span>
@@ -73,12 +73,12 @@ function LabelKeys({ info }: { info: NodeMetricsInfo }) {
 	const labeled = metricsOf(info).filter(isLabeled);
 	if (labeled.length === 0) return null;
 	return (
-		<ul aria-label="标签键" className="m-0 list-none p-0 font-mono text-mono text-fg-2">
+		<ul aria-label="标签键" className="m-0 list-none p-0 font-mono text-mono text-ink-subtle">
 			{labeled.map((m) => (
 				<li key={m.name}>
-					<span className="font-sans text-fg-3">标签键 </span>
+					<span className="font-sans text-muted-foreground">标签键 </span>
 					<UntrustedText text={m.name} />
-					<span className="text-fg-3">：</span>
+					<span className="text-muted-foreground">：</span>
 					{m.labels && <UntrustedText text={m.labels.join(" · ")} />}
 				</li>
 			))}
@@ -91,7 +91,7 @@ function ChartsSummary({ info }: { info: NodeMetricsInfo }) {
 	const charts = chartsOf(info);
 	return (
 		<div className="text-meta">
-			<div className="text-fg-2">
+			<div className="text-ink-subtle">
 				{charts.length} 张图表
 				{info.primary_metric && (
 					<>
@@ -102,7 +102,7 @@ function ChartsSummary({ info }: { info: NodeMetricsInfo }) {
 					</>
 				)}
 			</div>
-			<div className="text-fg-3">
+			<div className="text-muted-foreground">
 				{charts.map((c, i) => (
 					<span
 						key={c.title}
@@ -138,16 +138,16 @@ export function MetricDeclarations({
 	focus?: ChartFocus;
 }) {
 	if (info === undefined) {
-		return <p className="m-0 text-meta text-fg-3">{MESSAGE.loading}</p>;
+		return <p className="m-0 text-meta text-muted-foreground">{MESSAGE.loading}</p>;
 	}
 	if (info === null) {
-		return <p className="m-0 text-meta text-fg-3">找不到这个节点类型，无法显示它声明的指标。</p>;
+		return <p className="m-0 text-meta text-muted-foreground">找不到这个节点类型，无法显示它声明的指标。</p>;
 	}
 	const metrics = metricsOf(info);
 	const charts = chartsOf(info);
 	if (metrics.length === 0 && charts.length === 0) {
 		return (
-			<p className="m-0 text-meta text-fg-3">
+			<p className="m-0 text-meta text-muted-foreground">
 				这个节点类型没有声明指标，运行时只显示平台自带图表。
 			</p>
 		);
@@ -162,22 +162,22 @@ export function MetricDeclarations({
 								<UntrustedText text={m.name} />
 							</span>
 							{m.unit && (
-								<span className="text-fg-3">
+								<span className="text-muted-foreground">
 									<UntrustedText text={m.unit} />
 								</span>
 							)}
-							<span className="text-fg-3">· {KIND_LABEL[m.kind]}</span>
+							<span className="text-muted-foreground">· {KIND_LABEL[m.kind]}</span>
 							{m.name === info.primary_metric && <Badge className="ml-auto">主指标</Badge>}
 						</div>
 						{m.description && (
-							<div className="text-fg-3">
+							<div className="text-muted-foreground">
 								<UntrustedText text={m.description} />
 							</div>
 						)}
 					</li>
 				))}
 			</ul>
-			<h4 className="mt-3 mb-1.5 text-caption font-medium text-fg-2">图表 {charts.length} 张</h4>
+			<h4 className="mt-3 mb-1.5 text-caption font-medium text-ink-subtle">图表 {charts.length} 张</h4>
 			{focus && <FocusQuota focus={focus.focus} saved={focus.saved} />}
 			<ul aria-label={TERM.chart} className="m-0 flex list-none flex-col gap-1 p-0">
 				{charts.map((c) => (
@@ -185,8 +185,8 @@ export function MetricDeclarations({
 						<span className="min-w-0 truncate">
 							<UntrustedText text={c.title} />
 						</span>
-						<span className="flex-none text-fg-3">{CHART_TYPE_LABEL[c.type]}</span>
-						<span className="min-w-0 truncate font-mono text-fg-3">
+						<span className="flex-none text-muted-foreground">{CHART_TYPE_LABEL[c.type]}</span>
+						<span className="min-w-0 truncate font-mono text-muted-foreground">
 							<UntrustedText text={c.metrics.join(" · ")} />
 						</span>
 						<span className="ml-auto flex flex-none items-center gap-1.5">
@@ -204,7 +204,7 @@ export function MetricDeclarations({
 					</li>
 				))}
 			</ul>
-			<p className="m-0 mt-2.5 text-meta text-fg-3">
+			<p className="m-0 mt-2.5 text-meta text-muted-foreground">
 				图表定义来自节点包元信息，随锁定的版本走；场景里不需要配置。
 				{focus && FOCUS.notVersioned}
 			</p>

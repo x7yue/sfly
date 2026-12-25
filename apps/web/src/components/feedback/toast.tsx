@@ -34,14 +34,14 @@ export function Toast({
 					data-slot="toast"
 					data-phase={phase}
 					className={cn(
-						"glass-surface pointer-events-auto flex h-11.5 w-75 max-w-[calc(100vw-32px)] items-center gap-2.5 rounded-lg px-3.5 text-meta text-fg-1 shadow-glass transition-[opacity,translate] ease-out",
-						phase === "exiting" ? "duration-(--dur-fast)" : "duration-(--dur-base) ease-pop",
+						"border border-border bg-popover pointer-events-auto flex h-11.5 w-75 max-w-[calc(100vw-32px)] items-center gap-2.5 rounded-lg px-3.5 text-meta text-foreground shadow-menu transition-[opacity,translate] ease-out",
+						phase === "exiting" ? "duration-(--dur-1)" : "duration-(--dur-3) ease-out-strong",
 						visible || reducedMotion ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
 						reducedMotion && "transition-none translate-y-0",
 						className,
 					)}
 				>
-					<InfoIcon aria-hidden="true" className="size-3.5 shrink-0 text-(--accent-hover)" />
+					<InfoIcon aria-hidden="true" className="size-3.5 shrink-0 text-(--primary)" />
 					<span className="min-w-0 flex-1 truncate">{message}</span>
 				</div>
 			)}

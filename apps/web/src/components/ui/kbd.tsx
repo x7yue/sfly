@@ -14,7 +14,7 @@ function Kbd({
 		<kbd
 			data-slot="kbd"
 			className={cn(
-				"pointer-events-none inline-grid h-5.5 min-w-5.5 place-items-center rounded-xs border border-border-strong bg-raised px-1.5 font-mono text-mono-sm text-fg-2 select-none [&_svg:not([class*='size-'])]:size-3.25",
+				"pointer-events-none inline-grid h-5.5 min-w-5.5 place-items-center rounded-sm border border-border-strong bg-secondary px-1.5 font-mono text-mono-sm text-ink-subtle select-none [&_svg:not([class*='size-'])]:size-3.25",
 				className,
 			)}
 			{...props}

@@ -86,17 +86,17 @@ const Toaster = ({ ...props }: ToasterProps) => {
 			className="toaster group [body:has([data-slot=sheet-content][data-side=right])_&]:left-6! [body:has([data-slot=sheet-content][data-side=right])_&]:translate-x-0! [body:has([aria-label='画布工具'])_&]:bottom-[64px]!"
 			icons={{
 				success: <CircleCheckIcon className="size-4 text-ok" />,
-				info: <InfoIcon className="size-4 text-fg-2" />,
+				info: <InfoIcon className="size-4 text-ink-subtle" />,
 				warning: <TriangleAlertIcon className="size-4 text-warn" />,
 				error: <OctagonXIcon className="size-4 text-danger" />,
-				loading: <Loader2Icon className="size-4 animate-spin text-fg-2" />,
+				loading: <Loader2Icon className="size-4 animate-spin text-ink-subtle" />,
 			}}
 			style={
 				{
-					"--normal-bg": "var(--raised-2)",
-					"--normal-text": "var(--fg-1)",
+					"--normal-bg": "var(--muted)",
+					"--normal-text": "var(--foreground)",
 					"--normal-border": "var(--border-strong)",
-					"--border-radius": "var(--r-sm)",
+					"--border-radius": "var(--radius-md)",
 				} as React.CSSProperties
 			}
 			toastOptions={{
@@ -106,13 +106,13 @@ const Toaster = ({ ...props }: ToasterProps) => {
 				classNames: {
 					// 进出场与其他浮层同一档节奏（sonner 默认 400ms 还过渡高度，堆叠变化时逐帧重排）；高度变化瞬时完成。
 					toast:
-						"font-sans! text-meta! shadow-menu! transition-[transform,opacity,box-shadow]! duration-(--dur-base)! ease-out!",
-					description: "text-caption! text-fg-2!",
+						"font-sans! text-meta! shadow-menu! transition-[transform,opacity,box-shadow]! duration-(--dur-3)! ease-out!",
+					description: "text-caption! text-ink-subtle!",
 					// 透明底加描边：raised 底的按钮比 raised-2 的通知还暗，看起来像凹进去的。
-					actionButton: "bg-transparent! text-fg-1! border! border-border-strong! hover:bg-fg-1/8!",
+					actionButton: "bg-transparent! text-foreground! border! border-border-strong! hover:bg-foreground/8!",
 					// 第二个按钮（「保留」这类不改东西的选择）：不描边，退后一档。
-					cancelButton: "bg-transparent! text-fg-2! hover:text-fg-1! hover:bg-fg-1/8!",
-					closeButton: "bg-raised-2! border-border-strong! text-fg-2! hover:text-fg-1!",
+					cancelButton: "bg-transparent! text-ink-subtle! hover:text-foreground! hover:bg-foreground/8!",
+					closeButton: "bg-muted! border-border-strong! text-ink-subtle! hover:text-foreground!",
 				},
 			}}
 			{...props}

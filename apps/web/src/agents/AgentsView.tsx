@@ -123,12 +123,12 @@ function KpiRow({ agents, nowMs }: { agents: readonly AgentView[]; nowMs: number
 					data-slot="kpi-card"
 					data-kpi={card.id}
 					data-pending={card.pending ? "true" : undefined}
-					className="flex h-28 min-w-0 flex-col justify-between rounded-xl border border-border bg-surface px-4 py-3.5"
+					className="flex h-28 min-w-0 flex-col justify-between rounded-lg border border-border bg-card px-4 py-3.5"
 				>
-					<span className="text-meta text-fg-2">{card.label}</span>
+					<span className="text-meta text-ink-subtle">{card.label}</span>
 					<div className="flex min-w-0 flex-col">
-						<span className="font-mono text-hero text-fg-1 tabular-nums">{card.value}</span>
-						<span className="truncate text-caption text-fg-3">
+						<span className="font-mono text-hero text-foreground tabular-nums">{card.value}</span>
+						<span className="truncate text-caption text-muted-foreground">
 							<UntrustedParts parts={card.note} />
 						</span>
 					</div>
@@ -183,10 +183,10 @@ function AgentRow({ row }: { row: AgentSlotRow }) {
 		<TableRow data-slot="agent-slot-row" data-agent={row.name}>
 			<TableCell width="grow">
 				<div className="flex min-w-0 flex-col">
-					<span className="truncate font-mono text-mono font-medium text-fg-1">
+					<span className="truncate font-mono text-mono font-medium text-foreground">
 						<UntrustedText text={row.name} />
 					</span>
-					<span className="truncate font-mono text-mono-sm text-fg-3">
+					<span className="truncate font-mono text-mono-sm text-muted-foreground">
 						<UntrustedText text={row.hostLine} />
 					</span>
 				</div>
@@ -196,7 +196,7 @@ function AgentRow({ row }: { row: AgentSlotRow }) {
 					kind={row.status.kind}
 					label={row.status.label}
 					className={
-						row.status.kind === "skipped" ? "border border-border bg-raised text-fg-2" : undefined
+						row.status.kind === "skipped" ? "border border-border bg-secondary text-ink-subtle" : undefined
 					}
 				/>
 			</TableCell>
@@ -206,8 +206,8 @@ function AgentRow({ row }: { row: AgentSlotRow }) {
 					<span
 						className={
 							row.heartbeat.online
-								? "font-mono text-mono text-fg-2 tabular-nums"
-								: "font-mono text-mono text-fg-3 tabular-nums"
+								? "font-mono text-mono text-ink-subtle tabular-nums"
+								: "font-mono text-mono text-muted-foreground tabular-nums"
 						}
 					>
 						{row.heartbeat.clock} · {row.heartbeat.ago}
@@ -218,17 +218,17 @@ function AgentRow({ row }: { row: AgentSlotRow }) {
 				<SlotBar used={row.slots.used} total={row.slots.total} />
 			</TableCell>
 			<TableCell width="fit">
-				<span className="font-mono text-mono text-fg-3">{row.latency}</span>
+				<span className="font-mono text-mono text-muted-foreground">{row.latency}</span>
 			</TableCell>
 			<TableCell width="fit">
-				<span className="font-mono text-mono-sm text-fg-3">
+				<span className="font-mono text-mono-sm text-muted-foreground">
 					<UntrustedText text={row.version} />
 				</span>
 			</TableCell>
 			<TableCell width="fit">
 				<a
 					href={row.action.href}
-					className="text-body text-accent-hover no-underline hover:underline"
+					className="text-body text-primary no-underline hover:underline"
 				>
 					{row.action.label}
 				</a>
@@ -253,8 +253,8 @@ function SlotBar({ used, total, muted = false }: { used: number; total: number; 
 						key={index}
 						className={
 							index < used
-								? "size-3 flex-none rounded-xs bg-accent"
-								: "size-3 flex-none rounded-xs border border-border bg-raised"
+								? "size-3 flex-none rounded-sm bg-primary"
+								: "size-3 flex-none rounded-sm border border-border bg-secondary"
 						}
 					/>
 				))}
@@ -262,8 +262,8 @@ function SlotBar({ used, total, muted = false }: { used: number; total: number; 
 			<span
 				className={
 					muted
-						? "font-mono text-mono text-fg-3 tabular-nums"
-						: "font-mono text-mono text-fg-1 tabular-nums"
+						? "font-mono text-mono text-muted-foreground tabular-nums"
+						: "font-mono text-mono text-foreground tabular-nums"
 				}
 			>
 				{used}/{cells}
@@ -287,29 +287,29 @@ function EmptyBayRow({
 				<div className="flex min-w-0 items-center gap-2.5">
 					<span
 						aria-hidden="true"
-						className="grid size-6.5 flex-none place-items-center rounded-sm border border-border bg-raised text-fg-3"
+						className="grid size-6.5 flex-none place-items-center rounded-md border border-border bg-secondary text-muted-foreground"
 					>
 						<PlusIcon className="size-3.5" />
 					</span>
 					<span className="flex min-w-0 flex-col">
-						<span className="truncate font-mono text-mono font-medium text-fg-2">{bay.name}</span>
-						<span className="truncate text-caption text-fg-3">{bay.note}</span>
+						<span className="truncate font-mono text-mono font-medium text-ink-subtle">{bay.name}</span>
+						<span className="truncate text-caption text-muted-foreground">{bay.note}</span>
 					</span>
 				</div>
 			</TableCell>
-			<TableCell width="fit" className="text-body text-fg-3">
+			<TableCell width="fit" className="text-body text-muted-foreground">
 				—
 			</TableCell>
-			<TableCell width="fit" className="text-body text-fg-3">
+			<TableCell width="fit" className="text-body text-muted-foreground">
 				—
 			</TableCell>
 			<TableCell width="fit">
 				<SlotBar used={0} total={bay.total} muted />
 			</TableCell>
-			<TableCell width="fit" className="text-body text-fg-3">
+			<TableCell width="fit" className="text-body text-muted-foreground">
 				—
 			</TableCell>
-			<TableCell width="fit" className="text-body text-fg-3">
+			<TableCell width="fit" className="text-body text-muted-foreground">
 				—
 			</TableCell>
 			<TableCell width="fit">
@@ -318,7 +318,7 @@ function EmptyBayRow({
 						接入
 					</Button>
 				) : (
-					<span className="text-body text-fg-3">—</span>
+					<span className="text-body text-muted-foreground">—</span>
 				)}
 			</TableCell>
 		</TableRow>

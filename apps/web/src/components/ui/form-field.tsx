@@ -43,10 +43,10 @@ export function FormField({
 	const describedBy = [error ? errorId : null, help ? helpId : null].filter(Boolean).join(" ");
 	return (
 		<div data-slot="form-field" className={cn("flex flex-col gap-1", className)}>
-			<label htmlFor={id} className="text-meta text-fg-2">
+			<label htmlFor={id} className="text-meta text-ink-subtle">
 				{label}
 				{required && (
-					<span aria-hidden className="ml-0.5 text-fg-3">
+					<span aria-hidden className="ml-0.5 text-muted-foreground">
 						*
 					</span>
 				)}
@@ -58,7 +58,7 @@ export function FormField({
 				"aria-required": required || undefined,
 			})}
 			{help && (
-				<p id={helpId} className="m-0 text-meta text-fg-3">
+				<p id={helpId} className="m-0 text-meta text-muted-foreground">
 					{help}
 				</p>
 			)}

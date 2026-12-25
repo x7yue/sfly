@@ -78,7 +78,7 @@ export function RunDetailPanel({
 					onClose();
 				}
 			}}
-			className="flex w-full flex-col gap-4 rounded-xl border border-border bg-surface p-4 xl:w-130 xl:flex-none"
+			className="flex w-full flex-col gap-4 rounded-lg border border-border bg-card p-4 xl:w-130 xl:flex-none"
 		>
 			<div className="flex items-center gap-2">
 				<StatusCapsule kind={status.kind} label={status.label} />
@@ -90,7 +90,7 @@ export function RunDetailPanel({
 					type="button"
 					aria-label="关闭详情"
 					onClick={onClose}
-					className="inline-flex size-7 cursor-pointer items-center justify-center rounded-sm text-fg-3 transition-colors hover:bg-hover hover:text-fg-1"
+					className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 				>
 					<XIcon className="size-4" />
 				</button>
@@ -100,17 +100,17 @@ export function RunDetailPanel({
 				<Link
 					to="/p/$project/runs/$id"
 					params={{ project, id: run.id }}
-					className="font-mono text-section text-(--accent-hover) hover:underline"
+					className="font-mono text-section text-(--primary) hover:underline"
 				>
 					#{short}
 				</Link>
-				<span className="text-section text-fg-1">
+				<span className="text-section text-foreground">
 					<UntrustedParts parts={[member("scenario.name", run.orchestration_name)]} />
 				</span>
 			</div>
-			<p className="m-0 text-meta text-fg-3">{meta}</p>
+			<p className="m-0 text-meta text-muted-foreground">{meta}</p>
 
-			<div className="flex flex-col gap-2 rounded-lg border border-border bg-raised p-4">
+			<div className="flex flex-col gap-2 rounded-lg border border-border bg-secondary p-4">
 				<div className="flex items-start gap-2.5">
 					<span
 						className={cn(
@@ -125,13 +125,13 @@ export function RunDetailPanel({
 						<span className={cn("text-body font-medium", tone.text)}>
 							<UntrustedParts parts={summary.titleParts} />
 						</span>
-						<span className="text-caption text-fg-2">
+						<span className="text-caption text-ink-subtle">
 							<UntrustedParts parts={summary.descriptionParts} />
 						</span>
 					</div>
 				</div>
 				{summary.codeLine && (
-					<code className="block overflow-x-auto font-mono text-mono-sm whitespace-pre text-fg-3">
+					<code className="block overflow-x-auto font-mono text-mono-sm whitespace-pre text-muted-foreground">
 						{summary.codeLine}
 					</code>
 				)}
@@ -158,7 +158,7 @@ export function RunDetailPanel({
 				<Link
 					to="/p/$project/orchestrations/$id"
 					params={{ project, id: run.orchestration_id }}
-					className="inline-flex items-center gap-1 text-meta font-medium text-(--accent-hover) hover:underline"
+					className="inline-flex items-center gap-1 text-meta font-medium text-(--primary) hover:underline"
 				>
 					在画布中查看
 					<ChevronRightIcon className="size-3.5" />

@@ -69,8 +69,8 @@ export function EditorTopLeft({
 				<ArrowLeftIcon />
 			</Link>
 			<nav aria-label="面包屑" className="flex min-w-0 items-center gap-1.25">
-				<span className="text-meta whitespace-nowrap text-fg-3">场景编排</span>
-				<span aria-hidden className="text-meta text-fg-3">
+				<span className="text-meta whitespace-nowrap text-muted-foreground">场景编排</span>
+				<span aria-hidden className="text-meta text-muted-foreground">
 					/
 				</span>
 			</nav>
@@ -79,7 +79,7 @@ export function EditorTopLeft({
 			</h1>
 			{mode === "run" && (
 				<>
-					<span className="font-mono text-mono text-fg-3">
+					<span className="font-mono text-mono text-muted-foreground">
 						{version === 0 ? "未保存过" : `v${version}`}
 					</span>
 					<GroupDivider />
@@ -101,7 +101,7 @@ export function ModeSegmented({
 	return (
 		<fieldset
 			aria-label="模式"
-			className="m-0 inline-flex h-[30px] w-[92px] shrink-0 gap-0.5 rounded-sm border border-border bg-raised p-0.5"
+			className="m-0 inline-flex h-[30px] w-[92px] shrink-0 gap-0.5 rounded-md border border-border bg-secondary p-0.5"
 		>
 			{MODE_OPTIONS.map((option) => {
 				const pressed = isModePressed(mode, option.value);
@@ -112,8 +112,8 @@ export function ModeSegmented({
 						aria-pressed={pressed}
 						onClick={() => onMode(option.value)}
 						className={cn(
-							"flex h-6 flex-1 cursor-pointer items-center justify-center rounded-xs text-meta text-fg-3 hover:text-fg-1",
-							pressed && "bg-selection font-medium text-fg-1 hover:text-fg-1",
+							"flex h-6 flex-1 cursor-pointer items-center justify-center rounded-sm text-meta text-muted-foreground hover:text-foreground",
+							pressed && "bg-selection font-medium text-foreground hover:text-foreground",
 						)}
 					>
 						{option.label}
@@ -177,7 +177,7 @@ export function EditorTopRight({
 		<div className="flex flex-none items-center gap-1.5">
 			<MutedAvatarStack project={project} />
 			{readOnly ? (
-				<span className="flex items-center gap-1.5 px-1 text-[12px] leading-[16px] whitespace-nowrap text-fg-3">
+				<span className="flex items-center gap-1.5 px-1 text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground">
 					<span
 						aria-hidden
 						className="size-1.5 flex-none rounded-full border-[1.5px] border-queued"
@@ -193,7 +193,7 @@ export function EditorTopRight({
 					{dirty ? "有未保存的修改" : "还没有保存过版本"}
 				</StatusPill>
 			) : (
-				<span className="flex items-center gap-1.5 px-1 text-[12px] leading-[16px] whitespace-nowrap text-fg-3">
+				<span className="flex items-center gap-1.5 px-1 text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground">
 					<span aria-hidden className="size-1.5 flex-none rounded-full bg-ok" />
 					<span>
 						已保存
@@ -205,15 +205,15 @@ export function EditorTopRight({
 				to="/p/$project/orchestrations/$id/versions"
 				params={{ project, id: orchestration.id }}
 				aria-label="版本历史"
-				className="inline-flex h-[30px] w-[104px] shrink-0 items-center gap-1.5 rounded-sm border border-border bg-raised px-2.5 font-mono text-[12px] leading-[16px] text-fg-1 hover:bg-raised-2"
+				className="inline-flex h-[30px] w-[104px] shrink-0 items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 font-mono text-[12px] leading-[16px] text-foreground hover:bg-muted"
 			>
 				<span>{version === 0 ? "未保存过" : `v${version}`}</span>
 				{version > 0 && (
-					<span className="rounded-xs border border-border bg-sunk px-1 text-[12px] leading-[16px] text-fg-3">
+					<span className="rounded-sm border border-border bg-surface-inset px-1 text-[12px] leading-[16px] text-muted-foreground">
 						草稿
 					</span>
 				)}
-				<ChevronDownIcon className="ml-auto size-3.25 text-fg-3" />
+				<ChevronDownIcon className="ml-auto size-3.25 text-muted-foreground" />
 			</Link>
 			{!readOnly && (
 				<Button
@@ -222,7 +222,7 @@ export function EditorTopRight({
 					onClick={onSave}
 				>
 					{save.isPending ? "保存中…" : "保存"}
-					<Kbd className={cn(unsaved && "border-accent-fg/20 bg-accent-fg/10 text-accent-fg")}>
+					<Kbd className={cn(unsaved && "border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground")}>
 						{shortcutText("canvas-save")}
 					</Kbd>
 				</Button>

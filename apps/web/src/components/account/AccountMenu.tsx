@@ -20,7 +20,6 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
-import { ThemeMenu } from "./ThemeMenu";
 
 /**
  * 侧栏底部的账号菜单（Iris：头像 28 + 显示名 13/18 500 + 角色 12/16 三级文字）：令牌页、修改密码、登出。
@@ -68,33 +67,33 @@ export function AccountMenu({
 					title="账号"
 					aria-label={user.display_name}
 					className={cn(
-						"flex cursor-pointer items-center gap-2.5 rounded-lg text-left hover:bg-hover-glass aria-expanded:bg-hover-glass",
+						"flex cursor-pointer items-center gap-2.5 rounded-lg text-left hover:bg-primary aria-expanded:bg-primary",
 						collapsed ? "size-9 justify-center px-0" : "w-full px-2 py-1",
 					)}
 				>
 					<span
 						aria-hidden
-						className="grid size-7 flex-none place-items-center rounded-full bg-selection text-caption font-semibold text-accent-hover"
+						className="grid size-7 flex-none place-items-center rounded-full bg-selection text-caption font-semibold text-primary"
 					>
 						{[...user.display_name][0]?.toUpperCase()}
 					</span>
 					{!collapsed && (
 						<span className="min-w-0 flex-1">
-							<span className="block truncate text-meta font-medium text-fg-1">
+							<span className="block truncate text-meta font-medium text-foreground">
 								{user.display_name}
 							</span>
-							{role && <span className="block truncate text-caption text-fg-3">{role}</span>}
+							{role && <span className="block truncate text-caption text-muted-foreground">{role}</span>}
 						</span>
 					)}
 				</DropdownMenuTrigger>
 				<DropdownMenuContent side="top" align="start" className="w-56">
 					<DropdownMenuGroup>
 						<DropdownMenuLabel className="flex flex-col gap-0.5">
-							<span className="flex items-center gap-1.5 text-fg-1">
+							<span className="flex items-center gap-1.5 text-foreground">
 								{user.display_name}
 								{user.is_platform_admin && <Badge>平台管理员</Badge>}
 							</span>
-							<span className="font-mono text-mono font-normal text-fg-3">{user.login_name}</span>
+							<span className="font-mono text-mono font-normal text-muted-foreground">{user.login_name}</span>
 						</DropdownMenuLabel>
 					</DropdownMenuGroup>
 					<DropdownMenuSeparator />
@@ -120,7 +119,6 @@ export function AccountMenu({
 						<KeyRoundIcon />
 						修改密码…
 					</DropdownMenuItem>
-					<ThemeMenu />
 					<DropdownMenuItem onClick={() => void logout()}>
 						<LogOutIcon />
 						登出

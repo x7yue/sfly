@@ -158,11 +158,11 @@ function DisableDialog({
 				</DialogHeader>
 				<DialogBody>
 					{disabled ? (
-						<p className="m-0 text-body text-fg-2">{AGENT_DISABLE.enable.compromised}</p>
+						<p className="m-0 text-body text-ink-subtle">{AGENT_DISABLE.enable.compromised}</p>
 					) : (
 						<ul
 							aria-label="停用的后果"
-							className="m-0 flex list-none flex-col gap-2 p-0 text-body text-fg-2"
+							className="m-0 flex list-none flex-col gap-2 p-0 text-body text-ink-subtle"
 						>
 							<li data-slot="disable-running">
 								{running > 0 ? AGENT_DISABLE.disable.running(running) : AGENT_DISABLE.disable.idle}
@@ -248,7 +248,7 @@ function DeregisterDialog({
 				<DialogBody>
 					<ul
 						aria-label="注销和停用的差别"
-						className="m-0 flex list-none flex-col gap-2 p-0 text-body text-fg-2"
+						className="m-0 flex list-none flex-col gap-2 p-0 text-body text-ink-subtle"
 					>
 						<li data-slot="deregister-irreversible">{AGENT_DEREGISTER.differences.irreversible}</li>
 						<li data-slot="deregister-name">{AGENT_DEREGISTER.differences.name}</li>

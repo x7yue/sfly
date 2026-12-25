@@ -237,7 +237,7 @@ function PresetList({
 					errorTitle={MESSAGE.loadFailed(TERM.runPreset)}
 					isEmpty={({ presets: list }) => list.length === 0}
 					empty={
-						<p className="m-0 text-body text-fg-3">
+						<p className="m-0 text-body text-muted-foreground">
 							还没有运行预设。新建一个，触发时一步选定这套参数。
 						</p>
 					}
@@ -250,7 +250,7 @@ function PresetList({
 									className="flex items-start gap-3 rounded-lg border border-border px-3 py-2 text-body"
 								>
 									<div className="min-w-0 flex-1">
-										<div className="font-medium wrap-anywhere text-fg-1">
+										<div className="font-medium wrap-anywhere text-foreground">
 											<MemberText field="preset.name" text={preset.name} />
 											{preset.status === "invalid" && (
 												<Badge variant="danger" className="ml-2 align-middle">
@@ -259,11 +259,11 @@ function PresetList({
 											)}
 										</div>
 										{preset.description && (
-											<div className="text-meta wrap-anywhere whitespace-pre-line text-fg-3">
+											<div className="text-meta wrap-anywhere whitespace-pre-line text-muted-foreground">
 												<MemberText field="preset.description" text={preset.description} />
 											</div>
 										)}
-										<div className="mt-1 font-mono text-mono text-fg-2">
+										<div className="mt-1 font-mono text-mono text-ink-subtle">
 											{/* 每个参数整体折行（「密钥 名字」不被拆开），太长的值在自己里面折。 */}
 											{preset.params.map((p, i) => (
 												<span key={p.name}>
@@ -286,7 +286,7 @@ function PresetList({
 												。失效的预设不能用来触发运行，编辑并改好之后恢复可用。
 											</div>
 										)}
-										<div className="mt-1 text-meta text-fg-3">
+										<div className="mt-1 text-meta text-muted-foreground">
 											{LAST_EDITED_LABEL}{" "}
 											<MemberText field="account.name" text={preset.updated_by} /> ·{" "}
 											<span className="font-mono">{formatDateTime(preset.updated_at)}</span>
@@ -337,7 +337,7 @@ function PresetList({
 					)}
 				</QueryView>
 				{noParams && (
-					<p className="m-0 mt-3 text-meta text-fg-3">
+					<p className="m-0 mt-3 text-meta text-muted-foreground">
 						入口节点没有声明参数，不能新建运行预设。先在编排画布里给入口节点加上参数并保存。
 					</p>
 				)}
@@ -488,7 +488,7 @@ export function PresetForm({
 					onKeep={(name, keep) => setRepair(keepGone(repair, name, keep))}
 				/>
 				<div className="grid grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
-					<div className="col-span-full grid grid-cols-subgrid text-meta text-fg-3">
+					<div className="col-span-full grid grid-cols-subgrid text-meta text-muted-foreground">
 						<span>预设</span>
 						<span>入口参数</span>
 						<span>预设的值</span>
@@ -583,7 +583,7 @@ export function PresetForm({
 /** 预设里引用项目密钥的改名、合并办法；收在一行里，要看再展开。 */
 function SecretRefHelp() {
 	return (
-		<details className="text-meta text-fg-3">
+		<details className="text-meta text-muted-foreground">
 			<summary className="cursor-pointer select-none">引用的密钥怎么改名、合并</summary>
 			<ul className="mt-1.5 mb-0 flex list-disc flex-col gap-1 pl-4">
 				<li>升级时，预设里原来的 secret 值搬成了项目密钥，名字是「场景名-预设名-参数」。</li>

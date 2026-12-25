@@ -77,26 +77,26 @@ export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) 
 			title={PROJECTS.switcher}
 			aria-label={`${PROJECTS.switcher}，${PROJECTS.current}：${name}`}
 			className={cn(
-				"flex cursor-pointer items-center rounded-lg text-left hover:bg-hover-glass aria-expanded:bg-hover-glass",
+				"flex cursor-pointer items-center rounded-lg text-left hover:bg-accent aria-expanded:bg-accent",
 				collapsed ? "size-9 justify-center" : "h-11 w-full gap-2.5 px-2",
 			)}
 		>
 			<span
 				aria-hidden
-				className="grid size-7 flex-none place-items-center rounded-sm bg-accent text-accent-fg"
+				className="grid size-7 flex-none place-items-center rounded-md bg-primary text-primary-foreground"
 			>
 				<ZapIcon className="size-4" />
 			</span>
 			{!collapsed && (
 				<>
-					<span className="min-w-0 flex-1 truncate text-body font-semibold text-fg-1">
+					<span className="min-w-0 flex-1 truncate text-body font-semibold text-foreground">
 						{current ? (
 							<MemberText field="project.display_name" text={current.display_name} />
 						) : (
 							<MemberText field="project.id" text={project} />
 						)}
 					</span>
-					<ChevronsUpDownIcon aria-hidden className="size-3.5 flex-none text-fg-3" />
+					<ChevronsUpDownIcon aria-hidden className="size-3.5 flex-none text-muted-foreground" />
 				</>
 			)}
 		</DropdownMenuTrigger>
@@ -116,7 +116,7 @@ export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) 
 					<DropdownMenuGroup>
 						<DropdownMenuLabel>{PROJECTS.switcher}</DropdownMenuLabel>
 						{projects.data && list.length === 0 && (
-							<p className="m-0 px-2 py-1.5 text-body text-fg-3">{PROJECTS.noneDescription}</p>
+							<p className="m-0 px-2 py-1.5 text-body text-muted-foreground">{PROJECTS.noneDescription}</p>
 						)}
 						<DropdownMenuRadioGroup value={project} onValueChange={(value) => go(String(value))}>
 							{list.map((p) => (
@@ -125,7 +125,7 @@ export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) 
 										<span className="truncate">
 											<MemberText field="project.display_name" text={p.display_name} />
 										</span>
-										<span className="font-mono text-mono text-fg-3">
+										<span className="font-mono text-mono text-muted-foreground">
 											<MemberText field="project.id" text={p.id} /> · {roleText(p)}
 										</span>
 									</span>

@@ -330,7 +330,7 @@ export function ChartWorkspace({
 						ref={toolbar}
 						role="toolbar"
 						aria-label="图表工具栏"
-						className="sticky top-0 z-4 -mx-3 mb-2.5 flex flex-wrap items-center gap-2 border-b border-border bg-bg px-3 pt-2.5 pb-2"
+						className="sticky top-0 z-4 -mx-3 mb-2.5 flex flex-wrap items-center gap-2 border-b border-border bg-background px-3 pt-2.5 pb-2"
 					>
 						<NodeFilter
 							label={filterLabel}
@@ -351,13 +351,13 @@ export function ChartWorkspace({
 								onClear={() => actions.report({ type: "select", node: null })}
 							/>
 						)}
-						<span className="text-meta text-fg-3" data-testid="chart-count">
+						<span className="text-meta text-muted-foreground" data-testid="chart-count">
 							{chartCountText(shown.length, chartCount, showPlatform)}
 						</span>
 						<div className="relative w-55">
 							<SearchIcon
 								aria-hidden
-								className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-fg-3"
+								className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
 							/>
 							<Input
 								aria-label="搜索图表或节点"
@@ -481,8 +481,8 @@ function Notice({ children, compact }: { children: React.ReactNode; compact?: bo
 	return (
 		<div
 			className={cn(
-				"flex items-center gap-2 text-body text-fg-3",
-				compact ? "mb-2 px-1" : "mb-2.5 rounded-xl border border-border bg-surface px-4 py-6",
+				"flex items-center gap-2 text-body text-muted-foreground",
+				compact ? "mb-2 px-1" : "mb-2.5 rounded-lg border border-border bg-card px-4 py-6",
 			)}
 		>
 			<BarChart3Icon aria-hidden className="size-4 flex-none" />
@@ -563,12 +563,12 @@ function NodeGroup({
 			note={note && <NoteIcon note={note} className="flex-none size-4" />}
 			header={
 				<>
-					<span className="min-w-0 truncate font-mono text-fg-2">
+					<span className="min-w-0 truncate font-mono text-ink-subtle">
 						<UntrustedParts parts={title} />
 					</span>
 					{group.chainName && (
 						<span
-							className="flex-none text-meta text-fg-3"
+							className="flex-none text-meta text-muted-foreground"
 							title={untrustedPartsPlain(chainParts(chain))}
 						>
 							<UntrustedParts parts={group.chainName} />

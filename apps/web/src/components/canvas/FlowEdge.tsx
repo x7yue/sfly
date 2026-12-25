@@ -54,10 +54,10 @@ function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 						: undefined
 				}
 				className={cn(
-					"fill-none stroke-wire stroke-[length:max(var(--sw-wire),calc(var(--sw-wire)/var(--canvas-zoom)))]",
+					"fill-none stroke-input stroke-[length:max(var(--sw-wire),calc(var(--sw-wire)/var(--canvas-zoom)))]",
 					kind === "dispatch" && !flowing && "stroke-running [stroke-dasharray:4_4]",
 					// 调度连线：子流程结束后变灰，青色只留给正在发生的调度。
-					kind === "dispatch" && run === "ended" && "stroke-wire",
+					kind === "dispatch" && run === "ended" && "stroke-input",
 					// 线路图（链连线）
 					kind === "chain" &&
 						run &&
@@ -69,7 +69,7 @@ function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 					flowing &&
 						"edge-anim stroke-running [stroke-dasharray:6_6] stroke-[length:max(var(--sw-flow),calc(var(--sw-flow)/var(--canvas-zoom)))] motion-safe:[animation:edge-flow_var(--dur-flow)_linear_infinite]",
 					// 选中：静态的 accent 虚线，不动。
-					highlighted && !run && "stroke-accent [stroke-dasharray:6_5]",
+					highlighted && !run && "stroke-primary [stroke-dasharray:6_5]",
 					highlighted && run && "stroke-[length:max(2.5px,calc(2.5px/var(--canvas-zoom)))]",
 				)}
 			/>
@@ -85,9 +85,9 @@ function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 				<EdgeLabelRenderer>
 					<div
 						className={cn(
-							"absolute rounded-md border border-running bg-sunk px-1.75 font-mono leading-4 whitespace-nowrap text-running",
+							"absolute rounded-md border border-running bg-surface-inset px-1.75 font-mono leading-4 whitespace-nowrap text-running",
 							// 子流程结束后标签和虚线一起变灰。
-							run === "ended" && "border-border-strong text-fg-3",
+							run === "ended" && "border-border-strong text-muted-foreground",
 							ZOOM_TEXT_12,
 							// 缩小看全图时不写字：调度连线是虚线、调度端口是菱形，已经认得出；字和卡片标题一样大，只会抢眼。
 							LOD_HIDDEN,

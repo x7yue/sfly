@@ -13,19 +13,19 @@ import { cn } from "#/lib/cn";
  * 焦点环来自 app.css 的全局 :focus-visible（2px focus，offset 2），这里不覆盖。
  */
 const buttonVariants = cva(
-	"inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap transition-colors select-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.75",
+	"inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap transition-colors select-none disabled:cursor-not-allowed disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.75",
 	{
 		variants: {
 			variant: {
 				default:
-					"border-border-strong bg-raised text-fg-1 hover:bg-raised-2 active:not-disabled:bg-surface aria-expanded:bg-raised-2",
+					"border-border-strong bg-secondary text-foreground hover:bg-muted active:not-disabled:bg-card aria-expanded:bg-muted",
 				primary:
-					"border-accent bg-accent text-accent-fg hover:bg-accent-hover active:not-disabled:border-accent active:not-disabled:bg-accent disabled:border-disabled-border",
+					"border-primary bg-primary text-primary-foreground hover:bg-primary/85 active:not-disabled:border-primary active:not-disabled:bg-primary disabled:border-border",
 				ghost:
-					"border-transparent bg-transparent text-fg-2 hover:bg-hover-glass hover:text-fg-1 active:not-disabled:bg-raised-2 aria-expanded:bg-raised aria-expanded:text-fg-1 disabled:border-transparent",
+					"border-transparent bg-transparent text-ink-subtle hover:bg-accent hover:text-foreground active:not-disabled:bg-muted aria-expanded:bg-secondary aria-expanded:text-foreground disabled:border-transparent",
 				danger:
-					"border-danger bg-transparent text-danger hover:bg-danger-bg active:not-disabled:border-danger disabled:border-disabled-border",
-				link: "h-auto! border-transparent bg-transparent p-0! text-fg-1 underline underline-offset-2 hover:text-accent-hover active:not-disabled:text-fg-2 disabled:border-transparent disabled:bg-transparent",
+					"border-danger bg-transparent text-danger hover:bg-danger-bg active:not-disabled:border-danger disabled:border-border",
+				link: "h-auto! border-transparent bg-transparent p-0! text-foreground underline underline-offset-2 hover:text-primary active:not-disabled:text-ink-subtle disabled:border-transparent disabled:bg-transparent",
 			},
 			size: {
 				default: "h-9 px-3.5 text-body",

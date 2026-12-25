@@ -206,10 +206,10 @@ export function IssueTokenDialog({
 								)}
 							</FormField>
 							<fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
-								<legend className="mb-1 p-0 text-meta text-fg-2">
+								<legend className="mb-1 p-0 text-meta text-ink-subtle">
 									范围
 									{project && (
-										<span aria-hidden className="ml-0.5 text-fg-3">
+										<span aria-hidden className="ml-0.5 text-muted-foreground">
 											*
 										</span>
 									)}
@@ -227,12 +227,12 @@ export function IssueTokenDialog({
 									/>
 								)}
 								{!chooseScopes && (
-									<p className="m-0 text-meta text-fg-3">
+									<p className="m-0 text-meta text-muted-foreground">
 										你此刻能有的全部范围；使用时还会和你当时的角色取交集。
 									</p>
 								)}
 								{!project && chooseScopes && (
-									<p className="m-0 text-meta text-fg-3">
+									<p className="m-0 text-meta text-muted-foreground">
 										只有勾上的范围；令牌不能做勾选之外的事。
 									</p>
 								)}
@@ -249,7 +249,7 @@ export function IssueTokenDialog({
 												>
 													<span className="flex flex-col">
 														<span>{SCOPE_LABELS[scope]}</span>
-														<span className="text-meta text-fg-3">{TOKEN_SCOPE_HELP[scope]}</span>
+														<span className="text-meta text-muted-foreground">{TOKEN_SCOPE_HELP[scope]}</span>
 													</span>
 												</CheckRow>
 											</li>
@@ -262,7 +262,7 @@ export function IssueTokenDialog({
 									</p>
 								)}
 								{project && (
-									<p className="m-0 text-meta text-fg-3">
+									<p className="m-0 text-meta text-muted-foreground">
 										项目令牌不能带「{SCOPE_LABELS.manage}」范围：成员和角色的管理只能由人做。
 									</p>
 								)}
@@ -405,7 +405,7 @@ export function RevokeTokenInfo({ owner, token }: { owner: TokenOwner; token: To
 		{
 			label: "前缀",
 			value: (
-				<span data-slot="token-prefix" className="font-mono text-mono text-fg-1">
+				<span data-slot="token-prefix" className="font-mono text-mono text-foreground">
 					{token.prefix}…
 				</span>
 			),
@@ -423,32 +423,32 @@ export function RevokeTokenInfo({ owner, token }: { owner: TokenOwner; token: To
 		owner.kind === "project"
 			? {
 					label: "签发人",
-					value: token.issued_by ?? <span className="text-fg-3">未记录</span>,
+					value: token.issued_by ?? <span className="text-muted-foreground">未记录</span>,
 				}
 			: {
 					label: "限定项目",
-					value: token.project ?? <span className="text-fg-3">不限定</span>,
+					value: token.project ?? <span className="text-muted-foreground">不限定</span>,
 				},
 		{
 			label: "最后使用",
 			value: token.last_used_at ? (
-				<span className="font-mono text-mono-sm text-fg-2">
+				<span className="font-mono text-mono-sm text-ink-subtle">
 					{formatDateTimeWithYear(token.last_used_at)}
 				</span>
 			) : (
-				<span className="text-fg-3">从未使用</span>
+				<span className="text-muted-foreground">从未使用</span>
 			),
 		},
 	];
 	return (
 		<dl
 			data-slot="revoke-token-info"
-			className="m-0 grid gap-x-4 gap-y-3 rounded-lg border border-border bg-raised px-3.5 py-3 sm:grid-cols-4"
+			className="m-0 grid gap-x-4 gap-y-3 rounded-lg border border-border bg-secondary px-3.5 py-3 sm:grid-cols-4"
 		>
 			{fields.map((field) => (
 				<div key={field.label} className="flex min-w-0 flex-col gap-1">
-					<dt className="text-caption text-fg-3">{field.label}</dt>
-					<dd className="m-0 min-w-0 text-meta text-fg-1 wrap-anywhere">{field.value}</dd>
+					<dt className="text-caption text-muted-foreground">{field.label}</dt>
+					<dd className="m-0 min-w-0 text-meta text-foreground wrap-anywhere">{field.value}</dd>
 				</div>
 			))}
 		</dl>
@@ -508,7 +508,7 @@ export function RevokeTokenDialog({
 					{revoke.isError && <FormAlert>吊销失败：{errorText(revoke.error)}</FormAlert>}
 				</DialogBody>
 				<DialogFooter>
-					<span className="mr-auto flex items-center gap-2 text-caption text-fg-3">
+					<span className="mr-auto flex items-center gap-2 text-caption text-muted-foreground">
 						<KeyHint keys="Esc" />
 						<span>关闭</span>
 					</span>

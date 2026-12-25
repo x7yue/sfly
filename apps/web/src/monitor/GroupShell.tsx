@@ -40,7 +40,7 @@ export function GroupShell({
 			aria-label={label}
 			data-group={groupKey}
 			data-selected={selected || undefined}
-			className="mb-2.5 rounded-xl border border-border bg-surface data-selected:border-accent"
+			className="mb-2.5 rounded-lg border border-border bg-card data-selected:border-primary"
 		>
 			<div className="flex items-center gap-2 py-1 pr-2">
 				<Truncate
@@ -54,9 +54,9 @@ export function GroupShell({
 						/>
 					}
 				>
-					<span className="grid w-3.5 flex-none place-items-center text-fg-3">
+					<span className="grid w-3.5 flex-none place-items-center text-muted-foreground">
 						<ChevronRightIcon
-							className="size-3.5 transition-[rotate] duration-(--dur-base) ease-out motion-reduce:transition-none"
+							className="size-3.5 transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
 							style={{ rotate: open ? "90deg" : "0deg" }}
 						/>
 					</span>
@@ -83,5 +83,5 @@ export function GroupShell({
 }
 
 /** 组标题右侧两栏的宽度固定：几张图表、在哪台 Agent 上，各组竖着对齐。 */
-export const GROUP_COUNT = "w-16 flex-none text-right text-meta text-fg-3";
-export const GROUP_AGENT = "w-28 flex-none truncate text-right font-mono text-mono-sm text-fg-3";
+export const GROUP_COUNT = "w-16 flex-none text-right text-meta text-muted-foreground";
+export const GROUP_AGENT = "w-28 flex-none truncate text-right font-mono text-mono-sm text-muted-foreground";

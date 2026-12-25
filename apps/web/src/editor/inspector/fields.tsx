@@ -57,7 +57,7 @@ function LabelText({ text, required }: { text: string; required: boolean | undef
 			<Breakable text={head} />
 			<span className="whitespace-nowrap">
 				{tail}
-				{required && <span className="ml-0.5 text-fg-2">*</span>}
+				{required && <span className="ml-0.5 text-ink-subtle">*</span>}
 			</span>
 		</bdi>
 	);
@@ -127,14 +127,14 @@ export function Field({
 				id={`${id}-label`}
 				htmlFor={id}
 				className={cn(
-					"row-span-2 min-w-0 pt-1.5 pr-2.5 text-meta wrap-anywhere text-fg-2",
+					"row-span-2 min-w-0 pt-1.5 pr-2.5 text-meta wrap-anywhere text-ink-subtle",
 					mono && "font-mono",
 				)}
 			>
 				<LabelText text={label} required={required} />
 				{/* 类型说明最多撑到 96px：它不该把名称列撑宽、把控件挤窄 */}
 				{type && (
-					<span className="block max-w-24 font-mono text-mono-sm text-fg-3">
+					<span className="block max-w-24 font-mono text-mono-sm text-muted-foreground">
 						<UntrustedText text={type} />
 					</span>
 				)}
@@ -151,7 +151,7 @@ export function Field({
 						</p>
 					)}
 					{help && (
-						<p id={helpId} className="m-0 text-meta wrap-anywhere whitespace-pre-line text-fg-3">
+						<p id={helpId} className="m-0 text-meta wrap-anywhere whitespace-pre-line text-muted-foreground">
 							{typeof help === "string" ? <UntrustedText text={help} mode="text" /> : help}
 						</p>
 					)}
@@ -184,7 +184,7 @@ export function focusField(key: string, { select = false } = {}): () => void {
 /** 检查器里的小节标题。 */
 export function SectionTitle({ children }: { children: ReactNode }) {
 	return (
-		<h3 className="mt-4 mb-2 flex items-center gap-2 text-caption font-medium text-fg-3 first:mt-0">
+		<h3 className="mt-4 mb-2 flex items-center gap-2 text-caption font-medium text-muted-foreground first:mt-0">
 			{children}
 		</h3>
 	);

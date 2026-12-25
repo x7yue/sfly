@@ -75,7 +75,7 @@ export function AppShell({
 						<main
 							id="main"
 							data-canvas-well=""
-							className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-sunk"
+							className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-surface-inset"
 						>
 							{children}
 						</main>
@@ -93,7 +93,7 @@ export function AppShell({
 /** 画布变体的顶栏：和普通顶栏同高同材质，左右各 12 留白；中间是画布顶部控件的插槽（左侧返回 / 名称，右侧保存 / 模式 / 运行）。 */
 function CanvasTopbar({ slotRef }: { slotRef: (el: HTMLDivElement | null) => void }) {
 	return (
-		<header className="glass-surface glass-surface--topbar flex h-(--shell-topbar) flex-none items-center gap-2.5 rounded-2xl pr-3 pl-3">
+		<header className="border border-border bg-popover bg-popover flex h-(--shell-topbar) flex-none items-center gap-2.5 rounded-xl pr-3 pl-3">
 			<div
 				ref={slotRef}
 				data-canvas-topbar-slot=""
@@ -108,11 +108,11 @@ const rowClass = (collapsed: boolean, compact: boolean) =>
 	cn(
 		"relative flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap no-underline",
 		compact
-			? "h-8 gap-2 rounded-sm px-2.5 text-meta text-fg-2 [&_svg]:flex-none [&_svg]:text-fg-3 [&_svg]:size-3.75"
-			: "h-9 rounded-md px-2.5 text-body text-fg-2 [&_svg]:flex-none [&_svg]:text-fg-3 [&_svg]:size-4",
-		"hover:bg-hover-glass hover:text-fg-1",
-		"aria-[current=page]:bg-selection aria-[current=page]:font-medium aria-[current=page]:text-fg-1 aria-[current=page]:[&_svg]:text-accent-hover",
-		compact ? "bg-raised" : undefined,
+			? "h-8 gap-2 rounded-md px-2.5 text-meta text-ink-subtle [&_svg]:flex-none [&_svg]:text-muted-foreground [&_svg]:size-3.75"
+			: "h-9 rounded-md px-2.5 text-body text-ink-subtle [&_svg]:flex-none [&_svg]:text-muted-foreground [&_svg]:size-4",
+		"hover:bg-accent hover:text-foreground",
+		"aria-[current=page]:bg-selection aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:[&_svg]:text-primary",
+		compact ? "bg-secondary" : undefined,
 		collapsed && "w-9 justify-center self-center px-0",
 	);
 
@@ -140,8 +140,8 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 			aria-label="侧边栏"
 			data-collapsed={collapsed || undefined}
 			className={cn(
-				"glass-surface flex flex-none flex-col overflow-hidden rounded-2xl px-3 py-3",
-				collapsed ? "w-(--shell-sidebar-rail)" : "w-(--shell-sidebar)",
+				"border border-border bg-popover flex flex-none flex-col overflow-hidden rounded-xl px-3 py-3",
+				collapsed ? "w-(--shell-rail)" : "w-(--shell-sidebar)",
 			)}
 		>
 			<div className={cn("mb-3 flex items-center", collapsed && "justify-center")}>
@@ -164,7 +164,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 								{!collapsed && count && (
 									<span
 										data-testid={`nav-count-${item.label}`}
-										className="ml-auto font-mono text-mono-sm text-fg-3"
+										className="ml-auto font-mono text-mono-sm text-muted-foreground"
 									>
 										{count.text}
 									</span>
@@ -175,7 +175,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 				})}
 			</nav>
 			<div className="mt-auto flex flex-col gap-0.5">
-				<div aria-hidden className="my-2 h-px w-full bg-glass-line" />
+				<div aria-hidden className="my-2 h-px w-full bg-border" />
 				<SidebarItem collapsed={collapsed} label="命令面板">
 					<button
 						type="button"
@@ -185,7 +185,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 						<SearchIcon aria-hidden />
 						<span className={cn("truncate", collapsed && "sr-only")}>命令面板</span>
 						{!collapsed && (
-							<Kbd className="ml-auto h-5.5 min-w-9.5 rounded-xs border-border-strong px-1.5">
+							<Kbd className="ml-auto h-5.5 min-w-9.5 rounded-sm border-border-strong px-1.5">
 								{shortcutText("command-palette")}
 							</Kbd>
 						)}
@@ -229,7 +229,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 						</Link>
 					</SidebarItem>
 				)}
-				{hasAdminRows && <div aria-hidden className="my-2 h-px w-full bg-glass-line" />}
+				{hasAdminRows && <div aria-hidden className="my-2 h-px w-full bg-border" />}
 				{identity.status === "user" && (
 					<div className={cn("mt-1", collapsed && "flex justify-center")}>
 						<AccountMenu user={identity.user} collapsed={collapsed} />
@@ -241,7 +241,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 						aria-expanded={!collapsed}
 						onClick={toggleSidebar}
 						className={cn(
-							"flex h-8 w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 text-meta text-fg-3 hover:bg-hover-glass hover:text-fg-1 [&_svg]:size-4 [&_svg]:flex-none",
+							"flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-meta text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-4 [&_svg]:flex-none",
 							collapsed && "h-9 w-9 justify-center self-center px-0",
 						)}
 					>
@@ -282,9 +282,9 @@ function Topbar() {
 	const current = projects.data?.projects.find((p) => p.id === project);
 
 	return (
-		<header className="glass-surface glass-surface--topbar flex h-(--shell-topbar) flex-none items-center gap-2.5 rounded-2xl pr-3 pl-5">
+		<header className="border border-border bg-popover bg-popover flex h-(--shell-topbar) flex-none items-center gap-2.5 rounded-xl pr-3 pl-5">
 			<nav aria-label="面包屑" className="min-w-0">
-				<ol className="m-0 flex list-none items-center gap-1.5 p-0 text-meta text-fg-3">
+				<ol className="m-0 flex list-none items-center gap-1.5 p-0 text-meta text-muted-foreground">
 					<li className="truncate">
 						{current ? (
 							<MemberText field="project.display_name" text={current.display_name} />
@@ -296,7 +296,7 @@ function Topbar() {
 						<li key={crumb} className="flex items-center gap-1.5">
 							<span aria-hidden>/</span>
 							{i === crumbs.length - 1 ? (
-								<span aria-current="page" className="text-fg-1">
+								<span aria-current="page" className="text-foreground">
 									{crumb}
 								</span>
 							) : (

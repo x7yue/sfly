@@ -27,7 +27,7 @@ function RunIdLink({ id }: { id: string }) {
 			params={{ project, id }}
 			data-slot="run-id"
 			data-list-primary
-			className="font-mono text-mono font-medium text-(--accent-hover) hover:underline"
+			className="font-mono text-mono font-medium text-(--primary) hover:underline"
 		>
 			{shortId(id)}
 		</Link>
@@ -39,12 +39,12 @@ function ActiveNodeCell({ run }: { run: Row }) {
 	const node = run.active_nodes[0];
 	const signature = node ? `${node.chain_instance_id}/${node.node_id}:${node.status}` : "";
 	const catalog = useMetricCatalog(run.id, signature, !!node);
-	if (!node) return <span className="text-caption text-fg-3">等待节点</span>;
+	if (!node) return <span className="text-caption text-muted-foreground">等待节点</span>;
 	const status = nodeStatusView(node.status).label;
 	return (
-		<span className="flex min-w-0 items-center gap-1.5 text-caption text-fg-2">
+		<span className="flex min-w-0 items-center gap-1.5 text-caption text-ink-subtle">
 			<NodeName node={node} className="truncate" />
-			<span className="flex-none text-fg-3">{status}</span>
+			<span className="flex-none text-muted-foreground">{status}</span>
 			<NodePrimaryMetric
 				runId={run.id}
 				entry={catalogEntry(catalog.data, node.chain_instance_id, node.node_id)}
@@ -54,7 +54,7 @@ function ActiveNodeCell({ run }: { run: Row }) {
 				className="min-w-0 flex-none text-caption"
 				fallback={
 					node.progress && (
-						<span className="font-mono text-mono text-fg-2">
+						<span className="font-mono text-mono text-ink-subtle">
 							{formatProgress(node.progress.current, node.progress.total, " / ")}
 						</span>
 					)
@@ -71,7 +71,7 @@ function CurrentNodeCell({ run }: { run: Row }) {
 	const failure = model.failureReason;
 	return (
 		<div className="flex min-w-0" data-failure-reason={failure ?? undefined}>
-			<Truncate parts={model.parts} className="text-caption text-fg-2" />
+			<Truncate parts={model.parts} className="text-caption text-ink-subtle" />
 		</div>
 	);
 }
@@ -121,7 +121,7 @@ function TriggeredByCell({ row }: CellProps) {
 	return (
 		<>
 			{row.original.triggered_by}
-			<ViaTag via={row.original.triggered_via} className="text-fg-3" />
+			<ViaTag via={row.original.triggered_via} className="text-muted-foreground" />
 		</>
 	);
 }
@@ -153,26 +153,26 @@ function buildColumns(narrow: boolean) {
 		const duration = col.display({
 			id: "duration",
 			header: DURATION_LABEL,
-			meta: { width: "fit", className: "font-mono text-mono text-fg-1" },
+			meta: { width: "fit", className: "font-mono text-mono text-foreground" },
 			cell: DurationCell,
 		});
 		const startedAt = col.display({
 			id: "started_at",
 			header: "开始时间",
-			meta: { width: "fit", className: "font-mono text-mono text-fg-3" },
+			meta: { width: "fit", className: "font-mono text-mono text-muted-foreground" },
 			cell: StartedAtCell,
 		});
 		if (narrow) return [id, scenario, status, duration, startedAt];
 		const version = col.display({
 			id: "version",
 			header: "版本",
-			meta: { width: "fit", className: "font-mono text-mono text-fg-3" },
+			meta: { width: "fit", className: "font-mono text-mono text-muted-foreground" },
 			cell: VersionCell,
 		});
 		const triggeredBy = col.display({
 			id: "triggered_by",
 			header: "触发人",
-			meta: { width: "fit", className: "text-body text-fg-2" },
+			meta: { width: "fit", className: "text-body text-ink-subtle" },
 			cell: TriggeredByCell,
 		});
 		const current = col.display({
@@ -201,7 +201,7 @@ function ActionLink({ id, running }: { id: string; running: boolean }) {
 		<Link
 			to="/p/$project/runs/$id"
 			params={{ project, id }}
-			className="text-body text-(--accent-hover) hover:underline"
+			className="text-body text-(--primary) hover:underline"
 			onClick={(event) => event.stopPropagation()}
 		>
 			{running ? "详情" : "查看"}

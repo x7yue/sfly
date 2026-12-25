@@ -168,7 +168,7 @@ export function SetSecretDialog({
 							</FormField>
 							<label
 								htmlFor={jsonId}
-								className="flex cursor-pointer items-center gap-2 text-body text-fg-2"
+								className="flex cursor-pointer items-center gap-2 text-body text-ink-subtle"
 							>
 								<Checkbox
 									id={jsonId}
@@ -237,7 +237,7 @@ export function DeleteSecretDialog({
 				</DialogHeader>
 				<DialogBody>
 					{inUse && (
-						<div role="note" className="flex flex-col gap-1.5 text-body text-fg-2">
+						<div role="note" className="flex flex-col gap-1.5 text-body text-ink-subtle">
 							<p className="m-0 text-warn">还被下面这些预设引用，先改掉这些引用再删除：</p>
 							<SecretUses uses={secret.used_by} />
 						</div>

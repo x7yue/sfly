@@ -49,11 +49,11 @@ export function OutlinePanel({
 	return (
 		<aside
 			aria-label="大纲"
-			className="absolute top-3 bottom-36 left-3 z-10 flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-glass"
+			className="absolute top-3 bottom-36 left-3 z-10 flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-menu"
 			style={{ width: OUTLINE_WIDTH }}
 		>
 			<div className="flex flex-none items-center gap-1 border-b border-border py-1.5 pr-1.5 pl-3.5">
-				<h2 className="m-0 flex-1 text-lead text-fg-1">大纲</h2>
+				<h2 className="m-0 flex-1 text-lead text-foreground">大纲</h2>
 				<Button variant="ghost" size="icon-sm" aria-label="收起大纲" onClick={onCollapse}>
 					<PanelLeftCloseIcon />
 				</Button>
@@ -61,7 +61,7 @@ export function OutlinePanel({
 			<div className="relative flex-none px-2.5 pt-2.5 pb-1.5">
 				<SearchIcon
 					aria-hidden
-					className="pointer-events-none absolute top-1/2 left-5 size-3.5 -translate-y-[calc(50%-2px)] text-fg-3"
+					className="pointer-events-none absolute top-1/2 left-5 size-3.5 -translate-y-[calc(50%-2px)] text-muted-foreground"
 				/>
 				<Input
 					type="search"
@@ -74,7 +74,7 @@ export function OutlinePanel({
 			</div>
 			<div className="min-h-0 flex-1 overflow-auto px-1.5 pb-2">
 				{empty ? (
-					<p className="m-0 px-2 py-3 text-meta text-fg-3">
+					<p className="m-0 px-2 py-3 text-meta text-muted-foreground">
 						{query.trim()
 							? MESSAGE.noMatch(`${TERM.node}或${TERM.annotation}`)
 							: "画布上还没有节点"}
@@ -84,7 +84,7 @@ export function OutlinePanel({
 						{outline.loose.length > 0 && (
 							<section aria-label="不在注释框里的节点">
 								{outline.groups.length > 0 && (
-									<h3 className="m-0 px-2 pt-2 pb-1 text-meta font-normal text-fg-3">
+									<h3 className="m-0 px-2 pt-2 pb-1 text-meta font-normal text-muted-foreground">
 										不在注释框里
 									</h3>
 								)}
@@ -132,7 +132,7 @@ function Group({
 		<section aria-label={`注释框 ${untrustedPlain(annotation.title)}`} className="mt-1">
 			<div
 				className={cn(
-					"flex items-center gap-0.5 rounded-md hover:bg-raised",
+					"flex items-center gap-0.5 rounded-md hover:bg-secondary",
 					selected && "selected-row hover:bg-selection",
 				)}
 			>
@@ -141,7 +141,7 @@ function Group({
 					aria-label={`${open ? "收起" : "展开"} ${untrustedPlain(annotation.title)}`}
 					aria-expanded={open}
 					onClick={onToggle}
-					className="grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-fg-3 hover:text-fg-1"
+					className="grid size-6 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground"
 				>
 					<ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
 				</button>
@@ -149,7 +149,7 @@ function Group({
 					type="button"
 					onClick={onLocate}
 					aria-current={selected || undefined}
-					className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 pr-2 text-left text-body-strong text-fg-1"
+					className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 pr-2 text-left text-body-strong text-foreground"
 				>
 					<span
 						data-annotation-color={annotationColor(annotation)}
@@ -159,7 +159,7 @@ function Group({
 					<Truncate untrusted className="flex-1">
 						{annotation.title}
 					</Truncate>
-					<span className="flex-none font-mono text-mono font-normal text-fg-3">{count}</span>
+					<span className="flex-none font-mono text-mono font-normal text-muted-foreground">{count}</span>
 				</button>
 			</div>
 			{open && <div className="pl-4">{children}</div>}
@@ -192,15 +192,15 @@ function NodeList({
 									onClick={() => onLocate(n.id)}
 									aria-current={isSelected || undefined}
 									className={cn(
-										"flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-body text-fg-2 hover:bg-raised hover:text-fg-1",
-										isSelected && "selected-row text-fg-1 hover:bg-selection",
+										"flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-body text-ink-subtle hover:bg-secondary hover:text-foreground",
+										isSelected && "selected-row text-foreground hover:bg-selection",
 									)}
 								/>
 							}
 							// 节点 ID 先单独转写再拼进悬停的全文；点击定位用原值（上面的 onLocate）。
 							label={n.title === n.id ? title : `${title}\n${memberPlain("node.id", n.id)}`}
 						>
-							{Icon && <Icon aria-hidden className="size-3.5 flex-none text-fg-3" />}
+							{Icon && <Icon aria-hidden className="size-3.5 flex-none text-muted-foreground" />}
 							<Truncate untrusted className="flex-1">
 								{n.title}
 							</Truncate>
@@ -208,7 +208,7 @@ function NodeList({
 								<Truncate
 									untrusted
 									keepEnd={idParts(n.id).tail.length}
-									className="max-w-[40%] flex-none font-mono text-mono text-fg-3"
+									className="max-w-[40%] flex-none font-mono text-mono text-muted-foreground"
 								>
 									{n.id}
 								</Truncate>

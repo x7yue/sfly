@@ -9,7 +9,7 @@ const MAX_VISIBLE = 3;
 
 /** 叠组里的头像底色 / 字色（Iris 弱化头像：不抢内容区的注意力）。 */
 const TONES = [
-	"bg-selection text-accent-hover",
+	"bg-selection text-primary",
 	"bg-ok-bg text-ok",
 	"bg-warn-bg text-warn",
 ] as const;
@@ -42,7 +42,7 @@ export function MutedAvatarStack({ project }: { project: string }) {
 			{overflow > 0 && (
 				<span
 					title={`另有 ${overflow} 位成员`}
-					className="-ml-1.5 grid size-6.5 flex-none place-items-center rounded-full bg-raised-2 text-caption font-medium text-fg-2 ring-2 ring-raised"
+					className="-ml-1.5 grid size-6.5 flex-none place-items-center rounded-full bg-muted text-caption font-medium text-ink-subtle ring-2 ring-raised"
 				>
 					+{overflow}
 				</span>

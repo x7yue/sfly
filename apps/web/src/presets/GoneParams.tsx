@@ -37,10 +37,10 @@ export function GoneParams({
 								checked={kept}
 								onChange={(e) => onKeep(name, e.target.checked)}
 							/>
-							<span className="font-mono text-fg-2">
+							<span className="font-mono text-ink-subtle">
 								<MemberText field="param.name" text={name} />
 							</span>
-							<span className="min-w-0 font-mono text-mono wrap-anywhere text-fg-3">
+							<span className="min-w-0 font-mono text-mono wrap-anywhere text-muted-foreground">
 								= <UntrustedParts parts={text} />
 							</span>
 						</li>

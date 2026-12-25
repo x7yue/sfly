@@ -36,7 +36,7 @@ export function ChainProgressCount({
 }) {
 	const skipped = chainSkippedText(nodes);
 	return (
-		<span className={cn("text-caption text-fg-3", className)}>
+		<span className={cn("text-caption text-muted-foreground", className)}>
 			<span className="font-mono">{chainProgressText(nodes)}</span>
 			{skipped && <span data-skipped-count> · {skipped}</span>}
 		</span>
@@ -86,7 +86,7 @@ export function ChainBar({
 					<b
 						key={node.node_id}
 						className={cn(
-							"flex-none rounded-[2px]",
+							"flex-none rounded-sm",
 							area.tall ? SHAPE.tall : SHAPE.short,
 							area.box,
 						)}

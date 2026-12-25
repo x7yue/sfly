@@ -102,11 +102,11 @@ export function DocsToc({ groups, current }: { groups: readonly DocGroup[]; curr
 		<>
 			<nav
 				aria-label="文档目录"
-				className="hidden rounded-xl border border-border bg-surface p-3 xl:sticky xl:top-5 xl:block xl:w-60 xl:self-start"
+				className="hidden rounded-lg border border-border bg-card p-3 xl:sticky xl:top-5 xl:block xl:w-60 xl:self-start"
 			>
 				{groups.map((group) => (
 					<div key={group.id} className="pb-3 last:pb-0">
-						<p className="m-0 px-1 pt-1 pb-1.5 text-caption font-medium text-fg-3">
+						<p className="m-0 px-1 pt-1 pb-1.5 text-caption font-medium text-muted-foreground">
 							{group.heading}
 						</p>
 						{group.pages.map((p) => (
@@ -116,10 +116,10 @@ export function DocsToc({ groups, current }: { groups: readonly DocGroup[]; curr
 								params={{ page: p.slug }}
 								aria-current={p.slug === current ? "page" : undefined}
 								className={cn(
-									"flex h-8 items-center rounded-sm px-3.5 text-meta",
+									"flex h-8 items-center rounded-md px-3.5 text-meta",
 									p.slug === current
-										? "selected-row font-medium text-fg-1 hover:bg-selection"
-										: "text-fg-2 hover:bg-raised hover:text-fg-1",
+										? "selected-row font-medium text-foreground hover:bg-selection"
+										: "text-ink-subtle hover:bg-secondary hover:text-foreground",
 								)}
 							>
 								{p.title}
@@ -162,9 +162,9 @@ function DocArticle({ slug, title }: { slug: string; title: string }) {
 	return (
 		<Panel>
 			<article aria-label={title} className="px-6 py-6">
-				<div className="m-0 font-mono text-caption text-fg-3">{docsCrumb(title)}</div>
+				<div className="m-0 font-mono text-caption text-muted-foreground">{docsCrumb(title)}</div>
 				<Markdown source={doc.data} />
-				<p className="mt-8 mb-0 border-t border-border pt-3 text-caption text-fg-3">
+				<p className="mt-8 mb-0 border-t border-border pt-3 text-caption text-muted-foreground">
 					Markdown 原文：
 					<a href={`/docs/${slug}.md`} className={cn("font-mono", INLINE_LINK)}>
 						/docs/{slug}.md

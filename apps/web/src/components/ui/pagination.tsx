@@ -66,7 +66,7 @@ export function paginationSummary(
 }
 
 const BTN =
-	"inline-flex h-7.5 cursor-pointer items-center justify-center rounded-sm border border-border bg-raised font-mono text-mono-sm text-fg-2 transition-colors hover:bg-raised-2 hover:text-fg-1 disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:hover:bg-disabled-bg";
+	"inline-flex h-7.5 cursor-pointer items-center justify-center rounded-md border border-border bg-secondary font-mono text-mono-sm text-ink-subtle transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:hover:bg-disabled-bg";
 
 export function Pagination({
 	page,
@@ -83,11 +83,11 @@ export function Pagination({
 			data-slot="pagination"
 			aria-label="分页"
 			className={cn(
-				"flex h-14 items-center justify-between gap-4 rounded-xl border border-border bg-surface pr-3 pl-4",
+				"flex h-14 items-center justify-between gap-4 rounded-lg border border-border bg-card pr-3 pl-4",
 				className,
 			)}
 		>
-			<span className="text-meta text-fg-3">
+			<span className="text-meta text-muted-foreground">
 				{paginationSummary(page, pageSize, total, summary)}
 			</span>
 			<div className="flex items-center gap-1">
@@ -102,7 +102,7 @@ export function Pagination({
 				{items.map((it, i) =>
 					it === ELLIPSIS ? (
 						// biome-ignore lint/suspicious/noArrayIndexKey: 省略号没有标识
-						<span key={`e${i}`} aria-hidden="true" className="px-1 text-meta text-fg-3">
+						<span key={`e${i}`} aria-hidden="true" className="px-1 text-meta text-muted-foreground">
 							{ELLIPSIS}
 						</span>
 					) : (
@@ -114,7 +114,7 @@ export function Pagination({
 								BTN,
 								"w-8.5",
 								it === page &&
-									"border-accent bg-accent font-medium text-accent-fg hover:bg-accent-hover hover:text-accent-fg",
+									"border-primary bg-primary font-medium text-primary-foreground hover:bg-primary/85 hover:text-primary-foreground",
 							)}
 							onClick={() => onChange(it)}
 						>

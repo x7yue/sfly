@@ -31,7 +31,7 @@ const TONE = {
 		title: "text-warn",
 		role: "status",
 	},
-	info: { icon: InfoIcon, box: "border-border bg-raised", title: "text-fg-1", role: "status" },
+	info: { icon: InfoIcon, box: "border-border bg-secondary", title: "text-foreground", role: "status" },
 } as const;
 
 export type BannerTone = keyof typeof TONE;
@@ -80,7 +80,7 @@ export function Banner({
 			>
 				<p className={cn("m-0 text-body-strong", inline && "flex-none", look.title)}>{title}</p>
 				{children && (
-					<div className={cn("text-body text-fg-2", inline ? "min-w-0" : "text-pretty")}>
+					<div className={cn("text-body text-ink-subtle", inline ? "min-w-0" : "text-pretty")}>
 						{children}
 					</div>
 				)}

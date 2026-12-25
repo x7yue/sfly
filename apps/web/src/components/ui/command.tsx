@@ -17,7 +17,7 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
 	return (
 		<CommandPrimitive
 			data-slot="command"
-			className={cn("flex size-full flex-col overflow-hidden bg-transparent text-fg-1", className)}
+			className={cn("flex size-full flex-col overflow-hidden bg-transparent text-foreground", className)}
 			{...props}
 		/>
 	);
@@ -59,7 +59,7 @@ function CommandDialog({
 		<Dialog pointerDismiss="always" {...props}>
 			<DialogContent
 				className={cn(
-					"h-[712px] max-h-[calc(100dvh-32px)] w-[520px] gap-0 overflow-hidden rounded-xl p-0",
+					"h-[712px] max-h-[calc(100dvh-32px)] w-[520px] gap-0 overflow-hidden rounded-lg p-0",
 					className,
 				)}
 				showCloseButton={showCloseButton}
@@ -88,13 +88,13 @@ function CommandInput({
 	return (
 		<div
 			data-slot="command-input-wrapper"
-			className="flex h-[52px] flex-none items-center gap-2.5 border-b border-glass-line px-4"
+			className="flex h-[52px] flex-none items-center gap-2.5 border-b border-border px-4"
 		>
-			<SearchIcon className="size-4.5 shrink-0 text-fg-3" aria-hidden />
+			<SearchIcon className="size-4.5 shrink-0 text-muted-foreground" aria-hidden />
 			<CommandPrimitive.Input
 				data-slot="command-input"
 				className={cn(
-					"h-full w-full bg-transparent text-[16px] leading-[22px] text-fg-1 outline-none placeholder:text-fg-3 focus:outline-hidden disabled:cursor-not-allowed disabled:text-disabled-fg",
+					"h-full w-full bg-transparent text-[16px] leading-[22px] text-foreground outline-none placeholder:text-muted-foreground focus:outline-hidden disabled:cursor-not-allowed disabled:text-disabled-fg",
 					className,
 				)}
 				{...props}
@@ -135,7 +135,7 @@ function CommandEmpty({
 	return (
 		<CommandPrimitive.Empty
 			data-slot="command-empty"
-			className={cn("py-8 text-center text-body text-fg-2", className)}
+			className={cn("py-8 text-center text-body text-ink-subtle", className)}
 			{...props}
 		/>
 	);
@@ -149,7 +149,7 @@ function CommandGroup({
 		<CommandPrimitive.Group
 			data-slot="command-group"
 			className={cn(
-				"overflow-hidden text-fg-1 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:h-7 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:text-[12px] **:[[cmdk-group-heading]]:leading-[16px] **:[[cmdk-group-heading]]:text-fg-3",
+				"overflow-hidden text-foreground **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:h-7 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:text-[12px] **:[[cmdk-group-heading]]:leading-[16px] **:[[cmdk-group-heading]]:text-muted-foreground",
 				className,
 			)}
 			{...props}
@@ -179,7 +179,7 @@ function CommandItem({
 		<CommandPrimitive.Item
 			data-slot="command-item"
 			className={cn(
-				"group/command-item relative flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[14px] leading-[22px] outline-hidden select-none before:pointer-events-none before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-pill data-[disabled=true]:pointer-events-none data-[disabled=true]:bg-disabled-bg data-[disabled=true]:text-disabled-fg data-selected:bg-selection data-selected:text-fg-1 data-selected:before:bg-accent [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-fg-3 [&_svg:not([class*='size-'])]:size-3.75",
+				"group/command-item relative flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[14px] leading-[22px] outline-hidden select-none before:pointer-events-none before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full data-[disabled=true]:pointer-events-none data-[disabled=true]:bg-disabled-bg data-[disabled=true]:text-disabled-fg data-selected:bg-selection data-selected:text-foreground data-selected:before:bg-primary [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-muted-foreground [&_svg:not([class*='size-'])]:size-3.75",
 				className,
 			)}
 			{...props}
@@ -194,7 +194,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<"span">) 
 		<span
 			data-slot="command-shortcut"
 			className={cn(
-				"ml-auto flex flex-none items-center gap-1 font-mono text-[12px] leading-[16px] text-fg-3",
+				"ml-auto flex flex-none items-center gap-1 font-mono text-[12px] leading-[16px] text-muted-foreground",
 				className,
 			)}
 			{...props}

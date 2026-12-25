@@ -26,7 +26,7 @@ export const ZOOM_TEXT_BAND = "text-[length:max(0.9375rem,calc(0.875rem/var(--ca
  * 仍能分辨种类，也不会撑高头部；添加节点菜单里放在 11px 文字中（约 18px）。
  */
 export const KIND_CHIP =
-	"grid size-[1.6em] flex-none place-items-center rounded-sm bg-raised-2 text-fg-2 [&_svg]:size-[1.05em]";
+	"grid size-[1.6em] flex-none place-items-center rounded-md bg-muted text-ink-subtle [&_svg]:size-[1.05em]";
 
 /** 把当前缩放比例写到画布容器上（--canvas-zoom、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */
 export function ZoomVariables({ target }: { target: React.RefObject<HTMLDivElement | null> }) {

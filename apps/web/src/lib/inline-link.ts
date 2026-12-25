@@ -4,11 +4,11 @@
  * 想让行内链接更醒目，只改这一处。按钮样子的链接（`Button`、`DocPageLink look="button"`）和表格里主链接的悬停下划线不是行内链接。
  */
 export const INLINE_LINK =
-	"text-fg-1 underline decoration-fg-3 underline-offset-2 hover:decoration-fg-1";
+	"text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground";
 
 /**
  * 同一套样式，写给容器里直接的 `<a>` 子元素（`DialogDescription`）：Tailwind 只认完整的类名，所以写成静态的一份；
  * `inline-link.test.ts` 检查它和 {@link INLINE_LINK} 一致。
  */
 export const INLINE_LINK_CHILDREN =
-	"*:[a]:text-fg-1 *:[a]:underline *:[a]:decoration-fg-3 *:[a]:underline-offset-2 *:[a]:hover:decoration-fg-1";
+	"*:[a]:text-foreground *:[a]:underline *:[a]:decoration-muted-foreground *:[a]:underline-offset-2 *:[a]:hover:decoration-foreground";

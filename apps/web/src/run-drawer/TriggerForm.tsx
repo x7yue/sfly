@@ -382,7 +382,7 @@ function ParamsForm({
 								/>
 							)}
 							{preset && presetParams.size > 0 && (
-								<p data-testid="preset-summary" className="m-0 -mt-1 mb-3 text-meta text-fg-3">
+								<p data-testid="preset-summary" className="m-0 -mt-1 mb-3 text-meta text-muted-foreground">
 									<UntrustedParts
 										parts={[
 											fixed`已预填 `,
@@ -408,11 +408,11 @@ function ParamsForm({
 			<SectionTitle first>
 				入口参数
 				{decls.length > 0 && (
-					<span className="ml-auto font-normal text-fg-3">{decls.length} 个</span>
+					<span className="ml-auto font-normal text-muted-foreground">{decls.length} 个</span>
 				)}
 			</SectionTitle>
 			{/* 没有入口参数时只写一句（#1086），小标题不写「0 个」。 */}
-			{decls.length === 0 && <p className="m-0 mb-3 text-meta text-fg-3">这个场景没有入口参数。</p>}
+			{decls.length === 0 && <p className="m-0 mb-3 text-meta text-muted-foreground">这个场景没有入口参数。</p>}
 			{/* 标签列的宽度在这里定一次，所有参数共用：输入框的左右沿对齐 */}
 			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
 				{shown.map((p) => {
@@ -521,7 +521,7 @@ function ParamsForm({
 				))}
 			</ul>
 			{trigger.error && <TriggerError error={trigger.error} onLocate={options.onLocate} />}
-			<p className="m-0 text-meta text-fg-3">
+			<p className="m-0 text-meta text-muted-foreground">
 				{/* 还没有保存过版本时没有版本号可写（不写「v0」，#1087），检查那一行写了原因。 */}
 				{preflight.version > 0 && (
 					<>
@@ -620,7 +620,7 @@ function CheckItem({
 					<UntrustedParts parts={row.title} />
 				</div>
 				{row.detail && (
-					<div className="text-meta text-fg-3">
+					<div className="text-meta text-muted-foreground">
 						<UntrustedParts parts={row.detail} />
 					</div>
 				)}
@@ -689,7 +689,7 @@ function ProblemList({
 	onLocate?: (nodeId: string) => void;
 }) {
 	return (
-		<ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-meta text-fg-2">
+		<ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-meta text-ink-subtle">
 			{problems.map((p) => (
 				<li key={`${p.code}:${p.node_id ?? ""}:${p.message}`} className="flex items-baseline gap-2">
 					<span className="min-w-0 flex-1 whitespace-pre-line">

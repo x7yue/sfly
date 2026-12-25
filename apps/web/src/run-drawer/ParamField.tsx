@@ -169,7 +169,7 @@ export function ParamField({
 					onCheckedChange={(checked) => change(checked)}
 					onBlur={blur}
 				/>
-				<span className="font-mono text-mono text-fg-2">{value === true ? "true" : "false"}</span>
+				<span className="font-mono text-mono text-ink-subtle">{value === true ? "true" : "false"}</span>
 			</div>
 		);
 	} else if (param.type === "json") {
@@ -224,14 +224,14 @@ export function ParamField({
 	return (
 		<div className="col-span-full grid grid-cols-subgrid items-start">
 			{leading}
-			<label id={labelId} htmlFor={id} className="min-w-0 pt-1.5 text-body wrap-anywhere text-fg-2">
+			<label id={labelId} htmlFor={id} className="min-w-0 pt-1.5 text-body wrap-anywhere text-ink-subtle">
 				<span className="font-mono">{breakableName(param.name)}</span>
 				{param.required && (
-					<span aria-hidden className="ml-0.5 text-fg-2">
+					<span aria-hidden className="ml-0.5 text-ink-subtle">
 						*
 					</span>
 				)}
-				<span className="block font-mono text-mono text-fg-3">
+				<span className="block font-mono text-mono text-muted-foreground">
 					{param.type}
 					{param.secret && ` · ${TERM.secret}`}
 				</span>
@@ -266,12 +266,12 @@ export function ParamField({
 					</p>
 				)}
 				{description && (
-					<p id={descriptionId} className="m-0 text-meta text-fg-3">
+					<p id={descriptionId} className="m-0 text-meta text-muted-foreground">
 						<MemberText field="param.description" text={description} />
 					</p>
 				)}
 				{helpText && (
-					<p id={helpId} className="m-0 text-meta text-fg-3">
+					<p id={helpId} className="m-0 text-meta text-muted-foreground">
 						{typeof helpText === "string" ? helpText : <UntrustedParts parts={helpText} />}
 					</p>
 				)}

@@ -193,7 +193,7 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 	let body: ReactNode;
 	switch (state.status) {
 		case "loading":
-			body = <span className="text-meta text-fg-3">{MESSAGE.loading}</span>;
+			body = <span className="text-meta text-muted-foreground">{MESSAGE.loading}</span>;
 			break;
 		case "none":
 			body = <StatusPill kind="queued">还没有运行</StatusPill>;
@@ -214,7 +214,7 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 						{s.label}
 					</StatusPill>
 					<span className="font-mono text-mono">{shortId(run.id)}</span>
-					<span className="font-mono text-mono text-fg-3">
+					<span className="font-mono text-mono text-muted-foreground">
 						{formatSpan(end - Date.parse(run.started_at), !run.ended_at)}
 					</span>
 				</>
@@ -300,7 +300,7 @@ export const RunStateInspector = forwardRef<
 					onEscape();
 				}
 			}}
-			className="glass-surface absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-2xl"
+			className="border border-border bg-popover absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl"
 			style={{ width, height }}
 		>
 			{state.status === "ready" && id !== null && node ? (
@@ -359,7 +359,7 @@ function Header({
 		<div className="flex-none border-b border-border px-5 pt-4 pb-2.5">
 			<div className="flex items-start gap-3">
 				<span
-					className="grid size-9 flex-none place-items-center rounded-md bg-raised-2 text-accent-hover [&_svg]:size-[18px]"
+					className="grid size-9 flex-none place-items-center rounded-md bg-muted text-primary [&_svg]:size-[18px]"
 					aria-hidden
 				>
 					<Icon />
@@ -368,7 +368,7 @@ function Header({
 					<h2 className="m-0 line-clamp-2 text-[16px] leading-[24px] font-medium wrap-anywhere">
 						{title}
 					</h2>
-					<p className="m-0 mt-0.5 flex min-w-0 items-center gap-1 font-mono text-[12px] leading-[16px] text-fg-3">
+					<p className="m-0 mt-0.5 flex min-w-0 items-center gap-1 font-mono text-[12px] leading-[16px] text-muted-foreground">
 						{row}
 					</p>
 				</div>
@@ -392,7 +392,7 @@ function Header({
 function Row({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
 	return (
 		<>
-			<dt className="text-fg-3">{label}</dt>
+			<dt className="text-muted-foreground">{label}</dt>
 			<dd className="m-0 min-w-0 truncate font-mono" data-testid={testId}>
 				{children}
 			</dd>
@@ -412,7 +412,7 @@ function TextRow({
 }) {
 	return (
 		<>
-			<dt className="text-fg-3">{label}</dt>
+			<dt className="text-muted-foreground">{label}</dt>
 			<dd className="m-0 min-w-0 wrap-anywhere" data-testid={testId}>
 				{children}
 			</dd>
@@ -461,7 +461,7 @@ function NodeRunInspector({
 			<Header
 				row={
 					<>
-						<span className="min-w-0 truncate font-mono text-fg-2">{id}</span>
+						<span className="min-w-0 truncate font-mono text-ink-subtle">{id}</span>
 						<span className="flex-none">· {KIND_META[node.kind].label}</span>
 					</>
 				}
@@ -513,7 +513,7 @@ function NodeRunInspector({
 						{view.error.location && (
 							<p
 								data-testid="run-error-location"
-								className="m-0 mt-1 break-words font-mono text-mono text-fg-2"
+								className="m-0 mt-1 break-words font-mono text-mono text-ink-subtle"
 							>
 								{ERROR_LOCATION_LABEL}：<UntrustedText text={view.error.location} />
 							</p>
@@ -521,7 +521,7 @@ function NodeRunInspector({
 					</div>
 				)}
 				{!view && (
-					<p className="m-0 mt-3 text-meta text-fg-2">
+					<p className="m-0 mt-3 text-meta text-ink-subtle">
 						{NOT_RUN_IN_ENDED_RUN.subflowNote(run.status !== "running")}
 					</p>
 				)}
@@ -559,7 +559,7 @@ function NodeRunInspector({
 						{MESSAGE.loadFailed(TERM.action)}：<ErrorMessage error={actions.error} />
 					</p>
 				)}
-				<p className="m-0 mt-3.5 mb-2.5 text-meta text-fg-3">{HINT}</p>
+				<p className="m-0 mt-3.5 mb-2.5 text-meta text-muted-foreground">{HINT}</p>
 				{view && (
 					<div className="flex flex-wrap gap-1.5">
 						<Link
@@ -613,7 +613,7 @@ function NoCharts({
 				: ""
 		}`;
 	}
-	return <p className="m-0 mt-3 text-meta text-fg-3">{text}</p>;
+	return <p className="m-0 mt-3 text-meta text-muted-foreground">{text}</p>;
 }
 
 function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): void }) {
@@ -622,13 +622,13 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 	let body: ReactNode;
 	switch (state.status) {
 		case "loading":
-			body = <p className="m-0 text-meta text-fg-3">{MESSAGE.loading}</p>;
+			body = <p className="m-0 text-meta text-muted-foreground">{MESSAGE.loading}</p>;
 			break;
 		case "none":
 			body = (
 				<>
 					<p className="m-0 text-body">这个场景还没有运行过。</p>
-					<p className="m-0 mt-1 text-meta text-fg-3">触发一次运行后，这里会显示各节点的状态。</p>
+					<p className="m-0 mt-1 text-meta text-muted-foreground">触发一次运行后，这里会显示各节点的状态。</p>
 				</>
 			);
 			break;
@@ -656,7 +656,7 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 						<Row label="运行">
 							{shortId(run.id)} · v{run.orchestration_version}
 						</Row>
-						<dt className="text-fg-3">状态</dt>
+						<dt className="text-muted-foreground">状态</dt>
 						<dd className="m-0">
 							<StatusPill kind={s.kind}>{s.label}</StatusPill>
 						</dd>
@@ -673,7 +673,7 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 					>
 						{FOCUS.inMonitor}
 					</Link>
-					<p className="m-0 mt-3.5 text-meta text-fg-3">选中节点查看它在这次运行里的摘要。{HINT}</p>
+					<p className="m-0 mt-3.5 text-meta text-muted-foreground">选中节点查看它在这次运行里的摘要。{HINT}</p>
 				</>
 			);
 		}

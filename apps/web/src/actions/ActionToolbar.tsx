@@ -67,7 +67,7 @@ export function ActionToolbar({
 					size="sm"
 					aria-pressed={failed}
 					onClick={() => onFilter(withFailed(filter, !failed))}
-					className="aria-pressed:bg-raised-2 aria-pressed:text-fg-1 aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)]"
+					className="aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)]"
 				>
 					<StatusDot kind="danger" />
 					{ACTION_PAGE.failedOnly}
@@ -80,7 +80,7 @@ export function ActionToolbar({
 					className="ml-auto"
 				/>
 			</fieldset>
-			<div className="flex items-start gap-x-3 px-3 pb-1.5 text-meta text-fg-2">
+			<div className="flex items-start gap-x-3 px-3 pb-1.5 text-meta text-ink-subtle">
 				<p className="m-0 flex-none py-0.75">
 					{ACTION_PAGE.total(
 						formatInteger(actionCount(summary)),
@@ -108,7 +108,7 @@ export function ActionToolbar({
 					/>
 				</fieldset>
 				{!summary.names_complete && summary.unlisted && (
-					<p data-testid="unlisted-names" className="m-0 flex-none py-0.75 text-fg-3">
+					<p data-testid="unlisted-names" className="m-0 flex-none py-0.75 text-muted-foreground">
 						{ACTION_PAGE.unlistedNames(
 							formatInteger(summary.unlisted.total),
 							formatInteger(summary.unlisted.failed),
@@ -146,14 +146,14 @@ function CountButton({
 					aria-label={count === undefined ? undefined : full}
 					onClick={onClick}
 					className={cn(
-						"inline-flex h-6 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-meta whitespace-nowrap transition-colors hover:bg-raised aria-pressed:border-border-strong aria-pressed:bg-raised-2",
-						danger ? "text-danger" : "text-fg-2",
+						"inline-flex h-6 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-meta whitespace-nowrap transition-colors hover:bg-secondary aria-pressed:border-border-strong aria-pressed:bg-muted",
+						danger ? "text-danger" : "text-ink-subtle",
 					)}
 				/>
 			}
 		>
 			<Truncate untrusted>{label}</Truncate>
-			{count !== undefined && <span className="flex-none font-mono text-fg-1">{count}</span>}
+			{count !== undefined && <span className="flex-none font-mono text-foreground">{count}</span>}
 		</Truncate>
 	);
 }

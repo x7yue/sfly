@@ -22,7 +22,7 @@ import { viewportDuration } from "./motion";
 
 /** 悬浮控件组：半透明表面 + 浮起阴影。 */
 const floatGroupClass =
-	"absolute z-10 flex items-center gap-1.5 rounded-xl border border-border bg-surface p-1.25 shadow-glass";
+	"absolute z-10 flex items-center gap-1.5 rounded-lg border border-border bg-card p-1.25 shadow-menu";
 
 /**
  * 底部工具条占的高度加留白（px）：画布上的右键菜单底边最低到窗口底边上面这么多（工具条 bottom-3.5 = 14px，
@@ -61,8 +61,8 @@ export function ToolButton({
 						focusableWhenDisabled={false}
 						onClick={onClick}
 						className={cn(
-							"grid size-7.5 cursor-pointer place-items-center rounded-md text-fg-2 hover:bg-raised hover:text-fg-1 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-4",
-							pressed && "bg-raised-2 text-fg-1",
+							"grid size-7.5 cursor-pointer place-items-center rounded-md text-ink-subtle hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-4",
+							pressed && "bg-muted text-foreground",
 						)}
 					/>
 				}
@@ -160,7 +160,7 @@ export function CanvasDock({
 				</ToolButton>
 				<output
 					aria-label="缩放比例"
-					className="min-w-13 text-center font-mono text-mono text-fg-2"
+					className="min-w-13 text-center font-mono text-mono text-ink-subtle"
 				>
 					{Math.round(zoom * 100)}%
 				</output>

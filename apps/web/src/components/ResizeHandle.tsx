@@ -105,7 +105,7 @@ export function ResizeHandle({
 			<span
 				aria-hidden
 				className={cn(
-					"absolute rounded-[2px] bg-border-strong opacity-55 transition-opacity group-hover:opacity-100 group-data-active:opacity-100",
+					"absolute rounded-sm bg-border-strong opacity-55 transition-opacity group-hover:opacity-100 group-data-active:opacity-100",
 					horizontal
 						? "top-1/2 left-0.75 h-10 w-0.75 -translate-y-1/2"
 						: "top-0.75 left-1/2 h-0.75 w-10 -translate-x-1/2",

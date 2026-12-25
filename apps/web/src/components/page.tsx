@@ -62,9 +62,9 @@ export function PageHeader({
 				{untrustedTitle ? <UntrustedText text={title} /> : title}
 			</h1>
 			{count !== undefined && (
-				<span className={cn("font-mono text-mono", countClassName ?? "text-fg-3")}>{count}</span>
+				<span className={cn("font-mono text-mono", countClassName ?? "text-muted-foreground")}>{count}</span>
 			)}
-			{description && <span className="text-meta text-fg-3">{description}</span>}
+			{description && <span className="text-meta text-muted-foreground">{description}</span>}
 			<span className="flex-1" />
 			{actions}
 		</div>
@@ -77,7 +77,7 @@ export function PageHeader({
 export function Panel({ className, ...props }: React.ComponentProps<"section">) {
 	return (
 		<section
-			className={cn("overflow-clip rounded-xl border border-border bg-surface", className)}
+			className={cn("overflow-clip rounded-lg border border-border bg-card", className)}
 			{...props}
 		/>
 	);
@@ -96,7 +96,7 @@ export function SectionHeading({
 	return (
 		<Heading
 			className={cn(
-				"mt-4 mb-2 flex items-center gap-2 text-caption font-medium text-fg-3 after:h-px after:flex-1 after:bg-border",
+				"mt-4 mb-2 flex items-center gap-2 text-caption font-medium text-muted-foreground after:h-px after:flex-1 after:bg-border",
 				className,
 			)}
 			{...props}
@@ -123,7 +123,7 @@ function KeyChords({ chords, className }: { chords: KeyLabel[][]; className?: st
 			{chords.map((chord, i) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: 同一快捷键里可能有重复的键
 				<span key={i} className="inline-flex items-center gap-0.75">
-					{i > 0 && <span className="px-0.5 text-caption text-fg-3">然后</span>}
+					{i > 0 && <span className="px-0.5 text-caption text-muted-foreground">然后</span>}
 					{chord.map((k, j) => (
 						// biome-ignore lint/suspicious/noArrayIndexKey: 同上
 						<Kbd key={j}>{k}</Kbd>
@@ -156,16 +156,16 @@ export function CodeBlock({
 	return (
 		<div
 			data-slot="code-block"
-			className={cn("relative rounded-lg border border-border bg-sunk", className)}
+			className={cn("relative rounded-lg border border-border bg-surface-inset", className)}
 		>
 			<pre
 				className={cn(
 					"m-0 px-3 py-2.5 pr-11 text-left",
 					wrap === "mono"
-						? "font-mono text-mono whitespace-pre-wrap text-fg-2 [overflow-wrap:anywhere]"
+						? "font-mono text-mono whitespace-pre-wrap text-ink-subtle [overflow-wrap:anywhere]"
 						: wrap
-							? "font-sans text-body break-words whitespace-pre-wrap text-fg-1"
-							: "overflow-x-auto font-mono text-mono whitespace-pre text-fg-2",
+							? "font-sans text-body break-words whitespace-pre-wrap text-foreground"
+							: "overflow-x-auto font-mono text-mono whitespace-pre text-ink-subtle",
 				)}
 			>
 				{code}

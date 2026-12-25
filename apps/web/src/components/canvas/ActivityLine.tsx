@@ -24,7 +24,7 @@ export function ActivityLine({
 			aria-hidden
 			data-testid="node-activity"
 			className={cn(
-				"flex min-w-0 items-center gap-2 text-fg-1",
+				"flex min-w-0 items-center gap-2 text-foreground",
 				variant === "inline"
 					? // 放得下三个半字才显示（放不下时折到被裁掉的下一行），放得下再撑满。
 						"shrink grow basis-[3.5em]"
@@ -38,7 +38,7 @@ export function ActivityLine({
 				<UntrustedText text={activity.kind === "action" ? activity.name : activity.message} />
 			</span>
 			{activity.kind === "action" && (
-				<Elapsed since={activity.startedAt} className="ml-auto flex-none font-mono text-fg-3" />
+				<Elapsed since={activity.startedAt} className="ml-auto flex-none font-mono text-muted-foreground" />
 			)}
 		</span>
 	);

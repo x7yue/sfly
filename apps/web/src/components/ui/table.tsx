@@ -90,7 +90,7 @@ function TableRow({
 			data-slot="table-row"
 			data-density={density}
 			className={cn(
-				"border-b border-border transition-colors hover:bg-hover data-[state=selected]:selected-row",
+				"border-b border-border transition-colors hover:bg-accent data-[state=selected]:selected-row",
 				density === "auto" ? undefined : density === "compact" ? "h-9.5" : "h-11.5",
 				className,
 			)}
@@ -113,7 +113,7 @@ function TableHead({
 		<th
 			data-slot="table-head"
 			className={cn(
-				"sticky top-0 z-1 h-9 bg-surface px-4 py-0 text-left align-middle text-meta font-normal whitespace-nowrap text-fg-2 shadow-[inset_0_-1px_0_var(--border)] forced-colors:border-b",
+				"sticky top-0 z-1 h-9 bg-card px-4 py-0 text-left align-middle text-meta font-normal whitespace-nowrap text-ink-subtle shadow-[inset_0_-1px_0_var(--border)] forced-colors:border-b",
 				width && COLUMN_WIDTH[width],
 				className,
 			)}
@@ -141,7 +141,7 @@ function TableCaption({ className, ...props }: React.ComponentProps<"caption">) 
 	return (
 		<caption
 			data-slot="table-caption"
-			className={cn("mt-3 text-caption text-fg-3", className)}
+			className={cn("mt-3 text-caption text-muted-foreground", className)}
 			{...props}
 		/>
 	);

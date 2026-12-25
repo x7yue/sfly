@@ -49,12 +49,12 @@ function Lamp({
 			data-lamp-status={status?.kind}
 			style={look?.canvas.line ? ({ "--lamp-line": look.canvas.line } as CSSProperties) : undefined}
 			className={cn(
-				"grid size-8.5 flex-none place-items-center rounded-full bg-raised-2 text-fg-2 shadow-[inset_0_0_0_1px_var(--border-strong)]",
+				"grid size-8.5 flex-none place-items-center rounded-full bg-muted text-ink-subtle shadow-[inset_0_0_0_1px_var(--border-strong)]",
 				look?.tone,
 				"[&>svg]:size-4 in-data-[lod-far=true]:size-[max(34px,calc(16px/var(--canvas-zoom)))] in-data-[lod-far=true]:[&>svg]:size-1/2",
 				// 要盯的状态。看全图时失败的灯是实心红：只给 --lamp-solid 赋值，不和这里的淡底写同一个属性——
 				// 两条规则特异性相同，谁赢取决于样式表里的先后，实心红曾被淡底盖掉。
-				"data-[lamp=watch]:bg-[color:var(--lamp-solid,color-mix(in_srgb,currentColor_15%,var(--raised-2)))] data-[lamp=watch]:shadow-[inset_0_0_0_1.5px_var(--lamp-line)]",
+				"data-[lamp=watch]:bg-[color:var(--lamp-solid,color-mix(in_srgb,currentColor_15%,var(--muted)))] data-[lamp=watch]:shadow-[inset_0_0_0_1.5px_var(--lamp-line)]",
 				"data-[lamp=watch]:[&>i]:size-3",
 				"in-data-[lod-far=true]:data-[lamp=watch]:size-[max(34px,calc(18px/var(--canvas-zoom)))] in-data-[lod-far=true]:data-[lamp=watch]:shadow-[inset_0_0_0_max(1.5px,calc(2px/var(--canvas-zoom)))_currentColor] in-data-[lod-far=true]:data-[lamp=watch]:[&>i]:size-[42%]",
 				"in-data-[lod-far=true]:data-[lamp-status=danger]:[--lamp-solid:currentColor] in-data-[lod-far=true]:data-[lamp-status=danger]:[&>i]:text-sunk",
@@ -150,7 +150,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				} as CSSProperties
 			}
 			className={cn(
-				"flex items-center gap-3 px-3 hover:border-border-field",
+				"flex items-center gap-3 px-3 hover:border-input",
 				"in-data-[lod=true]:gap-2.5 in-data-[lod-far=true]:pl-3",
 				// 长高时灯和前两行留在原来的位置（端口按原高度放）：灯的中心仍在 36px（72 高的一半）。
 				grows && "items-start py-[19px] in-data-[lod=true]:items-center in-data-[lod=true]:py-0",
@@ -165,10 +165,10 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				// 标题换成次要文字色，文字对比度不降（docs/DESIGN-SYSTEM.md §2.2）。注释框里的次要文字换成按底板色相算的那一档。
 				sunk &&
 					"data-[run]:border-canvas-run-done-border data-[run]:bg-canvas-run-done-bg data-[run]:border-[length:max(1px,calc(1px/var(--canvas-zoom)))]",
-				inAnnotation && sunk && "[--fg-2:var(--canvas-annotation-fg-2)]",
-				"data-[run=skipped]:text-fg-2 data-[run=stopped]:text-fg-2",
-				"data-[run=pending]:text-fg-2",
-				"data-[run=cancelled]:border-dashed data-[run=cancelled]:border-border-field data-[run=cancelled]:text-fg-2",
+				inAnnotation && sunk && "[--ink-subtle:var(--canvas-annotation-fg-2)]",
+				"data-[run=skipped]:text-ink-subtle data-[run=stopped]:text-ink-subtle",
+				"data-[run=pending]:text-ink-subtle",
+				"data-[run=cancelled]:border-dashed data-[run=cancelled]:border-input data-[run=cancelled]:text-ink-subtle",
 				// 版本对比的差异（#813）：描边在任何缩放比例下屏幕上都是 2px，卡片铺一层状态色的淡底，上边线外是差异标记，
 				// 看全图时也一眼看得出哪些节点改了。
 				"data-[mark]:border-[length:max(2px,calc(2px/var(--canvas-zoom)))]",
@@ -176,10 +176,10 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				"data-[mark=added]:bg-[image:linear-gradient(var(--ok-bg),var(--ok-bg))] data-[mark=changed]:bg-[image:linear-gradient(var(--warn-bg),var(--warn-bg))] data-[mark=removed]:bg-[image:linear-gradient(var(--danger-bg),var(--danger-bg))]",
 				// 选中或悬停注释框时（FlowCanvas 给节点外层加类名）：成员描边加光晕，框里的非成员「下沉」到所在底色、
 				// 标题换成次要文字色，和退后的运行状态一样不用不透明度，文字对比度不降。
-				"in-[.annotation-member]:border-accent in-[.annotation-member]:shadow-[0_0_0_2px_var(--sel-glow)]",
-				"in-[.annotation-dim]:border-canvas-run-done-border in-[.annotation-dim]:bg-canvas-run-done-bg in-[.annotation-dim]:border-[length:max(1px,calc(1px/var(--canvas-zoom)))] in-[.annotation-dim]:text-fg-2",
-				inAnnotation && "in-[.annotation-dim]:[--fg-2:var(--canvas-annotation-fg-2)]",
-				"data-[mark=removed]:border-dashed data-[mark=removed]:border-danger data-[mark=removed]:text-fg-2 data-[mark=removed]:[&_[data-slot=base-node-title]]:line-through",
+				"in-[.annotation-member]:border-primary in-[.annotation-member]:shadow-[0_0_0_2px_var(--focus-halo)]",
+				"in-[.annotation-dim]:border-canvas-run-done-border in-[.annotation-dim]:bg-canvas-run-done-bg in-[.annotation-dim]:border-[length:max(1px,calc(1px/var(--canvas-zoom)))] in-[.annotation-dim]:text-ink-subtle",
+				inAnnotation && "in-[.annotation-dim]:[--ink-subtle:var(--canvas-annotation-fg-2)]",
+				"data-[mark=removed]:border-dashed data-[mark=removed]:border-danger data-[mark=removed]:text-ink-subtle data-[mark=removed]:[&_[data-slot=base-node-title]]:line-through",
 			)}
 		>
 			{tags.length > 0 && (
@@ -190,7 +190,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 							// Agent 名和控制台自己的标签可以同名（Agent 叫 always）。
 							key={`${tag.untrusted ? "agent" : "own"}:${tag.text}`}
 							className={cn(
-								"rounded-md border border-border-strong bg-raised-2 px-1.5 text-fg-2",
+								"rounded-md border border-border-strong bg-muted px-1.5 text-ink-subtle",
 								ZOOM_TEXT_12,
 								// 放在 ZOOM_TEXT_12 后面：cn 合并时字号类会吃掉前面写的行高。
 								"leading-[1.4]",
@@ -208,8 +208,8 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					// 注释框的底板比卡片亮，下沉后卡片底就是底板（框里的子流程还叠着淡紫），fg-3 在上面只剩约 3.6–4.3:1、
 					// fg-2 约 4.5:1：辅助文字和次要文字都换成卡片上换过的那一档（--canvas-annotation-fg-2，≥ 5.3:1）。
 					// fg-3 写在文字外面这一层而不是卡片上：卡片的描边色按 fg-3 算，不能跟着变。画布上的底更暗，不用换。
-					inAnnotation && sunk && "[--fg-3:var(--fg-2)]",
-					inAnnotation && "in-[.annotation-dim]:[--fg-3:var(--fg-2)]",
+					inAnnotation && sunk && "[--muted-foreground:var(--ink-subtle)]",
+					inAnnotation && "in-[.annotation-dim]:[--muted-foreground:var(--ink-subtle)]",
 				)}
 			>
 				<div className="flex min-w-0 items-baseline gap-2.5">
@@ -231,7 +231,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					<span
 						id={statusId}
 						className={cn(
-							"flex items-center gap-1 font-mono text-fg-3",
+							"flex items-center gap-1 font-mono text-muted-foreground",
 							figure ? "min-w-0 shrink-[1000]" : "flex-none",
 							ZOOM_TEXT_12,
 						)}
@@ -257,7 +257,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				</div>
 				<div
 					className={cn(
-						"flex min-w-0 items-center gap-2 leading-[1.35] text-fg-3",
+						"flex min-w-0 items-center gap-2 leading-[1.35] text-muted-foreground",
 						ZOOM_TEXT_12,
 						LOD_HIDDEN,
 					)}
@@ -273,7 +273,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 							data-node-subtitle={subtitle.source}
 							title={untrustedPlain(subtitle.text)}
 							className={cn(
-								"flex min-w-0 shrink-0 text-fg-2",
+								"flex min-w-0 shrink-0 text-ink-subtle",
 								subtitle.source === "id" && "font-mono",
 								decoration?.detail || activity ? "max-w-[60%]" : "max-w-full",
 							)}
@@ -320,7 +320,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 								width: `${Math.round(Math.min(1, Math.max(0, decoration.progress)) * 1000) / 10}%`,
 								"--lamp-progress":
 									(decoration.status && STATUS[decoration.status.kind].canvas.line) ??
-									"var(--fg-3)",
+									"var(--muted-foreground)",
 							} as CSSProperties
 						}
 					/>
@@ -336,7 +336,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					aria-hidden
 					data-node-overview
 					className={cn(
-						"absolute top-full left-[calc(57px_-_0.6em)] hidden max-w-[16.5em] truncate rounded-b-xl border border-t-0 bg-raised-2 px-[0.6em] pt-[0.1em] pb-[0.2em] leading-[1.45] text-fg-1",
+						"absolute top-full left-[calc(57px_-_0.6em)] hidden max-w-[16.5em] truncate rounded-b-lg border border-t-0 bg-muted px-[0.6em] pt-[0.1em] pb-[0.2em] leading-[1.45] text-foreground",
 						ZOOM_TEXT_12,
 						"in-data-[lod=true]:block",
 						// 描边和卡片同色（卡片上的 --status-stroke）。
@@ -347,7 +347,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					<span className="hidden font-semibold in-data-[lod-far=true]:inline">
 						<UntrustedText text={title} />{" "}
 					</span>
-					<span className="in-data-[lod-far=true]:text-fg-2">{decoration.overview}</span>
+					<span className="in-data-[lod-far=true]:text-ink-subtle">{decoration.overview}</span>
 				</span>
 			)}
 

@@ -16,7 +16,7 @@ export function RejectedAgents({ agents }: { agents: readonly RejectedAgentView[
 			<ul className="flex flex-col gap-0.5">
 				{agents.map((agent) => (
 					<li key={agent.name}>
-						<span className="font-medium text-fg-1">
+						<span className="font-medium text-foreground">
 							<UntrustedText text={agent.name} />
 						</span>
 						：版本{" "}

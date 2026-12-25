@@ -324,9 +324,9 @@ function RotateGuide() {
 		<section
 			aria-label="轮换凭据"
 			data-slot="rotate-guide"
-			className="rounded-lg border border-border bg-bg px-3 py-2.5 text-meta text-fg-2"
+			className="rounded-lg border border-border bg-background px-3 py-2.5 text-meta text-ink-subtle"
 		>
-			<h3 className="m-0 mb-1 text-caption font-medium text-fg-1">
+			<h3 className="m-0 mb-1 text-caption font-medium text-foreground">
 				{AGENT_CREDENTIAL.rotate.title}
 			</h3>
 			<ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4">
@@ -367,7 +367,7 @@ function CredentialTable({
 							<TableCell
 								width="fit"
 								data-slot="credential-prefix"
-								className={cn("font-mono text-mono", live ? "text-fg-1" : "text-fg-3")}
+								className={cn("font-mono text-mono", live ? "text-foreground" : "text-muted-foreground")}
 							>
 								{credential.prefix}…
 							</TableCell>
@@ -376,19 +376,19 @@ function CredentialTable({
 									{live ? AGENT_CREDENTIAL.state.active : AGENT_CREDENTIAL.state.revoked}
 								</StatusPill>
 							</TableCell>
-							<TableCell width="fit" className="font-mono text-mono text-fg-3">
+							<TableCell width="fit" className="font-mono text-mono text-muted-foreground">
 								{formatDateTimeWithYear(credential.created_at)}
 							</TableCell>
-							<TableCell width="fit" className="font-mono text-mono text-fg-3">
+							<TableCell width="fit" className="font-mono text-mono text-muted-foreground">
 								{credential.last_used_at ? (
 									formatDateTimeWithYear(credential.last_used_at)
 								) : (
 									<span className="font-sans">从未使用</span>
 								)}
 							</TableCell>
-							<TableCell width="grow" className="text-meta text-fg-2">
+							<TableCell width="grow" className="text-meta text-ink-subtle">
 								{credential.user === null ? (
-									<span className="text-fg-3" title="按台签发的凭据不属于某个用户">
+									<span className="text-muted-foreground" title="按台签发的凭据不属于某个用户">
 										—
 									</span>
 								) : (
@@ -471,28 +471,28 @@ function IssuedStep({
 						复制
 					</Button>
 				</div>
-				<p className="m-0 text-meta text-fg-3">{AGENT_CREDENTIAL.clipboardNote}</p>
+				<p className="m-0 text-meta text-muted-foreground">{AGENT_CREDENTIAL.clipboardNote}</p>
 				<section aria-label="装到这台 Agent 上" className="flex flex-col gap-1.5">
-					<h3 className="m-0 text-caption font-medium text-fg-1">
+					<h3 className="m-0 text-caption font-medium text-foreground">
 						{AGENT_CREDENTIAL.install.title}
 					</h3>
-					<p className="m-0 text-meta text-fg-2">{AGENT_CREDENTIAL.install.intro}</p>
+					<p className="m-0 text-meta text-ink-subtle">{AGENT_CREDENTIAL.install.intro}</p>
 					<CodeBlock code={installCommand(installUrl, name)} wrap="mono" />
-					<p className="m-0 text-meta text-fg-3">{AGENT_CREDENTIAL.install.note}</p>
+					<p className="m-0 text-meta text-muted-foreground">{AGENT_CREDENTIAL.install.note}</p>
 				</section>
 				<section aria-label="换掉已装好的 Agent 的凭据" className="flex flex-col gap-1.5">
-					<h3 className="m-0 text-caption font-medium text-fg-1">
+					<h3 className="m-0 text-caption font-medium text-foreground">
 						{AGENT_CREDENTIAL.replace.title}
 					</h3>
-					<ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4 text-meta text-fg-2">
+					<ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4 text-meta text-ink-subtle">
 						{AGENT_CREDENTIAL.replace.steps.map((step) => (
 							<li key={step}>{step}</li>
 						))}
 					</ol>
 				</section>
-				<p className="m-0 text-meta text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					前缀{" "}
-					<span data-slot="credential-prefix" className="font-mono text-fg-2">
+					<span data-slot="credential-prefix" className="font-mono text-ink-subtle">
 						{credential.prefix}…
 					</span>
 					：之后在列表里按它认出这一个。
@@ -547,9 +547,9 @@ function RevokeStep({
 				<DialogDescription>{AGENT_CREDENTIAL.revoke.effect}</DialogDescription>
 			</DialogHeader>
 			<DialogBody>
-				<p className="m-0 text-meta text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					这台 Agent：
-					<span className="font-mono text-fg-2">
+					<span className="font-mono text-ink-subtle">
 						<UntrustedText text={name} />
 					</span>
 				</p>

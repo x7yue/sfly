@@ -359,7 +359,7 @@ export function BottomPanel({
 		<section
 			ref={panel}
 			aria-label="底部面板"
-			className="relative mt-auto flex min-h-0 flex-none flex-col border-t border-border bg-surface"
+			className="relative mt-auto flex min-h-0 flex-none flex-col border-t border-border bg-card"
 			style={style}
 		>
 			<ResizeHandle
@@ -446,7 +446,7 @@ export function BottomPanel({
 										<span className="relative flex items-center">
 											<SearchIcon
 												aria-hidden
-												className="pointer-events-none absolute left-1.5 size-3 text-fg-3"
+												className="pointer-events-none absolute left-1.5 size-3 text-muted-foreground"
 											/>
 											<Input
 												ref={searchBox}
@@ -465,7 +465,7 @@ export function BottomPanel({
 										{countText !== null && (
 											<output
 												data-testid="log-search-count"
-												className="whitespace-nowrap text-meta text-fg-3"
+												className="whitespace-nowrap text-meta text-muted-foreground"
 											>
 												{countText}
 											</output>
@@ -476,7 +476,7 @@ export function BottomPanel({
 											title="上一处匹配（Shift+回车或 ↑）"
 											disabled={current === null}
 											onClick={() => moveMatch(-1)}
-											className="grid size-5.5 place-items-center rounded-md text-fg-3 enabled:hover:bg-raised-2 enabled:hover:text-fg-1 disabled:opacity-40"
+											className="grid size-5.5 place-items-center rounded-md text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-40"
 										>
 											<ChevronUpIcon aria-hidden className="size-3.5" />
 										</button>
@@ -486,7 +486,7 @@ export function BottomPanel({
 											title="下一处匹配（回车或 ↓）"
 											disabled={current === null}
 											onClick={() => moveMatch(1)}
-											className="grid size-5.5 place-items-center rounded-md text-fg-3 enabled:hover:bg-raised-2 enabled:hover:text-fg-1 disabled:opacity-40"
+											className="grid size-5.5 place-items-center rounded-md text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-40"
 										>
 											<ChevronDownIcon aria-hidden className="size-3.5" />
 										</button>
@@ -496,7 +496,7 @@ export function BottomPanel({
 												aria-label="清除搜索，回到开始搜索时的位置（Esc）"
 												title="清除搜索（Esc）"
 												onClick={clearSearch}
-												className="grid size-5.5 place-items-center rounded-md text-fg-3 hover:bg-raised-2 hover:text-fg-1"
+												className="grid size-5.5 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
 											>
 												<XIcon aria-hidden className="size-3.5" />
 											</button>
@@ -622,7 +622,7 @@ function ScopeLabel({
 }) {
 	if (node === undefined) {
 		return (
-			<span className="text-meta text-fg-3" data-testid="bp-scope">
+			<span className="text-meta text-muted-foreground" data-testid="bp-scope">
 				{children}
 				{suffix}
 			</span>
@@ -630,7 +630,7 @@ function ScopeLabel({
 	}
 	const name = nameBeforeId(node.node_id, node.display_name);
 	return (
-		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-raised pl-2 text-meta text-fg-1">
+		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-secondary pl-2 text-meta text-foreground">
 			<span data-testid="bp-scope" className="flex min-w-0 whitespace-nowrap">
 				{/* 「已选中」和图表工具栏上同一个说法（#810）：底部面板看的是选中的节点，不是图表的节点筛选。 */}
 				{"范围：已选中\u00a0"}
@@ -647,7 +647,7 @@ function ScopeLabel({
 				aria-label={untrustedPartsPlain([fixed`清除范围，不再只看 `, ...nodeNameParts(node)])}
 				title={`清除范围（${shortcutText("monitor-deselect")}）`}
 				onClick={onClear}
-				className="grid size-5.5 place-items-center rounded-md text-fg-3 hover:bg-raised-2 hover:text-fg-1"
+				className="grid size-5.5 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
 			>
 				<XIcon aria-hidden className="size-3" />
 			</button>
@@ -674,7 +674,7 @@ function Segmented({
 					type="button"
 					aria-pressed={value === v}
 					onClick={() => onChange(v)}
-					className="h-5.5 rounded-sm px-2 text-meta text-fg-2 aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
+					className="h-5.5 rounded-md px-2 text-meta text-ink-subtle aria-pressed:bg-muted aria-pressed:text-foreground"
 				>
 					{text}
 				</button>

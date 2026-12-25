@@ -120,7 +120,7 @@ function DialogContent({
 				// 只包一行字段的 form 照常排版。
 				// 水平居中用 inset-x-0 + mx-auto 而不是 translate：减少动效时进出场的 translate 会被清掉。
 				className={cn(
-					"glass-surface fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl p-5 text-body text-fg-1 shadow-modal outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
+					"border border-border bg-popover fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl p-5 text-body text-foreground shadow-modal outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
 					DIALOG_MOTION,
 					className,
 				)}
@@ -209,7 +209,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
 	return (
 		<DialogPrimitive.Title
 			data-slot="dialog-title"
-			className={cn("pr-8 text-lead text-fg-1", className)}
+			className={cn("pr-8 text-lead text-foreground", className)}
 			{...props}
 		/>
 	);
@@ -220,7 +220,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
 	return (
 		<DialogPrimitive.Description
 			data-slot="dialog-description"
-			className={cn("text-meta text-pretty text-fg-2", INLINE_LINK_CHILDREN, className)}
+			className={cn("text-meta text-pretty text-ink-subtle", INLINE_LINK_CHILDREN, className)}
 			{...props}
 		/>
 	);

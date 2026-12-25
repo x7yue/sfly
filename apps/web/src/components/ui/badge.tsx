@@ -11,7 +11,7 @@ const badgeVariants = cva(
 	{
 		variants: {
 			variant: {
-				default: "border-border bg-raised-2 text-fg-2",
+				default: "border-border bg-muted text-ink-subtle",
 				ok: "border-ok bg-ok-bg text-ok",
 				warn: "border-warn bg-warn-bg text-warn",
 				danger: "border-danger bg-danger-bg text-danger",

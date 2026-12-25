@@ -20,14 +20,14 @@ function Switch({
 		<SwitchPrimitive.Root
 			data-slot="switch"
 			className={cn(
-				"relative inline-flex h-4.5 w-7.5 shrink-0 cursor-pointer items-center rounded-pill border border-border-field bg-raised transition-colors data-checked:border-accent data-checked:bg-accent data-disabled:cursor-not-allowed data-disabled:border-disabled-border data-disabled:bg-disabled-bg forced-colors:border-[color:CanvasText] forced-colors:bg-[color:Canvas] forced-colors:forced-color-adjust-none forced-colors:data-checked:bg-[color:Highlight]",
+				"relative inline-flex h-4.5 w-7.5 shrink-0 cursor-pointer items-center rounded-full border border-input bg-secondary transition-colors data-checked:border-primary data-checked:bg-primary data-disabled:cursor-not-allowed data-disabled:border-border data-disabled:bg-disabled-bg forced-colors:border-[color:CanvasText] forced-colors:bg-[color:Canvas] forced-colors:forced-color-adjust-none forced-colors:data-checked:bg-[color:Highlight]",
 				className,
 			)}
 			{...props}
 		>
 			<SwitchPrimitive.Thumb
 				data-slot="switch-thumb"
-				className="pointer-events-none ml-px block size-3.5 rounded-pill bg-fg-3 transition-[translate,background-color] data-checked:translate-x-3 data-checked:bg-accent-fg data-disabled:bg-disabled-fg forced-colors:bg-[color:CanvasText] forced-colors:data-checked:bg-[color:HighlightText]"
+				className="pointer-events-none ml-px block size-3.5 rounded-full bg-muted-foreground transition-[translate,background-color] data-checked:translate-x-3 data-checked:bg-primary-foreground data-disabled:bg-disabled-fg forced-colors:bg-[color:CanvasText] forced-colors:data-checked:bg-[color:HighlightText]"
 			/>
 		</SwitchPrimitive.Root>
 	);
@@ -37,7 +37,7 @@ function Switch({
 		<label
 			data-slot="switch-label"
 			data-disabled={props.disabled || undefined}
-			className="inline-flex cursor-pointer items-center gap-2 text-body text-fg-2 select-none data-disabled:cursor-not-allowed data-disabled:text-disabled-fg"
+			className="inline-flex cursor-pointer items-center gap-2 text-body text-ink-subtle select-none data-disabled:cursor-not-allowed data-disabled:text-disabled-fg"
 		>
 			{control}
 			{label}

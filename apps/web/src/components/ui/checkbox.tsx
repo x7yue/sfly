@@ -19,12 +19,12 @@ function Checkbox({ className, ...props }: Omit<React.ComponentProps<"input">, "
 		>
 			<input
 				type="checkbox"
-				className="peer m-0 size-4 cursor-pointer appearance-none rounded-sm border border-border-field bg-raised transition-colors outline-none hover:bg-raised-2 checked:border-accent checked:bg-accent disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-bg disabled:hover:bg-disabled-bg"
+				className="peer m-0 size-4 cursor-pointer appearance-none rounded-md border border-input bg-secondary transition-colors outline-none hover:bg-muted checked:border-primary checked:bg-primary disabled:cursor-not-allowed disabled:border-border disabled:bg-disabled-bg disabled:hover:bg-disabled-bg"
 				{...props}
 			/>
 			<CheckIcon
 				aria-hidden
-				className="pointer-events-none absolute size-3.5 text-accent-fg opacity-0 peer-checked:opacity-100 peer-disabled:text-disabled-fg"
+				className="pointer-events-none absolute size-3.5 text-primary-foreground opacity-0 peer-checked:opacity-100 peer-disabled:text-disabled-fg"
 			/>
 		</span>
 	);

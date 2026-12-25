@@ -31,19 +31,19 @@ export function CollapsibleCard({
 		<section
 			data-slot="collapsible-card"
 			data-open={open || undefined}
-			className={cn("overflow-clip rounded-lg border border-border bg-raised text-fg-1", className)}
+			className={cn("overflow-clip rounded-lg border border-border bg-secondary text-foreground", className)}
 		>
 			<button
 				type="button"
 				aria-expanded={open}
 				aria-controls={id}
 				onClick={() => setOpen((o) => !o)}
-				className="flex h-11 w-full cursor-pointer items-center gap-2 px-3 text-left text-body font-medium text-fg-1"
+				className="flex h-11 w-full cursor-pointer items-center gap-2 px-3 text-left text-body font-medium text-foreground"
 			>
 				<ChevronDownIcon
 					aria-hidden="true"
 					className={cn(
-						"size-3.5 shrink-0 text-fg-3 transition-transform duration-(--dur-fast)",
+						"size-3.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-1)",
 						!open && "-rotate-90",
 					)}
 				/>
@@ -54,7 +54,7 @@ export function CollapsibleCard({
 					) : (
 						<span
 							data-slot="count-capsule"
-							className="inline-flex h-6 flex-none items-center rounded-pill border border-border bg-raised px-2.5 text-caption font-medium text-fg-2"
+							className="inline-flex h-6 flex-none items-center rounded-full border border-border bg-secondary px-2.5 text-caption font-medium text-ink-subtle"
 						>
 							{count}
 						</span>
@@ -63,12 +63,12 @@ export function CollapsibleCard({
 			<div
 				id={id}
 				className={cn(
-					"grid transition-[grid-template-rows] duration-(--dur-base) ease-out",
+					"grid transition-[grid-template-rows] duration-(--dur-3) ease-out",
 					open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
 				)}
 			>
 				<div className="min-h-0 overflow-hidden">
-					<div className="flex flex-col gap-2 px-3 pb-3 text-meta text-fg-2">{children}</div>
+					<div className="flex flex-col gap-2 px-3 pb-3 text-meta text-ink-subtle">{children}</div>
 				</div>
 			</div>
 		</section>

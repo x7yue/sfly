@@ -130,7 +130,7 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 	// 排队是「轮到了，在等 Agent 的槽位」，不是要人处理的等待，所以是中性灰；静止时钟环（缩略图里是描边）与待执行的空槽区分。
 	queued: {
 		tone: "text-queued",
-		text: "text-fg-3",
+		text: "text-muted-foreground",
 		mark: "ring",
 		area: {
 			tall: false,
@@ -143,7 +143,7 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 	// 已跳过 / 已取消 / 已停止：斜杠环，多边形一律静止。
 	skipped: {
 		tone: "text-skipped",
-		text: "text-fg-3",
+		text: "text-muted-foreground",
 		mark: "slashed",
 		area: {
 			tall: false,
@@ -347,7 +347,7 @@ export function StatusCapsule({
 			data-status={resolved}
 			data-slot="status-capsule"
 			className={cn(
-				"inline-flex h-6 flex-none items-center gap-1.5 rounded-pill pr-2.5 pl-2 text-caption font-medium whitespace-nowrap",
+				"inline-flex h-6 flex-none items-center gap-1.5 rounded-full pr-2.5 pl-2 text-caption font-medium whitespace-nowrap",
 				look.surface,
 				look.text,
 				className,

@@ -817,7 +817,7 @@ function Editor({
 	return (
 		<FieldDraftsProvider value={drafts.value}>
 			<CanvasWidthContext.Provider value={wellWidth}>
-				<div ref={setWell} className="absolute inset-0 overflow-hidden bg-sunk">
+				<div ref={setWell} className="absolute inset-0 overflow-hidden bg-surface-inset">
 					{topbar && createPortal(topControls, topbar)}
 					{!running && (
 						<div className="absolute top-3 left-3 z-10 flex max-w-[560px] flex-col gap-2">

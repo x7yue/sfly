@@ -67,7 +67,7 @@ export function RunMonitorPage({ runId, address }: { runId: string; address: Mon
 		return (
 			<output
 				aria-label={MESSAGE.loading}
-				className="absolute inset-0 grid place-items-center bg-sunk text-body text-fg-3"
+				className="absolute inset-0 grid place-items-center bg-surface-inset text-body text-muted-foreground"
 			>
 				{MESSAGE.loading}
 			</output>
@@ -161,7 +161,7 @@ function Loaded({
 		<>
 			{topbar &&
 				createPortal(<RunMonitorTopBar run={run} name={name} phase={phase} now={now} />, topbar)}
-			<div className="absolute inset-0 overflow-hidden bg-sunk">
+			<div className="absolute inset-0 overflow-hidden bg-surface-inset">
 				{run.secrets_oversize && (
 					<div
 						data-testid="secrets-oversize"
@@ -189,14 +189,14 @@ function Loaded({
 							{inspectorOpen && (
 								<aside
 									aria-label="检查器"
-									className="glass-surface absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-2xl"
+									className="border border-border bg-popover absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl"
 									style={{
 										width: INSPECTOR_SIZE.width,
 										height: `min(${INSPECTOR_SIZE.height}px, calc(100% - ${2 * INSPECTOR_MARGIN}px))`,
 									}}
 								>
 									<div className="flex flex-none items-center gap-2 border-b border-border px-5 py-3">
-										<span className="text-lead text-fg-1">
+										<span className="text-lead text-foreground">
 											{node ? (
 												<UntrustedText text={summary?.node.display_name ?? selectedId ?? ""} />
 											) : (
@@ -225,7 +225,7 @@ function Loaded({
 										</TabsList>
 										<TabsContent
 											value="run"
-											className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-fg-2"
+											className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-ink-subtle"
 										>
 											{summary && failed && error && (
 												<div
@@ -242,7 +242,7 @@ function Loaded({
 											)}
 											{summary ? (
 												<>
-													<p className="m-0 text-meta text-fg-3">
+													<p className="m-0 text-meta text-muted-foreground">
 														Agent：{summary.node.agent ?? "—"} · 尝试 {summary.node.attempts.length}{" "}
 														次
 													</p>
@@ -251,7 +251,7 @@ function Loaded({
 														className="mt-3 flex flex-col gap-1.5"
 													>
 														{summary.node.attempts.length === 0 ? (
-															<p className="m-0 text-meta text-fg-3">{noAttempt(summary.node)}</p>
+															<p className="m-0 text-meta text-muted-foreground">{noAttempt(summary.node)}</p>
 														) : (
 															summary.node.attempts.map((a) => {
 																const status = nodeStatusView(a.status);
@@ -266,7 +266,7 @@ function Loaded({
 																			<StatusPill kind={status.kind}>{status.label}</StatusPill>
 																		</span>
 																		{attemptError && (
-																			<div className="mt-1 whitespace-pre-wrap break-words text-fg-3">
+																			<div className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">
 																				<UntrustedText text={attemptError} />
 																			</div>
 																		)}
@@ -299,14 +299,14 @@ function Loaded({
 													)}
 												</>
 											) : (
-												<p className="m-0 text-meta text-fg-3">
+												<p className="m-0 text-meta text-muted-foreground">
 													运行 #{shortId(run.id)} · {model.capsule.label}
 												</p>
 											)}
 										</TabsContent>
 										<TabsContent
 											value="io"
-											className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-fg-2"
+											className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-ink-subtle"
 										>
 											<IoTab
 												node={summary?.node}
@@ -315,7 +315,7 @@ function Loaded({
 											/>
 											{lastAttempt ? (
 												<div className="mt-4" data-testid="inspector-artifacts">
-													<h3 className="m-0 mb-2 text-meta font-medium text-fg-1">产物</h3>
+													<h3 className="m-0 mb-2 text-meta font-medium text-foreground">产物</h3>
 													<ArtifactsTab attempt={lastAttempt} />
 												</div>
 											) : null}
@@ -386,7 +386,7 @@ function Loaded({
 				) : (
 					<output
 						aria-label={MESSAGE.loading}
-						className="absolute inset-0 grid place-items-center text-body text-fg-3"
+						className="absolute inset-0 grid place-items-center text-body text-muted-foreground"
 					>
 						{MESSAGE.loading}
 					</output>

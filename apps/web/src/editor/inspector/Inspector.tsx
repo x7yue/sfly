@@ -183,7 +183,7 @@ export const Inspector = forwardRef<
 							onEscape();
 						}
 					}}
-					className="glass-surface absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-2xl"
+					className="border border-border bg-popover absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl"
 					style={{ width, height }}
 				>
 					{annotation ? (
@@ -332,7 +332,7 @@ function NodeInspector({
 				title={<UntrustedText text={nodeDefaultTitle(node, info)} />}
 				row={
 					<>
-						<span className="min-w-0 truncate font-mono text-fg-2">
+						<span className="min-w-0 truncate font-mono text-ink-subtle">
 							<MemberText field="node.id" text={id} />
 						</span>
 						<span className="flex-none">· {meta.label}</span>
@@ -520,7 +520,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 	return (
 		<>
 			{/* 节点类型的说明是节点函数的文档字符串，按纯文本显示全文，分段规则和「添加节点」菜单一致；没有说明时是通用的那句。 */}
-			<div className="mb-3 flex flex-col gap-2 text-meta text-fg-2">
+			<div className="mb-3 flex flex-col gap-2 text-meta text-ink-subtle">
 				{descriptionParagraphs(
 					(node.kind === "package" && type?.description) || KIND_DOC[node.kind],
 				).map((paragraph, i) => (
@@ -531,17 +531,17 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 				))}
 			</div>
 			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.75 text-body">
-				<dt className="text-fg-3">节点 ID</dt>
+				<dt className="text-muted-foreground">节点 ID</dt>
 				<dd className="m-0 min-w-0 truncate font-mono">
 					<MemberText field="node.id" text={id} />
 				</dd>
 				{node.kind === "package" && (
 					<>
-						<dt className="text-fg-3">节点类型</dt>
+						<dt className="text-muted-foreground">节点类型</dt>
 						<dd className="m-0 min-w-0 truncate font-mono">
 							<UntrustedParts parts={packageNodeParts(node.package, node.node)} />
 						</dd>
-						<dt className="pt-1.5 text-fg-3">版本</dt>
+						<dt className="pt-1.5 text-muted-foreground">版本</dt>
 						<dd className="m-0 min-w-0">
 							<PackageVersionField
 								name={node.package}
@@ -553,7 +553,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 						</dd>
 						{!outputs && (
 							<>
-								<dt className="text-fg-3">输出</dt>
+								<dt className="text-muted-foreground">输出</dt>
 								<dd className="m-0 min-w-0 font-mono text-mono">{type ? "没有输出" : "—"}</dd>
 							</>
 						)}
@@ -620,7 +620,7 @@ function GroupInspector({
 						删除选中的节点
 					</Button>
 				</div>
-				<p className="m-0 text-meta text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					拖动其中任意一个节点，整组一起移动；用这组节点新建注释框在画布上这组节点上方的工具条里。
 				</p>
 			</div>
@@ -696,7 +696,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				)}
 			</Field>
 			<SectionTitle>节点包版本</SectionTitle>
-			{used.length === 0 && <p className="m-0 text-meta text-fg-3">还没有使用任何节点包。</p>}
+			{used.length === 0 && <p className="m-0 text-meta text-muted-foreground">还没有使用任何节点包。</p>}
 			{used.map((name) => (
 				<Field key={name} label={name} mono>
 					<PackageVersionField
@@ -773,7 +773,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				/>
 			)}
 			{problems && (
-				<p className="m-0 text-meta text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					警告不阻止保存，触发运行时必须全部通过
 					{warnings.some(isAnnotationWarning) && "（注释框的警告除外，它不影响运行）"}
 					；字段错误（红色）改正后才能保存。

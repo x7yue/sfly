@@ -68,11 +68,11 @@ function NameAndFields({
 	return (
 		<span data-testid="action-name" className="flex min-w-0 items-baseline gap-1.5">
 			{prefix && <span className="sr-only">{prefix}</span>}
-			<Truncate untrusted className="max-w-[65%] flex-none text-fg-1">
+			<Truncate untrusted className="max-w-[65%] flex-none text-foreground">
 				{name}
 			</Truncate>
 			{text && (
-				<Truncate untrusted className="font-mono text-fg-3">
+				<Truncate untrusted className="font-mono text-muted-foreground">
 					{text}
 				</Truncate>
 			)}
@@ -108,12 +108,12 @@ export function CurrentActions({
 							// 缩进读屏读不出来：子动作在名称前加一句。
 							prefix={level > 0 ? "子动作：" : undefined}
 						/>
-						<Elapsed since={Date.parse(action.started_at)} className="font-mono text-fg-2" />
+						<Elapsed since={Date.parse(action.started_at)} className="font-mono text-ink-subtle" />
 					</li>
 				))}
 			</ul>
 			{!complete && (
-				<p className="m-0 mt-1.5 text-meta text-fg-3">
+				<p className="m-0 mt-1.5 text-meta text-muted-foreground">
 					{NODE_ACTIONS.runningIncomplete(running.length)}
 				</p>
 			)}
@@ -165,18 +165,18 @@ export function ActionArea({
 						<TableRow key={n.name}>
 							<th
 								scope="row"
-								className={cn(COLUMN_WIDTH.grow, "px-0 py-0.5 text-left font-normal text-fg-1")}
+								className={cn(COLUMN_WIDTH.grow, "px-0 py-0.5 text-left font-normal text-foreground")}
 							>
 								<Truncate untrusted>{n.name}</Truncate>
 							</th>
-							<TableCell width="fit" className="py-0.5 pr-0 pl-3.5 text-right font-mono text-fg-1">
+							<TableCell width="fit" className="py-0.5 pr-0 pl-3.5 text-right font-mono text-foreground">
 								{formatInteger(n.total)}
 							</TableCell>
 							<TableCell
 								width="fit"
 								className={cn(
 									"py-0.5 pr-0 pl-3.5 text-right font-mono",
-									n.failed > 0 ? "text-danger" : "text-fg-3",
+									n.failed > 0 ? "text-danger" : "text-muted-foreground",
 								)}
 							>
 								{formatInteger(n.failed)}
@@ -187,7 +187,7 @@ export function ActionArea({
 			</Table>
 			{/* 名称太多或太长，表里只列了一部分：没列出的名称合在一起的个数写在表的末尾，失败数用的是合计的。 */}
 			{!summary.names_complete && summary.unlisted && (
-				<p data-testid="unlisted-names" className="m-0 mt-1 text-meta text-fg-3">
+				<p data-testid="unlisted-names" className="m-0 mt-1 text-meta text-muted-foreground">
 					{ACTION_PAGE.unlistedNames(
 						formatInteger(summary.unlisted.total),
 						formatInteger(summary.unlisted.failed),
@@ -210,7 +210,7 @@ export function ActionArea({
 						))}
 					</ul>
 					{failed > failures.length && (
-						<p className="m-0 mt-1 text-meta text-fg-3">{moreLabel(failed - failures.length)}</p>
+						<p className="m-0 mt-1 text-meta text-muted-foreground">{moreLabel(failed - failures.length)}</p>
 					)}
 				</>
 			)}
@@ -224,11 +224,11 @@ function Failure({ failure, otherDay }: { failure: EndedActionView; otherDay: bo
 	return (
 		<li className="border-t border-border py-1.25 text-meta first:border-t-0">
 			<div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-1.5">
-				<span className="font-mono text-fg-3">
+				<span className="font-mono text-muted-foreground">
 					{otherDay ? formatFullDateTimeMs(failure.started_at) : formatClockMs(failure.started_at)}
 				</span>
 				<NameAndFields name={failure.name} fields={failure.fields} />
-				<span className="font-mono text-fg-3">{formatDuration(failure.duration_ms)}</span>
+				<span className="font-mono text-muted-foreground">{formatDuration(failure.duration_ms)}</span>
 			</div>
 			<p
 				data-testid="action-reason"
@@ -267,7 +267,7 @@ function CapNote({
 	const hasNameLimit = countOnly.some((c) => c.reason === "name_limit");
 	const hasTotalLimit = countOnly.some((c) => c.reason === "total_limit");
 	return (
-		<div data-testid="action-cap-note" className="mt-1.5 text-meta text-fg-2">
+		<div data-testid="action-cap-note" className="mt-1.5 text-meta text-ink-subtle">
 			{countOnly.length > 0 && (
 				<>
 					<p className="m-0">
@@ -275,7 +275,7 @@ function CapNote({
 						{hasNameLimit && !hasTotalLimit && EXCEPT_FAILED}，总数、失败数和{FAILURES_LABEL}
 						仍然准确。
 					</p>
-					<ul className="m-0 my-1 list-none p-0 text-fg-1">
+					<ul className="m-0 my-1 list-none p-0 text-foreground">
 						{countOnly.map((c) => (
 							<li key={c.name} className="min-w-0 wrap-anywhere">
 								「<UntrustedText text={c.name} />

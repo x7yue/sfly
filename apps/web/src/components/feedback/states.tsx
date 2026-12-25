@@ -39,14 +39,14 @@ export function EmptyState({
 	return (
 		<section
 			aria-label={typeof title === "string" ? title : untrustedPartsPlain(title)}
-			className={cn("px-5 py-14 text-center text-fg-2", className)}
+			className={cn("px-5 py-14 text-center text-ink-subtle", className)}
 		>
 			{icon && (
-				<div className="mx-auto mb-3.5 grid size-13 place-items-center rounded-xl border border-border bg-raised-2 text-fg-3 [&_svg]:size-5">
+				<div className="mx-auto mb-3.5 grid size-13 place-items-center rounded-lg border border-border bg-muted text-muted-foreground [&_svg]:size-5">
 					{icon}
 				</div>
 			)}
-			<h3 className="m-0 mb-1.5 text-body-strong text-fg-1">
+			<h3 className="m-0 mb-1.5 text-body-strong text-foreground">
 				{typeof title === "string" ? title : <UntrustedParts parts={title} />}
 			</h3>
 			{description && (
@@ -67,7 +67,7 @@ export function TableSkeleton({ columns, rows = 5 }: { columns: number; rows?: n
 		<output
 			aria-label={MESSAGE.loading}
 			aria-busy="true"
-			className="block transition-opacity delay-200 duration-(--dur-base) starting:opacity-0"
+			className="block transition-opacity delay-200 duration-(--dur-3) starting:opacity-0"
 		>
 			<Table>
 				<TableBody>
@@ -97,11 +97,11 @@ export function RackSkeleton({ count = 2 }: { count?: number }) {
 		<output
 			aria-label={MESSAGE.loading}
 			aria-busy="true"
-			className="flex flex-col gap-3 transition-opacity delay-200 duration-(--dur-base) starting:opacity-0"
+			className="flex flex-col gap-3 transition-opacity delay-200 duration-(--dur-3) starting:opacity-0"
 		>
 			{Array.from({ length: count }, (_, r) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: 骨架面板没有标识
-				<div key={r} className="overflow-clip rounded-lg border border-border bg-surface">
+				<div key={r} className="overflow-clip rounded-lg border border-border bg-card">
 					<div className="flex items-center gap-3.5 border-b border-border px-4 py-3">
 						<Skeleton className="h-4 w-14" />
 						<Skeleton className="h-4 w-32" />
@@ -166,10 +166,10 @@ export function ErrorState({
 		>
 			<h3 className="m-0 mb-1.5 text-lead text-danger">{title}</h3>
 			{/* 错误信息一律经 `UntrustedText`（#699）：里面可能拼着 Agent 报的原文。 */}
-			<p className="m-0 mb-2.5 text-body text-fg-2">
+			<p className="m-0 mb-2.5 text-body text-ink-subtle">
 				<UntrustedText text={message} mode="text" />
 			</p>
-			<code className="block font-mono text-mono wrap-anywhere text-fg-2">
+			<code className="block font-mono text-mono wrap-anywhere text-ink-subtle">
 				<UntrustedText text={errorSummary(error)} mode="text" />
 			</code>
 			<div className="mt-3 flex gap-2">
@@ -223,7 +223,7 @@ export function QueryView<T>({
 /** 带外壳的页面整页还在读（例如按 ID 的详情页在核对资源属于哪个项目）：一行「加载中」。 */
 export function PageLoading() {
 	return (
-		<output aria-label={MESSAGE.loading} className="block px-8 pt-5 text-body text-fg-3">
+		<output aria-label={MESSAGE.loading} className="block px-8 pt-5 text-body text-muted-foreground">
 			{MESSAGE.loading}
 		</output>
 	);

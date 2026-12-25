@@ -22,7 +22,7 @@ export function NodeSummary({ group, now }: { group: ChartGroup; now: number }) 
 	// 摘要只占一行：总耗时的构成写在悬停提示里，不多占一行把下面的图表推下去。
 	const item = (label: string, value: React.ReactNode, hint?: string) => (
 		<div className="min-w-0" title={hint}>
-			<div className="text-caption text-fg-3">{label}</div>
+			<div className="text-caption text-muted-foreground">{label}</div>
 			<div className="font-mono text-mono-sm">{value}</div>
 		</div>
 	);
@@ -44,11 +44,11 @@ export function NodeSummary({ group, now }: { group: ChartGroup; now: number }) 
 			)}
 			{progress && (
 				<div className="min-w-45">
-					<div className="text-caption text-fg-3">{PROGRESS_LABEL}</div>
+					<div className="text-caption text-muted-foreground">{PROGRESS_LABEL}</div>
 					<div className="font-mono text-mono-sm">
 						{formatProgress(progress.current, progress.total)}
 						{progress.message && (
-							<span className="ml-2 font-sans text-fg-2">
+							<span className="ml-2 font-sans text-ink-subtle">
 								<UntrustedText text={progress.message} />
 							</span>
 						)}
@@ -57,7 +57,7 @@ export function NodeSummary({ group, now }: { group: ChartGroup; now: number }) 
 			)}
 			{error && (
 				<div className="min-w-0">
-					<div className="text-caption text-fg-3">错误</div>
+					<div className="text-caption text-muted-foreground">错误</div>
 					<div className="flex items-center gap-1.5 text-meta">
 						<Badge variant="danger">
 							<UntrustedText text={error.kind} />
@@ -70,7 +70,7 @@ export function NodeSummary({ group, now }: { group: ChartGroup; now: number }) 
 						<div
 							data-testid="node-error-location"
 							title={untrustedPlain(error.location)}
-							className="mt-0.5 truncate font-mono text-mono-sm text-fg-2"
+							className="mt-0.5 truncate font-mono text-mono-sm text-ink-subtle"
 						>
 							{ERROR_LOCATION_LABEL}：<UntrustedText text={error.location} />
 						</div>

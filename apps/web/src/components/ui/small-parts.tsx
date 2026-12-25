@@ -8,7 +8,7 @@ import { cn } from "#/lib/cn";
  *   关 raised + border + fg-2 400 + 计数 fg-3；padding 12。
  * - VersionTag：高 20 r-xs 6 · 12/16 500 ·「草稿」selection + accent-hover ·「已发布」raised + border + fg-2。
  * - Notice：44 高 r-lg 12 · raised + border · icon 16 accent-hover · 文本 13/18 fg-2。
- * 强调与状态文字写 `text-(--accent-hover)` / `text-(--ok)` 这类 CSS 变量写法：强调色不得直接当文字色，状态色文字类只允许出现在 components/status.tsx。
+ * 强调与状态文字写 `text-(--primary)` / `text-(--ok)` 这类 CSS 变量写法：强调色不得直接当文字色，状态色文字类只允许出现在 components/status.tsx。
  */
 export function KindChip({
 	selected = false,
@@ -21,10 +21,10 @@ export function KindChip({
 			data-slot="kind-chip"
 			data-selected={selected || undefined}
 			className={cn(
-				"inline-flex h-5 flex-none items-center rounded-xs border px-1.5 text-caption whitespace-nowrap",
+				"inline-flex h-5 flex-none items-center rounded-sm border px-1.5 text-caption whitespace-nowrap",
 				selected
-					? "border-transparent bg-selection text-(--accent-hover)"
-					: "border-border bg-raised text-fg-2",
+					? "border-transparent bg-selection text-(--primary)"
+					: "border-border bg-secondary text-ink-subtle",
 				className,
 			)}
 			{...props}
@@ -50,10 +50,10 @@ export function VersionTag({
 			data-slot="version-tag"
 			data-state={state}
 			className={cn(
-				"inline-flex h-5 flex-none items-center rounded-xs px-1.5 text-caption font-medium whitespace-nowrap",
+				"inline-flex h-5 flex-none items-center rounded-sm px-1.5 text-caption font-medium whitespace-nowrap",
 				state === "draft"
-					? "bg-selection text-(--accent-hover)"
-					: "border border-border bg-raised text-fg-2",
+					? "bg-selection text-(--primary)"
+					: "border border-border bg-secondary text-ink-subtle",
 				className,
 			)}
 		>
@@ -82,17 +82,17 @@ export function FilterChip({
 			aria-pressed={pressed}
 			onClick={onClick}
 			className={cn(
-				"inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border px-3 text-meta whitespace-nowrap transition-colors",
+				"inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-meta whitespace-nowrap transition-colors",
 				pressed
-					? "border-accent bg-selection font-medium text-(--accent-hover)"
-					: "border-border bg-raised text-fg-2 hover:bg-raised-2 hover:text-fg-1",
+					? "border-primary bg-selection font-medium text-(--primary)"
+					: "border-border bg-secondary text-ink-subtle hover:bg-muted hover:text-foreground",
 				className,
 			)}
 		>
 			{children}
 			{count !== undefined && (
 				<span
-					className={cn("font-mono text-mono-sm", pressed ? "text-(--accent-hover)" : "text-fg-3")}
+					className={cn("font-mono text-mono-sm", pressed ? "text-(--primary)" : "text-muted-foreground")}
 				>
 					{count}
 				</span>
@@ -114,7 +114,7 @@ export function Notice({
 		<div
 			data-slot="notice"
 			className={cn(
-				"flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-raised px-3.5 text-meta text-fg-2 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--accent-hover)",
+				"flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-secondary px-3.5 text-meta text-ink-subtle [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--primary)",
 				className,
 			)}
 		>
@@ -125,7 +125,7 @@ export function Notice({
 }
 
 const AVATAR_TONE = {
-	accent: "bg-selection text-(--accent-hover)",
+	accent: "bg-selection text-(--primary)",
 	ok: "bg-ok-bg text-(--ok)",
 	warn: "bg-warn-bg text-(--warn)",
 } as const;
@@ -154,7 +154,7 @@ export function Avatar({
 			data-slot="avatar"
 			title={name}
 			className={cn(
-				"inline-grid flex-none place-items-center rounded-pill border-2 border-raised text-caption font-semibold select-none",
+				"inline-grid flex-none place-items-center rounded-full border-2 border-raised text-caption font-semibold select-none",
 				size === 28 ? "size-7" : "size-6.5",
 				AVATAR_TONE[tone],
 				className,
@@ -186,7 +186,7 @@ export function AvatarStack({
 		<span data-slot="avatar-stack" className={cn("inline-flex items-center", className)}>
 			{shown.map((it, i) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: 同名成员叠放时名字可重复，位置才是标识
-				<span key={`${it.name}-${i}`} className={cn("rounded-pill", i > 0 && overlap)}>
+				<span key={`${it.name}-${i}`} className={cn("rounded-full", i > 0 && overlap)}>
 					<Avatar name={it.name} tone={it.tone} size={size} />
 				</span>
 			))}
@@ -194,7 +194,7 @@ export function AvatarStack({
 				<span
 					data-slot="avatar-extra"
 					className={cn(
-						"inline-grid flex-none place-items-center rounded-pill border-2 border-raised bg-raised-2 text-caption font-semibold text-fg-2",
+						"inline-grid flex-none place-items-center rounded-full border-2 border-raised bg-muted text-caption font-semibold text-ink-subtle",
 						size === 28 ? "size-7" : "size-6.5",
 						shown.length > 0 && overlap,
 					)}
@@ -212,7 +212,7 @@ export function OfflineBadge({ className }: { className?: string }) {
 		<span
 			data-slot="offline-badge"
 			className={cn(
-				"inline-flex h-6 items-center gap-1.5 rounded-pill border border-border bg-raised pr-2.5 pl-2 text-caption font-medium text-fg-2",
+				"inline-flex h-6 items-center gap-1.5 rounded-full border border-border bg-secondary pr-2.5 pl-2 text-caption font-medium text-ink-subtle",
 				className,
 			)}
 		>

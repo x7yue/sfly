@@ -18,19 +18,19 @@ function NativeSelect({
 		>
 			<select
 				data-slot="native-select"
-				className="h-9 w-full min-w-0 cursor-pointer appearance-none rounded-md border border-border-field bg-raised pr-8 pl-3 text-body text-fg-1 transition-colors outline-none hover:bg-raised-2 focus:border-focus focus:outline-hidden focus:focus-glow disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:hover:bg-disabled-bg aria-invalid:border-danger"
+				className="h-9 w-full min-w-0 cursor-pointer appearance-none rounded-md border border-input bg-secondary pr-8 pl-3 text-body text-foreground transition-colors outline-none hover:bg-muted focus:border-ring focus:outline-hidden focus:focus-glow disabled:cursor-not-allowed disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:hover:bg-disabled-bg aria-invalid:border-danger"
 				{...props}
 			/>
 			<ChevronDownIcon
 				aria-hidden="true"
-				className="pointer-events-none absolute top-1/2 right-3 size-3.5 -translate-y-1/2 text-fg-3 group-has-[select:disabled]:text-disabled-fg in-data-[slot=native-select-wrapper]:text-fg-3"
+				className="pointer-events-none absolute top-1/2 right-3 size-3.5 -translate-y-1/2 text-muted-foreground group-has-[select:disabled]:text-disabled-fg in-data-[slot=native-select-wrapper]:text-muted-foreground"
 			/>
 		</div>
 	);
 }
 
 function NativeSelectOption(props: React.ComponentProps<"option">) {
-	return <option data-slot="native-select-option" className="bg-raised text-fg-1" {...props} />;
+	return <option data-slot="native-select-option" className="bg-secondary text-foreground" {...props} />;
 }
 
 export { NativeSelect, NativeSelectOption };

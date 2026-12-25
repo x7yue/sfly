@@ -475,7 +475,7 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 		enabled,
 	});
 	if (references.isPending)
-		return <p className="m-0 text-meta text-fg-3">正在查找引用这个机器人的场景…</p>;
+		return <p className="m-0 text-meta text-muted-foreground">正在查找引用这个机器人的场景…</p>;
 	if (references.isError) {
 		return (
 			<p role="alert" className="m-0 text-meta text-danger">
@@ -491,11 +491,11 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 	const byNodes = used("feishu_bot_input");
 	const notified = used("run_notification");
 	if (scenarios.length === 0) {
-		return <p className="m-0 text-meta text-fg-2">没有场景引用这个机器人。</p>;
+		return <p className="m-0 text-meta text-ink-subtle">没有场景引用这个机器人。</p>;
 	}
 	return (
 		<div className="flex flex-col gap-1.5">
-			<p className="m-0 text-meta text-fg-2">
+			<p className="m-0 text-meta text-ink-subtle">
 				下面 {scenarios.length} 个场景的最新版本引用了这个机器人。
 				{byNodes && "删除后这些节点的输入选的机器人不存在，保存时会有警告，触发时会被拦下。"}
 				{notified &&
@@ -511,7 +511,7 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 						>
 							<MemberText field="scenario.name" text={s.name} />
 						</Link>
-						<span className="text-fg-3">
+						<span className="text-muted-foreground">
 							{s.references.map((reference, index) => (
 								// 引用没有自己的编号，列表只由服务端按顺序给出、不在页面上重排：按位置做 key。
 								// biome-ignore lint/suspicious/noArrayIndexKey: 同上

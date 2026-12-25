@@ -26,8 +26,8 @@ import { type LogTimeKind, logLineTime } from "./log-time-kind";
 
 /** 日志级别的颜色：INFO 不上色，只有 WARN / ERROR 着色，DEBUG 用辅助文字色（DESIGN-SYSTEM 2.4）。 */
 export const LOG_LEVEL_STYLE: Record<LogLineView["level"], string> = {
-	debug: "text-fg-3",
-	info: "text-fg-1",
+	debug: "text-muted-foreground",
+	info: "text-foreground",
 	warn: "text-warn",
 	error: "text-danger",
 };
@@ -360,7 +360,7 @@ export function LogList<L extends LogLineView>({
 							type="button"
 							disabled={loadingOlder}
 							onClick={loadOlder}
-							className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
+							className="text-meta text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 						>
 							{loadingOlder ? MESSAGE.loading : "向上滚动或点击加载更早的日志"}
 						</button>
@@ -441,14 +441,14 @@ export function LogList<L extends LogLineView>({
 								className={cn(
 									"absolute top-0 left-0 grid w-full gap-2 px-3 wrap-anywhere whitespace-pre-wrap",
 									COLUMNS[dated ? "dated" : "clock"][origin ? "origin" : "plain"],
-									"cursor-pointer hover:bg-fg-1/3",
+									"cursor-pointer hover:bg-foreground/3",
 									"data-marked:selected-row data-located:selected-row",
 								)}
 								style={{ transform: `translateY(${item.start}px)` }}
 							>
 								<span
 									data-log-time={timeKind}
-									className="text-fg-3"
+									className="text-muted-foreground"
 									title={`Agent 时间 ${fullTime(line.agent_time)}\n控制面时间 ${fullTime(line.time)}`}
 								>
 									{line.continues ? "" : shown ? formatTime(shown) : TIME_NOT_RECORDED}
@@ -468,9 +468,9 @@ export function LogList<L extends LogLineView>({
 												onOrigin ? [...origin(line), fixed`：只看这个节点的日志`] : origin(line),
 											)}
 											className={cn(
-												"truncate text-fg-2",
+												"truncate text-ink-subtle",
 												onOrigin &&
-													"cursor-pointer underline-offset-2 hover:text-fg-1 hover:underline",
+													"cursor-pointer underline-offset-2 hover:text-foreground hover:underline",
 											)}
 											onClick={(e) => {
 												if (!onOrigin) return;
@@ -484,7 +484,7 @@ export function LogList<L extends LogLineView>({
 								{/* Agent 自己写入的提示行（Agent 时间跳变）不是节点的输出：来源用正文色，与其余来源区分。 */}
 								<span
 									data-log-source
-									className={line.source === "agent" ? "text-fg-1" : "text-fg-3"}
+									className={line.source === "agent" ? "text-foreground" : "text-muted-foreground"}
 								>
 									{line.continues ? "" : line.source}
 								</span>
@@ -494,7 +494,7 @@ export function LogList<L extends LogLineView>({
 										<span
 											data-continues
 											title="接上一条：这一行是上一行超长内容的后一段"
-											className="mr-1 text-fg-3 select-none"
+											className="mr-1 text-muted-foreground select-none"
 										>
 											↳
 										</span>
@@ -511,7 +511,7 @@ export function LogList<L extends LogLineView>({
 							type="button"
 							disabled={loadingNewer}
 							onClick={loadNewer}
-							className="text-meta text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
+							className="text-meta text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 						>
 							{loadingNewer ? MESSAGE.loading : "向下滚动或点击加载更新的日志"}
 						</button>
@@ -538,7 +538,7 @@ export function LogList<L extends LogLineView>({
 					type="button"
 					data-testid="log-back-to-latest"
 					onClick={resume}
-					className="absolute bottom-2 left-1/2 inline-flex h-[34px] -translate-x-1/2 items-center gap-1.5 rounded-pill border border-glass-border bg-glass-72 px-3.5 text-caption font-medium whitespace-nowrap text-fg-1 shadow-glass"
+					className="absolute bottom-2 left-1/2 inline-flex h-[34px] -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-popover px-3.5 text-caption font-medium whitespace-nowrap text-foreground shadow-menu"
 				>
 					{view.capsule.text}
 				</button>
@@ -570,11 +570,11 @@ function MomentRow({
 			ref={ref}
 			data-index={index}
 			data-moment
-			className="absolute top-0 left-0 flex h-5 w-full items-center gap-2 px-3 text-caption text-fg-2"
+			className="absolute top-0 left-0 flex h-5 w-full items-center gap-2 px-3 text-caption text-ink-subtle"
 			style={{ transform: `translateY(${top}px)` }}
 		>
 			<span className="flex-none">
-				这一刻 <span className="font-mono text-fg-3">控制面时间 {time}</span>
+				这一刻 <span className="font-mono text-muted-foreground">控制面时间 {time}</span>
 			</span>
 			<span aria-hidden className="h-px flex-1 bg-border-strong" />
 		</div>

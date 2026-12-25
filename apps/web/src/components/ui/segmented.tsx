@@ -34,7 +34,7 @@ export function Segmented<V extends string>({
 			data-slot="segmented"
 			aria-label={label}
 			className={cn(
-				"inline-flex h-7.5 items-center gap-0.5 rounded-sm border border-border bg-raised p-0.5",
+				"inline-flex h-7.5 items-center gap-0.5 rounded-md border border-border bg-secondary p-0.5",
 				className,
 			)}
 		>
@@ -46,7 +46,7 @@ export function Segmented<V extends string>({
 					aria-label={o.icon ? o.label : undefined}
 					title={o.icon ? o.label : undefined}
 					onClick={() => onChange(o.value)}
-					className="inline-flex h-6 min-w-13.5 cursor-pointer items-center justify-center gap-1 rounded-xs px-2.5 text-meta text-fg-3 transition-colors hover:text-fg-1 disabled:cursor-not-allowed disabled:text-disabled-fg aria-pressed:bg-selection aria-pressed:font-medium aria-pressed:text-fg-1 aria-pressed:hover:text-fg-1 [&_svg]:size-3.5"
+					className="inline-flex h-6 min-w-13.5 cursor-pointer items-center justify-center gap-1 rounded-sm px-2.5 text-meta text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:text-disabled-fg aria-pressed:bg-selection aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:hover:text-foreground [&_svg]:size-3.5"
 				>
 					{o.icon ?? o.label}
 				</button>
