@@ -22,7 +22,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 import { WorkspaceView } from "./WorkspaceView";
-import { kpiCards, runRowModel, WORKSPACE_EMPTY } from "./workspace-model";
+import { attentionRuns, kpiCards, runRowModel, WORKSPACE_EMPTY } from "./workspace-model";
 
 const setup: DashboardSetup = {
 	agent: { done: true, online: 1, name: "linx-sh-01" },
@@ -89,10 +89,62 @@ const rows = [
 ];
 
 describe("03-A 工作台 · 运行概览（渲染）", () => {
+	const stats = {
+		running: 1,
+		running_chains: 1,
+		running_tasks: 2,
+		queued_tasks: 0,
+		success: 3,
+		failed: 1,
+		cancelled: 0,
+		failed_subflows: 0,
+	};
+	const agents = { online: 2, offline: 1, disabled: 0, slots: 8, used_slots: 3 };
+	const attention = attentionRuns([
+		{
+			id: "4820abcd-0000-0000-0000-000000000000",
+			orchestration_id: "00000000-0000-0000-0000-000000000001",
+			orchestration_name: "冒烟回归",
+			orchestration_version: 12,
+			triggered_by: "陈默",
+			started_at: "2026-12-23T13:47:30",
+			ended_at: "2026-12-23T13:49:06",
+			status: "failed",
+			failure: {
+				chain_instance_id: "c1",
+				chain_id: "main",
+				subflow: false,
+				node_id: "check",
+				display_name: "复核",
+				attempt: 1,
+				error: { kind: "node_error", message: "断言没过", location: null },
+			},
+			focus: [],
+		},
+	]);
 	const html = render({
 		phase: "overview",
 		generatedAt: "2026-12-23T14:02:00",
-		kpis: kpiCards({ running: 1, runningLabel: "#4821 · 混合压测" }),
+		kpis: kpiCards({
+			running: 1,
+			runningLabel: "#4821",
+			stats,
+			ended: [
+				{
+					id: "e1",
+					orchestration_id: "00000000-0000-0000-0000-000000000001",
+					orchestration_name: "巡检",
+					orchestration_version: 12,
+					triggered_by: "林知远",
+					started_at: "2026-12-23T13:00:00",
+					ended_at: "2026-12-23T13:00:04",
+					status: "success",
+				},
+			],
+		}),
+		stats,
+		agents,
+		attention,
 		rows,
 		setup: { ...setup, run: { done: true } },
 		actions: { newScenario: noop, retry: noop },
@@ -104,14 +156,31 @@ describe("03-A 工作台 · 运行概览（渲染）", () => {
 		expect(primaryButtons(html)).toBe(1);
 		expect(html).toMatch(/data-variant="primary"[^>]*>[\s\S]*?新建场景/);
 		expect(html).not.toContain("暂无数据");
+		expect(html).not.toContain("口径待定");
 	});
 
-	it("KPI 4 卡：运行中 / 今日运行 / 成功率 / 平均耗时，数字用 tabular-nums；未拍板的三张是占位符与「口径待定」", () => {
+	it("KPI 4 卡：运行中 / 今日运行 / 成功率 / 平均耗时，数字用 tabular-nums；都取真实口径，不再出现「口径待定」", () => {
 		for (const label of ["运行中", "今日运行", "成功率", "平均耗时"]) expect(html).toContain(label);
 		expect(html.match(/data-slot="kpi-card"/g) ?? []).toHaveLength(4);
 		expect(html).toContain("tabular-nums");
-		expect(html).toContain("口径待定");
-		expect(html).not.toMatch(/>128<|96\.9%|2 分 41 秒/);
+		expect(html).not.toContain("口径待定");
+		// 窗口内 3 成功 / 1 失败 / 0 取消：今日运行 4、成功率 75.0%、平均耗时 4.0 秒。
+		expect(html).toContain("最近 24 小时 · 已结束");
+		expect(html).toContain("75.0%");
+		expect(html).toContain("4.0 秒");
+	});
+
+	it("双栏：左侧最近运行表 + 状态分布条，右侧 400px 信息轨（需要关注 / Agent 槽位与在线状态 / 快捷入口）", () => {
+		expect(html).toContain("min-[1500px]:grid-cols-[minmax(0,1fr)_400px]");
+		expect(html).toContain("近期运行状态分布");
+		expect(html).toContain("需要关注");
+		expect(html).toContain("断言没过");
+		expect(html).toContain("复核");
+		expect(html).toContain("3 / 8");
+		expect(html).toContain("5 个空闲槽位");
+		expect(html).toContain('aria-label="快捷入口"');
+		// 脉冲只留给最近运行表的状态胶囊：分布条与信息轨用静止的 StatusDot。
+		expect(html.match(/pulse-ring/g) ?? []).toHaveLength(1);
 	});
 
 	it("最近运行表：复用 ui/table（表头 h-9 = 36、行 h-12 = 48、末行不画线）", () => {
@@ -142,13 +211,17 @@ describe("03-A 工作台 · 运行概览（渲染）", () => {
 		// 状态列只用状态胶囊（#1399 的 StatusCapsule，高 24）
 		expect(html).toContain('data-slot="status-capsule"');
 		expect((html.match(/data-slot="status-capsule"/g) ?? []).length).toBe(2);
-		// 失败行 1 个「重试」，运行中的行没有
+		// 失败行 1 个「重试」（Button 原语），运行中的行没有；页面里所有 button 都经 @/components/ui 的 Button（没有裸控件）
 		expect((html.match(/>重试</g) ?? []).length).toBe(1);
+		expect(html.match(/<button\b/g) ?? []).toHaveLength(
+			(html.match(/<button\b[^>]*data-slot="button"/g) ?? []).length,
+		);
 	});
 
 	it("区块「最近运行」+ 右侧「查看全部运行」→ /p/default/runs；行号与「查看」→ /p/default/runs/<id>", () => {
 		expect(html).toContain("最近运行");
 		expect(html).toContain("查看全部运行");
+		expect(html).toContain("items-baseline");
 		expect(html).toContain('href="/p/default/runs"');
 		expect(html).toContain('href="/p/default/runs/4821abcd-0000-0000-0000-000000000000"');
 	});

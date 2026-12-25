@@ -183,12 +183,12 @@ test("弹窗：浮层 20、内边距 24，右上角关闭按钮 4（贴角内缩
 	await page.getByRole("button", { name: "新建场景" }).first().click();
 	const dialog = page.getByRole("dialog", { name: "新建场景" });
 	await expect(dialog).toBeVisible();
-	// 弹窗从 scale .96 放大进场（160ms）：等它到 560 再量，不然量到的是动画中间值。
+	// 弹窗从 scale .96 放大进场（160ms）：等它到 640 再量，不然量到的是动画中间值（新建场景带说明，宽弹窗 640）。
 	await expect
 		.poll(() => rounded(page, '[data-slot="dialog-content"]').then((s) => s.width))
-		.toBe(560);
+		.toBe(640);
 	const surface = await rounded(page, '[data-slot="dialog-content"]');
-	expect(surface).toMatchObject({ r: 20, pad: 24, width: 560 });
+	expect(surface).toMatchObject({ r: 20, pad: 24, width: 640 });
 	expect((await rounded(page, '[data-slot="dialog-close"]')).r).toBe(4);
 	expect((await rounded(page, '[data-slot="dialog-content"] input')).r).toBe(8);
 	await expect.poll(() => cornerViolations(page)).toEqual([]);

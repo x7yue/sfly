@@ -54,10 +54,10 @@ test("卡片显示状态点、名称、说明、版本与节点数、Agent 在�
 	await expect(card.getByTitle("agent-a（默认 Agent） · 在线")).toBeVisible();
 	await expect(card).toContainText("最近运行");
 	await expect(card).toContainText("tester");
-	// 04-A：卡片左上角是 8px 状态点（运行中），「最近运行」一行是 6px 状态点；「运行中」只写在「最近运行」一行。
+	// 04-A：卡片左上角是 8px 状态点（运行中），「最近运行」一行是 4px 状态点（StatusDot size="sm"）；「运行中」只写在「最近运行」一行。
 	await expect(card.locator('[data-status-dot="running"]')).toHaveCount(2);
 	await expect(card.locator('[data-status-dot="running"][class*="size-2"]')).toHaveCount(1);
-	await expect(card.locator('[data-status-dot="running"][class*="size-1.5"]')).toHaveCount(1);
+	await expect(card.locator('[data-status-dot="running"][class*="size-1"]')).toHaveCount(1);
 	await expect(card.getByText("运行中", { exact: true })).toHaveCount(1);
 
 	const offline = page.getByRole("article", { name: "撮合压测" });
@@ -587,7 +587,7 @@ test("卡片的最小宽度 340px，屏幕越大卡片不会更窄；「最近�
 	await expect(first.getByText("tester")).toBeVisible();
 });
 
-test("表格：场景列吃掉多出来的宽度，其余列按内容收紧；场景名被截断时悬停显示全文", async ({
+test("表格：多出来的宽度由场景、最近运行、Agent 三列分掉，其余列按内容收紧；场景名被截断时悬停显示全文", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -609,9 +609,24 @@ test("表格：场景列吃掉多出来的宽度，其余列按内容收紧；�
 	};
 	const narrow = await columns(1280);
 	const wide = await columns(1920);
-	// Iris 内容区最大宽 1360（Iris SPEC 第 4.3 节）：1920 与 1280 之间内容宽只多出约 364px（加侧栏差异实测 379px），阈值取 300。
-	expect(wide[0]).toBeGreaterThan((narrow[0] ?? 0) + 300);
-	expect(wide.slice(1)).toEqual(narrow.slice(1));
+	// 1920 下表格满宽：场景（0）、最近运行（1）、Agent（2）三列吃掉多出来的宽度（约 380px），合计明显变宽；
+	// 版本、节点、更新、操作（3..6）按内容收紧，宽度不随窗口变。
+	const grew =
+		(wide[0] ?? 0) +
+		(wide[1] ?? 0) +
+		(wide[2] ?? 0) -
+		((narrow[0] ?? 0) + (narrow[1] ?? 0) + (narrow[2] ?? 0));
+	expect(grew).toBeGreaterThan(300);
+	expect(wide.slice(3)).toEqual(narrow.slice(3));
+	// 表格铺满主画板（没有右侧成片留白）：表头宽度合计至少占满表格容器的 95%。
+	const spans = await page.getByRole("table", { name: "场景列表" }).evaluate((table) => {
+		const sum = [...table.querySelectorAll("th")].reduce(
+			(n, th) => n + th.getBoundingClientRect().width,
+			0,
+		);
+		return { sum, width: table.getBoundingClientRect().width };
+	});
+	expect(spans.sum).toBeGreaterThanOrEqual(spans.width * 0.95);
 
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.goto("/orchestrations?view=table");

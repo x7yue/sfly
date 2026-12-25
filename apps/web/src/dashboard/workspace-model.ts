@@ -1,8 +1,14 @@
-import type { DashboardSetup, RunListItem } from "@sfly/schema";
+import type { DashboardEndedRun, DashboardSetup, DashboardView, RunListItem } from "@sfly/schema";
 import { runStatusView, type StatusKind, type StatusView } from "#/components/status";
 import { ACTION } from "#/lib/copy";
 import { formatClock, formatHourMinute } from "#/lib/format";
-import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
+import {
+	fixed,
+	foldTextLayout,
+	type TextPart,
+	untrusted,
+	untrustedPartsPlain,
+} from "#/lib/untrusted-text";
 
 /**
  * 03 工作台（docs/design/iris/M4-spec/pages-core.md「4. 03 工作台」）的纯数据与文案：
@@ -49,26 +55,42 @@ export interface KpiCard {
 	label: string;
 	value: string;
 	note: string;
-	/** 口径未定（D-15）：值是占位符「—」，不接画板上的演示数字。 */
-	pending: boolean;
+	/** 窗口里没有可用的样本（值是占位符「—」），不是口径未定。 */
+	empty: boolean;
 }
 
-/** 口径未拍板（D-15）时显示的占位符：不放画板演示值，也不接假数据。 */
+/** 占位符：窗口里还没有样本时显示「—」，不放演示数字。 */
 export const KPI_PLACEHOLDER = "—";
-export const KPI_PENDING_NOTE = "口径待定";
+
+/** 控制台统计的运行数字（DashboardView.runs）与 Agent 槽位（DashboardView.agents）。 */
+export type WorkspaceRunStats = DashboardView["runs"];
+export type WorkspaceAgentStats = DashboardView["agents"];
+
+/** 控制台统计的窗口（packages/schema 的 DashboardView：按结束时间归入最近 24 小时）。 */
+const KPI_WINDOW = "最近 24 小时";
 
 /**
- * KPI 的入参。只有「运行中」是此刻的事实（当前在跑的运行数）；
- * 今日运行 / 成功率 / 平均耗时 的口径由 D-15 拍板，未传时按占位显示。
+ * KPI 的入参：都取控制台统计接口（DashboardView）里已有的数字。
+ * 「运行中」是此刻的事实；「今日运行 / 成功率 / 平均耗时」取接口的最近 24 小时窗口（runs 与 recent_ended）。
  */
 export interface WorkspaceKpiInput {
 	running: number;
-	/** 最近一个正在运行的运行：「#4821 · 混合压测」。 */
+	/** 最近一个正在运行的运行：「#4821」。 */
 	runningLabel?: string | undefined;
-	today?: number | undefined;
-	successRate?: number | undefined;
-	/** 成功运行的平均耗时（毫秒）。 */
-	avgDurationMs?: number | undefined;
+	/** 窗口内的结果计数（成功 / 失败 / 取消）。 */
+	stats?: Pick<WorkspaceRunStats, "success" | "failed" | "cancelled"> | undefined;
+	/** 窗口内结束的运行（recent_ended，最多 10 条）：算成功运行的平均耗时。 */
+	ended?: readonly DashboardEndedRun[] | undefined;
+}
+
+/** 窗口里成功运行的平均耗时（毫秒）；没有成功的样本时 undefined。 */
+export function averageSuccessDurationMs(ended: readonly DashboardEndedRun[]): number | undefined {
+	const durations = ended
+		.filter((run) => run.status === "success")
+		.map((run) => Date.parse(run.ended_at) - Date.parse(run.started_at))
+		.filter((ms) => Number.isFinite(ms) && ms >= 0);
+	if (durations.length === 0) return undefined;
+	return Math.round(durations.reduce((sum, ms) => sum + ms, 0) / durations.length);
 }
 
 /** 成功率的百分比文字：`96.9%`；一位小数，整数也保留一位（`100.0%`）。 */
@@ -90,41 +112,107 @@ export function formatChineseDuration(ms: number): string {
 	return `${h} 小时 ${String(m % 60).padStart(2, "0")} 分`;
 }
 
+const NO_ENDED_NOTE = `${KPI_WINDOW} · 还没有结束的运行`;
+const NO_SUCCESS_NOTE = `${KPI_WINDOW} · 还没有成功的运行`;
+
 export function kpiCards(input: WorkspaceKpiInput): KpiCard[] {
 	const running = input.running;
-	const today = input.today;
-	const rate = input.successRate;
-	const avg = input.avgDurationMs;
+	const stats = input.stats;
+	const success = stats?.success ?? 0;
+	const failed = stats?.failed ?? 0;
+	const cancelled = stats?.cancelled ?? 0;
+	const ended = success + failed + cancelled;
+	const avg = averageSuccessDurationMs(input.ended ?? []);
 	return [
 		{
 			id: "running",
 			label: "运行中",
 			value: String(running),
 			note: running === 0 ? "当前没有运行" : (input.runningLabel ?? "正在执行"),
-			pending: false,
+			empty: false,
 		},
 		{
 			id: "today",
 			label: "今日运行",
-			value: today === undefined ? KPI_PLACEHOLDER : String(today),
-			note: today === undefined ? KPI_PENDING_NOTE : "最近 7 日",
-			pending: today === undefined,
+			value: stats ? String(ended) : KPI_PLACEHOLDER,
+			note: stats && ended > 0 ? `${KPI_WINDOW} · 已结束` : NO_ENDED_NOTE,
+			empty: !stats || ended === 0,
 		},
 		{
 			id: "successRate",
 			label: "成功率",
-			value: rate === undefined ? KPI_PLACEHOLDER : formatSuccessRate(rate),
-			note: rate === undefined ? KPI_PENDING_NOTE : "最近 7 日",
-			pending: rate === undefined,
+			value: ended > 0 ? formatSuccessRate(success / ended) : KPI_PLACEHOLDER,
+			note: ended > 0 ? `${KPI_WINDOW} · ${success}/${ended} 成功` : NO_ENDED_NOTE,
+			empty: ended === 0,
 		},
 		{
 			id: "avgDuration",
 			label: "平均耗时",
 			value: avg === undefined ? KPI_PLACEHOLDER : formatChineseDuration(avg),
-			note: avg === undefined ? KPI_PENDING_NOTE : "最近 7 日 · 成功运行",
-			pending: avg === undefined,
+			note: avg === undefined ? NO_SUCCESS_NOTE : `${KPI_WINDOW} · 成功运行`,
+			empty: avg === undefined,
 		},
 	];
+}
+
+// ───────────────────────── 近期运行状态分布 ─────────────────────────
+
+type DistributionId = "success" | "failed" | "cancelled" | "running";
+
+interface DistributionSegment {
+	id: DistributionId;
+	kind: StatusKind;
+	label: string;
+	count: number;
+}
+
+export interface RunDistribution {
+	/** 窗口内结束的运行总数（成功 + 失败 + 取消）。 */
+	ended: number;
+	segments: DistributionSegment[];
+}
+
+/** 最近 24 小时窗口的状态分布：成功 / 失败 / 已取消（已结束）+ 运行中（此刻在跑）。 */
+export function runDistribution(
+	runs: Pick<WorkspaceRunStats, "running" | "success" | "failed" | "cancelled">,
+): RunDistribution {
+	return {
+		ended: runs.success + runs.failed + runs.cancelled,
+		segments: [
+			{ id: "success", kind: "ok", label: "成功", count: runs.success },
+			{ id: "failed", kind: "danger", label: "失败", count: runs.failed },
+			{ id: "cancelled", kind: "skipped", label: "已取消", count: runs.cancelled },
+			{ id: "running", kind: "running", label: "运行中", count: runs.running },
+		],
+	};
+}
+
+// ───────────────────────── 信息轨：需要关注 ─────────────────────────
+
+export interface AttentionRun {
+	id: string;
+	scenarioName: string;
+	/** 最先出问题的节点名称（没有显示名时退回节点 ID）；数据不完整时为 null。 */
+	nodeLabel: string | null;
+	/** 这次失败的报错第一行（已把换行折成空格）；没有报错时为 null。 */
+	headline: string | null;
+}
+
+/** 窗口内失败的运行 → 信息轨「需要关注」的条目（按 recent_ended 的原顺序，最多取 3 条）。 */
+export function attentionRuns(ended: readonly DashboardEndedRun[], limit = 3): AttentionRun[] {
+	return ended
+		.filter((run) => run.status === "failed")
+		.slice(0, limit)
+		.map((run) => {
+			const failure = run.status === "failed" ? run.failure : null;
+			const message = failure?.error?.message ?? null;
+			return {
+				id: run.id,
+				scenarioName: run.orchestration_name,
+				nodeLabel: failure ? (failure.display_name ?? failure.node_id) : null,
+				headline: message === null ? null : foldTextLayout(message),
+			};
+		});
 }
 
 // ───────────────────────── 最近运行表 ─────────────────────────

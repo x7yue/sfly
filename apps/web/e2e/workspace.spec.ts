@@ -65,7 +65,7 @@ test("已连接 Agent 也发布了节点包：前两条准备项变成已就绪�
 	await expect(primaryButtons(page)).toHaveCount(1);
 });
 
-test("有运行后：工作台是 03-A，页头唯一主按钮，4 张 KPI 卡（未拍板的显示占位），最近运行表带状态胶囊与行链接", async ({
+test("有运行后：工作台是 03-A，页头唯一主按钮，4 张 KPI 卡取真实口径，最近运行表带状态胶囊与行链接", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -89,7 +89,8 @@ test("有运行后：工作台是 03-A，页头唯一主按钮，4 张 KPI 卡�
 		"primary",
 	);
 
-	// 4 张 KPI 卡：运行中是真实值；今日运行 / 成功率 / 平均耗时口径待 D-15，只显示占位符。
+	// 4 张 KPI 卡都取控制台统计（最近 24 小时窗口）里已有的数字：窗口内只有 1 次失败的运行，
+	// 所以今日运行是 1、成功率 0.0%、还没有成功的运行（平均耗时「—」）；页面上不再出现「口径待定」。
 	const cards = page.locator('[data-slot="kpi-card"]');
 	await expect(cards).toHaveCount(4);
 	await expect(cards.locator(".text-meta")).toHaveText([
@@ -99,13 +100,18 @@ test("有运行后：工作台是 03-A，页头唯一主按钮，4 张 KPI 卡�
 		"平均耗时",
 	]);
 	await expect(page.locator('[data-kpi="running"]')).toContainText("当前没有运行");
-	for (const id of ["today", "successRate", "avgDuration"]) {
-		const card = page.locator(`[data-kpi="${id}"]`);
-		await expect(card).toHaveAttribute("data-pending", "true");
-		await expect(card).toContainText("—");
-		await expect(card).toContainText("口径待定");
-	}
-	await expect(page.getByTestId("run-summary")).not.toContainText("128");
+	await expect(page.locator('[data-kpi="today"]')).toContainText("最近 24 小时 · 已结束");
+	await expect(page.locator('[data-kpi="successRate"]')).toContainText("0.0%");
+	await expect(page.locator('[data-kpi="avgDuration"]')).toContainText("—");
+	await expect(page.locator('[data-kpi="avgDuration"]')).toContainText("还没有成功的运行");
+	await expect(page.getByTestId("run-summary")).not.toContainText("口径待定");
+
+	// 双栏：左侧状态分布摘要条，右侧信息轨（需要关注 / Agent 槽位与在线状态 / 快捷入口）。
+	await expect(page.getByRole("heading", { level: 2, name: "近期运行状态分布" })).toBeVisible();
+	const rail = page.getByRole("complementary", { name: "工作台信息" });
+	await expect(rail.getByRole("heading", { level: 2, name: "需要关注" })).toBeVisible();
+	await expect(rail.getByRole("heading", { level: 2, name: "Agent 槽位与在线状态" })).toBeVisible();
+	await expect(rail.getByRole("heading", { level: 2, name: "快捷入口" })).toBeVisible();
 
 	// 最近运行表：表头 7 列，一行失败运行，状态胶囊、耗时、触发人、开始时间与行链接。
 	const table = page.getByTestId("run-summary").locator("table");
@@ -138,4 +144,35 @@ test("有运行后：工作台是 03-A，页头唯一主按钮，4 张 KPI 卡�
 		"href",
 		/p\/default\/runs$/,
 	);
+
+	// 1280×800：双栏自然收成单列，没有横向溢出。
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await expect
+		.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+		.toBe(true);
+	const box = (locator: ReturnType<Page["locator"]>) =>
+		locator.evaluate((el) => {
+			const r = el.getBoundingClientRect();
+			return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width) };
+		});
+	const mainColumn = page.locator('section[aria-labelledby="workspace-recent-runs"]');
+	const stacked = {
+		main: await box(mainColumn),
+		rail: await box(page.getByRole("complementary", { name: "工作台信息" })),
+	};
+	expect(stacked.rail.y).toBeGreaterThan(stacked.main.y + 200);
+
+	// 1920×1080：满宽双栏——左侧最近运行表占弹性主列，右侧 400px 信息轨与主列顶部对齐。
+	await page.setViewportSize({ width: 1920, height: 1080 });
+	const wide = {
+		main: await box(mainColumn),
+		rail: await box(page.getByRole("complementary", { name: "工作台信息" })),
+	};
+	expect(wide.rail.width).toBe(400);
+	expect(wide.rail.x).toBe(wide.main.x + wide.main.width + 16);
+	expect(wide.rail.y).toBe(wide.main.y);
+	expect(wide.main.width).toBeGreaterThan(1000);
+	await expect
+		.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+		.toBe(true);
 });

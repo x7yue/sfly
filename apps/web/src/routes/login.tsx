@@ -121,7 +121,8 @@ function LoginPage() {
 						/>
 					)}
 				</FormField>
-				{error && <FormAlert>{error}</FormAlert>}
+				{/* 错误提示区预留一行（min-h-5）：出现或消失时提交按钮不跳动。 */}
+				<div className="min-h-5">{error && <FormAlert>{error}</FormAlert>}</div>
 				<Button type="submit" variant="primary" className="w-full" disabled={pending}>
 					登录
 				</Button>

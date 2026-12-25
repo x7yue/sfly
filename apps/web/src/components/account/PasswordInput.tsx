@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { cn } from "#/lib/cn";
+import { Button } from "@/components/ui/button";
 import { EyeIcon, EyeOffIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 
@@ -17,20 +18,22 @@ export function PasswordInput({ className, ref, ...props }: React.ComponentProps
 				type={shown ? "text" : "password"}
 				className={cn("pr-10", className)}
 			/>
-			<button
+			<Button
 				type="button"
+				variant="ghost"
+				size="icon-sm"
 				aria-label={shown ? "隐藏输入内容" : "显示输入内容"}
 				aria-pressed={shown}
 				title={shown ? "隐藏" : "显示"}
 				onClick={() => setShown((v) => !v)}
-				className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+				className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
 			>
 				{shown ? (
 					<EyeIcon aria-hidden className="size-4" />
 				) : (
 					<EyeOffIcon aria-hidden className="size-4" />
 				)}
-			</button>
+			</Button>
 		</div>
 	);
 }

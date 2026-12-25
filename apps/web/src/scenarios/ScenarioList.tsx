@@ -78,7 +78,7 @@ function AgentChips({
 				key={a.name}
 				title={`${untrustedPlain(a.name)}${a.default ? "（默认 Agent）" : ""} · ${state}`}
 				className={cn(
-					"inline-flex h-5.5 items-center gap-1.25 rounded-md border border-border bg-secondary px-1.75 font-mono text-mono-sm whitespace-nowrap",
+					"inline-flex h-6 items-center gap-1 rounded-md border border-border bg-secondary px-2 font-mono text-mono-sm whitespace-nowrap",
 					a.default ? "text-foreground" : "text-ink-subtle",
 					a.status !== "online" && "border-dashed text-muted-foreground",
 				)}
@@ -98,13 +98,13 @@ function AgentChips({
 	if (nowrap) {
 		return (
 			<div className="flex flex-col items-start gap-1">
-				<div className="flex flex-nowrap items-center gap-1.5">{chips}</div>
+				<div className="flex flex-nowrap items-center gap-2">{chips}</div>
 				{note}
 			</div>
 		);
 	}
 	return (
-		<div className="flex flex-wrap items-center gap-1.5">
+		<div className="flex flex-wrap items-center gap-2">
 			{chips}
 			{note}
 		</div>
@@ -123,7 +123,7 @@ function LastRunInfo({ run, className }: { run: LastRun | null; className?: stri
 		<span
 			data-status={status.kind}
 			className={cn(
-				"inline-flex items-center gap-1.5 text-caption font-medium whitespace-nowrap",
+				"inline-flex items-center gap-2 text-caption font-medium whitespace-nowrap",
 				STATUS[status.kind].text,
 			)}
 		>
@@ -283,7 +283,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 				>
 					<MoreHorizontalIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent className="w-48">
+				<DropdownMenuContent align="end" sideOffset={8} className="w-48">
 					<DropdownMenuItem
 						onClick={() =>
 							navigate({
@@ -357,8 +357,9 @@ function cardStatusKind(run: LastRun | null) {
 function FavoriteStar({ favorite, onToggle }: { favorite: boolean; onToggle: () => void }) {
 	const label = favorite ? "取消收藏" : "收藏";
 	return (
-		<button
-			type="button"
+		<Button
+			variant="ghost"
+			size="icon-sm"
 			aria-label={label}
 			aria-pressed={favorite}
 			title={label}
@@ -366,13 +367,13 @@ function FavoriteStar({ favorite, onToggle }: { favorite: boolean; onToggle: () 
 				e.stopPropagation();
 				onToggle();
 			}}
-			className="grid size-6 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+			className="size-6 flex-none text-muted-foreground hover:text-foreground"
 		>
 			<StarIcon
 				aria-hidden="true"
 				className={cn("size-4", favorite && "text-(--primary) [&_path]:fill-current")}
 			/>
-		</button>
+		</Button>
 	);
 }
 
@@ -411,9 +412,9 @@ function ScenarioCard({
 			data-status={statusKind}
 			className="@container/scenario flex flex-col rounded-lg border border-border bg-card transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
 		>
-			<div className="flex flex-1 flex-col gap-1.5 px-4 pt-3.5 pb-3">
+			<div className="flex flex-1 flex-col gap-2 px-4 pt-3 pb-3">
 				<div className="flex items-start gap-2">
-					<span className="mt-1.5 flex-none">
+					<span className="mt-2 flex-none">
 						<StatusDot kind={statusKind} />
 					</span>
 					<h2
@@ -434,7 +435,7 @@ function ScenarioCard({
 					</h2>
 					<FavoriteStar favorite={favorite} onToggle={() => onToggleFavorite(scenario.id)} />
 				</div>
-				<div className="flex flex-nowrap items-center gap-1.5 font-mono text-mono-sm whitespace-nowrap text-muted-foreground">
+				<div className="flex flex-nowrap items-center gap-2 font-mono text-mono-sm whitespace-nowrap text-muted-foreground">
 					<span className="truncate">
 						{scenario.node_count} 节点
 						{scenario.subflow_count > 0 && ` · ${scenario.subflow_count} 子流程`} · 更新{" "}
@@ -447,7 +448,7 @@ function ScenarioCard({
 						<UntrustedText text={scenario.description} mode="text" />
 					</p>
 				)}
-				<div className="flex flex-wrap items-center gap-1.5">
+				<div className="flex flex-wrap items-center gap-2">
 					<VersionTag state={versionState(scenario)} className="font-mono">
 						{versionTagText(scenario)}
 					</VersionTag>
@@ -455,10 +456,10 @@ function ScenarioCard({
 				</div>
 			</div>
 			<div className="mx-4 border-t border-border" />
-			<div className="mt-2.5 mb-1 flex flex-nowrap items-center gap-2 px-4 text-caption whitespace-nowrap text-muted-foreground">
+			<div className="mt-2 mb-1 flex flex-nowrap items-center gap-2 px-4 text-caption whitespace-nowrap text-muted-foreground">
 				最近运行 <LastRunInfo run={run} />
 			</div>
-			<footer className="flex items-center gap-1.5 border-t border-border px-4 py-2">
+			<footer className="flex items-center gap-2 border-t border-border px-4 py-2">
 				<ScenarioActions scenario={scenario} />
 				<span className="flex-1" />
 				<span className="text-caption text-muted-foreground">
@@ -482,7 +483,7 @@ export function ScenarioCards({
 	onToggleFavorite: (id: string) => void;
 }) {
 	return (
-		<div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3.5">
+		<div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-4 min-[1500px]:grid-cols-4">
 			{scenarios.map((s) => (
 				<ScenarioCard
 					key={s.id}
@@ -516,8 +517,8 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 			header: "场景",
 			meta: { width: "grow" },
 			cell: ({ row: { original: s } }) => (
-				<>
-					<span className="flex items-center gap-1.5">
+				<div className="flex min-w-0 flex-col gap-1">
+					<div className="flex min-w-0 items-center gap-2">
 						<WorkflowIcon aria-hidden className="size-4 flex-none text-muted-foreground" />
 						<Truncate
 							untrusted
@@ -526,26 +527,27 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 						>
 							{s.name}
 						</Truncate>
-					</span>
+					</div>
 					{/* 说明是多行的正文，这里只有一行：排版的字符折成空格再截断（和卡片同一个正文规则）。没有说明时和卡片一样不写（#1088）。 */}
 					{s.description && (
 						<Truncate untrusted className="text-meta text-muted-foreground">
 							{foldTextLayout(s.description)}
 						</Truncate>
 					)}
-				</>
+				</div>
 			),
 		}),
 		col.display({
 			id: "last_run",
 			header: "最近运行",
-			meta: { width: "fit", className: "text-meta text-ink-subtle" },
+			// 宽屏下这一列与 Agent 列也吃掉一部分多出来的宽度，和场景列一起把表格铺满（不再只有场景列变宽、右侧成片留白）。
+			meta: { width: "grow", className: "text-meta text-ink-subtle" },
 			cell: ({ row }) => <LastRunInfo run={row.original.last_run} />,
 		}),
 		col.display({
 			id: "agents",
 			header: "Agent",
-			meta: { width: "fit" },
+			meta: { width: "grow" },
 			cell: ({ row }) => <AgentChips scenario={row.original} nowrap />,
 		}),
 		col.display({
@@ -572,7 +574,7 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 			header: () => <span className="sr-only">操作</span>,
 			meta: { width: "fit" },
 			cell: ({ row }) => (
-				<div className="flex items-center justify-end gap-1.5">
+				<div className="flex items-center justify-end gap-2">
 					<ScenarioActions scenario={row.original} />
 				</div>
 			),
