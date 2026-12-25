@@ -8,6 +8,7 @@ import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { ChevronRightIcon, PanelLeftCloseIcon, SearchIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
+import { RowButton } from "@/components/ui/row-button";
 import { Truncate } from "@/components/ui/truncate";
 import type { CanvasOutline, OutlineNode } from "./outline";
 
@@ -52,16 +53,16 @@ export function OutlinePanel({
 			className="absolute top-3 bottom-36 left-3 z-10 flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-menu"
 			style={{ width: OUTLINE_WIDTH }}
 		>
-			<div className="flex flex-none items-center gap-1 border-b border-border py-1.5 pr-1.5 pl-3.5">
+			<div className="flex flex-none items-center gap-1 border-b border-border py-2 pr-2 pl-4">
 				<h2 className="m-0 flex-1 text-lead text-foreground">大纲</h2>
 				<Button variant="ghost" size="icon-sm" aria-label="收起大纲" onClick={onCollapse}>
 					<PanelLeftCloseIcon />
 				</Button>
 			</div>
-			<div className="relative flex-none px-2.5 pt-2.5 pb-1.5">
+			<div className="relative flex-none px-2 pt-2 pb-2">
 				<SearchIcon
 					aria-hidden
-					className="pointer-events-none absolute top-1/2 left-5 size-4 -translate-y-[calc(50%-2px)] text-muted-foreground"
+					className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-[calc(50%-2px)] text-muted-foreground"
 				/>
 				<Input
 					type="search"
@@ -72,7 +73,7 @@ export function OutlinePanel({
 					className="pl-8"
 				/>
 			</div>
-			<div className="min-h-0 flex-1 overflow-auto px-1.5 pb-2">
+			<div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
 				{empty ? (
 					<p className="m-0 px-2 py-3 text-meta text-muted-foreground">
 						{query.trim()
@@ -132,29 +133,30 @@ function Group({
 		<section aria-label={`注释框 ${untrustedPlain(annotation.title)}`} className="mt-1">
 			<div
 				className={cn(
-					"flex items-center gap-0.5 rounded-md hover:bg-secondary",
+					"flex items-center gap-1 rounded-md hover:bg-secondary",
 					selected && "selected-row hover:bg-selection",
 				)}
 			>
-				<button
-					type="button"
+				<Button
+					variant="ghost"
+					size="icon-sm"
 					aria-label={`${open ? "收起" : "展开"} ${untrustedPlain(annotation.title)}`}
 					aria-expanded={open}
 					onClick={onToggle}
-					className="grid size-6 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground"
+					className="size-6 flex-none text-muted-foreground hover:text-foreground"
 				>
 					<ChevronRightIcon className={cn("size-4 transition-transform", open && "rotate-90")} />
-				</button>
-				<button
-					type="button"
+				</Button>
+				<RowButton
+					size="compact"
 					onClick={onLocate}
 					aria-current={selected || undefined}
-					className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 pr-2 text-left text-body-strong text-foreground"
+					className="h-7 w-auto min-w-0 flex-1 gap-2 pr-2 pl-0 text-body-strong text-foreground"
 				>
 					<span
 						data-annotation-color={annotationColor(annotation)}
 						aria-hidden
-						className="size-2.5 flex-none rounded-full bg-canvas-annotation-swatch forced-color-adjust-none"
+						className="size-2 flex-none rounded-full bg-canvas-annotation-swatch forced-color-adjust-none"
 					/>
 					<Truncate untrusted className="flex-1">
 						{annotation.title}
@@ -162,7 +164,7 @@ function Group({
 					<span className="flex-none font-mono text-mono font-normal text-muted-foreground">
 						{count}
 					</span>
-				</button>
+				</RowButton>
 			</div>
 			{open && <div className="pl-4">{children}</div>}
 		</section>
@@ -189,14 +191,10 @@ function NodeList({
 						{/* 按钮本身弹出全文（名称和节点 ID）；节点 ID 和卡片上一样保留结尾（idParts），省略号落在中间。 */}
 						<Truncate
 							render={
-								<button
-									type="button"
+								<RowButton
 									onClick={() => onLocate(n.id)}
 									aria-current={isSelected || undefined}
-									className={cn(
-										"flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-body text-ink-subtle hover:bg-secondary hover:text-foreground",
-										isSelected && "selected-row text-foreground hover:bg-selection",
-									)}
+									className={cn("h-7 gap-2 px-2 text-ink-subtle", isSelected && "text-foreground")}
 								/>
 							}
 							// 节点 ID 先单独转写再拼进悬停的全文；点击定位用原值（上面的 onLocate）。

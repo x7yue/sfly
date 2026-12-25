@@ -38,6 +38,7 @@ import { createPortal } from "react-dom";
 import { useShortcut } from "#/components/shortcuts";
 import { UntrustedParts } from "#/components/untrusted-text";
 import { cn } from "#/lib/cn";
+import { Button } from "@/components/ui/button";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { ChevronDownIcon, MapIcon } from "@/components/ui/icon";
 import { AnnotationBoxes } from "./AnnotationBoxes";
@@ -867,16 +868,16 @@ export function FlowCanvas({
 									className="border border-border bg-popover pointer-events-auto relative overflow-hidden rounded-lg"
 									style={{ width: MINIMAP_SIZE.width, height: MINIMAP_SIZE.height }}
 								>
-									<button
-										type="button"
+									<Button
+										variant="ghost"
 										aria-label="收起小地图"
 										aria-expanded
 										onClick={toggleMinimap}
-										className="flex h-[30px] w-full cursor-pointer items-center justify-between border-0 bg-transparent px-2.5 text-caption text-muted-foreground"
+										className="flex h-8 w-full items-center justify-between rounded-t-lg rounded-b-none border-transparent px-3 text-caption text-muted-foreground"
 									>
 										概览
 										<ChevronDownIcon className="size-[1em]" aria-hidden />
-									</button>
+									</Button>
 									<div
 										className="absolute overflow-hidden"
 										style={{
@@ -914,19 +915,19 @@ export function FlowCanvas({
 									<MinimapAnnotations root={wrapper} shown={minimap} boxes={boxes} />
 								</div>
 							) : (
-								<button
-									type="button"
+								<Button
+									variant="ghost"
 									aria-label="展开小地图"
 									aria-expanded={false}
 									onClick={toggleMinimap}
-									className="border border-border bg-popover pointer-events-auto grid cursor-pointer place-items-center rounded-lg text-body text-ink-subtle"
+									className="pointer-events-auto grid place-items-center rounded-lg border-border bg-popover text-body text-ink-subtle hover:bg-popover"
 									style={{
 										width: MINIMAP_COLLAPSED_SIZE.width,
 										height: MINIMAP_COLLAPSED_SIZE.height,
 									}}
 								>
 									<MapIcon className="size-[1.15em]" aria-hidden />
-								</button>
+								</Button>
 							),
 							minimapSlot,
 						)}

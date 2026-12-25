@@ -237,7 +237,7 @@ export function ExecutionSettings({
 				))}
 			<Field label="always">
 				{(control) => (
-					<div className="flex h-7.5 items-center">
+					<div className="flex h-8 items-center">
 						<Switch
 							id={control.id}
 							aria-labelledby={`${control.id}-label`}
@@ -359,7 +359,7 @@ export function AsyncMapping({
 	return (
 		<>
 			<Field label="调度到">
-				<div className="flex h-7.5 items-center gap-2">
+				<div className="flex h-8 items-center gap-2">
 					<Badge>
 						◆ <UntrustedText text={subflowLabel(subflow)} />
 					</Badge>
@@ -616,7 +616,7 @@ export function SubflowTrigger({
 	const triggers = doc.edges.filter((e) => e.kind === "dispatch" && e.to === id).map((e) => e.from);
 	return (
 		<Field label="触发">
-			<div className="flex min-h-7.5 flex-wrap items-center gap-2 text-meta text-ink-subtle">
+			<div className="flex min-h-8 flex-wrap items-center gap-2 text-meta text-ink-subtle">
 				{triggers.length === 0
 					? "还没有异步任务节点调度这个子流程"
 					: triggers.map((t) => (
@@ -651,7 +651,7 @@ export function PackageVersionField({
 	const devAgents = agentsWithDev(agents, name).map((a) => a.name);
 	const isDev = locked === DEV_VERSION;
 	return (
-		<div className="flex min-w-0 items-center gap-1.5">
+		<div className="flex min-w-0 items-center gap-2">
 			<NativeSelect
 				aria-label={`${untrustedPlain(name)} 的版本`}
 				className="w-36 flex-none [&_select]:font-mono [&_select]:text-mono"

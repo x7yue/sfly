@@ -1,6 +1,7 @@
 import { ANNOTATION_COLORS, type AnnotationColor } from "@sfly/schema";
 import { cn } from "#/lib/cn";
 import { ANNOTATION_COLOR_LABEL } from "#/lib/copy";
+import { Button } from "@/components/ui/button";
 import { CheckIcon } from "@/components/ui/icon";
 
 /**
@@ -24,21 +25,21 @@ export function AnnotationColorPicker({
 	return (
 		<fieldset {...group} className={cn("m-0 flex gap-1 border-0 p-0", className)}>
 			{ANNOTATION_COLORS.map((color) => (
-				<button
+				<Button
 					key={color}
-					type="button"
+					variant="ghost"
 					aria-pressed={color === value}
 					onClick={() => onChange(color)}
-					className="group flex w-8 cursor-pointer flex-col items-center gap-1 rounded-md py-1 text-meta text-muted-foreground hover:text-foreground aria-pressed:text-foreground"
+					className="group h-auto w-8 flex-col gap-1 rounded-md px-0 py-1 text-meta text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-transparent aria-pressed:text-foreground"
 				>
 					<span
 						data-annotation-color={color}
-						className="grid size-5.5 place-items-center rounded-full bg-canvas-annotation-swatch text-primary-foreground outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-primary group-aria-pressed:outline-solid [&_svg]:size-4"
+						className="grid size-6 place-items-center rounded-full bg-canvas-annotation-swatch text-primary-foreground outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-primary group-aria-pressed:outline-solid [&_svg]:size-4"
 					>
 						{color === value && <CheckIcon aria-hidden />}
 					</span>
 					{ANNOTATION_COLOR_LABEL[color]}
-				</button>
+				</Button>
 			))}
 		</fieldset>
 	);

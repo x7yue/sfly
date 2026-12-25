@@ -7,12 +7,13 @@ import { useTouchFields } from "../field-drafts";
 import { useInspectorReadOnly } from "./read-only";
 
 /**
- * 检查器里一组字段的容器：所有字段共用三条轨道（名称、控件、右侧按钮），有按钮的字段的控件右沿因此对齐。
+ * 检查器里一组字段的容器（1920×1080 检查器改造）：字段统一「标签置顶、控件全宽」。
+ * 两条轨道：控件（minmax(0,1fr)）与右侧行内按钮（auto，`ƒ` 引用、放大编辑）。
  * 字段本身是子网格（subgrid），所以必须是它的直接子元素；其余子元素（小节标题、说明、警告）占满整行。
  * 直接把这组类名放在页签面板上，或者用 `FieldList`。
  */
 export const FIELD_LIST_CLASS =
-	"grid grid-cols-[fit-content(40%)_minmax(0,1fr)_auto] content-start [&>*]:col-span-full";
+	"grid grid-cols-[minmax(0,1fr)_auto] content-start [&>*]:col-span-full";
 
 export function FieldList({ className, children, ...props }: ComponentProps<"div">) {
 	return (
@@ -57,15 +58,15 @@ function LabelText({ text, required }: { text: string; required: boolean | undef
 			<Breakable text={head} />
 			<span className="whitespace-nowrap">
 				{tail}
-				{required && <span className="ml-0.5 text-ink-subtle">*</span>}
+				{required && <span className="ml-1 text-ink-subtle">*</span>}
 			</span>
 		</bdi>
 	);
 }
 
 /**
- * 检查器里的一个字段：左列名称（必填星号、类型），中列控件，右列按钮（`aside`），
- * 控件下面是错误与说明。必须放在 `FieldList` 里。
+ * 检查器里的一个字段：名称置顶（必填星号、类型），下面是全宽的控件与行内按钮（`aside`，例如 ƒ 引用切换），
+ * 再下面是错误与说明。必须放在 `FieldList` 里。
  *
  * 控件由使用方渲染，把收到的属性原样传上去：
  *
@@ -121,30 +122,30 @@ export function Field({
 		<div
 			data-slot="field"
 			onBlur={fieldKey ? () => touch(fieldKey) : undefined}
-			className="relative mb-3 grid grid-cols-subgrid items-start gap-y-1.25"
+			className="relative mb-3 grid grid-cols-subgrid items-start gap-x-2 gap-y-1"
 		>
 			<label
 				id={`${id}-label`}
 				htmlFor={id}
 				className={cn(
-					"row-span-2 min-w-0 pt-1.5 pr-2.5 text-meta wrap-anywhere text-ink-subtle",
+					"col-span-full min-w-0 text-meta wrap-anywhere text-ink-subtle",
 					mono && "font-mono",
 				)}
 			>
 				<LabelText text={label} required={required} />
-				{/* 类型说明最多撑到 96px：它不该把名称列撑宽、把控件挤窄 */}
+				{/* 类型写在名称后面同一行（mono 小字），不再单独占一行 */}
 				{type && (
-					<span className="block max-w-24 font-mono text-mono-sm text-muted-foreground">
+					<span className="ml-2 font-mono text-mono-sm font-normal text-muted-foreground">
 						<UntrustedText text={type} />
 					</span>
 				)}
 			</label>
-			<div className={cn("min-w-0", !aside && "col-span-2")}>
+			<div className={cn("min-w-0", !aside && "col-span-full")}>
 				{typeof children === "function" ? children(control) : children}
 			</div>
-			{aside && <div className="flex gap-1.5 pl-1.5">{aside}</div>}
+			{aside && <div className="flex flex-none items-center gap-1">{aside}</div>}
 			{(error || help) && (
-				<div className="col-start-2 col-end-4 flex min-w-0 flex-col gap-1.25">
+				<div className="col-span-full flex min-w-0 flex-col gap-1">
 					{error && (
 						<p id={errorId} className="m-0 text-meta text-danger">
 							{error}

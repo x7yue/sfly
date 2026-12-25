@@ -34,7 +34,7 @@ export function ReferenceList({
 			className="absolute inset-x-0 top-full z-20 mt-1 max-h-65 overflow-auto rounded-lg border border-border-strong bg-secondary p-1 shadow-menu"
 		>
 			{ordered.length === 0 ? (
-				<p className="m-0 px-2 py-1.5 text-meta text-muted-foreground">
+				<p className="m-0 px-2 py-2 text-meta text-muted-foreground">
 					{choices.length === 0 ? "本链上没有可引用的参数或前序节点的输出" : "没有匹配的引用"}
 				</p>
 			) : (
@@ -43,7 +43,7 @@ export function ReferenceList({
 						items.length > 0 && (
 							// biome-ignore lint/a11y/useSemanticElements: listbox 里的分组用 role=group
 							<div key={title} role="group" aria-label={title}>
-								<div className="px-2 pt-1.5 pb-0.75 text-meta text-muted-foreground">{title}</div>
+								<div className="px-2 pt-2 pb-1 text-meta text-muted-foreground">{title}</div>
 								{items.map((c) => {
 									const index = ordered.indexOf(c);
 									return (
@@ -53,7 +53,7 @@ export function ReferenceList({
 											tabIndex={-1}
 											aria-selected={index === active}
 											className={cn(
-												"flex cursor-pointer flex-wrap items-center gap-x-2 rounded-md px-2 py-1.5 text-meta hover:bg-muted",
+												"flex cursor-pointer flex-wrap items-center gap-x-2 rounded-md px-2 py-2 text-meta hover:bg-muted",
 												index === active && "bg-muted",
 											)}
 											onMouseDown={(e) => e.preventDefault()}
@@ -73,7 +73,7 @@ export function ReferenceList({
 											</span>
 											{c.description && (
 												<span
-													className="mt-0.5 line-clamp-2 basis-full text-meta text-muted-foreground"
+													className="mt-1 line-clamp-2 basis-full text-meta text-muted-foreground"
 													title={untrustedPlain(c.description, "text")}
 												>
 													<UntrustedText text={c.description} mode="text" />

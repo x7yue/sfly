@@ -8,8 +8,8 @@ export function SectionTitle({ children, first }: { children: React.ReactNode; f
 	return (
 		<h3
 			className={cn(
-				"mb-2.5 flex items-center text-caption font-medium text-ink-subtle",
-				first ? "mt-0" : "mt-4.5",
+				"mb-3 flex items-center text-caption font-medium text-ink-subtle",
+				first ? "mt-0" : "mt-5",
 			)}
 		>
 			{children}

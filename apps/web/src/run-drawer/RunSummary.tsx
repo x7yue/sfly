@@ -96,7 +96,7 @@ export function RunSummary({ runId }: { runId: string }) {
 
 	return (
 		<section aria-label="运行摘要">
-			<div className="mb-3 flex items-center gap-2.5">
+			<div className="mb-3 flex items-center gap-3">
 				<span data-testid="summary-status">
 					<StatusPill kind={status.kind}>{status.label}</StatusPill>
 				</span>
@@ -131,12 +131,12 @@ export function RunSummary({ runId }: { runId: string }) {
 					{MESSAGE.lateReportsDropped(run.late_reports_dropped ?? 0)}
 				</p>
 			)}
-			<ul aria-label={LIST_LABEL.chainProgress} className="m-0 flex list-none flex-col gap-1.5 p-0">
+			<ul aria-label={LIST_LABEL.chainProgress} className="m-0 flex list-none flex-col gap-2 p-0">
 				{chains.map((chain) => (
 					<ChainRow key={chain.id} chain={chain} />
 				))}
 			</ul>
-			<h3 className="mt-4.5 mb-2.5 text-caption font-medium text-ink-subtle">{ACTIVE_LABEL}</h3>
+			<h3 className="mt-5 mb-3 text-caption font-medium text-ink-subtle">{ACTIVE_LABEL}</h3>
 			{active.length === 0 ? (
 				<p className="m-0 text-meta text-muted-foreground">
 					{run.status === "running" ? MESSAGE.noActiveNodes : `运行已结束：${status.label}。`}
@@ -155,7 +155,7 @@ export function RunSummary({ runId }: { runId: string }) {
 					))}
 				</ul>
 			)}
-			<h3 className="mt-4.5 mb-2.5 flex items-center text-caption font-medium text-ink-subtle">
+			<h3 className="mt-5 mb-3 flex items-center text-caption font-medium text-ink-subtle">
 				最新日志
 				{focus && <NodeName node={focus} className="ml-auto font-normal text-muted-foreground" />}
 			</h3>
@@ -185,7 +185,7 @@ function RunNotificationLine({ state }: { state: RunNotificationState }) {
 	return (
 		<fieldset
 			aria-label={TERM.runNotification}
-			className="m-0 mb-3 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 border-0 p-0 text-meta"
+			className="m-0 mb-3 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 border-0 p-0 text-meta"
 		>
 			<span className="shrink-0 text-muted-foreground">{TERM.runNotification}</span>
 			<StatusPill kind={view.kind} className="shrink-0">
@@ -201,7 +201,7 @@ function RunNotificationLine({ state }: { state: RunNotificationState }) {
 function ChainRow({ chain }: { chain: ChainRunView }) {
 	const label = chainLabelParts(chain);
 	return (
-		<li className="flex items-center gap-2.5 text-meta">
+		<li className="flex items-center gap-3 text-meta">
 			<span
 				className="w-36 truncate text-ink-subtle"
 				title={untrustedPartsPlain(chainParts(chain))}
@@ -243,7 +243,7 @@ function ActiveNode({
 		? Math.min(1, Math.max(0, progress.current / progress.total))
 		: null;
 	return (
-		<li className="rounded-lg border border-border bg-secondary px-3 py-2.5">
+		<li className="rounded-lg border border-border bg-secondary px-3 py-3">
 			<div className="flex items-center gap-2 text-body">
 				<StatusPill kind={s.kind}>{s.label}</StatusPill>
 				<NodeName node={node} />
@@ -345,7 +345,7 @@ function LatestLogs({ taskId, day }: { taskId: string; day: string }) {
 	return (
 		<ol
 			aria-label="最新日志"
-			className="m-0 list-none overflow-hidden rounded-lg border border-border bg-surface-inset px-2.5 py-2 font-mono text-mono"
+			className="m-0 list-none overflow-hidden rounded-lg border border-border bg-surface-inset px-3 py-2 font-mono text-mono"
 		>
 			{lines.map((line) => {
 				const level = LEVEL[line.level] ?? { label: line.level, className: "" };

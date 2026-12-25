@@ -224,7 +224,7 @@ function PresetList({
 			</DialogHeader>
 			<DialogBody>
 				{receipt && (
-					<output className="mb-3 flex items-center gap-1.5 text-meta text-ok [&_svg]:size-4 [&_svg]:flex-none">
+					<output className="mb-3 flex items-center gap-2 text-meta text-ok [&_svg]:size-4 [&_svg]:flex-none">
 						<CheckIcon aria-hidden />
 						<span>
 							<UntrustedParts parts={receipt} />
@@ -487,7 +487,7 @@ export function PresetForm({
 					error={submitted ? unrepaired.gone : undefined}
 					onKeep={(name, keep) => setRepair(keepGone(repair, name, keep))}
 				/>
-				<div className="grid grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
+				<div className="grid grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] items-start gap-x-3 gap-y-3">
 					<div className="col-span-full grid grid-cols-subgrid text-meta text-muted-foreground">
 						<span>预设</span>
 						<span>入口参数</span>
@@ -585,7 +585,7 @@ function SecretRefHelp() {
 	return (
 		<details className="text-meta text-muted-foreground">
 			<summary className="cursor-pointer select-none">引用的密钥怎么改名、合并</summary>
-			<ul className="mt-1.5 mb-0 flex list-disc flex-col gap-1 pl-4">
+			<ul className="mt-2 mb-0 flex list-disc flex-col gap-1 pl-4">
 				<li>升级时，预设里原来的 secret 值搬成了项目密钥，名字是「场景名-预设名-参数」。</li>
 				<li>想改名：在项目密钥页设一个新名字的密钥，把这里的引用改成它，再删掉旧的。</li>
 				<li>几个预设的值相同：都改成引用同一个密钥，再删掉多余的。</li>

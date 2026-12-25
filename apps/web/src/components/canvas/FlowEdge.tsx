@@ -85,7 +85,7 @@ function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 				<EdgeLabelRenderer>
 					<div
 						className={cn(
-							"absolute rounded-md border border-running bg-surface-inset px-1.75 font-mono leading-4 whitespace-nowrap text-running",
+							"absolute rounded-md border border-running bg-surface-inset px-2 font-mono leading-4 whitespace-nowrap text-running",
 							// 子流程结束后标签和虚线一起变灰。
 							run === "ended" && "border-border-strong text-muted-foreground",
 							ZOOM_TEXT_12,

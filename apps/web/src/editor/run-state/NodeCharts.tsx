@@ -173,7 +173,7 @@ export function NodeCharts({
 							<article
 								aria-labelledby={titleId}
 								data-node-chart={row.title}
-								className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-background px-2.5 pt-2 pb-1.5"
+								className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-background px-3 pt-2 pb-2"
 							>
 								{row.declared ? (
 									<DeclaredChart
@@ -219,7 +219,7 @@ export function NodeCharts({
 					);
 				})}
 			</ul>
-			<p className="m-0 mt-2.5 text-meta text-muted-foreground">
+			<p className="m-0 mt-3 text-meta text-muted-foreground">
 				{`${TERM.focusItem}排在前面，再是其他${TERM.chart}。图表显示最新一次${TERM.attempt}的全程，${ZOOM_IN_DETAIL_LABEL}。${FOCUS.notVersioned}`}
 			</p>
 		</section>

@@ -116,7 +116,7 @@ export function ReferenceChip({
 			data-slot="reference-chip"
 			data-invalid={control?.["aria-invalid"]}
 			className={cn(
-				"flex h-7.5 min-w-0 items-center gap-1 rounded-md border border-border-strong bg-muted pr-0.5 pl-2 data-invalid:border-danger",
+				"flex h-8 min-w-0 items-center gap-1 rounded-md border border-border-strong bg-muted pr-1 pl-2 data-invalid:border-danger",
 			)}
 		>
 			{/* 引用里有前序节点的输出键（节点包里别人写的）。 */}

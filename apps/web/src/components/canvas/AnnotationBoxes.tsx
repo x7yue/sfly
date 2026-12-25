@@ -21,6 +21,7 @@ import { NoteGlyph } from "#/components/note-icon";
 import { UntrustedText } from "#/components/untrusted-text";
 import { cn } from "#/lib/cn";
 import { untrustedPlain } from "#/lib/untrusted-text";
+import { Button } from "@/components/ui/button";
 import {
 	type BandRect,
 	type BandSize,
@@ -271,8 +272,8 @@ function Heading({
 			<div className="pointer-events-none absolute left-0 flex items-end gap-2" style={{ bottom }}>
 				{selectable ? (
 					// 不进 Tab 顺序：画布只有画布区域一个停靠点（和子流程区域的标题一样）。
-					<button
-						type="button"
+					<Button
+						variant="ghost"
 						tabIndex={-1}
 						ref={bandRef}
 						data-annotation-band=""
@@ -281,13 +282,13 @@ function Heading({
 						aria-label={`选中注释框 ${untrustedPlain(annotation.title)}`}
 						aria-pressed={selected}
 						aria-describedby={note ? noteId : undefined}
-						className={titleClass}
+						className={cn(titleClass, "h-auto border-transparent font-sans")}
 						style={titleStyle}
 						{...hover}
 						{...interactive}
 					>
 						<UntrustedText text={annotation.title} />
-					</button>
+					</Button>
 				) : (
 					<div
 						ref={bandRef}
@@ -311,7 +312,7 @@ function Heading({
 					aria-hidden
 					className={cn(
 						"absolute overflow-hidden rounded-lg border border-canvas-annotation-note-line bg-canvas-annotation-note px-3 py-2 text-canvas-annotation-note-fg",
-						"in-data-[lod=true]:py-0.5",
+						"in-data-[lod=true]:py-1",
 						handle,
 					)}
 					style={{

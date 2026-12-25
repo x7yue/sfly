@@ -249,20 +249,21 @@ function WarningList({
 				return (
 					<li
 						key={`${annotationId ?? ""}:${nodeId ?? ""}:${w.message}`}
-						className="flex items-start gap-2 rounded-md border border-warn bg-warn-bg px-2.5 py-1.5 text-meta text-warn"
+						className="flex items-start gap-2 rounded-md border border-warn bg-warn-bg px-3 py-2 text-meta text-warn"
 					>
 						{/* 共用包给出各段：成员写的名字按字段表、节点包和 Agent 写的值当作别人写的文字（#714）。 */}
 						<span className="min-w-0 flex-1">
 							<UntrustedParts parts={messageParts(w)} />
 						</span>
 						{locate && (
-							<button
-								type="button"
-								className={cn("flex-none cursor-pointer", INLINE_LINK)}
+							<Button
+								variant="link"
+								size="sm"
+								className={cn("flex-none", INLINE_LINK)}
 								onClick={locate}
 							>
 								前往
-							</button>
+							</Button>
 						)}
 					</li>
 				);
@@ -530,7 +531,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 					</p>
 				))}
 			</div>
-			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.75 text-body">
+			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-2 text-body">
 				<dt className="text-muted-foreground">节点 ID</dt>
 				<dd className="m-0 min-w-0 truncate font-mono">
 					<MemberText field="node.id" text={id} />
@@ -541,7 +542,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 						<dd className="m-0 min-w-0 truncate font-mono">
 							<UntrustedParts parts={packageNodeParts(node.package, node.node)} />
 						</dd>
-						<dt className="pt-1.5 text-muted-foreground">版本</dt>
+						<dt className="pt-2 text-muted-foreground">版本</dt>
 						<dd className="m-0 min-w-0">
 							<PackageVersionField
 								name={node.package}
@@ -721,7 +722,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 							<li
 								key={`${nodeId}:${annotationId}:${e.field}`}
 								className={cn(
-									"flex items-start gap-2 rounded-md border border-danger bg-danger-bg px-2.5 py-1.5 text-meta text-danger",
+									"flex items-start gap-2 rounded-md border border-danger bg-danger-bg px-3 py-2 text-meta text-danger",
 								)}
 							>
 								<span className="min-w-0 flex-1">
@@ -750,9 +751,10 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 									：<UntrustedText text={e.message} />
 								</span>
 								{(nodeId || annotationId) && (
-									<button
-										type="button"
-										className={cn("flex-none cursor-pointer", INLINE_LINK)}
+									<Button
+										variant="link"
+										size="sm"
+										className={cn("flex-none", INLINE_LINK)}
 										onClick={() =>
 											annotationId
 												? context.onLocateAnnotation(annotationId)
@@ -760,7 +762,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 										}
 									>
 										前往
-									</button>
+									</Button>
 								)}
 							</li>
 						);

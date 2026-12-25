@@ -1,4 +1,4 @@
-import { nodeCardText, nodeDisplayName } from "@sfly/orchestration";
+import { nodeCardText } from "@sfly/orchestration";
 import { REMOVED_NODE_KIND_NAMES, type RemovedNodeKind } from "@sfly/schema";
 import { type NodeProps, Position } from "@xyflow/react";
 import { type CSSProperties, useId } from "react";
@@ -49,7 +49,7 @@ function Lamp({
 			data-lamp-status={status?.kind}
 			style={look?.canvas.line ? ({ "--lamp-line": look.canvas.line } as CSSProperties) : undefined}
 			className={cn(
-				"grid size-8.5 flex-none place-items-center rounded-full bg-muted text-ink-subtle shadow-[inset_0_0_0_1px_var(--border-strong)]",
+				"grid size-8 flex-none place-items-center rounded-full bg-muted text-ink-subtle shadow-[inset_0_0_0_1px_var(--border-strong)]",
 				look?.tone,
 				"[&>svg]:size-4 in-data-[lod-far=true]:size-[max(34px,calc(16px/var(--canvas-zoom)))] in-data-[lod-far=true]:[&>svg]:size-1/2",
 				// 要盯的状态。看全图时失败的灯是实心红：只给 --lamp-solid 赋值，不和这里的淡底写同一个属性——
@@ -61,7 +61,7 @@ function Lamp({
 				// 走完了的、还没轮到的
 				"data-[lamp=passed]:bg-transparent data-[lamp=passed]:shadow-[inset_0_0_0_1px_var(--canvas-run-done-border)]",
 				"data-[lamp=ahead]:bg-transparent",
-				"data-[lamp=passed]:[&>i]:size-2.5 data-[lamp=ahead]:[&>i]:size-2.5",
+				"data-[lamp=passed]:[&>i]:size-2 data-[lamp=ahead]:[&>i]:size-2",
 				"in-data-[lod-far=true]:data-[lamp=passed]:size-[max(16px,calc(10px/var(--canvas-zoom)))] in-data-[lod-far=true]:data-[lamp=ahead]:size-[max(16px,calc(10px/var(--canvas-zoom)))]",
 				"in-data-[lod-far=true]:data-[lamp=passed]:shadow-none in-data-[lod-far=true]:data-[lamp=ahead]:shadow-none",
 				"in-data-[lod-far=true]:data-[lamp=passed]:[&>i]:size-full in-data-[lod-far=true]:data-[lamp=ahead]:[&>i]:size-full",
@@ -89,7 +89,6 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 	const note = node.note?.trim();
 	const meta = KIND_META[node.kind];
 	const { title, caption } = nodeCardText(node, info);
-	const named = nodeDisplayName(node) !== undefined;
 	const subtitle = cardSubtitle({ id, title, caption, note });
 	const warnings = info.warnings.get(id) ?? [];
 	const decoration = decorateNode?.(id, node);
@@ -151,9 +150,9 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 			}
 			className={cn(
 				"flex items-center gap-3 px-3 hover:border-input",
-				"in-data-[lod=true]:gap-2.5 in-data-[lod-far=true]:pl-3",
+				"in-data-[lod=true]:gap-2 in-data-[lod-far=true]:pl-3",
 				// 长高时灯和前两行留在原来的位置（端口按原高度放）：灯的中心仍在 36px（72 高的一半）。
-				grows && "items-start py-[19px] in-data-[lod=true]:items-center in-data-[lod=true]:py-0",
+				grows && "items-start py-5 in-data-[lod=true]:items-center in-data-[lod=true]:py-0",
 				// 键盘焦点环在选中描边（BaseNode 的 accent 1.5px 描边加 4px 光晕）的外面，两圈不重叠：键盘只会把焦点放在刚选中的节点上。
 				"focus-visible:outline-offset-9",
 				// 要盯的状态画在描边上（颜色见上面的 stroke）；看全图时描边加粗到屏幕上 2px。写在 data-[run] 下面：
@@ -190,7 +189,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 							// Agent 名和控制台自己的标签可以同名（Agent 叫 always）。
 							key={`${tag.untrusted ? "agent" : "own"}:${tag.text}`}
 							className={cn(
-								"rounded-md border border-border-strong bg-muted px-1.5 text-ink-subtle",
+								"rounded-md border border-border-strong bg-muted px-2 text-ink-subtle",
 								ZOOM_TEXT_12,
 								// 放在 ZOOM_TEXT_12 后面：cn 合并时字号类会吃掉前面写的行高。
 								"leading-[1.4]",
@@ -204,7 +203,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 			<Lamp decoration={decoration} kindIcon={meta.icon} />
 			<div
 				className={cn(
-					"flex min-w-0 flex-1 flex-col gap-0.5",
+					"flex min-w-0 flex-1 flex-col gap-1",
 					// 注释框的底板比卡片亮，下沉后卡片底就是底板（框里的子流程还叠着淡紫），fg-3 在上面只剩约 3.6–4.3:1、
 					// fg-2 约 4.5:1：辅助文字和次要文字都换成卡片上换过的那一档（--canvas-annotation-fg-2，≥ 5.3:1）。
 					// fg-3 写在文字外面这一层而不是卡片上：卡片的描边色按 fg-3 算，不能跟着变。画布上的底更暗，不用换。
@@ -212,12 +211,12 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					inAnnotation && "in-[.annotation-dim]:[--muted-foreground:var(--ink-subtle)]",
 				)}
 			>
-				<div className="flex min-w-0 items-baseline gap-2.5">
+				<div className="flex min-w-0 items-baseline gap-2">
 					{/* 行高 1.45：中文回退字体（Noto Sans CJK 等）的字形高约 1.45em，再小时字形底部会被裁掉。 */}
 					<BaseNodeHeaderTitle
 						aria-hidden
 						// 显示名称放不下时截断：悬停给出全文（读屏用的全文在 aria-label 里）。
-						title={named ? untrustedPlain(title) : undefined}
+						title={untrustedPlain(title)}
 						className={cn(
 							"min-w-0 flex-1 leading-[1.45]",
 							// 运行时右边有数字：名称按自身宽度占位，放不下时先收数字。
@@ -311,7 +310,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				<span
 					aria-hidden
 					data-node-progress
-					className="absolute right-4.5 bottom-[3px] left-14.75 h-[max(2px,calc(2px/var(--canvas-zoom)))] overflow-hidden rounded-full bg-border-strong in-data-[lod-far=true]:hidden"
+					className="absolute right-4 bottom-1 left-14 h-[max(2px,calc(2px/var(--canvas-zoom)))] overflow-hidden rounded-full bg-border-strong in-data-[lod-far=true]:hidden"
 				>
 					<span
 						className="block h-full rounded-full bg-(--lamp-progress)"
@@ -341,7 +340,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 						"in-data-[lod=true]:block",
 						// 描边和卡片同色（卡片上的 --status-stroke）。
 						"border-(--status-stroke)",
-						"in-data-[lod-far=true]:left-[18px] in-data-[lod-far=true]:border-x-[length:max(1px,calc(2px/var(--canvas-zoom)))] in-data-[lod-far=true]:border-b-[length:max(1px,calc(2px/var(--canvas-zoom)))]",
+						"in-data-[lod-far=true]:left-5 in-data-[lod-far=true]:border-x-[length:max(1px,calc(2px/var(--canvas-zoom)))] in-data-[lod-far=true]:border-b-[length:max(1px,calc(2px/var(--canvas-zoom)))]",
 					)}
 				>
 					<span className="hidden font-semibold in-data-[lod-far=true]:inline">

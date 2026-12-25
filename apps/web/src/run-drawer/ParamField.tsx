@@ -160,7 +160,7 @@ export function ParamField({
 		);
 	} else if (param.type === "boolean") {
 		control = (
-			<div className="flex h-7.5 items-center gap-2">
+			<div className="flex h-8 items-center gap-2">
 				<Switch
 					{...aria}
 					aria-labelledby={labelId}
@@ -190,7 +190,7 @@ export function ParamField({
 		);
 	} else {
 		control = (
-			<div className="flex gap-1.5">
+			<div className="flex gap-2">
 				<Input
 					{...aria}
 					type={hidden ? "password" : "text"}
@@ -229,11 +229,11 @@ export function ParamField({
 			<label
 				id={labelId}
 				htmlFor={id}
-				className="min-w-0 pt-1.5 text-body wrap-anywhere text-ink-subtle"
+				className="min-w-0 pt-2 text-body wrap-anywhere text-ink-subtle"
 			>
 				<span className="font-mono">{breakableName(param.name)}</span>
 				{param.required && (
-					<span aria-hidden className="ml-0.5 text-ink-subtle">
+					<span aria-hidden className="ml-1 text-ink-subtle">
 						*
 					</span>
 				)}
@@ -242,7 +242,7 @@ export function ParamField({
 					{param.secret && ` · ${TERM.secret}`}
 				</span>
 			</label>
-			<div className="flex min-w-0 flex-col gap-1.25">
+			<div className="flex min-w-0 flex-col gap-1">
 				{control}
 				{overridden && (
 					<div className="flex items-center gap-2 text-meta">

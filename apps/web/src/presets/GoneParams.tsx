@@ -26,11 +26,11 @@ export function GoneParams({
 			<p className="m-0 text-meta text-warn">
 				这些预设参数在入口参数里已经没有了（参数被删除或改名）。取消勾选，保存之后它们就不再属于这个预设。
 			</p>
-			<ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+			<ul className="m-0 flex list-none flex-col gap-2 p-0">
 				{repair.gone.map(({ name, text }) => {
 					const kept = repair.kept.includes(name);
 					return (
-						<li key={name} className="flex items-center gap-2.5 text-body">
+						<li key={name} className="flex items-center gap-3 text-body">
 							<Checkbox
 								aria-label={untrustedPartsPlain([fixed`预设 `, member("param.name", name)])}
 								aria-invalid={error && kept ? true : undefined}
