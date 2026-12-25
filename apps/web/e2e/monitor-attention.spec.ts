@@ -216,14 +216,14 @@ test("没有新数据的图表：曲线停在最后一个点，之后到现在�
 			probe.remove();
 			return shown;
 		}, className);
-	await expect(value).toHaveCSS("color", await color("text-fg-1"));
+	await expect(value).toHaveCSS("color", await color("text-foreground"));
 
 	// probe 最后一个点在第 13 秒，采样间隔 1 秒：30 秒以后算没有新数据。推进到第 59 秒。
 	await advance(clock, agent, 45_000);
 	await expect(page.getByTestId("focus-freshness")).toHaveText("数据更新于 08:00:59");
 	await expect(level.locator("[data-stale-gap]")).toHaveCount(1);
 	await expect(level).toContainText("已 46s 无新数据 · probe");
-	await expect(value).toHaveCSS("color", await color("text-fg-2"));
+	await expect(value).toHaveCSS("color", await color("text-ink-subtle"));
 	await expect(level.getByRole("img")).toHaveAccessibleName(
 		"探活 level 3，来自 probe（执行中），需要注意：已 46s 无新数据，曲线停在最后一个点",
 	);

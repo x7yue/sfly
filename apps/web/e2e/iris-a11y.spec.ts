@@ -1,25 +1,11 @@
-// Iris 无障碍与降级回归（#1414）：主题回落与持久化、5 套主题焦点环、减少动效 / 无 backdrop-filter / 低装饰降级、
+// 无障碍与降级回归（docs/DESIGN-SYSTEM.md §6.2、§7）：单一深色主题下的焦点环、减少动效 / 更高对比度 / 强制颜色降级、
 // 状态胶囊与状态点的可访问名称、通知区、侧栏 aria-current、Tab 顺序与对话框焦点进出。
 // 只读产品行为；发现的产品缺陷不在这里放宽断言，记进 PR 违例名单另开 issue。
 import type { Page } from "@playwright/test";
-import { createEditorScenario, nodeCard, openEditor } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { createScenario, failRun, publishPackage, scenarioUsing, triggerRun } from "./support";
 
-const sidebar = (page: Page) => page.getByRole("complementary", { name: "侧边栏" });
-const nav = (page: Page) => sidebar(page).getByRole("navigation", { name: "主导航" });
-const accountTrigger = (page: Page) => sidebar(page).getByRole("button", { name: "tester" });
-const themeTrigger = (page: Page) => page.getByRole("menuitem", { name: "主题" });
-const radio = (page: Page, name: string) =>
-	page.getByRole("menuitemradio", { name: new RegExp(`^${name}`) });
-
-const htmlTheme = (page: Page) =>
-	page.evaluate(() => document.documentElement.getAttribute("data-theme"));
-const bodyBackground = (page: Page) =>
-	page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-const storedTheme = (page: Page) => page.evaluate(() => localStorage.getItem("sfly.theme"));
-
-/** 把 CSS 变量解析成计算后的颜色（不写死主题色值，换主题也成立）。 */
+/** 把 CSS 变量解析成计算后的颜色。 */
 const colorOf = (page: Page, cssVar: string) =>
 	page.evaluate((name: string) => {
 		const el = document.createElement("div");
@@ -30,6 +16,8 @@ const colorOf = (page: Page, cssVar: string) =>
 		return color;
 	}, cssVar);
 
+const sidebar = (page: Page) => page.getByRole("complementary", { name: "侧边栏" });
+const nav = (page: Page) => sidebar(page).getByRole("navigation", { name: "主导航" });
 const ringStyle = (el: Element) => {
 	const s = getComputedStyle(el);
 	return {
@@ -41,124 +29,29 @@ const ringStyle = (el: Element) => {
 	};
 };
 
-const THEMES = [
-	{ id: "zinc", name: "极简白", bg: "rgb(9, 9, 11)" },
-	{ id: "iris", name: "鸢尾紫", bg: "rgb(11, 11, 16)" },
-	{ id: "aurora", name: "极光青", bg: "rgb(7, 21, 27)" },
-	{ id: "ember", name: "余烬琥珀", bg: "rgb(18, 14, 10)" },
-	{ id: "lime", name: "石墨青柠", bg: "rgb(12, 13, 16)" },
-] as const;
-
-/** 切换主题只改颜色：非颜色 token 与账号按钮几何在切换前后一致。 */
-function nonColorSnapshot(page: Page) {
-	return page.evaluate(() => {
-		const root = getComputedStyle(document.documentElement);
-		const trigger = document.querySelector(
-			'[role="complementary"] button[aria-label="tester"]',
-		) as HTMLElement | null;
-		const rect = trigger?.getBoundingClientRect();
-		return {
-			rXs: root.getPropertyValue("--r-xs").trim(),
-			rMd: root.getPropertyValue("--r-md").trim(),
-			rLg: root.getPropertyValue("--r-lg").trim(),
-			rPill: root.getPropertyValue("--r-pill").trim(),
-			fontSans: root.getPropertyValue("--font-sans").trim(),
-			fontMono: root.getPropertyValue("--font-mono").trim(),
-			durFast: root.getPropertyValue("--dur-fast").trim(),
-			durBase: root.getPropertyValue("--dur-base").trim(),
-			easePop: root.getPropertyValue("--ease-pop").trim(),
-			bodyFont: getComputedStyle(document.body).fontFamily,
-			bodySize: getComputedStyle(document.body).fontSize,
-			triggerRadius: trigger ? getComputedStyle(trigger).borderRadius : "",
-			triggerBox: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
-		};
-	});
-}
-
-test.describe("主题与焦点环", () => {
-	test("内容页：非法 data-theme 回落 zinc，非法存储值刷新后回落 zinc；菜单切换后刷新保持，只改颜色", async ({
-		page,
-	}) => {
-		await page.goto("/p/default/runs");
-		await expect(nav(page)).toBeVisible();
-		expect(await htmlTheme(page)).toBeNull();
-		expect(await bodyBackground(page)).toBe("rgb(9, 9, 11)");
-
-		// 根元素上被写入非法 data-theme：没有任何主题选择器命中，计算值仍落到 :root 的 zinc。
-		await page.evaluate(() => document.documentElement.setAttribute("data-theme", "bogus"));
-		expect(await bodyBackground(page)).toBe("rgb(9, 9, 11)");
-		await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
-
-		// 存储里是非法值：启动脚本白名单不认它，不写 data-theme，React 挂载后也回落 zinc。
-		await page.evaluate(() => localStorage.setItem("sfly.theme", "solarized"));
-		await page.reload();
-		await expect(nav(page)).toBeVisible();
-		expect(await htmlTheme(page)).toBeNull();
-		expect(await bodyBackground(page)).toBe("rgb(9, 9, 11)");
-
-		const before = await nonColorSnapshot(page);
-		await accountTrigger(page).click();
-		await expect(themeTrigger(page)).toBeVisible();
-		await themeTrigger(page).hover();
-		await expect(radio(page, "极光青")).toBeVisible();
-		await expect(radio(page, "极简白")).toHaveAttribute("aria-checked", "true");
-		await radio(page, "极光青").click();
-		await expect(page.locator("html")).toHaveAttribute("data-theme", "aurora");
-		expect(await storedTheme(page)).toBe("aurora");
-		expect(await bodyBackground(page)).toBe("rgb(7, 21, 27)");
-		expect(await nonColorSnapshot(page)).toEqual(before);
-
-		// 刷新后保持：React 挂载前内联脚本先套上 data-theme，挂载后也不被改回。
-		await page.reload();
-		await expect(nav(page)).toBeVisible();
-		expect(await htmlTheme(page)).toBe("aurora");
-		expect(await bodyBackground(page)).toBe("rgb(7, 21, 27)");
-		await accountTrigger(page).click();
-		await themeTrigger(page).hover();
-		await expect(radio(page, "极光青")).toHaveAttribute("aria-checked", "true");
-		await expect(radio(page, "极简白")).toHaveAttribute("aria-checked", "false");
-
-		// 切回极简白：移除 data-theme，存储记 zinc。
-		await radio(page, "极简白").click();
-		await expect(themeTrigger(page)).toHaveCount(0);
-		expect(await htmlTheme(page)).toBeNull();
-		expect(await storedTheme(page)).toBe("zinc");
-		expect(await bodyBackground(page)).toBe("rgb(9, 9, 11)");
-	});
-
-	test("5 套主题下 Tab 焦点环都是 2px focus 实线、偏移 2px，颜色随主题 token 走且与底色可区分", async ({
-		page,
-	}) => {
+test.describe("焦点环", () => {
+	test("Tab 焦点环是 2px --ring 实线、偏移 2px，与底色可区分，没有主题属性", async ({ page }) => {
 		await page.goto("/p/default");
 		await expect(nav(page)).toBeVisible();
-		for (const theme of THEMES) {
-			// 登录用户的主题存在账号偏好上（#1424，D-02）：先经接口改账号偏好，刷新后拉回来生效并写进本地缓存。
-			const updated = await page.request.put("/api/auth/me/preferences", {
-				headers: { "sec-fetch-site": "same-origin" },
-				data: { theme: theme.id },
-			});
-			expect(updated.ok(), theme.id).toBe(true);
-			await page.reload();
-			await expect(nav(page)).toBeVisible();
-			await expect.poll(() => storedTheme(page), { message: theme.id }).toBe(theme.id);
-			expect(await bodyBackground(page), theme.id).toBe(theme.bg);
-			expect(await htmlTheme(page), theme.id).toBe(theme.id === "zinc" ? null : theme.id);
-
-			// 第一个可聚焦元素是项目切换按钮，第二个是主导航第一项。
-			await page.keyboard.press("Tab");
-			await page.keyboard.press("Tab");
-			const focused = nav(page).getByRole("link").first();
-			await expect(focused, theme.id).toBeFocused();
-			const focus = await colorOf(page, "--focus");
-			expect(await focused.evaluate(ringStyle), theme.id).toEqual({
-				visible: true,
-				style: "solid",
-				width: "2px",
-				offset: "2px",
-				color: focus,
-			});
-			expect(focus, theme.id).not.toBe(theme.bg);
-		}
+		expect(await page.evaluate(() => document.documentElement.hasAttribute("data-theme"))).toBe(
+			false,
+		);
+		expect(await page.evaluate(() => localStorage.getItem("sfly.theme"))).toBeNull();
+		// 第一个可聚焦元素是项目切换按钮，第二个是主导航第一项。
+		await page.keyboard.press("Tab");
+		await page.keyboard.press("Tab");
+		const focused = nav(page).getByRole("link").first();
+		await expect(focused).toBeFocused();
+		const ring = await colorOf(page, "--ring");
+		const bg = await colorOf(page, "--background");
+		expect(ring).not.toBe(bg);
+		expect(await focused.evaluate(ringStyle)).toEqual({
+			visible: true,
+			style: "solid",
+			width: "2px",
+			offset: "2px",
+			color: ring,
+		});
 	});
 });
 
@@ -213,158 +106,80 @@ test.describe("降级", () => {
 		});
 	});
 
-	test("data-deco=low：顶部柔光、点阵、外发光与呼吸光晕去掉，画布点阵层藏掉，状态色不变", async ({
-		page,
-		controlPlane,
-		connectAgent,
-	}) => {
-		await connectAgent({ name: "agent-linux", slots: 4 });
-		const id = await createEditorScenario(controlPlane);
-		await openEditor(page, id);
-		await expect(nodeCard(page, "sub_ping")).toBeVisible();
-
-		const tokensBefore = await page.evaluate(() => {
-			const root = getComputedStyle(document.documentElement);
-			return {
-				ok: root.getPropertyValue("--ok").trim(),
-				danger: root.getPropertyValue("--danger").trim(),
-				okBg: root.getPropertyValue("--ok-bg").trim(),
-				dangerBg: root.getPropertyValue("--danger-bg").trim(),
-				accent: root.getPropertyValue("--accent").trim(),
-				swSelect: root.getPropertyValue("--sw-select").trim(),
-			};
-		});
-		expect(tokensBefore.ok).not.toBe("");
-		expect(tokensBefore.danger).not.toBe("");
-
-		const result = await page.evaluate(() => {
-			const root = document.documentElement;
-			root.dataset.deco = "low";
-			const rg = getComputedStyle(root);
-			const glow = document.createElement("div");
-			glow.className = "glow-top";
-			const dot = document.createElement("div");
-			dot.className = "dot-grid";
-			const ring = document.createElement("span");
-			ring.className = "pulse-ring";
-			const edge = document.createElement("div");
-			edge.className = "edge-anim";
-			document.body.append(glow, dot, ring, edge);
-			const canvasBg = document.querySelector(".react-flow__background");
-			const out = {
-				glow: rg.getPropertyValue("--glow").trim(),
-				glow0: rg.getPropertyValue("--glow-0").trim(),
-				dotGrid: rg.getPropertyValue("--dot-grid").trim(),
-				selGlow: rg.getPropertyValue("--sel-glow").trim(),
-				runGlow: rg.getPropertyValue("--run-glow").trim(),
-				shadowSel: rg.getPropertyValue("--shadow-sel").trim(),
-				shadowRun: rg.getPropertyValue("--shadow-run").trim(),
-				glowTopDisplay: getComputedStyle(glow).display,
-				dotGridImage: getComputedStyle(dot).backgroundImage,
-				ringAfterDisplay: getComputedStyle(ring, "::after").display,
-				edgeAnimation: getComputedStyle(edge).animationName,
-				canvasBackgroundDisplay: canvasBg ? getComputedStyle(canvasBg).display : "missing",
-				ok: rg.getPropertyValue("--ok").trim(),
-				danger: rg.getPropertyValue("--danger").trim(),
-				okBg: rg.getPropertyValue("--ok-bg").trim(),
-				dangerBg: rg.getPropertyValue("--danger-bg").trim(),
-				accent: rg.getPropertyValue("--accent").trim(),
-			};
-			delete root.dataset.deco;
-			glow.remove();
-			dot.remove();
-			ring.remove();
-			edge.remove();
-			return out;
-		});
-		expect(result).toEqual({
-			glow: "transparent",
-			glow0: "transparent",
-			dotGrid: "transparent",
-			selGlow: "transparent",
-			runGlow: "transparent",
-			shadowSel: `0 0 0 ${tokensBefore.swSelect} ${tokensBefore.accent}`,
-			shadowRun: "none",
-			glowTopDisplay: "none",
-			dotGridImage: "none",
-			ringAfterDisplay: "none",
-			edgeAnimation: "none",
-			canvasBackgroundDisplay: "none",
-			ok: tokensBefore.ok,
-			danger: tokensBefore.danger,
-			okBg: tokensBefore.okBg,
-			dangerBg: tokensBefore.dangerBg,
-			accent: tokensBefore.accent,
-		});
-	});
-
-	test("无 backdrop-filter 支持（@supports not）时玻璃面回退 raised-2 实底 + border + shadow-card", async ({
+	test("prefers-contrast: more：描边、输入框边、辅助文字、次正文提亮一档，焦点环加粗到 3px；状态色不变", async ({
 		page,
 	}) => {
 		await page.goto("/p/default");
 		await expect(nav(page)).toBeVisible();
-
-		// Chromium 支持 backdrop-filter，@supports not 分支本身不生效；从 CSSOM 取出这条分支里的规则，
-		// 装进 adoptedStyleSheets 套到真实侧栏 / 顶栏上，验证回退声明本身完整。
-		const fallback = await page.evaluate(() => {
-			const rules: string[] = [];
-			const walk = (list: CSSRuleList) => {
-				for (const rule of Array.from(list)) {
-					if (rule instanceof CSSSupportsRule) {
-						const cond = rule.conditionText.replace(/\s+/g, " ");
-						if (/not/i.test(cond) && /backdrop-filter/.test(cond)) {
-							for (const inner of Array.from(rule.cssRules)) {
-								const text = inner.cssText;
-								if (text.includes(".glass-surface")) rules.push(text);
-							}
-						}
-					} else if ("cssRules" in rule) {
-						walk((rule as CSSGroupingRule).cssRules);
-					}
-				}
-			};
-			for (const sheet of Array.from(document.styleSheets)) {
-				try {
-					walk(sheet.cssRules);
-				} catch {
-					// 跨源样式表读不到规则，产品样式都是同源。
-				}
-			}
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync(rules.join("\n"));
-			document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-			return { count: rules.length, sheet };
-		});
-		// 一条规则同时列了 .glass-surface 与 .glass-surface--topbar 两个选择器。
-		expect(fallback.count).toBeGreaterThanOrEqual(1);
-
-		const raised2 = await colorOf(page, "--raised-2");
-		const border = await colorOf(page, "--border");
-		const degradeStyle = (el: Element) => {
-			const s = getComputedStyle(el);
-			return {
-				background: s.backgroundColor,
-				backdrop: s.backdropFilter,
-				border: s.borderTopColor,
-				shadow: s.boxShadow,
-			};
-		};
-		const shadow = await page.evaluate(() => {
-			const el = document.createElement("div");
-			el.style.cssText = "position:fixed;visibility:hidden;box-shadow:var(--shadow-card)";
-			document.body.appendChild(el);
-			const value = getComputedStyle(el).boxShadow;
-			el.remove();
-			return value;
-		});
-		for (const el of [sidebar(page), page.getByRole("banner")]) {
-			expect(await el.evaluate(degradeStyle)).toEqual({
-				background: raised2,
-				backdrop: "none",
-				border,
-				shadow: `rgba(255, 255, 255, 0.05) 0px 1px 0px 0px inset, ${shadow}`,
+		const read = () =>
+			page.evaluate(() => {
+				const el = document.createElement("i");
+				el.style.cssText = "position:fixed;visibility:hidden";
+				document.body.append(el);
+				const probe = (prop: string, value: string) => {
+					el.style.cssText = `position:fixed;visibility:hidden;${prop}:var(${value})`;
+					const out =
+						getComputedStyle(el)[
+							prop === "color"
+								? "color"
+								: prop === "border-color"
+									? "borderTopColor"
+									: "backgroundColor"
+						];
+					return out;
+				};
+				const out = {
+					border: probe("border-color", "--border"),
+					input: probe("border-color", "--input"),
+					muted: probe("color", "--muted-foreground"),
+					ink: probe("color", "--ink-subtle"),
+					ok: probe("color", "--ok"),
+					danger: probe("color", "--danger"),
+					swFocus: getComputedStyle(document.documentElement).getPropertyValue("--sw-focus").trim(),
+				};
+				el.remove();
+				return out;
 			});
-		}
+		const before = await read();
+		await page.emulateMedia({ contrast: "more" });
+		await expect
+			.poll(async () => {
+				const after = await read();
+				return {
+					borderEqStrong: after.border === (await colorOf(page, "--border-strong")),
+					inputEqInk: after.input === (await colorOf(page, "--ink-subtle")),
+					mutedEqInk: after.muted === (await colorOf(page, "--ink-subtle")),
+					inkEqFg: after.ink === (await colorOf(page, "--foreground")),
+					swFocus: after.swFocus,
+					okSame: after.ok === before.ok,
+					dangerSame: after.danger === before.danger,
+				};
+			})
+			.toEqual({
+				borderEqStrong: true,
+				inputEqInk: true,
+				mutedEqInk: true,
+				inkEqFg: true,
+				swFocus: "3px",
+				okSame: true,
+				dangerSame: true,
+			});
+		expect(before.swFocus).toBe("2px");
+		await page.emulateMedia({ contrast: "no-preference" });
+	});
+
+	test("没有毛玻璃：页面里没有 .glass-surface、backdrop-filter 恒为 none，degrade.css 不再有主题或低装饰降级", async ({
+		page,
+	}) => {
+		await page.goto("/p/default");
+		await expect(nav(page)).toBeVisible();
+		expect(await page.locator(".glass-surface").count()).toBe(0);
+		const backdrops = await page.evaluate(() =>
+			Array.from(document.querySelectorAll("body *"))
+				.map((el) => getComputedStyle(el).backdropFilter)
+				.filter((v) => v && v !== "none"),
+		);
+		expect(backdrops).toEqual([]);
 	});
 });
 
@@ -508,7 +323,7 @@ test.describe("无障碍", () => {
 		expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
 		const mainStops = stops.filter((s) => s.region === "main");
 		expect(mainStops.length).toBeGreaterThan(0);
-		const focus = await colorOf(page, "--focus");
+		const focus = await colorOf(page, "--ring");
 		for (const stop of mainStops) {
 			if (stop.tag === "body") continue;
 			expect(stop.ring).toEqual({

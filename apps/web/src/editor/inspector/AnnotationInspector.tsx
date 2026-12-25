@@ -99,7 +99,7 @@ export function AnnotationInspector({
 					</Button>
 				}
 			/>
-			<FieldList data-focus-start="" className="flex-none border-b border-border px-3.5 pt-3">
+			<FieldList data-focus-start="" className="flex-none border-b border-border px-4 pt-3">
 				<Field
 					label="标题"
 					required
@@ -141,7 +141,7 @@ export function AnnotationInspector({
 					)}
 				</Field>
 			</FieldList>
-			<div className="min-h-0 flex-1 overflow-auto px-3.5 py-3">
+			<div className="min-h-0 flex-1 overflow-auto px-4 py-3">
 				<SectionTitle>成员</SectionTitle>
 				<ul aria-label="成员" className="m-0 flex list-none flex-col gap-1 p-0">
 					{members.map((m, i) => (

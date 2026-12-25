@@ -242,9 +242,14 @@ describe("设计规范（docs/DESIGN-SYSTEM.md §2.1、§3.4）", () => {
 		}
 	});
 
-	it("改⑥ 滚动条滑块用 --border-strong（细拇指 8px + scrollbar-gutter: stable）；对表面 1.48–1.83 的已知缺口记录在案", () => {
+	it("改⑥ 滚动条滑块用 --border-strong（细拇指 8px + 滚动容器 scrollbar-gutter: stable，根元素不留槽）；对表面 1.48–1.83 的已知缺口记录在案", () => {
 		expect(appCss).toContain("scrollbar-color: var(--border-strong) transparent;");
-		expect(appCss).toContain("scrollbar-gutter: stable;");
+		// 槽留在真正滚动的容器上（#main 与监控里的滚动区），根元素不滚动、不留 15px 空白
+		const shell = readFileSync(join(webRoot, "src/components/app-shell/AppShell.tsx"), "utf8");
+		expect(shell).toContain("[scrollbar-gutter:stable]");
+		expect(readFileSync(join(stylesDir, "app.css"), "utf8")).not.toMatch(
+			/:root\s*\{[^}]*scrollbar-gutter/,
+		);
 		const ratios = ["background", "card", "popover", "secondary", "muted", "surface-inset"].map(
 			(s) => contrast(tokenColor("border-strong"), tokenColor(s)),
 		);

@@ -24,7 +24,7 @@ import {
 
 // 全屏编排画布：画布与检查器。
 
-test("画布壳层：248 侧栏、60 顶栏、1156×804 画布凹槽，控件在顶栏与凹槽里，打开时适配视图并避开控件，窗口变化时重新适配", async ({
+test("画布壳层：240 侧栏、8px 外留白、56 顶栏、1174×826 画布凹槽，控件在顶栏与凹槽里，打开时适配视图并避开控件，窗口变化时重新适配", async ({
 	page,
 	controlPlane,
 }) => {
@@ -33,14 +33,16 @@ test("画布壳层：248 侧栏、60 顶栏、1156×804 画布凹槽，控件在
 
 	const nav = page.getByRole("navigation", { name: "主导航" });
 	await expect(nav).toBeVisible();
+	// 方向 A · Inset Recessed Workspace（docs/DESIGN-SYSTEM.md §3.4）：1440×900 下侧栏 240、8px 外留白里的主画板 1176 宽
+	// （1px 描边内 1174），顶部 56 高融合顶栏，凹槽从 (257, 8+1+56) 起、高 884−2−56=826。
 	expect(Math.round((await box(page.getByRole("complementary", { name: "侧边栏" }))).width)).toBe(
-		248,
+		240,
 	);
 	const well = await box(page.locator("[data-canvas-well]"));
-	expect(Math.round(well.width)).toBe(1156);
-	expect(Math.round(well.height)).toBe(804);
-	expect(Math.round(well.x)).toBe(272);
-	expect(Math.round(well.y)).toBe(84);
+	expect(Math.round(well.width)).toBe(1174);
+	expect(Math.round(well.height)).toBe(826);
+	expect(Math.round(well.x)).toBe(257);
+	expect(Math.round(well.y)).toBe(65);
 	await expect(page.getByRole("heading", { name: "日终数据处理" })).toBeVisible();
 	await expect(page.getByText("v1", { exact: true })).toBeVisible();
 	await expect(page.getByRole("button", { name: "校验通过" })).toBeVisible();
@@ -103,9 +105,9 @@ test("选中是中性高亮，相连的连线是静态虚线；端口常显：�
 
 	await nodeCard(page, "fetch").click();
 	await expect(nodeCard(page, "fetch")).toHaveAttribute("aria-pressed", "true");
-	// 选中：accent 1.5px 描边 + --shadow-sel（4px 光晕、24px -6px 选中光）；卡片自己的描边不变；
+	// 选中：primary 1.5px 描边 + --shadow-sel（4px 光晕、24px -6px 选中光）；卡片自己的描边不变；
 	// 有 150ms 过渡，用会重试的断言等过渡结束。
-	await expect(nodeCard(page, "fetch")).toHaveCSS("border-top-color", "rgb(250, 250, 250)");
+	await expect(nodeCard(page, "fetch")).toHaveCSS("border-top-color", "rgb(124, 140, 255)");
 	// 选中描边宽度用 --sw-select（1.5px）；Chromium 的 border-width 用值是整数像素，1.5px 取整到 1px，所以核对 token 本身。
 	expect(
 		await nodeCard(page, "fetch").evaluate((el) =>
@@ -114,7 +116,7 @@ test("选中是中性高亮，相连的连线是静态虚线；端口常显：�
 	).toBe("1.5px");
 	await expect(nodeCard(page, "fetch")).toHaveCSS(
 		"box-shadow",
-		/rgba\(250, 250, 250, 0\.18\) 0px 0px 0px 4px, rgb\(250, 250, 250\) 0px 0px 24px -6px$/,
+		/rgba\(154, 167, 255, 0\.22\) 0px 0px 0px 4px, rgb\(124, 140, 255\) 0px 0px 24px -6px$/,
 	);
 
 	const highlighted = page.locator('[data-edge][data-highlighted="true"]');

@@ -360,7 +360,7 @@ function NodeInspector({
 				}
 			/>
 			{!isRemovedDocNode(node) && (
-				<FieldList className="flex-none border-b border-border px-3.5 pt-3">
+				<FieldList className="flex-none border-b border-border px-4 pt-3">
 					{isNamedNode(node) && (
 						<DisplayNameField
 							id={id}
@@ -395,7 +395,7 @@ function NodeInspector({
 						{node.kind === "package" ? INSPECTOR_PAGE.docWithMetrics : INSPECTOR_PAGE.doc}
 					</TabsTrigger>
 				</TabsList>
-				<TabsContent value="params" className={cn(FIELD_LIST_CLASS, "overflow-auto px-3.5 py-3")}>
+				<TabsContent value="params" className={cn(FIELD_LIST_CLASS, "overflow-auto px-4 py-3")}>
 					{general.length > 0 && <WarningList warnings={general} />}
 					{(node.kind === "entry" || node.kind === "subflow_entry") && (
 						<>
@@ -478,7 +478,7 @@ function NodeInspector({
 						))}
 				</TabsContent>
 				{hasExec && (
-					<TabsContent value="exec" className={cn(FIELD_LIST_CLASS, "overflow-auto px-3.5 py-3")}>
+					<TabsContent value="exec" className={cn(FIELD_LIST_CLASS, "overflow-auto px-4 py-3")}>
 						<ExecutionSettings
 							id={id}
 							node={node}
@@ -488,7 +488,7 @@ function NodeInspector({
 						/>
 					</TabsContent>
 				)}
-				<TabsContent value="doc" className="overflow-auto px-3.5 py-3">
+				<TabsContent value="doc" className="overflow-auto px-4 py-3">
 					<NodeDoc id={id} node={node} context={context} />
 				</TabsContent>
 			</Tabs>
@@ -607,7 +607,7 @@ function GroupInspector({
 			<Header onCollapse={onCollapse} title={`已选 ${ids.length} 个节点`} row={<span>多选</span>} />
 			<div
 				data-focus-start=""
-				className={cn(FIELD_LIST_CLASS, "min-h-0 flex-1 overflow-auto px-3.5 py-3")}
+				className={cn(FIELD_LIST_CLASS, "min-h-0 flex-1 overflow-auto px-4 py-3")}
 			>
 				<div className="flex flex-wrap gap-2">
 					<Button
@@ -660,10 +660,10 @@ function ScenarioInspector({
 					<TabsTrigger value="overview">{INSPECTOR_PAGE.overview}</TabsTrigger>
 					<TabsTrigger value="focus">{INSPECTOR_PAGE.focus}</TabsTrigger>
 				</TabsList>
-				<TabsContent value="overview" className={cn(FIELD_LIST_CLASS, "overflow-auto px-3.5 py-3")}>
+				<TabsContent value="overview" className={cn(FIELD_LIST_CLASS, "overflow-auto px-4 py-3")}>
 					<ScenarioOverview context={context} />
 				</TabsContent>
-				<TabsContent value="focus" className="overflow-auto px-3.5 py-3">
+				<TabsContent value="focus" className="overflow-auto px-4 py-3">
 					<FocusListPage orchestrationId={context.orchestrationId} saved={context.saved} />
 				</TabsContent>
 			</Tabs>

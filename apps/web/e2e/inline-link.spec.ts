@@ -14,8 +14,8 @@ import {
 	triggerRun,
 } from "./support";
 
-// 行内链接的样式（docs/DESIGN-SYSTEM.md 2.4「行内链接」，`lib/inline-link.ts`）：夹在一句话里的链接，文字是 `fg-1`、
-// 下划线是 `fg-3`，不靠继承周围的文字色。这里读各处链接实际的颜色和下划线（不比像素）。
+// 行内链接的样式（docs/DESIGN-SYSTEM.md §2.4「行内链接」，`lib/inline-link.ts`）：夹在一句话里的链接，文字是 `foreground`、
+// 下划线是 `muted-foreground`，不靠继承周围的文字色。这里读各处链接实际的颜色和下划线（不比像素）。
 
 interface Look {
 	color: string;
@@ -26,7 +26,7 @@ interface Look {
 	fg3: string;
 }
 
-/** 链接实际的文字色、下划线，周围文字的颜色，以及设计令牌 fg-1、fg-3 在这里的取值（同一种写法，能直接比较）。 */
+/** 链接实际的文字色、下划线，周围文字的颜色，以及设计令牌 foreground、muted-foreground 在这里的取值（同一种写法，能直接比较）。 */
 const look = (link: Locator): Promise<Look> =>
 	link.evaluate((el): Look => {
 		const resolve = (token: string) => {
@@ -43,14 +43,14 @@ const look = (link: Locator): Promise<Look> =>
 			decorationLine: css.textDecorationLine,
 			decorationColor: css.textDecorationColor,
 			surroundingColor: el.parentElement ? getComputedStyle(el.parentElement).color : "",
-			fg1: resolve("--color-fg-1"),
-			fg3: resolve("--color-fg-3"),
+			fg1: resolve("--color-foreground"),
+			fg3: resolve("--color-muted-foreground"),
 		};
 	});
 
 /**
- * 文字 fg-1、有下划线、下划线 fg-3。周围是红字、灰字的地方（`dimmerAround`，缺省）还要和周围文字的颜色不一样：
- * 链接照样认得出来；周围本来就是 fg-1 的正文（文档页、列表项里的名称）只比下划线。
+ * 文字 foreground、有下划线、下划线 muted-foreground。周围是红字、灰字的地方（`dimmerAround`，缺省）还要和周围文字的颜色不一样：
+ * 链接照样认得出来；周围本来就是 foreground 的正文（文档页、列表项里的名称）只比下划线。
  */
 async function expectInlineLink(link: Locator, { dimmerAround = true } = {}) {
 	await expect(link).toBeVisible();

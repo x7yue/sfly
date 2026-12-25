@@ -8,8 +8,8 @@ import { createScenario, publishPackage } from "./support";
 import { twoVersions } from "./versions-support";
 import { seedWall } from "./wall-support";
 
-// 默认主题 zinc 的 --focus（#FAFAFA）
-const RING = "rgb(250, 250, 250)";
+// 单一深色主题的 --ring（#9AA7FF）：焦点环色（docs/DESIGN-SYSTEM.md §2.3）
+const RING = "rgb(154, 167, 255)";
 
 const pulses = (page: Page) =>
 	page.evaluate(
@@ -268,7 +268,7 @@ test("键盘焦点环一出现就是焦点色，不随颜色过渡先变", async
 	await expect(button).toHaveCSS("outline-style", "solid");
 });
 
-test("开关打开是中性高亮；输入框在强制颜色模式下聚焦时有轮廓", async ({
+test("开关打开用主色；输入框在强制颜色模式下聚焦时有轮廓", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -283,11 +283,11 @@ test("开关打开是中性高亮；输入框在强制颜色模式下聚焦时�
 	await dryRun.click();
 	await expect(dryRun).toBeChecked();
 	const selected = await page.evaluate(() =>
-		getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
+		getComputedStyle(document.documentElement).getPropertyValue("--primary").trim(),
 	);
-	// Vite 构建产物里的 token 值是原样的小写十六进制（#fafafa），比对时统一大小写
-	expect(selected.toLowerCase()).toBe("#fafafa");
-	await expect(dryRun).toHaveCSS("background-color", "rgb(250, 250, 250)");
+	// 开关打开用主色（--primary #7c8cff），Vite 构建产物里的 token 值是原样的小写十六进制
+	expect(selected.toLowerCase()).toBe("#7c8cff");
+	await expect(dryRun).toHaveCSS("background-color", "rgb(124, 140, 255)");
 
 	await page.emulateMedia({ forcedColors: "active" });
 	const host = drawer.getByLabel("host");
@@ -311,7 +311,7 @@ test("等宽字的中文回退到黑体、关闭编程连字；字号随浏览�
 	expect(font.family).toMatch(/^"?Geist Mono"?.*Noto Sans SC.*monospace$/);
 	expect(font.ligatures === "none" || /"calt" 0/.test(font.features)).toBe(true);
 
-	expect(await page.evaluate(() => getComputedStyle(document.body).lineHeight)).toBe("22px");
+	expect(await page.evaluate(() => getComputedStyle(document.body).lineHeight)).toBe("20px");
 	await page.evaluate(() => {
 		document.documentElement.style.fontSize = "20px";
 	});

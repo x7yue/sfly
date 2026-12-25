@@ -230,8 +230,8 @@
 /*
  * 节点卡片所在的底色（卡片上的 data-ground：所在注释框的颜色或画布；在子流程区域里时另有 data-ground-subflow，
  * FlowCanvas 给出）。已完成、跳过、停止的卡片「下沉」成只有轮廓的胶囊——底色就是这层底色，一圈灰描边留住形状。
- * 子流程区域在实色的 --surface-raised 上，所以 [data-ground-subflow] 写在最后：它在注释框底板（和画布）上面，
- * 区域里的节点两样都带时以区域为准。
+ * 子流程区域是实色的 bg-card（SubflowRegions.tsx），所以 [data-ground-subflow] 写在最后：它在注释框底板（和画布）上面，
+ * 区域里的节点两样都带时以区域为准。两者的底色必须是同一个 token，否则下沉的卡片会在区域里挖出一块色差。
  */
 [data-ground] {
 	--node-ground: var(--canvas-annotation-panel);
@@ -242,5 +242,5 @@
 	--node-ground: var(--surface-inset);
 }
 [data-ground-subflow] {
-	--node-ground: var(--surface-raised);
+	--node-ground: var(--card);
 }

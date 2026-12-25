@@ -240,8 +240,8 @@
 		outline-color: var(--ring);
 	}
 	:root {
+		/* 根元素不滚动（内容都在 fixed 的外壳里），不预留滚动条槽，否则整页右边会空出 15px；槽由真正滚动的容器自己留（#main）。 */
 		scrollbar-color: var(--border-strong) transparent;
-		scrollbar-gutter: stable;
 		/* 加载图标一直转（减少动效时由 degrade.css 统一把 animation / transition 压到 0.01ms） */
 		--animate-spin: spin 1s linear infinite;
 		--animate-pulse: none;

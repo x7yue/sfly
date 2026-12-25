@@ -116,7 +116,7 @@ export function DocsToc({ groups, current }: { groups: readonly DocGroup[]; curr
 								params={{ page: p.slug }}
 								aria-current={p.slug === current ? "page" : undefined}
 								className={cn(
-									"flex h-8 items-center rounded-md px-3.5 text-meta",
+									"flex h-8 items-center rounded-sm px-3 text-meta",
 									p.slug === current
 										? "selected-row font-medium text-foreground hover:bg-selection"
 										: "text-ink-subtle hover:bg-secondary hover:text-foreground",

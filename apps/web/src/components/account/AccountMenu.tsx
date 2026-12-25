@@ -67,7 +67,7 @@ export function AccountMenu({
 					title="账号"
 					aria-label={user.display_name}
 					className={cn(
-						"flex cursor-pointer items-center gap-2.5 rounded-lg text-left hover:bg-primary aria-expanded:bg-primary",
+						"flex cursor-pointer items-center gap-2.5 rounded-sm text-left hover:bg-primary aria-expanded:bg-primary",
 						collapsed ? "size-9 justify-center px-0" : "w-full px-2 py-1",
 					)}
 				>

@@ -138,7 +138,13 @@ function DialogContent({
 					<DialogPrimitive.Close
 						data-slot="dialog-close"
 						aria-label="关闭"
-						render={<Button variant="ghost" className="absolute top-4 right-4" size="icon-sm" />}
+						render={
+							<Button
+								variant="ghost"
+								className="absolute top-4 right-4 rounded-sm"
+								size="icon-sm"
+							/>
+						}
 					>
 						<XIcon />
 					</DialogPrimitive.Close>
