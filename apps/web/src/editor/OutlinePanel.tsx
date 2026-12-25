@@ -61,7 +61,7 @@ export function OutlinePanel({
 			<div className="relative flex-none px-2.5 pt-2.5 pb-1.5">
 				<SearchIcon
 					aria-hidden
-					className="pointer-events-none absolute top-1/2 left-5 size-3.5 -translate-y-[calc(50%-2px)] text-muted-foreground"
+					className="pointer-events-none absolute top-1/2 left-5 size-4 -translate-y-[calc(50%-2px)] text-muted-foreground"
 				/>
 				<Input
 					type="search"
@@ -143,7 +143,7 @@ function Group({
 					onClick={onToggle}
 					className="grid size-6 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground"
 				>
-					<ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+					<ChevronRightIcon className={cn("size-4 transition-transform", open && "rotate-90")} />
 				</button>
 				<button
 					type="button"

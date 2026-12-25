@@ -56,7 +56,7 @@ export function GroupShell({
 				>
 					<span className="grid w-3.5 flex-none place-items-center text-muted-foreground">
 						<ChevronRightIcon
-							className="size-3.5 transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
+							className="size-4 transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
 							style={{ rotate: open ? "90deg" : "0deg" }}
 						/>
 					</span>

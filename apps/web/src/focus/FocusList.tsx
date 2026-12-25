@@ -268,7 +268,7 @@ export function FocusListPage({
 										onDragEnd={() => setDrag(null)}
 										className="flex h-7.5 flex-none cursor-grab items-center text-muted-foreground hover:text-foreground active:cursor-grabbing"
 									>
-										<GripVerticalIcon className="size-3.5" />
+										<GripVerticalIcon className="size-4" />
 									</span>
 									<div className="min-w-0 flex-1">
 										<NameField

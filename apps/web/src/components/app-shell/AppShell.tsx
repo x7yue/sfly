@@ -24,6 +24,7 @@ import { useProject, useProjects } from "#/lib/project";
 import { shortcutText } from "#/lib/shortcuts";
 import { useMediaQuery } from "#/lib/use-media-query";
 import { Kbd } from "@/components/ui/kbd";
+import { RowButton } from "@/components/ui/row-button";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MutedAvatarStack } from "./MutedAvatarStack";
@@ -189,7 +190,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 			<div className="mt-auto flex flex-col gap-1">
 				<Separator className="my-2" />
 				<SidebarItem collapsed={collapsed} label="命令面板">
-					<button
+					<RowButton
 						type="button"
 						onClick={() => open("command-palette")}
 						className={rowClass(collapsed, true)}
@@ -199,7 +200,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 						{!collapsed && (
 							<Kbd className="ml-auto">{shortcutText("command-palette")}</Kbd>
 						)}
-					</button>
+					</RowButton>
 				</SidebarItem>
 				{platformAdmin && (
 					<SidebarItem collapsed={collapsed} label="用户管理">
@@ -246,7 +247,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 					</div>
 				)}
 				<SidebarItem collapsed={collapsed} label={collapsed ? "展开侧边栏" : "折叠侧边栏"}>
-					<button
+					<RowButton
 						type="button"
 						aria-expanded={!collapsed}
 						onClick={toggleSidebar}
@@ -259,7 +260,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 						<span className={cn("truncate", collapsed && "sr-only")}>
 							{collapsed ? "展开侧边栏" : "折叠侧边栏"}
 						</span>
-					</button>
+					</RowButton>
 				</SidebarItem>
 			</div>
 		</aside>

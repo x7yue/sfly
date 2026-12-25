@@ -139,7 +139,7 @@ function InitialAvatar({ name, disabled }: { name: string; disabled: boolean }) 
 			title={memberPlain("account.name", name)}
 			aria-hidden="true"
 			className={cn(
-				"inline-grid size-6.5 flex-none place-items-center rounded-full border-2 border-raised text-caption font-semibold select-none",
+				"inline-grid size-6.5 flex-none place-items-center rounded-full border-2 border-muted text-caption font-semibold select-none",
 				disabled ? "bg-disabled-bg text-disabled-fg" : "bg-selection text-(--primary)",
 			)}
 		>

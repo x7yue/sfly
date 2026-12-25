@@ -161,7 +161,7 @@ export function RunDetailPanel({
 					className="inline-flex items-center gap-1 text-meta font-medium text-(--primary) hover:underline"
 				>
 					在画布中查看
-					<ChevronRightIcon className="size-3.5" />
+					<ChevronRightIcon className="size-4" />
 				</Link>
 			</div>
 		</section>

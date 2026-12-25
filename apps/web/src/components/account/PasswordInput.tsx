@@ -26,9 +26,9 @@ export function PasswordInput({ className, ref, ...props }: React.ComponentProps
 				className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
 			>
 				{shown ? (
-					<EyeIcon aria-hidden className="size-3.75" />
+					<EyeIcon aria-hidden className="size-4" />
 				) : (
-					<EyeOffIcon aria-hidden className="size-3.75" />
+					<EyeOffIcon aria-hidden className="size-4" />
 				)}
 			</button>
 		</div>

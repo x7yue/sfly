@@ -110,7 +110,7 @@ export function ManageRequiredCard({
 								</span>
 								<ChevronRightIcon
 									aria-hidden
-									className="size-3.5 flex-none text-(--primary)"
+									className="size-4 flex-none text-(--primary)"
 								/>
 							</Link>
 						</li>

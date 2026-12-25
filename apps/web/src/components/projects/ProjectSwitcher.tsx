@@ -96,7 +96,7 @@ export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) 
 							<MemberText field="project.id" text={project} />
 						)}
 					</span>
-					<ChevronsUpDownIcon aria-hidden className="size-3.5 flex-none text-muted-foreground" />
+					<ChevronsUpDownIcon aria-hidden className="size-4 flex-none text-muted-foreground" />
 				</>
 			)}
 		</DropdownMenuTrigger>

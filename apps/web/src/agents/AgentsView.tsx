@@ -290,7 +290,7 @@ function EmptyBayRow({
 						aria-hidden="true"
 						className="grid size-6.5 flex-none place-items-center rounded-md border border-border bg-secondary text-muted-foreground"
 					>
-						<PlusIcon className="size-3.5" />
+						<PlusIcon className="size-4" />
 					</span>
 					<span className="flex min-w-0 flex-col">
 						<span className="truncate font-mono text-mono font-medium text-ink-subtle">{bay.name}</span>

@@ -24,7 +24,7 @@ function Checkbox({ className, ...props }: Omit<React.ComponentProps<"input">, "
 			/>
 			<CheckIcon
 				aria-hidden
-				className="pointer-events-none absolute size-3 text-primary-foreground opacity-0 peer-checked:opacity-100 peer-disabled:text-disabled-fg"
+				className="pointer-events-none absolute size-4 text-primary-foreground opacity-0 peer-checked:opacity-100 peer-disabled:text-disabled-fg"
 			/>
 		</span>
 	);

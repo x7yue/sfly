@@ -22,7 +22,7 @@ export function FocusSettingsLink({
 			search={{ settings: "focus" }}
 			className="inline-flex flex-none items-center gap-1.5 rounded-md text-meta text-ink-subtle hover:text-foreground"
 		>
-			<EyeIcon aria-hidden="true" className="size-3.5" />
+			<EyeIcon aria-hidden="true" className="size-4" />
 			{FOCUS.settingsLink(configured)}
 		</Link>
 	);

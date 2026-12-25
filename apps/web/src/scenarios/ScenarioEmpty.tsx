@@ -63,7 +63,7 @@ export function ScenarioEmptyCard({
 							className="flex min-h-10 items-center gap-2 py-2"
 						>
 							{item.ready ? (
-								<CheckIcon aria-hidden="true" className="size-3.5 flex-none text-(--ok)" />
+								<CheckIcon aria-hidden="true" className="size-4 flex-none text-(--ok)" />
 							) : (
 								<span
 									aria-hidden="true"
@@ -93,7 +93,7 @@ export function ScenarioEmptyCard({
 			<div className="flex flex-col items-center gap-2">
 				<span className="inline-flex items-center gap-1 text-meta font-medium text-(--primary)">
 					{links.templates(templateLabel)}
-					<ChevronRightIcon aria-hidden="true" className="size-3.5" />
+					<ChevronRightIcon aria-hidden="true" className="size-4" />
 				</span>
 				<p className="m-0 text-meta text-muted-foreground">
 					{SCENARIO_EMPTY_FOOTNOTE_PREFIX}

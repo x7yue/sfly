@@ -610,15 +610,15 @@ function tagEnd(text: string, from: number): number {
 	return text.length;
 }
 
-/** 允许的图标尺寸（px）：docs/design/iris/M4-spec/SPEC.md 的 5.11 的 11 / 13 / 14 / 15 / 16 / 18 / 20。Tailwind 的 size-* 单位是 0.25rem = 4px。 */
-export const ICON_PX = new Set([11, 13, 14, 15, 16, 18, 20]);
-/** Tailwind size-* 名字：2.75=11px、3.25=13px、3.5=14px、3.75=15px、4=16px、4.5=18px、5=20px。 */
-export const ICON_SIZES = new Set(["2.75", "3.25", "3.5", "3.75", "4", "4.5", "5"]);
+/** 允许的图标尺寸（px）：02-design-system-spec §2.5 / MASTER-PLAN §0.3 只留 3 档：12 / 16 / 20。Tailwind 的 size-* 单位是 0.25rem = 4px。 */
+export const ICON_PX = new Set([12, 16, 20]);
+/** Tailwind size-* 名字：3=12px、4=16px、5=20px。 */
+export const ICON_SIZES = new Set(["3", "4", "5"]);
 const CANVAS_ICON_SIZE = /^\[\d*\.?\d+em\]$/;
 const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
 
 /**
- * 改㉓：lucide 图标上自己写了的尺寸只许 11 / 13 / 14 / 15 / 16 / 18 / 20（`size-*` 或 `width=` / `height=` 的像素数），
+ * 改㉓：lucide 图标上自己写了的尺寸只许 3 档 12 / 16 / 20（`size-3 / size-4 / size-5` 或 `width=` / `height=` 的像素数），
  * 画布里的图标按 em（`size-[1.25em]`）随缩放文字一起变。
  */
 export function iconSizeViolations(at: string, text: string): string[] {
@@ -633,16 +633,18 @@ export function iconSizeViolations(at: string, text: string): string[] {
 		const where = `${at}:${lineAt(text, start)} 的 <${m[1]}>`;
 		for (const size of open.matchAll(/\bsize-(\[[^\]]*\]|[^\s"'`}]+)/g)) {
 			const value = size[1] ?? "";
-			if (ICON_SIZES.has(value) || (canvas && CANVAS_ICON_SIZE.test(value))) continue;
+			// size-full / size-auto 是布局尺寸（图标填满外层），不是图标阶梯
+			if (ICON_SIZES.has(value) || value === "full" || value === "auto") continue;
+			if (canvas && CANVAS_ICON_SIZE.test(value)) continue;
 			found.push(
-				`${where} 用了 ${size[0]}（docs/design/iris/M4-spec/SPEC.md 的 5.11：图标只用 11 / 13 / 14 / 15 / 16 / 18 / 20，即 size-2.75 / 3.25 / 3.5 / 3.75 / 4 / 4.5 / 5${canvas ? "，画布里的图标按 em 写" : ""}）`,
+				`${where} 用了 ${size[0]}（docs/design/iris/M4-spec/SPEC.md 的 5.11：图标只留 3 档 12 / 16 / 20，即 size-3 / 4 / 5${canvas ? "，画布里的图标按 em 写" : ""}）`,
 			);
 		}
 		for (const dim of open.matchAll(/\b(?:width|height)=\{?(\d+(?:\.\d+)?)\}?(?=[\s/>])/g)) {
 			const px = Number(dim[1]);
 			if (!ICON_PX.has(px) && !(canvas && px >= 8 && px <= 32)) {
 				found.push(
-					`${where} 用了 ${dim[0]}（docs/design/iris/M4-spec/SPEC.md 的 5.11：图标只用 11 / 13 / 14 / 15 / 16 / 18 / 20）`,
+					`${where} 用了 ${dim[0]}（docs/design/iris/M4-spec/SPEC.md 的 5.11：图标只留 3 档 12 / 16 / 20）`,
 				);
 			}
 		}

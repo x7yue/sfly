@@ -519,7 +519,7 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 			cell: ({ row: { original: s } }) => (
 				<>
 					<span className="flex items-center gap-1.5">
-						<WorkflowIcon aria-hidden className="size-3.5 flex-none text-muted-foreground" />
+						<WorkflowIcon aria-hidden className="size-4 flex-none text-muted-foreground" />
 						<Truncate
 							untrusted
 							render={<ScenarioTableLink id={s.id} />}

@@ -213,7 +213,7 @@ export function EditorTopRight({
 						草稿
 					</span>
 				)}
-				<ChevronDownIcon className="ml-auto size-3.25 text-muted-foreground" />
+				<ChevronDownIcon className="ml-auto size-3 text-muted-foreground" />
 			</Link>
 			{!readOnly && (
 				<Button
@@ -229,7 +229,7 @@ export function EditorTopRight({
 			)}
 			<ModeSegmented mode={mode} onMode={onMode} />
 			<Button variant="default" title="查看校验结果" onClick={onShowChecks}>
-				<ShieldCheckIcon className="size-3.75" />
+				<ShieldCheckIcon className="size-4" />
 				{validation}
 			</Button>
 			<Tooltip>

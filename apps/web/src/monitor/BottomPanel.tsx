@@ -478,7 +478,7 @@ export function BottomPanel({
 											onClick={() => moveMatch(-1)}
 											className="grid size-5.5 place-items-center rounded-md text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-40"
 										>
-											<ChevronUpIcon aria-hidden className="size-3.5" />
+											<ChevronUpIcon aria-hidden className="size-4" />
 										</button>
 										<button
 											type="button"
@@ -488,7 +488,7 @@ export function BottomPanel({
 											onClick={() => moveMatch(1)}
 											className="grid size-5.5 place-items-center rounded-md text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-40"
 										>
-											<ChevronDownIcon aria-hidden className="size-3.5" />
+											<ChevronDownIcon aria-hidden className="size-4" />
 										</button>
 										{searching && (
 											<button
@@ -498,7 +498,7 @@ export function BottomPanel({
 												onClick={clearSearch}
 												className="grid size-5.5 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
 											>
-												<XIcon aria-hidden className="size-3.5" />
+												<XIcon aria-hidden className="size-4" />
 											</button>
 										)}
 									</search>

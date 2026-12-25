@@ -337,7 +337,7 @@ export function InsertReferenceGlyph() {
 		<BracesIcon
 			role="img"
 			aria-label={ACTION.insertReference}
-			className="inline size-3.5 align-[-0.2em]"
+			className="inline size-4 align-[-0.2em]"
 		/>
 	);
 }

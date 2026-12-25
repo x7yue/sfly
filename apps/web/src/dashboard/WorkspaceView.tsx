@@ -144,7 +144,7 @@ function Overview({
 						className="inline-flex items-center gap-1 text-meta text-primary no-underline hover:underline"
 					>
 						查看全部运行
-						<ChevronRightIcon aria-hidden="true" className="size-3.5" />
+						<ChevronRightIcon aria-hidden="true" className="size-4" />
 					</Link>
 				</div>
 				<Panel>

@@ -182,7 +182,7 @@ function ScenariosPage() {
 						<div className="relative w-65">
 							<SearchIcon
 								aria-hidden
-								className="pointer-events-none absolute top-1/2 left-2.25 size-3.5 -translate-y-1/2 text-muted-foreground"
+								className="pointer-events-none absolute top-1/2 left-2.25 size-4 -translate-y-1/2 text-muted-foreground"
 							/>
 							<Input
 								type="search"
