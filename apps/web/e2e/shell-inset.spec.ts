@@ -248,7 +248,9 @@ test("键盘 Tab 进入侧栏：焦点环 2px --ring 实线、偏移 2px；主�
 	await page.goto("/p/default");
 	await expect(nav(page)).toBeVisible();
 	const ring = await colorOf(page, "--ring");
-	// 第一个可聚焦元素是项目切换按钮，第二个是主导航第一项。
+	// 第一个可聚焦元素是项目切换按钮，第二个是主导航第一项。切换按钮等 GET /auth/me 回来才渲染，
+	// 比主导航晚：先等它出现再按 Tab，否则焦点会多走一格。
+	await expect(page.getByRole("button", { name: /^切换项目/ })).toBeVisible();
 	await page.keyboard.press("Tab");
 	await page.keyboard.press("Tab");
 	const focused = nav(page).getByRole("link").first();

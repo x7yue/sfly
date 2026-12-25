@@ -37,7 +37,9 @@ test.describe("焦点环", () => {
 			false,
 		);
 		expect(await page.evaluate(() => localStorage.getItem("sfly.theme"))).toBeNull();
-		// 第一个可聚焦元素是项目切换按钮，第二个是主导航第一项。
+		// 第一个可聚焦元素是项目切换按钮，第二个是主导航第一项。切换按钮等 GET /auth/me 回来才渲染，
+		// 比主导航晚：先等它出现再按 Tab，否则焦点会多走一格。
+		await expect(page.getByRole("button", { name: /^切换项目/ })).toBeVisible();
 		await page.keyboard.press("Tab");
 		await page.keyboard.press("Tab");
 		const focused = nav(page).getByRole("link").first();
