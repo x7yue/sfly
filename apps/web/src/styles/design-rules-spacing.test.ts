@@ -18,7 +18,7 @@ const sources = readSources(srcDir);
 // ───────────────────────── 纯函数 ─────────────────────────
 
 /** 剥掉 Tailwind 变体前缀（`md:`, `data-[a=b]:`, `[&_svg]:` 等，方括号里的冒号不算）与末尾的 `!`。 */
-export function splitVariant(raw: string): string {
+function splitVariant(raw: string): string {
 	let depth = 0;
 	let last = -1;
 	for (let i = 0; i < raw.length; i++) {
@@ -95,14 +95,14 @@ const FRACTIONAL = new RegExp(`^-?(${SPACING_PROPS})-(\\d+\\.\\d+)$`);
 const ARBITRARY_PX = new RegExp(`^-?(${SPACING_PROPS})-\\[(\\d+(?:\\.\\d+)?)px\\]$`);
 
 /** 图形细节的白名单（03 图形专用，不是布局尺寸）：1.5px 的时间线条细线。 */
-export const ARBITRARY_PX_GRAPHIC = new Set(["min-w-[1.5px]"]);
+const ARBITRARY_PX_GRAPHIC = new Set(["min-w-[1.5px]"]);
 
 /**
  * S1：一行里的非 4px 间距类。Tailwind 的间距刻度单位是 0.25rem = 4px，整数刻度天然落在 4px 网格；
  * 违规只来自小数刻度（`gap-1.5` = 6px、`h-7.5` = 30px…）与非 4px 的任意 px 值（`h-[30px]`）。
  * `*-0.5` 只放行视觉微调前缀（top-0.5 放、p-0.5 拦）。
  */
-export function spacingViolations(line: string): string[] {
+function spacingViolations(line: string): string[] {
 	const bad = new Set<string>();
 	for (const raw of line.split(/[\s"'`]+/)) {
 		const token = splitVariant(raw);
@@ -124,7 +124,7 @@ export function spacingViolations(line: string): string[] {
 }
 
 /** S2：控件 / 容器高度的整数刻度白名单（×4 = 24 / 28 / 32 / 36 / 40 / 48 / 56 / 64）。 */
-export const CONTROL_HEIGHTS = new Set([6, 7, 8, 9, 10, 12, 14, 16]);
+const CONTROL_HEIGHTS = new Set([6, 7, 8, 9, 10, 12, 14, 16]);
 const CONTROL_HEIGHT_PX = new Set([24, 28, 32, 36, 40, 48, 56, 64]);
 const HEIGHT_INT = /^(?:min-)?(?:h|size)-(\d+(?:\.\d+)?)$/;
 const HEIGHT_PX = /^(?:min-)?(?:h|size)-\[(\d+(?:\.\d+)?)px\]$/;
@@ -133,7 +133,7 @@ const HEIGHT_PX = /^(?:min-)?(?:h|size)-\[(\d+(?:\.\d+)?)px\]$/;
  * S2：`h-*` / `min-h-*` / `size-*` 落在 20–64px（> 20 且 ≤ 64）却不在白名单里 → 违规。
  * 小于等于 20px 的是图形细节（状态点、分隔条、开关轨道、图标），不归控件高度管；小数刻度归 S1，这里只认整数刻度与 `[..px]`。
  */
-export function controlHeightViolations(line: string): string[] {
+function controlHeightViolations(line: string): string[] {
 	const bad = new Set<string>();
 	for (const raw of line.split(/[\s"'`]+/)) {
 		const token = splitVariant(raw);
@@ -154,13 +154,16 @@ export function controlHeightViolations(line: string): string[] {
 }
 
 /** C1：裸控件（`components/ui/**` 之外不许写原生 button / input / select / textarea；Do not use `<input` 之类由 ui 封装）。 */
-export const RAW_CONTROL = /<(?:button|input|select|textarea)\b/;
+const RAW_CONTROL = /<(?:button|input|select|textarea)\b/;
 
 /** C2：手写分割线——`h-px w-full bg-*` 或 `<hr`（Markdown 渲染器的 `<hr>` 是唯一例外）。 */
-export function dividerViolations(line: string): string[] {
+function dividerViolations(line: string): string[] {
 	const out: string[] = [];
 	const tokens = line.split(/[\s"'`]+/).map(splitVariant);
-	const horizontalRule = tokens.some((t) => /^h-px$/.test(t)) && tokens.some((t) => /^w-full$/.test(t)) && tokens.some((t) => /^bg-/.test(t));
+	const horizontalRule =
+		tokens.some((t) => /^h-px$/.test(t)) &&
+		tokens.some((t) => /^w-full$/.test(t)) &&
+		tokens.some((t) => /^bg-/.test(t));
 	if (horizontalRule) out.push("h-px w-full bg-*");
 	if (/<hr\b/.test(line)) out.push("<hr");
 	return out;
@@ -199,7 +202,7 @@ describe("S1 非 4px 间距类：ui / app-shell 零容忍，其余文件 ratchet
 		expect(spacingViolations('<div className="md:hover:gap-1.5" />')).toEqual(["gap-1.5"]);
 		expect(spacingViolations('cn("px-3", ok && "top-0.5", "min-w-[1.5px]")')).toEqual([]);
 		expect(spacingViolations('<div className="mt-0.5" />')).toEqual(["mt-0.5"]);
-		expect(spacingViolations('gap-2.5 to-50%')).toEqual(["gap-2.5"]);
+		expect(spacingViolations("gap-2.5 to-50%")).toEqual(["gap-2.5"]);
 	});
 
 	it("components/ui 与 components/app-shell：0 处", () => {
@@ -216,7 +219,9 @@ describe("S1 非 4px 间距类：ui / app-shell 零容忍，其余文件 ratchet
 	});
 
 	it("反例：没登记的文件冒出一行 gap-1.5、或登记文件超出登记行数，ratchet 会报", () => {
-		expect(ratchetViolations(["monitor/New.tsx:1：<div className=\"gap-1.5\" />"], SPACING_DEBT)).toHaveLength(1);
+		expect(
+			ratchetViolations(['monitor/New.tsx:1：<div className="gap-1.5" />'], SPACING_DEBT),
+		).toHaveLength(1);
 		expect(
 			ratchetViolations(
 				Array.from({ length: 15 }, (_, i) => `monitor/Timeline.tsx:${i + 1}：x`),
@@ -391,9 +396,9 @@ const CONTROL_HEIGHT_DEBT: Record<string, number> = {
 
 describe("C1 裸控件：components/ui/** 与 components/app-shell/** 之外不写原生 <button> / <input> / <select> / <textarea>；业务页面 ratchet", () => {
 	it("反例夹具：<button> / <select> / <input> / <textarea> 都拦；<Button> / <Input> / note-icon 不拦", () => {
-		expect(RAW_CONTROL.test("<button type=\"button\">x</button>")).toBe(true);
+		expect(RAW_CONTROL.test('<button type="button">x</button>')).toBe(true);
 		expect(RAW_CONTROL.test("<select value={x} />")).toBe(true);
-		expect(RAW_CONTROL.test("<input className=\"x\" />")).toBe(true);
+		expect(RAW_CONTROL.test('<input className="x" />')).toBe(true);
 		expect(RAW_CONTROL.test("<textarea rows={3} />")).toBe(true);
 		expect(RAW_CONTROL.test("<Button>x</Button>")).toBe(false);
 		expect(RAW_CONTROL.test("<Input value={x} />")).toBe(false);
@@ -453,8 +458,12 @@ const RAW_CONTROL_DEBT: Record<string, number> = {
 
 describe("C2 手写分割线：不用 h-px w-full bg-* 与 <hr>（Markdown 渲染器的 <hr> 是唯一例外）", () => {
 	it("反例夹具：h-px w-full bg-border 拦；<Separator /> 放；w-full h-px bg-border 拦；<hr /> 拦", () => {
-		expect(dividerViolations('<div className="h-px w-full bg-border" />')).toEqual(["h-px w-full bg-*"]);
-		expect(dividerViolations('<div className="w-full h-px bg-border" />')).toEqual(["h-px w-full bg-*"]);
+		expect(dividerViolations('<div className="h-px w-full bg-border" />')).toEqual([
+			"h-px w-full bg-*",
+		]);
+		expect(dividerViolations('<div className="w-full h-px bg-border" />')).toEqual([
+			"h-px w-full bg-*",
+		]);
 		expect(dividerViolations("<Separator />")).toEqual([]);
 		expect(dividerViolations('<div className="h-px w-full" />')).toEqual([]);
 		expect(dividerViolations("<hr />")).toEqual(["<hr"]);

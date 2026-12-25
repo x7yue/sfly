@@ -108,10 +108,7 @@ export function ManageRequiredCard({
 									<span className="text-body font-medium text-foreground">{entry.label}</span>
 									<span className="text-caption text-muted-foreground">{entry.detail}</span>
 								</span>
-								<ChevronRightIcon
-									aria-hidden
-									className="size-4 flex-none text-(--primary)"
-								/>
+								<ChevronRightIcon aria-hidden className="size-4 flex-none text-(--primary)" />
 							</Link>
 						</li>
 					);

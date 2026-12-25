@@ -59,14 +59,20 @@ function SubflowNameField({
 					<UntrustedParts parts={field.shown} />
 				</p>
 			)}
-			<p className="m-0 text-meta text-muted-foreground">场景内唯一；停止子流程节点按名称选择子流程。</p>
+			<p className="m-0 text-meta text-muted-foreground">
+				场景内唯一；停止子流程节点按名称选择子流程。
+			</p>
 		</>
 	);
 }
 
 /** 菜单底部的说明行：这次添加的节点接在哪、连什么线。 */
 export function FormFooter({ children }: { children: ReactNode }) {
-	return <p className="m-0 border-t border-border px-3 py-2 text-meta text-muted-foreground">{children}</p>;
+	return (
+		<p className="m-0 border-t border-border px-3 py-2 text-meta text-muted-foreground">
+			{children}
+		</p>
+	);
 }
 
 /** 新建子流程：填写名称；「返回」回到节点列表。 */

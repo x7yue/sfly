@@ -251,7 +251,9 @@ function Loaded({
 														className="mt-3 flex flex-col gap-1.5"
 													>
 														{summary.node.attempts.length === 0 ? (
-															<p className="m-0 text-meta text-muted-foreground">{noAttempt(summary.node)}</p>
+															<p className="m-0 text-meta text-muted-foreground">
+																{noAttempt(summary.node)}
+															</p>
 														) : (
 															summary.node.attempts.map((a) => {
 																const status = nodeStatusView(a.status);

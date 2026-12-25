@@ -38,7 +38,10 @@ export function ActivityLine({
 				<UntrustedText text={activity.kind === "action" ? activity.name : activity.message} />
 			</span>
 			{activity.kind === "action" && (
-				<Elapsed since={activity.startedAt} className="ml-auto flex-none font-mono text-muted-foreground" />
+				<Elapsed
+					since={activity.startedAt}
+					className="ml-auto flex-none font-mono text-muted-foreground"
+				/>
 			)}
 		</span>
 	);

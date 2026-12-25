@@ -32,14 +32,19 @@ export function AccountCards({ counts }: { counts: PlatformAccountCounts }) {
 								data-allowed={bullet.allowed}
 							>
 								{bullet.allowed ? (
-									<CheckIcon
-										aria-hidden="true"
-										className="mt-0.5 size-3 flex-none text-(--ok)"
-									/>
+									<CheckIcon aria-hidden="true" className="mt-0.5 size-3 flex-none text-(--ok)" />
 								) : (
-									<XIcon aria-hidden="true" className="mt-0.5 size-3 flex-none text-muted-foreground" />
+									<XIcon
+										aria-hidden="true"
+										className="mt-0.5 size-3 flex-none text-muted-foreground"
+									/>
 								)}
-								<span className={cn("text-meta", bullet.allowed ? "text-ink-subtle" : "text-muted-foreground")}>
+								<span
+									className={cn(
+										"text-meta",
+										bullet.allowed ? "text-ink-subtle" : "text-muted-foreground",
+									)}
+								>
 									{bullet.text}
 								</span>
 							</li>

@@ -1,5 +1,5 @@
 import { CONNECT_PANEL, type ConnectStep, connectSteps } from "#/agents/agents-model";
-import {Panel } from "#/components/page";
+import { Panel } from "#/components/page";
 import { CodeBlock } from "@/components/ui/code-block";
 
 /**

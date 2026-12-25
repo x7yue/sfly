@@ -93,12 +93,12 @@ describe("04-E Agent 管理（渲染）", () => {
 		expect(html.match(/data-pending="true"/g) ?? []).toHaveLength(1);
 	});
 
-	it("槽位表：7 列、表头 36、行 46；每台 Agent 一行（状态胶囊、心跳 mono、槽位、延迟、版本、操作）", () => {
+	it("槽位表：7 列、表头 36、行 48（h-12）；每台 Agent 一行（状态胶囊、心跳 mono、槽位、延迟、版本、操作）", () => {
 		for (const head of ["Agent", "状态", "心跳", "槽位", "延迟", "版本", "操作"]) {
 			expect(html).toContain(`>${head}<`);
 		}
 		expect(html).toMatch(/data-slot="table-head"[^>]*\bh-9\b/);
-		expect((html.match(/<tr [^>]*\bh-11\.5\b/g) ?? []).length).toBe(4);
+		expect((html.match(/<tr [^>]*\bh-12\b/g) ?? []).length).toBe(4);
 		expect(html.match(/data-slot="agent-slot-row"/g) ?? []).toHaveLength(2);
 		expect(html.match(/data-slot="status-capsule"/g) ?? []).toHaveLength(2);
 		expect(html).toContain('data-status="ok"');

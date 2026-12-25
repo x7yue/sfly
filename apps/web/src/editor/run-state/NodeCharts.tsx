@@ -228,7 +228,10 @@ export function NodeCharts({
 
 function ChartTitle({ id, children }: { id: string; children: string }) {
 	return (
-		<h4 id={id} className="m-0 line-clamp-2 min-w-0 text-meta font-normal wrap-anywhere text-ink-subtle">
+		<h4
+			id={id}
+			className="m-0 line-clamp-2 min-w-0 text-meta font-normal wrap-anywhere text-ink-subtle"
+		>
 			<UntrustedText text={children} />
 		</h4>
 	);
@@ -285,7 +288,9 @@ function DeclaredChart({
 				{toggle}
 			</header>
 			{chart.type === "stat" ? (
-				failed && <p className="m-0 text-meta text-muted-foreground">{MESSAGE.loadFailed(TERM.metric)}</p>
+				failed && (
+					<p className="m-0 text-meta text-muted-foreground">{MESSAGE.loadFailed(TERM.metric)}</p>
+				)
 			) : result?.isPending ? (
 				<Skeleton style={{ height: PLOT_HEIGHT }} />
 			) : (

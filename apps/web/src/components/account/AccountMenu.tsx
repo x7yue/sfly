@@ -82,7 +82,9 @@ export function AccountMenu({
 							<span className="block truncate text-meta font-medium text-foreground">
 								{user.display_name}
 							</span>
-							{role && <span className="block truncate text-caption text-muted-foreground">{role}</span>}
+							{role && (
+								<span className="block truncate text-caption text-muted-foreground">{role}</span>
+							)}
 						</span>
 					)}
 				</DropdownMenuTrigger>
@@ -93,7 +95,9 @@ export function AccountMenu({
 								{user.display_name}
 								{user.is_platform_admin && <Badge>平台管理员</Badge>}
 							</span>
-							<span className="font-mono text-mono font-normal text-muted-foreground">{user.login_name}</span>
+							<span className="font-mono text-mono font-normal text-muted-foreground">
+								{user.login_name}
+							</span>
 						</DropdownMenuLabel>
 					</DropdownMenuGroup>
 					<DropdownMenuSeparator />

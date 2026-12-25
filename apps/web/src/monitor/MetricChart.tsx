@@ -230,7 +230,10 @@ export function MetricChart({
 										onClick={() => toggle(l.key)}
 										className="inline-flex items-center gap-1 rounded-md hover:text-foreground aria-[pressed=false]:opacity-45"
 									>
-										<SeriesSwatch color={isShown(l.key) ? l.color : "var(--muted-foreground)"} dash={l.dash} />
+										<SeriesSwatch
+											color={isShown(l.key) ? l.color : "var(--muted-foreground)"}
+											dash={l.dash}
+										/>
 										<UntrustedText text={l.name} />
 									</button>
 								))}

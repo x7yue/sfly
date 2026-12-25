@@ -21,7 +21,10 @@ export function ScenarioWithPreset({
 	return (
 		<span className="flex min-w-0 items-baseline gap-2">
 			{scenario}
-			<Truncate className="max-w-[45%] text-meta text-muted-foreground" parts={presetLabelParts(preset.name)} />
+			<Truncate
+				className="max-w-[45%] text-meta text-muted-foreground"
+				parts={presetLabelParts(preset.name)}
+			/>
 		</span>
 	);
 }

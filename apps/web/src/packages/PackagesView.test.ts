@@ -116,7 +116,7 @@ describe("04-F 节点包管理：页头与包表", () => {
 		expect(html.match(/data-variant="primary"/g)).toHaveLength(1);
 	});
 
-	it("包表：表头 5 列，行高 46（h-11.5）、表头 36（h-9）；本项目在前、公共项目在后", () => {
+	it("包表：表头 5 列，行高 48（h-12）、表头 36（h-9）；本项目在前、公共项目在后", () => {
 		const html = render();
 		expect(html).toContain('aria-label="节点包表"');
 		expect(html).toContain("包名");
@@ -124,7 +124,7 @@ describe("04-F 节点包管理：页头与包表", () => {
 		expect(html).toContain("引用数");
 		expect(html).toContain("最近更新");
 		expect(html).toContain("操作");
-		expect(html).toContain("h-11.5");
+		expect(html).toContain("h-12");
 		expect(html).toContain("h-9");
 		const first = html.indexOf('data-package="flow-core"');
 		const second = html.indexOf('data-package="sfly-std"');

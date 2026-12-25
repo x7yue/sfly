@@ -145,7 +145,11 @@ function ValueBox({ side, value }: { side: "old" | "new"; value: React.ReactNode
 			)}
 		>
 			<span className="min-w-0">
-				{value === undefined || value === null ? <span className="text-muted-foreground">—</span> : value}
+				{value === undefined || value === null ? (
+					<span className="text-muted-foreground">—</span>
+				) : (
+					value
+				)}
 			</span>
 		</Tag>
 	);

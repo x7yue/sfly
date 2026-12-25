@@ -216,7 +216,9 @@ export function VersionHistory({
 					<Undo2Icon />
 					{rollbackLabel(target)}
 				</Button>
-				<span className="text-caption text-muted-foreground">{rollbackHint(target, next, latest)}</span>
+				<span className="text-caption text-muted-foreground">
+					{rollbackHint(target, next, latest)}
+				</span>
 			</div>
 		) : undefined;
 	const panes = [

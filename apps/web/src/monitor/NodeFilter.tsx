@@ -122,7 +122,9 @@ export function NodeFilter({
 									<b className="font-semibold">
 										<UntrustedParts parts={label} />
 									</b>
-									<span className="ml-auto text-caption text-muted-foreground">{members.length} 个节点</span>
+									<span className="ml-auto text-caption text-muted-foreground">
+										{members.length} 个节点
+									</span>
 								</Row>
 								{members.map((g) => (
 									<Row

@@ -141,7 +141,11 @@ export function MetricDeclarations({
 		return <p className="m-0 text-meta text-muted-foreground">{MESSAGE.loading}</p>;
 	}
 	if (info === null) {
-		return <p className="m-0 text-meta text-muted-foreground">找不到这个节点类型，无法显示它声明的指标。</p>;
+		return (
+			<p className="m-0 text-meta text-muted-foreground">
+				找不到这个节点类型，无法显示它声明的指标。
+			</p>
+		);
 	}
 	const metrics = metricsOf(info);
 	const charts = chartsOf(info);
@@ -177,7 +181,9 @@ export function MetricDeclarations({
 					</li>
 				))}
 			</ul>
-			<h4 className="mt-3 mb-1.5 text-caption font-medium text-ink-subtle">图表 {charts.length} 张</h4>
+			<h4 className="mt-3 mb-1.5 text-caption font-medium text-ink-subtle">
+				图表 {charts.length} 张
+			</h4>
 			{focus && <FocusQuota focus={focus.focus} saved={focus.saved} />}
 			<ul aria-label={TERM.chart} className="m-0 flex list-none flex-col gap-1 p-0">
 				{charts.map((c) => (

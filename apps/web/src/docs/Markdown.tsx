@@ -69,7 +69,7 @@ function codeText(children: React.ReactNode): string {
 	return String(code ?? "").replace(/\n$/, "");
 }
 
-const PROSE = "max-w-[42em] text-pretty";
+const PROSE = "max-w-[min(920px,72ch)] text-pretty";
 
 // 字号按 docs/design/iris/M4-spec/SPEC.md 的 3.2 与 pages-admin.md 的 14「开发文档」：h1 section 20/28 600 · h2 lead 16/24 500 · h3 body-strong 14/22 500 · h4 meta 13/18 500。
 const COMPONENTS: Components = {
@@ -78,7 +78,9 @@ const COMPONENTS: Components = {
 		<h2 className="mt-8 mb-3 border-b border-border pb-1.5 text-lead">{children}</h2>
 	),
 	h3: ({ children }) => <h3 className="mt-6 mb-2 text-body-strong">{children}</h3>,
-	h4: ({ children }) => <h4 className="mt-4 mb-2 text-meta font-medium text-ink-subtle">{children}</h4>,
+	h4: ({ children }) => (
+		<h4 className="mt-4 mb-2 text-meta font-medium text-ink-subtle">{children}</h4>
+	),
 	p: ({ children }) => <p className={cn("my-3", PROSE)}>{children}</p>,
 	ul: ({ children }) => (
 		<ul className="my-3 list-disc space-y-1 pl-5 marker:text-muted-foreground [&_ol]:my-1 [&_ul]:my-1">
@@ -92,7 +94,7 @@ const COMPONENTS: Components = {
 	),
 	li: ({ children }) => <li className={PROSE}>{children}</li>,
 	blockquote: ({ children }) => (
-		<blockquote className="my-3 max-w-[42em] border-l-2 border-border-strong pl-3 text-ink-subtle [&>p]:my-1">
+		<blockquote className="my-3 max-w-[min(920px,72ch)] border-l-2 border-border-strong pl-3 text-ink-subtle [&>p]:my-1">
 			{children}
 		</blockquote>
 	),

@@ -52,7 +52,16 @@ function color(name: string): Rgba {
 }
 
 const TEXT = ["foreground", "ink-subtle", "muted-foreground"];
-const SURFACES = ["background", "card", "popover", "secondary", "muted", "surface-inset", "selection", "accent"];
+const SURFACES = [
+	"background",
+	"card",
+	"popover",
+	"secondary",
+	"muted",
+	"surface-inset",
+	"selection",
+	"accent",
+];
 const STATUSES: StatusKind[] = ["ok", "warn", "danger", "running", "queued", "skipped"];
 const MIN_TEXT = 4.5;
 const MIN_NON_TEXT = 3;
@@ -72,7 +81,8 @@ function textContrastFailures(): string[] {
 		if (r < MIN_TEXT) out.push(`${fg} on ${s}: ${r.toFixed(2)} < ${MIN_TEXT}`);
 	}
 	const onPrimary = contrast(color("primary-foreground"), color("primary"));
-	if (onPrimary < MIN_TEXT) out.push(`primary-foreground on primary: ${onPrimary.toFixed(2)} < ${MIN_TEXT}`);
+	if (onPrimary < MIN_TEXT)
+		out.push(`primary-foreground on primary: ${onPrimary.toFixed(2)} < ${MIN_TEXT}`);
 	const onDestructive = contrast(color("destructive-foreground"), color("destructive"));
 	if (onDestructive < MIN_TEXT)
 		out.push(`destructive-foreground on destructive: ${onDestructive.toFixed(2)} < ${MIN_TEXT}`);
@@ -85,7 +95,8 @@ function textContrastFailures(): string[] {
 		}
 	}
 	const disabled = contrast(color("disabled-fg"), color("disabled-bg"));
-	if (disabled < MIN_TEXT) out.push(`disabled-fg on disabled-bg: ${disabled.toFixed(2)} < ${MIN_TEXT}`);
+	if (disabled < MIN_TEXT)
+		out.push(`disabled-fg on disabled-bg: ${disabled.toFixed(2)} < ${MIN_TEXT}`);
 	return out;
 }
 
@@ -112,10 +123,25 @@ function cvdFailures(): string[] {
 		for (let j = i + 1; j < STATUSES.length; j++) {
 			const a = STATUSES[i] as StatusKind;
 			const b = STATUSES[j] as StatusKind;
-			if ((a === NEUTRAL_PAIR[0] && b === NEUTRAL_PAIR[1]) || (a === NEUTRAL_PAIR[1] && b === NEUTRAL_PAIR[0]))
+			if (
+				(a === NEUTRAL_PAIR[0] && b === NEUTRAL_PAIR[1]) ||
+				(a === NEUTRAL_PAIR[1] && b === NEUTRAL_PAIR[0])
+			)
 				continue;
-			const ha = `#${color(a).rgb.map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, "0")).join("")}`;
-			const hb = `#${color(b).rgb.map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, "0")).join("")}`;
+			const ha = `#${color(a)
+				.rgb.map((c) =>
+					Math.round(Math.min(1, Math.max(0, c)) * 255)
+						.toString(16)
+						.padStart(2, "0"),
+				)
+				.join("")}`;
+			const hb = `#${color(b)
+				.rgb.map((c) =>
+					Math.round(Math.min(1, Math.max(0, c)) * 255)
+						.toString(16)
+						.padStart(2, "0"),
+				)
+				.join("")}`;
 			for (const kind of ["protan", "deutan"] as const) {
 				const d = deltaE2000(simulateCvd(ha, kind), simulateCvd(hb, kind));
 				if (d < 10) out.push(`${a}/${b} ${kind}: ΔE ${d.toFixed(1)} < 10`);
@@ -228,7 +254,14 @@ describe("单一深色主题（MASTER-PLAN §0.1 / §0.2）", () => {
 		]) {
 			expect(appCss, `--color-${name}`).toContain(`--color-${name}: var(--${name});`);
 		}
-		for (const name of ["surface-inset", "selection", "border-strong", "ink-subtle", "disabled-bg", "disabled-fg"]) {
+		for (const name of [
+			"surface-inset",
+			"selection",
+			"border-strong",
+			"ink-subtle",
+			"disabled-bg",
+			"disabled-fg",
+		]) {
 			expect(appCss, `--color-${name}`).toContain(`--color-${name}: var(--${name});`);
 		}
 		expect(appCss).toMatch(/--radius-\*:\s*initial;/);
@@ -268,10 +301,7 @@ describe("状态色两两色盲 ΔE2000 ≥ 10（queued / skipped 同为中性�
 		const kinds = Object.keys(STATUS) as StatusKind[];
 		expect(new Set(kinds.map((k) => STATUS[k].mark)).size).toBe(kinds.length);
 		expect(
-			deltaE2000(
-				simulateCvd("#8f949e", "protan"),
-				simulateCvd("#b4b8c0", "protan"),
-			),
+			deltaE2000(simulateCvd("#8f949e", "protan"), simulateCvd("#b4b8c0", "protan")),
 		).toBeLessThan(12);
 	});
 });
@@ -287,21 +317,28 @@ describe("降级规则（MASTER-PLAN §0.2：只保留无障碍降级，不再�
 		for (const css of [tokensCss, appCss, degradeCss]) {
 			expect(css).not.toMatch(/glass-surface|backdrop-filter|glow-top|data-deco/);
 		}
-		expect(readSources(srcDir).flatMap((s) => s.lines).join("\n")).not.toMatch(
-			/glass-surface|backdrop-filter|glow-top|data-deco/,
-		);
+		expect(
+			readSources(srcDir)
+				.flatMap((s) => s.lines)
+				.join("\n"),
+		).not.toMatch(/glass-surface|backdrop-filter|glow-top|data-deco/);
 	});
 
 	it("反例：删掉 prefers-contrast 块、写回 backdrop-filter、把 reduced-motion 的 0.01ms 改回 1s 都会报出来", () => {
-		expect(degradeViolations(degradeCss.replaceAll("@media (prefers-contrast: more)", "@media (x)"))).toEqual(
-			expect.arrayContaining([expect.stringContaining("prefers-contrast")]),
-		);
+		expect(
+			degradeViolations(degradeCss.replaceAll("@media (prefers-contrast: more)", "@media (x)")),
+		).toEqual(expect.arrayContaining([expect.stringContaining("prefers-contrast")]));
 		expect(degradeViolations(`${degradeCss}\n.glass-surface { background: red; }`)).toEqual(
 			expect.arrayContaining([expect.stringContaining("glass-surface")]),
 		);
-		expect(degradeViolations(degradeCss.replace("transition-duration: 0.01ms !important", "transition-duration: 1s !important"))).toEqual(
-			expect.arrayContaining([expect.stringContaining("transition-duration")]),
-		);
+		expect(
+			degradeViolations(
+				degradeCss.replace(
+					"transition-duration: 0.01ms !important",
+					"transition-duration: 1s !important",
+				),
+			),
+		).toEqual(expect.arrayContaining([expect.stringContaining("transition-duration")]));
 	});
 });
 
@@ -312,9 +349,18 @@ describe("焦点环：全局 :focus-visible 2px solid var(--ring)，focus-visibl
 	});
 
 	it("反例：改 outline-offset、去掉 outline、在 :focus-visible 里加 transition 都会报出来", () => {
-		expect(focusRingViolations(appCss.replace("outline-offset: 2px;", "outline-offset: 4px;"), tokensCss)).not.toEqual([]);
-		expect(focusRingViolations(`${appCss}\n:focus-visible { transition: none; }`, tokensCss)).not.toEqual([]);
-		expect(focusRingViolations(appCss, tokensCss.replace("--sw-focus: 2px;", "--sw-focus: 3px;"))).not.toEqual([]);
+		expect(
+			focusRingViolations(
+				appCss.replace("outline-offset: 2px;", "outline-offset: 4px;"),
+				tokensCss,
+			),
+		).not.toEqual([]);
+		expect(
+			focusRingViolations(`${appCss}\n:focus-visible { transition: none; }`, tokensCss),
+		).not.toEqual([]);
+		expect(
+			focusRingViolations(appCss, tokensCss.replace("--sw-focus: 2px;", "--sw-focus: 3px;")),
+		).not.toEqual([]);
 	});
 
 	it("源码里没有 focus-visible:transition / duration / ease / animate", () => {
@@ -324,9 +370,9 @@ describe("焦点环：全局 :focus-visible 2px solid var(--ring)，focus-visibl
 			),
 		);
 		expect(bad).toEqual([]);
-		expect(focusTransitionClassViolations("focus-visible:transition-none focus-visible:ring-2")).toEqual([
-			"focus-visible:transition-none",
-		]);
+		expect(
+			focusTransitionClassViolations("focus-visible:transition-none focus-visible:ring-2"),
+		).toEqual(["focus-visible:transition-none"]);
 	});
 });
 
@@ -343,9 +389,14 @@ describe("禁用态：不用 opacity 表达禁用，用 disabled-bg / disabled-f
 
 	it("源码里 disabled + opacity-* 只在登记表里（只许减少）", () => {
 		const hits = sources.flatMap(({ at, lines }) =>
-			lines.flatMap((line, i) => (DISABLED_OPACITY.test(line) ? [`${at}:${i + 1}：${line.trim()}`] : [])),
+			lines.flatMap((line, i) =>
+				DISABLED_OPACITY.test(line) ? [`${at}:${i + 1}：${line.trim()}`] : [],
+			),
 		);
-		expect(ratchetViolations(hits, DISABLED_OPACITY_DEBT), detailOf(hits, DISABLED_OPACITY_DEBT).join("\n")).toEqual([]);
+		expect(
+			ratchetViolations(hits, DISABLED_OPACITY_DEBT),
+			detailOf(hits, DISABLED_OPACITY_DEBT).join("\n"),
+		).toEqual([]);
 		expect([...countByFile(hits).keys()].sort()).toEqual(Object.keys(DISABLED_OPACITY_DEBT).sort());
 	});
 });
@@ -363,7 +414,9 @@ describe("阴影档位：只映射 card / menu / modal / sel / run 五档 + shad
 	it("源码里没有 shadcn 默认阴影档", () => {
 		const hits = sources.flatMap(({ at, lines }) =>
 			lines.flatMap((line, i) =>
-				/\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/.test(line) ? [`${at}:${i + 1}：${line.trim()}`] : [],
+				/\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/.test(line)
+					? [`${at}:${i + 1}：${line.trim()}`]
+					: [],
 			),
 		);
 		expect(hits).toEqual([]);

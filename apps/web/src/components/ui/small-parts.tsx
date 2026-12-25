@@ -92,7 +92,10 @@ export function FilterChip({
 			{children}
 			{count !== undefined && (
 				<span
-					className={cn("font-mono text-mono-sm", pressed ? "text-(--primary)" : "text-muted-foreground")}
+					className={cn(
+						"font-mono text-mono-sm",
+						pressed ? "text-(--primary)" : "text-muted-foreground",
+					)}
 				>
 					{count}
 				</span>

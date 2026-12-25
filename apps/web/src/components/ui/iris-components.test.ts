@@ -83,7 +83,7 @@ describe("#1399 Toast：停留 2200ms、hover 暂停、减少动效停留 4s 且
 		expect(s.remaining).toBe(2200);
 	});
 
-	it("SSR：容器 role=status aria-live=polite；卡片 300×46 r-lg 玻璃距底 28 居中；进入时从 translate-y-2 开始", () => {
+	it("SSR：容器 role=status aria-live=polite；卡片 320×48 r-lg 实体浮层距底 32 居中；进入时从 translate-y-2 开始", () => {
 		const empty = renderToStaticMarkup(createElement(Toast, { message: "x", phase: "hidden" }));
 		expect(empty).toContain('role="status"');
 		expect(empty).toContain('aria-live="polite"');
@@ -94,14 +94,16 @@ describe("#1399 Toast：停留 2200ms、hover 暂停、减少动效停留 4s 且
 		expect(html).toContain('role="status"');
 		expect(html).toContain('aria-live="polite"');
 		for (const c of [
-			"glass-surface",
-			"h-11.5",
-			"w-75",
+			"bg-popover",
+			"border border-border",
+			"h-12",
+			"w-80",
 			"rounded-lg",
-			"bottom-7",
+			"bottom-8",
 			"justify-center",
-			"duration-(--dur-base)",
-			"ease-pop",
+			"shadow-menu",
+			"duration-(--dur-3)",
+			"ease-out-strong",
 		]) {
 			expect(html, c).toContain(c);
 		}
@@ -109,7 +111,7 @@ describe("#1399 Toast：停留 2200ms、hover 暂停、减少动效停留 4s 且
 		const exiting = renderToStaticMarkup(
 			createElement(Toast, { message: "已保存", phase: "exiting" }),
 		);
-		expect(exiting).toContain("duration-(--dur-fast)");
+		expect(exiting).toContain("duration-(--dur-1)");
 		expect(exiting).toContain("translate-y-2");
 	});
 });
@@ -220,15 +222,15 @@ describe("#1399 代码块：语法着色与高度", () => {
 		expect(tokenizeCodeLine("abc: 1")[0]).toEqual({ kind: "key", text: "abc" });
 	});
 
-	it("高度 = 行数 × 21 + 24；渲染用变量写法着色（不写 text-ok 等状态文字类）", () => {
-		expect(codeBlockHeight(3)).toBe(3 * 21 + 24);
+	it("高度 = 行数 × 20 + 16（px-3 py-2 与 text-mono 13/20 · --dur-3 对齐 4px 网格）；渲染用变量写法着色（不写 text-ok 等状态文字类）", () => {
+		expect(codeBlockHeight(3)).toBe(3 * 20 + 16);
 		const html = renderToStaticMarkup(
 			createElement(CodeBlock, { code: '{\n  "a": "b",\n  n: 2\n}\n' }),
 		);
-		expect(html).toContain("bg-sunk");
+		expect(html).toContain("bg-surface-inset");
 		expect(html).toContain("rounded-md");
 		expect(html).toContain("text-mono");
-		expect(html).toContain("height:108px");
+		expect(html).toContain("height:96px");
 		expect(html).toContain("text-(--running)");
 		expect(html).toContain("text-(--ok)");
 		expect(html).toContain("text-(--warn)");
@@ -238,18 +240,18 @@ describe("#1399 代码块：语法着色与高度", () => {
 	});
 });
 
-describe("#1399 输入框外观：raised 底、36 高、禁用三 token、无 opacity", () => {
+describe("#1399 输入框外观：secondary 底、36 高、禁用两 token、无 opacity", () => {
 	it("inputClass 含默认 / hover / focus / disabled 全部状态且不含 opacity-", () => {
 		for (const c of [
 			"h-9",
 			"rounded-md",
-			"border-border-field",
-			"bg-raised",
+			"border-input",
+			"bg-secondary",
 			"px-3",
-			"hover:bg-raised-2",
-			"focus:border-focus",
+			"hover:bg-muted",
+			"focus:border-ring",
 			"focus:focus-glow",
-			"disabled:border-disabled-border",
+			"disabled:border-border",
 			"disabled:bg-disabled-bg",
 			"disabled:text-disabled-fg",
 			"disabled:cursor-not-allowed",

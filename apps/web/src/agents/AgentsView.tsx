@@ -15,12 +15,12 @@ import {
 } from "#/agents/agents-model";
 import { ConnectPanel } from "#/agents/ConnectPanel";
 import { EmptyState, ErrorState, RackSkeleton } from "#/components/feedback/states";
-import {Page, PageHeader, Panel } from "#/components/page";
-import { CodeBlock } from "@/components/ui/code-block";
+import { Page, PageHeader, Panel } from "#/components/page";
 import { StatusCapsule, StatusDot } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { MESSAGE, TERM } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code-block";
 import {
 	Table,
 	TableBody,
@@ -197,7 +197,9 @@ function AgentRow({ row }: { row: AgentSlotRow }) {
 					kind={row.status.kind}
 					label={row.status.label}
 					className={
-						row.status.kind === "skipped" ? "border border-border bg-secondary text-ink-subtle" : undefined
+						row.status.kind === "skipped"
+							? "border border-border bg-secondary text-ink-subtle"
+							: undefined
 					}
 				/>
 			</TableCell>
@@ -227,10 +229,7 @@ function AgentRow({ row }: { row: AgentSlotRow }) {
 				</span>
 			</TableCell>
 			<TableCell width="fit">
-				<a
-					href={row.action.href}
-					className="text-body text-primary no-underline hover:underline"
-				>
+				<a href={row.action.href} className="text-body text-primary no-underline hover:underline">
 					{row.action.label}
 				</a>
 			</TableCell>
@@ -293,7 +292,9 @@ function EmptyBayRow({
 						<PlusIcon className="size-4" />
 					</span>
 					<span className="flex min-w-0 flex-col">
-						<span className="truncate font-mono text-mono font-medium text-ink-subtle">{bay.name}</span>
+						<span className="truncate font-mono text-mono font-medium text-ink-subtle">
+							{bay.name}
+						</span>
 						<span className="truncate text-caption text-muted-foreground">{bay.note}</span>
 					</span>
 				</div>

@@ -69,7 +69,10 @@ function FocusFreshness({ run }: { run: RunView }) {
 	const generatedAt = focus.data?.generated_at;
 	if (!generatedAt) return null;
 	return (
-		<span data-testid="focus-freshness" className="flex-none text-meta whitespace-nowrap text-muted-foreground">
+		<span
+			data-testid="focus-freshness"
+			className="flex-none text-meta whitespace-nowrap text-muted-foreground"
+		>
 			{FOCUS.dataUpdated(formatClock(generatedAt))}
 		</span>
 	);

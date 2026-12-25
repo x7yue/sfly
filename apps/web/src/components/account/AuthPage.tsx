@@ -37,7 +37,10 @@ export function AuthPage({
 					className="flex flex-col gap-4 rounded-lg border border-border bg-card p-6"
 				>
 					<div className="flex flex-col gap-1">
-						<h1 id="auth-title" className={cn("m-0 text-title text-foreground", titleTracking(title))}>
+						<h1
+							id="auth-title"
+							className={cn("m-0 text-title text-foreground", titleTracking(title))}
+						>
 							{title}
 						</h1>
 						{description && <p className="m-0 text-body text-ink-subtle">{description}</p>}

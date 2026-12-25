@@ -398,7 +398,9 @@ function ItemRow({
 					colSpan={COLUMNS}
 					className="px-3 pt-2.5 pb-1 text-left text-meta font-normal text-muted-foreground"
 				>
-					<span className="mr-2 font-medium text-ink-subtle">{groupLabel(item.group, failedOnly)}</span>
+					<span className="mr-2 font-medium text-ink-subtle">
+						{groupLabel(item.group, failedOnly)}
+					</span>
 					{item.note}
 				</th>
 			</tr>
@@ -460,7 +462,9 @@ function ItemRow({
 					className="flex min-w-0 items-center gap-1.5 text-foreground"
 					style={{ paddingLeft: 12 + row.indent * INDENT_PX }}
 				>
-					{row.kind === "mark" && <FlagIcon aria-hidden className="size-3 flex-none text-muted-foreground" />}
+					{row.kind === "mark" && (
+						<FlagIcon aria-hidden className="size-3 flex-none text-muted-foreground" />
+					)}
 					<Truncate untrusted>{row.name}</Truncate>
 				</span>
 			</td>

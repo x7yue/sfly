@@ -696,7 +696,9 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				)}
 			</Field>
 			<SectionTitle>节点包版本</SectionTitle>
-			{used.length === 0 && <p className="m-0 text-meta text-muted-foreground">还没有使用任何节点包。</p>}
+			{used.length === 0 && (
+				<p className="m-0 text-meta text-muted-foreground">还没有使用任何节点包。</p>
+			)}
 			{used.map((name) => (
 				<Field key={name} label={name} mono>
 					<PackageVersionField

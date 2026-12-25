@@ -53,7 +53,9 @@ export function PageHeader({
 				{untrustedTitle ? <UntrustedText text={title} /> : title}
 			</h1>
 			{count !== undefined && (
-				<span className={cn("font-mono text-mono", countClassName ?? "text-muted-foreground")}>{count}</span>
+				<span className={cn("font-mono text-mono", countClassName ?? "text-muted-foreground")}>
+					{count}
+				</span>
 			)}
 			{description && <span className="text-meta text-muted-foreground">{description}</span>}
 			<span className="flex-1" />

@@ -197,9 +197,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 					>
 						<SearchIcon aria-hidden />
 						<span className={cn("truncate", collapsed && "sr-only")}>命令面板</span>
-						{!collapsed && (
-							<Kbd className="ml-auto">{shortcutText("command-palette")}</Kbd>
-						)}
+						{!collapsed && <Kbd className="ml-auto">{shortcutText("command-palette")}</Kbd>}
 					</RowButton>
 				</SidebarItem>
 				{platformAdmin && (

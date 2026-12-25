@@ -31,7 +31,12 @@ const TONE = {
 		title: "text-warn",
 		role: "status",
 	},
-	info: { icon: InfoIcon, box: "border-border bg-secondary", title: "text-foreground", role: "status" },
+	info: {
+		icon: InfoIcon,
+		box: "border-border bg-secondary",
+		title: "text-foreground",
+		role: "status",
+	},
 } as const;
 
 export type BannerTone = keyof typeof TONE;

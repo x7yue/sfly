@@ -84,4 +84,5 @@ export function GroupShell({
 
 /** 组标题右侧两栏的宽度固定：几张图表、在哪台 Agent 上，各组竖着对齐。 */
 export const GROUP_COUNT = "w-16 flex-none text-right text-meta text-muted-foreground";
-export const GROUP_AGENT = "w-28 flex-none truncate text-right font-mono text-mono-sm text-muted-foreground";
+export const GROUP_AGENT =
+	"w-28 flex-none truncate text-right font-mono text-mono-sm text-muted-foreground";

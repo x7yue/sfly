@@ -50,7 +50,7 @@ describe("系统信息页的迁移进度（#1413 13-D）", () => {
 			expect(calm).toContain(`>${label}</dt>`);
 		}
 		expect(calm.match(/<dt /g)).toHaveLength(5);
-		expect(calm).toContain('class="m-0 font-mono text-hero text-fg-1">12</dd>');
+		expect(calm).toContain('class="m-0 font-mono text-hero text-foreground">12</dd>');
 		expect(calm).toContain("升级之后的新运行和已经处理完的");
 		// 没有等待、没有失败：数字不染色。
 		expect(calm).not.toContain("text-warn");

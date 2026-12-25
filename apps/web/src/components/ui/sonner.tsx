@@ -109,9 +109,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
 						"font-sans! text-meta! shadow-menu! transition-[transform,opacity,box-shadow]! duration-(--dur-3)! ease-out!",
 					description: "text-caption! text-ink-subtle!",
 					// 透明底加描边：raised 底的按钮比 raised-2 的通知还暗，看起来像凹进去的。
-					actionButton: "bg-transparent! text-foreground! border! border-border-strong! hover:bg-foreground/8!",
+					actionButton:
+						"bg-transparent! text-foreground! border! border-border-strong! hover:bg-foreground/8!",
 					// 第二个按钮（「保留」这类不改东西的选择）：不描边，退后一档。
-					cancelButton: "bg-transparent! text-ink-subtle! hover:text-foreground! hover:bg-foreground/8!",
+					cancelButton:
+						"bg-transparent! text-ink-subtle! hover:text-foreground! hover:bg-foreground/8!",
 					closeButton: "bg-muted! border-border-strong! text-ink-subtle! hover:text-foreground!",
 				},
 			}}

@@ -126,7 +126,9 @@ export function ShortcutsDialog({
 						if (rows.length === 0) return null;
 						return (
 							<section key={group} aria-label={group}>
-								<h4 className="mt-1 mb-1 text-caption font-medium text-muted-foreground">{group}</h4>
+								<h4 className="mt-1 mb-1 text-caption font-medium text-muted-foreground">
+									{group}
+								</h4>
 								<dl className="m-0 grid grid-flow-dense grid-cols-[repeat(3,minmax(max-content,1fr))] gap-x-6 min-[1100px]:grid-cols-[repeat(4,minmax(max-content,1fr))] min-[1300px]:grid-cols-[repeat(5,minmax(max-content,1fr))]">
 									{rows.map((row) => (
 										<div
@@ -143,7 +145,9 @@ export function ShortcutsDialog({
 											<dd className="m-0 flex flex-none items-center gap-1.5">
 												{row.ids.map((id, i) => (
 													<Fragment key={id}>
-														{i > 0 && <span className="text-caption text-muted-foreground">或</span>}
+														{i > 0 && (
+															<span className="text-caption text-muted-foreground">或</span>
+														)}
 														<Keys shortcut={id} />
 													</Fragment>
 												))}

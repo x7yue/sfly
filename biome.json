@@ -147,6 +147,23 @@
 			"plugins": ["./biome-plugins/e2e-text-editing-keys.grit"]
 		},
 		{
+			"includes": ["apps/web/src/styles/**"],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noUnknownProperty": {
+							"level": "error",
+							"options": { "ignore": ["corner-shape"] }
+						},
+						"noUnknownFunction": {
+							"level": "error",
+							"options": { "ignore": ["superellipse"] }
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["apps/server/src/**"],
 			"plugins": [
 				"./biome-plugins/tx-callback-pool.grit",

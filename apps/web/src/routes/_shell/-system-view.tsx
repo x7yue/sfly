@@ -68,7 +68,10 @@ export function MigrationProgress({ data }: { data: SecretMigrationView }) {
 	const done = migrationDone(data);
 	return (
 		<div className="p-5" data-migration-panel="">
-			<p className="m-0 mb-4 text-body text-foreground" data-migration-state={done ? "done" : "running"}>
+			<p
+				className="m-0 mb-4 text-body text-foreground"
+				data-migration-state={done ? "done" : "running"}
+			>
 				{done ? "全部处理完了。" : "还没处理完。"}
 			</p>
 			<dl className="m-0 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -78,7 +81,9 @@ export function MigrationProgress({ data }: { data: SecretMigrationView }) {
 						className="flex flex-col gap-1 rounded-lg border border-border bg-secondary p-3.5"
 					>
 						<dt className="text-caption text-ink-subtle">{stat.label}</dt>
-						<dd className={cn("m-0 font-mono text-hero text-foreground", stat.tone)}>{stat.value}</dd>
+						<dd className={cn("m-0 font-mono text-hero text-foreground", stat.tone)}>
+							{stat.value}
+						</dd>
 						<dd className="m-0 text-caption text-muted-foreground">{stat.detail}</dd>
 					</div>
 				))}
@@ -153,7 +158,9 @@ export function HeldBy({ agents }: { agents: HeldAgent[] }) {
 				data={agents}
 				rowKey={(a) => `${a.project}/${a.agent}`}
 			/>
-			<p className="m-0 mt-2 text-caption text-muted-foreground">最后连着：Agent 最近一次上报心跳的时间。</p>
+			<p className="m-0 mt-2 text-caption text-muted-foreground">
+				最后连着：Agent 最近一次上报心跳的时间。
+			</p>
 		</div>
 	);
 }

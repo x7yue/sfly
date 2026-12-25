@@ -25,7 +25,7 @@ import { Markdown } from "./Markdown";
 
 /**
  * 「开发文档」页（ADR 0013，04-L）：左侧是文档目录（240 宽卡片，四组：开始 / 节点 SDK / CLI 参考 / 参考），
- * 右侧渲染一页的 Markdown 原文（836 宽卡片；控制面已替换占位符，与 AI 编程助手用 curl 读到的相同）。
+ * 右侧渲染一页的 Markdown 原文（正文列最宽 920；控制面已替换占位符，与 AI 编程助手用 curl 读到的相同）。
  * 窄于 1280 时目录收起为顶部的文档选择下拉。`slug` 不传时显示第一页。
  */
 export function DocsPage({ slug }: { slug?: string }) {
@@ -77,7 +77,7 @@ export function OpenApiDownload() {
 	);
 }
 
-/** 04-L 两栏壳层：左目录 240（sticky）+ 间距 16 + 正文 836；窄屏目录换成顶部下拉、正文通栏。 */
+/** 04-L 两栏壳层：左目录 240（sticky）+ 间距 16 + 正文列 920；窄屏目录换成顶部下拉、正文通栏。 */
 export function DocsLayout({
 	pages,
 	current,

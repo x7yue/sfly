@@ -57,11 +57,16 @@ function ScopeLine({ role, row }: { role: ProjectRoleName; row: ScopeRow }) {
 				<XIcon aria-hidden="true" className="mt-0.5 size-3 flex-none text-muted-foreground" />
 			)}
 			<span
-				className={cn("w-7.5 flex-none text-meta font-medium", allowed ? "text-foreground" : "text-muted-foreground")}
+				className={cn(
+					"w-7.5 flex-none text-meta font-medium",
+					allowed ? "text-foreground" : "text-muted-foreground",
+				)}
 			>
 				{label}
 			</span>
-			<span className={cn("text-meta", allowed ? "text-ink-subtle" : "text-muted-foreground")}>{description}</span>
+			<span className={cn("text-meta", allowed ? "text-ink-subtle" : "text-muted-foreground")}>
+				{description}
+			</span>
 		</li>
 	);
 }

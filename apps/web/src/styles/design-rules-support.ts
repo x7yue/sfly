@@ -370,10 +370,18 @@ export function alphaViolations(json: ThemeJson): string[] {
 export function degradeViolations(css: string): string[] {
 	const clean = stripComments(css);
 	const out: string[] = [];
-	for (const header of ["@media (prefers-reduced-motion: reduce)", "@media (prefers-contrast: more)"]) {
+	for (const header of [
+		"@media (prefers-reduced-motion: reduce)",
+		"@media (prefers-contrast: more)",
+	]) {
 		if (!clean.includes(header)) out.push(`缺选择器 ${header}`);
 	}
-	for (const banned of ["glass-surface", "backdrop-filter", "prefers-reduced-transparency", "data-deco"])
+	for (const banned of [
+		"glass-surface",
+		"backdrop-filter",
+		"prefers-reduced-transparency",
+		"data-deco",
+	])
 		if (clean.includes(banned)) out.push(`不应再有 ${banned}（平面玻璃已删除，MASTER-PLAN §0.2）`);
 	let motion = "";
 	try {
@@ -387,7 +395,8 @@ export function degradeViolations(css: string): string[] {
 			out.push("prefers-reduced-motion: 缺 animation-duration: 0.01ms !important");
 		if (!/transition-duration:\s*0(?:\.0+1)?m?s\s*!important/.test(motion))
 			out.push("prefers-reduced-motion: 缺 transition-duration: 0.01ms !important");
-		if (!/animation:\s*none/.test(motion)) out.push("prefers-reduced-motion: 缺 animation: none 停掉脉冲 / 连线");
+		if (!/animation:\s*none/.test(motion))
+			out.push("prefers-reduced-motion: 缺 animation: none 停掉脉冲 / 连线");
 		if (!/translate:\s*none/.test(motion) || !/scale:\s*none/.test(motion))
 			out.push("prefers-reduced-motion: 浮层进出场应清掉 translate / scale");
 	} else if (clean.includes("@media (prefers-reduced-motion: reduce)")) {

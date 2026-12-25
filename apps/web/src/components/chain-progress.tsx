@@ -85,11 +85,7 @@ export function ChainBar({
 				return (
 					<b
 						key={node.node_id}
-						className={cn(
-							"flex-none rounded-sm",
-							area.tall ? SHAPE.tall : SHAPE.short,
-							area.box,
-						)}
+						className={cn("flex-none rounded-sm", area.tall ? SHAPE.tall : SHAPE.short, area.box)}
 					/>
 				);
 			})}

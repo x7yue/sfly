@@ -31,7 +31,10 @@ export function CollapsibleCard({
 		<section
 			data-slot="collapsible-card"
 			data-open={open || undefined}
-			className={cn("overflow-clip rounded-lg border border-border bg-secondary text-foreground", className)}
+			className={cn(
+				"overflow-clip rounded-lg border border-border bg-secondary text-foreground",
+				className,
+			)}
 		>
 			<button
 				type="button"

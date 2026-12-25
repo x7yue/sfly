@@ -222,7 +222,12 @@ export function EditorTopRight({
 					onClick={onSave}
 				>
 					{save.isPending ? "保存中…" : "保存"}
-					<Kbd className={cn(unsaved && "border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground")}>
+					<Kbd
+						className={cn(
+							unsaved &&
+								"border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground",
+						)}
+					>
 						{shortcutText("canvas-save")}
 					</Kbd>
 				</Button>

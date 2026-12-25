@@ -165,11 +165,17 @@ export function ActionArea({
 						<TableRow key={n.name}>
 							<th
 								scope="row"
-								className={cn(COLUMN_WIDTH.grow, "px-0 py-0.5 text-left font-normal text-foreground")}
+								className={cn(
+									COLUMN_WIDTH.grow,
+									"px-0 py-0.5 text-left font-normal text-foreground",
+								)}
 							>
 								<Truncate untrusted>{n.name}</Truncate>
 							</th>
-							<TableCell width="fit" className="py-0.5 pr-0 pl-3.5 text-right font-mono text-foreground">
+							<TableCell
+								width="fit"
+								className="py-0.5 pr-0 pl-3.5 text-right font-mono text-foreground"
+							>
 								{formatInteger(n.total)}
 							</TableCell>
 							<TableCell
@@ -210,7 +216,9 @@ export function ActionArea({
 						))}
 					</ul>
 					{failed > failures.length && (
-						<p className="m-0 mt-1 text-meta text-muted-foreground">{moreLabel(failed - failures.length)}</p>
+						<p className="m-0 mt-1 text-meta text-muted-foreground">
+							{moreLabel(failed - failures.length)}
+						</p>
 					)}
 				</>
 			)}
@@ -228,7 +236,9 @@ function Failure({ failure, otherDay }: { failure: EndedActionView; otherDay: bo
 					{otherDay ? formatFullDateTimeMs(failure.started_at) : formatClockMs(failure.started_at)}
 				</span>
 				<NameAndFields name={failure.name} fields={failure.fields} />
-				<span className="font-mono text-muted-foreground">{formatDuration(failure.duration_ms)}</span>
+				<span className="font-mono text-muted-foreground">
+					{formatDuration(failure.duration_ms)}
+				</span>
 			</div>
 			<p
 				data-testid="action-reason"

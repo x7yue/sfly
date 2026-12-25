@@ -249,7 +249,9 @@ export function IssueTokenDialog({
 												>
 													<span className="flex flex-col">
 														<span>{SCOPE_LABELS[scope]}</span>
-														<span className="text-meta text-muted-foreground">{TOKEN_SCOPE_HELP[scope]}</span>
+														<span className="text-meta text-muted-foreground">
+															{TOKEN_SCOPE_HELP[scope]}
+														</span>
 													</span>
 												</CheckRow>
 											</li>

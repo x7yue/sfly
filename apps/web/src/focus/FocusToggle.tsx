@@ -44,8 +44,8 @@ export function FocusToggle({
 export function QuotaCount({ focus }: { focus: FocusItems }) {
 	return (
 		<>
-			本场景的{TERM.focusItem}已用 <b className="font-mono font-medium text-foreground">{focus.used}</b> /{" "}
-			{focus.limit}
+			本场景的{TERM.focusItem}已用{" "}
+			<b className="font-mono font-medium text-foreground">{focus.used}</b> / {focus.limit}
 		</>
 	);
 }

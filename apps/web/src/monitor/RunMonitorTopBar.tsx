@@ -66,10 +66,11 @@ export function RunMonitorTopBar({
 				<span aria-hidden>/</span>
 				<span className="flex-none text-foreground">运行监控</span>
 			</nav>
-			<span className="font-mono text-[13px] leading-[20px] text-primary">
-				#{shortId(run.id)}
-			</span>
-			<span data-testid="run-elapsed" className="flex-none text-[13px] leading-[20px] text-ink-subtle">
+			<span className="font-mono text-[13px] leading-[20px] text-primary">#{shortId(run.id)}</span>
+			<span
+				data-testid="run-elapsed"
+				className="flex-none text-[13px] leading-[20px] text-ink-subtle"
+			>
 				{elapsedText}
 			</span>
 			<output data-testid="run-status" aria-live="polite" className="flex-none">

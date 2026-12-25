@@ -131,7 +131,9 @@ export function FailureArea({
 					<FullNodeName failure={first} />
 				</span>
 				{first.attempt !== null && (
-					<span className="text-meta font-normal text-ink-subtle">{attemptLabel(first.attempt)}</span>
+					<span className="text-meta font-normal text-ink-subtle">
+						{attemptLabel(first.attempt)}
+					</span>
 				)}
 				{first.chain && (
 					<span className="text-meta font-normal text-muted-foreground">

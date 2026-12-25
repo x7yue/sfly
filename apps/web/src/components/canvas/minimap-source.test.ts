@@ -28,14 +28,14 @@ describe("小地图颜色变量化（#1400）", () => {
 		expect(MINIMAP_SIZE).toEqual({ width: 160, height: 104 });
 	});
 
-	it("小地图的 token 用 var(--border-strong) / var(--accent) / var(--mini-view-fill)", () => {
+	it("小地图的 token 用 var(--border-strong) / var(--primary) / var(--mini-view-fill)", () => {
 		expect(minimap.MINIMAP_VIEWPORT_FILL).toBe("var(--mini-view-fill)");
-		expect(minimap.MINIMAP_ACCENT).toBe("var(--accent)");
+		expect(minimap.MINIMAP_ACCENT).toBe("var(--primary)");
 		expect(minimap.MINIMAP_SUBFLOW_STROKE).toBe("var(--border-strong)");
 		const canvas = read("FlowCanvas.tsx");
 		expect(canvas).toContain("MINIMAP_VIEWPORT_FILL");
 		expect(canvas).toContain("MINIMAP_ACCENT");
 		expect(canvas).not.toContain("renderMinimap");
-		expect(canvas).toContain("glass-surface");
+		expect(canvas).not.toContain("glass-surface");
 	});
 });

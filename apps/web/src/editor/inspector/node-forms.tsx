@@ -109,7 +109,9 @@ export function PackageParams({
 			{pending && (
 				<p
 					className={
-						pending === "loading" ? "m-0 text-meta text-muted-foreground" : "m-0 mb-3 text-meta text-muted-foreground"
+						pending === "loading"
+							? "m-0 text-meta text-muted-foreground"
+							: "m-0 mb-3 text-meta text-muted-foreground"
 					}
 				>
 					{pending === "loading" ? MESSAGE.loading : PENDING_MESSAGE[pending]}

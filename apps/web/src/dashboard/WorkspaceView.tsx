@@ -266,7 +266,9 @@ function FirstUse({
 				<h2 id="workspace-empty-title" className="m-0 mt-4 text-section text-foreground">
 					{WORKSPACE_EMPTY.title}
 				</h2>
-				<p className="m-0 mt-2 max-w-[40em] text-body text-ink-subtle">{WORKSPACE_EMPTY.description}</p>
+				<p className="m-0 mt-2 max-w-[40em] text-body text-ink-subtle">
+					{WORKSPACE_EMPTY.description}
+				</p>
 				<Button variant="primary" className="mt-5" onClick={actions.newScenario}>
 					<PlusIcon />
 					{WORKSPACE_EMPTY.action}

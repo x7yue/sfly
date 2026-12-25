@@ -44,7 +44,11 @@ export function SlotCell({
 		return (
 			<li
 				aria-label={slotLabel(task, summary)}
-				className={cn("min-w-0 rounded-md px-2.5 py-2", STATUS[status.kind].area.box, "bg-secondary")}
+				className={cn(
+					"min-w-0 rounded-md px-2.5 py-2",
+					STATUS[status.kind].area.box,
+					"bg-secondary",
+				)}
 			>
 				<div className="flex min-w-0 items-center gap-2">
 					<StatusDot kind={status.kind} />
@@ -59,7 +63,9 @@ export function SlotCell({
 							...(task.chain_name === null ? [] : [fixed` · `, ...taskChainLabel(task)]),
 						]}
 					/>
-					<span className="ml-auto flex-none font-mono text-mono text-muted-foreground">{elapsed}</span>
+					<span className="ml-auto flex-none font-mono text-mono text-muted-foreground">
+						{elapsed}
+					</span>
 				</div>
 				{children}
 			</li>
@@ -82,7 +88,9 @@ export function SlotCell({
 			</div>
 			<div className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
 				<Truncate parts={[member("scenario.name", task.orchestration_name)]} />
-				<span className="flex-none font-mono text-mono-sm text-muted-foreground">{shortId(task.run_id)}</span>
+				<span className="flex-none font-mono text-mono-sm text-muted-foreground">
+					{shortId(task.run_id)}
+				</span>
 			</div>
 			<div className="mt-0.5 flex min-w-0 text-meta text-muted-foreground">
 				<Truncate

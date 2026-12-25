@@ -116,7 +116,9 @@ export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) 
 					<DropdownMenuGroup>
 						<DropdownMenuLabel>{PROJECTS.switcher}</DropdownMenuLabel>
 						{projects.data && list.length === 0 && (
-							<p className="m-0 px-2 py-1.5 text-body text-muted-foreground">{PROJECTS.noneDescription}</p>
+							<p className="m-0 px-2 py-1.5 text-body text-muted-foreground">
+								{PROJECTS.noneDescription}
+							</p>
 						)}
 						<DropdownMenuRadioGroup value={project} onValueChange={(value) => go(String(value))}>
 							{list.map((p) => (

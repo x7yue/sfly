@@ -281,7 +281,10 @@ function OmittedValue({
 	onLoad: () => void;
 }) {
 	return (
-		<div data-testid="io-omitted" className="flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
+		<div
+			data-testid="io-omitted"
+			className="flex flex-wrap items-center gap-2 text-meta text-muted-foreground"
+		>
 			{/* 不说为什么被省略（单个太大，或者整份视图里这一份放不下）：两种情况是同一句。 */}
 			<span>没有随运行一起返回（{omittedSize(bytes)}）。</span>
 			{/* 加载中用 aria-disabled 而不是 disabled：键盘按下去之后焦点还在这个按钮上，不会掉到页面上。 */}
@@ -498,7 +501,10 @@ export function ArtifactsTab({ attempt }: { attempt: AttemptView }) {
 							<div className="truncate text-body">
 								<UntrustedText text={a.name} />
 							</div>
-							<div className="truncate font-mono text-mono-sm text-muted-foreground" title={a.sha256}>
+							<div
+								className="truncate font-mono text-mono-sm text-muted-foreground"
+								title={a.sha256}
+							>
 								{formatBytes(a.size)} · sha256 {a.sha256.slice(0, 12)}
 							</div>
 						</div>
@@ -557,7 +563,9 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 					<UntrustedText text={view.name} />
 				</span>
 				{view.kind !== "loading" && view.kind !== "unavailable" && (
-					<span className="font-mono text-mono-sm text-muted-foreground">{formatBytes(view.size)}</span>
+					<span className="font-mono text-mono-sm text-muted-foreground">
+						{formatBytes(view.size)}
+					</span>
 				)}
 				{view.kind === "html" && (
 					<a

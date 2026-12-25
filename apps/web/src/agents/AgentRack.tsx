@@ -185,7 +185,10 @@ function RackStatus({ agent }: { agent: AgentView }) {
 			{online && agent.preparing_since && <PreparingBadge since={agent.preparing_since} />}
 			{update?.detail && (
 				<span
-					className={cn("text-caption", update.kind === "danger" ? "text-danger" : "text-muted-foreground")}
+					className={cn(
+						"text-caption",
+						update.kind === "danger" ? "text-danger" : "text-muted-foreground",
+					)}
 				>
 					<UntrustedText text={update.detail} />
 				</span>
@@ -237,7 +240,9 @@ function AuthNotice({ agent }: { agent: AgentView }) {
 	if (auth === null) return null;
 	return (
 		<span data-slot="auth-notice" className="text-meta">
-			<span className={auth.severity === "warn" ? "text-warn" : "text-ink-subtle"}>{auth.label}</span>
+			<span className={auth.severity === "warn" ? "text-warn" : "text-ink-subtle"}>
+				{auth.label}
+			</span>
 			<span className="text-muted-foreground"> · {auth.hint}</span>
 		</span>
 	);

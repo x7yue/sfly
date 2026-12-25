@@ -245,14 +245,14 @@ describe("设计规范（MASTER-PLAN §0.1 / §0.3）", () => {
 	it("改⑥ 滚动条滑块用 --border-strong（细拇指 8px + scrollbar-gutter: stable）；对表面 1.48–1.83 的已知缺口记录在案", () => {
 		expect(appCss).toContain("scrollbar-color: var(--border-strong) transparent;");
 		expect(appCss).toContain("scrollbar-gutter: stable;");
-		const ratios = ["background", "card", "popover", "secondary", "muted", "surface-inset"].map((s) =>
-			contrast(tokenColor("border-strong"), tokenColor(s)),
+		const ratios = ["background", "card", "popover", "secondary", "muted", "surface-inset"].map(
+			(s) => contrast(tokenColor("border-strong"), tokenColor(s)),
 		);
 		// 现状记录（不是门槛）：滑块是辅助图形，hover 态 --input 为 3.21–3.96
 		expect(Math.min(...ratios)).toBeGreaterThan(1.4);
 		expect(Math.max(...ratios)).toBeLessThan(3);
-		const hover = ["background", "card", "popover", "secondary", "muted", "surface-inset"].map((s) =>
-			contrast(tokenColor("input"), tokenColor(s)),
+		const hover = ["background", "card", "popover", "secondary", "muted", "surface-inset"].map(
+			(s) => contrast(tokenColor("input"), tokenColor(s)),
 		);
 		expect(Math.min(...hover)).toBeGreaterThanOrEqual(3);
 	});
@@ -303,7 +303,9 @@ describe("设计规范（MASTER-PLAN §0.1 / §0.3）", () => {
 			const m = /borderRadius:\s*([^,}]+)/.exec(line);
 			if (!m) return [];
 			const v = (m[1] ?? "").trim().replace(/^["']|["']$/g, "");
-			return /^var\(--radius-[\w-]+\)$/.test(v) || v === "NODE_RADIUS" ? [] : [`borderRadius: ${v}`];
+			return /^var\(--radius-[\w-]+\)$/.test(v) || v === "NODE_RADIUS"
+				? []
+				: [`borderRadius: ${v}`];
 		});
 		expect(inline).toEqual([]);
 	});
@@ -514,8 +516,14 @@ describe("改⑫ STATUS：6 token 单一深色主题；每种状态一个标记�
 		for (const cls of used)
 			expect(cls).toMatch(/^text-(?:ok|warn|danger|running|queued|skipped|muted-foreground)$/);
 		for (const s of STATUS_TOKENS) {
-			expect(contrast(tokenColor(s), tokenColor("background")), `${s} on background`).toBeGreaterThanOrEqual(3);
-			expect(contrast(tokenColor(s), tokenColor(`${s}-bg`)), `${s} on ${s}-bg`).toBeGreaterThanOrEqual(4.5);
+			expect(
+				contrast(tokenColor(s), tokenColor("background")),
+				`${s} on background`,
+			).toBeGreaterThanOrEqual(3);
+			expect(
+				contrast(tokenColor(s), tokenColor(`${s}-bg`)),
+				`${s} on ${s}-bg`,
+			).toBeGreaterThanOrEqual(4.5);
 		}
 		expect(contrast(tokenColor("ok"), tokenColor("background"))).toBeGreaterThanOrEqual(4.5);
 	});
@@ -596,7 +604,11 @@ describe("改⑬ 注释框的六种颜色（ADR 0025；公式保留在 tokens.cs
 						: 0,
 					1.15,
 				],
-				["card (muted) brighter than canvas (surface-inset)", contrast(tokenColor("muted"), tokenColor("surface-inset")), 1.1],
+				[
+					"card (muted) brighter than canvas (surface-inset)",
+					contrast(tokenColor("muted"), tokenColor("surface-inset")),
+					1.1,
+				],
 				["annotation fg-2 on panel", contrast(c("fg-2"), panel), 4.5],
 				["annotation fg-2 on card (muted)", contrast(c("fg-2"), tokenColor("muted")), 4.5],
 			];
@@ -610,4 +622,3 @@ describe("改⑬ 注释框的六种颜色（ADR 0025；公式保留在 tokens.cs
 		expect(contrast(overCard, tokenColor("card"))).toBeGreaterThan(1.4);
 	});
 });
-

@@ -256,7 +256,9 @@ function ScenariosPage() {
 						>
 							<ArchiveIcon />
 							已归档
-							<span className="font-mono text-muted-foreground">{scenarios.data?.archived_count ?? ""}</span>
+							<span className="font-mono text-muted-foreground">
+								{scenarios.data?.archived_count ?? ""}
+							</span>
 						</Button>
 					</div>
 				</>
@@ -267,7 +269,9 @@ function ScenariosPage() {
 					<h2 className="m-0 text-body-strong text-foreground">
 						<UntrustedText text={projectName} />
 					</h2>
-					<span className="font-mono text-mono-sm text-muted-foreground">{visible.length} 个场景</span>
+					<span className="font-mono text-mono-sm text-muted-foreground">
+						{visible.length} 个场景
+					</span>
 					{latestUpdated && (
 						<span className="ml-auto font-mono text-mono-sm text-muted-foreground">
 							最近更新 {formatDateTime(latestUpdated)}

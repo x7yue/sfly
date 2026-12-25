@@ -39,7 +39,9 @@ function EditorPage() {
 			to="/p/$project/orchestrations/$id"
 			errorTitle={MESSAGE.loadFailed(TERM.scenario)}
 			pending={<Loading />}
-			frame={(node) => <div className="absolute inset-0 overflow-auto bg-background p-6">{node}</div>}
+			frame={(node) => (
+				<div className="absolute inset-0 overflow-auto bg-background p-6">{node}</div>
+			)}
 		>
 			{(scenario) => <Editor scenario={scenario} />}
 		</InProject>

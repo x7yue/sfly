@@ -193,7 +193,9 @@ function TokenList({
 						{showPast ? "收起已吊销或过期的令牌" : `已吊销或过期的 ${past.length} 个`}
 					</Button>
 					{showPast && (
-						<span className="pr-2 text-caption text-muted-foreground">已展开 · 只读，不能再使用</span>
+						<span className="pr-2 text-caption text-muted-foreground">
+							已展开 · 只读，不能再使用
+						</span>
 					)}
 				</div>
 			)}
@@ -294,11 +296,18 @@ function TokenRow({
 	const live = state === "active";
 	return (
 		<TableRow data-token={token.name} data-state={state}>
-			<TableCell width="grow" className={cn(NAME_COLUMN, "font-semibold", !live && "text-muted-foreground")}>
+			<TableCell
+				width="grow"
+				className={cn(NAME_COLUMN, "font-semibold", !live && "text-muted-foreground")}
+			>
 				{/* 项目令牌按项目列出，别的管理员也看得到：名称经字段表。 */}
 				<Truncate untrusted>{token.name}</Truncate>
 			</TableCell>
-			<TableCell width="fit" data-slot="token-prefix" className="font-mono text-mono-sm text-ink-subtle">
+			<TableCell
+				width="fit"
+				data-slot="token-prefix"
+				className="font-mono text-mono-sm text-ink-subtle"
+			>
 				{token.prefix}…
 			</TableCell>
 			<TableCell width="fit" className="text-caption">

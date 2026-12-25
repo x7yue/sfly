@@ -27,8 +27,12 @@ export function LogDrawerFrame({
 		>
 			<header className="flex h-10 flex-none items-center gap-2 border-b border-border px-4">
 				<span className="text-[13px] leading-[18px] text-foreground">{title}</span>
-				{subtitle && <span className="text-[12px] leading-[16px] text-muted-foreground">{subtitle}</span>}
-				{status && <span className="ml-auto text-[12px] leading-[16px] text-muted-foreground">{status}</span>}
+				{subtitle && (
+					<span className="text-[12px] leading-[16px] text-muted-foreground">{subtitle}</span>
+				)}
+				{status && (
+					<span className="ml-auto text-[12px] leading-[16px] text-muted-foreground">{status}</span>
+				)}
 			</header>
 			<div className="min-h-0 flex-1 overflow-auto bg-surface-inset px-4 py-2 font-mono text-[13px] leading-[21px]">
 				{children}

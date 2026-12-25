@@ -151,7 +151,10 @@ export function Field({
 						</p>
 					)}
 					{help && (
-						<p id={helpId} className="m-0 text-meta wrap-anywhere whitespace-pre-line text-muted-foreground">
+						<p
+							id={helpId}
+							className="m-0 text-meta wrap-anywhere whitespace-pre-line text-muted-foreground"
+						>
 							{typeof help === "string" ? <UntrustedText text={help} mode="text" /> : help}
 						</p>
 					)}

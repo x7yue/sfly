@@ -103,7 +103,9 @@ export function RunSummary({ runId }: { runId: string }) {
 				<span className="font-mono" data-slot="run-id">
 					{shortId(run.id)}
 				</span>
-				<span className="font-mono text-muted-foreground">{formatSpan(elapsed, !run.ended_at)}</span>
+				<span className="font-mono text-muted-foreground">
+					{formatSpan(elapsed, !run.ended_at)}
+				</span>
 				<span className="ml-auto text-meta text-muted-foreground">
 					{run.triggered_by}
 					<ViaTag via={run.triggered_via} /> 触发 ·{" "}
@@ -112,12 +114,20 @@ export function RunSummary({ runId }: { runId: string }) {
 			</div>
 			{run.run_notification && <RunNotificationLine state={run.run_notification} />}
 			{run.secrets_oversize && (
-				<p role="note" className="m-0 mb-3 text-meta text-ink-subtle" data-testid="secrets-oversize">
+				<p
+					role="note"
+					className="m-0 mb-3 text-meta text-ink-subtle"
+					data-testid="secrets-oversize"
+				>
 					{MESSAGE.secretsOversize}
 				</p>
 			)}
 			{(run.late_reports_dropped ?? 0) > 0 && (
-				<p role="note" className="m-0 mb-3 text-meta text-ink-subtle" data-testid="late-reports-dropped">
+				<p
+					role="note"
+					className="m-0 mb-3 text-meta text-ink-subtle"
+					data-testid="late-reports-dropped"
+				>
 					{MESSAGE.lateReportsDropped(run.late_reports_dropped ?? 0)}
 				</p>
 			)}
@@ -192,7 +202,10 @@ function ChainRow({ chain }: { chain: ChainRunView }) {
 	const label = chainLabelParts(chain);
 	return (
 		<li className="flex items-center gap-2.5 text-meta">
-			<span className="w-36 truncate text-ink-subtle" title={untrustedPartsPlain(chainParts(chain))}>
+			<span
+				className="w-36 truncate text-ink-subtle"
+				title={untrustedPartsPlain(chainParts(chain))}
+			>
 				<UntrustedParts parts={label.name} />
 				{label.id && (
 					<>
@@ -327,7 +340,8 @@ function LatestLogs({ taskId, day }: { taskId: string; day: string }) {
 		);
 	}
 	if (!logs.loaded) return <Skeleton className="h-16 w-full" />;
-	if (lines.length === 0) return <p className="m-0 text-meta text-muted-foreground">还没有日志。</p>;
+	if (lines.length === 0)
+		return <p className="m-0 text-meta text-muted-foreground">还没有日志。</p>;
 	return (
 		<ol
 			aria-label="最新日志"
@@ -338,7 +352,9 @@ function LatestLogs({ taskId, day }: { taskId: string; day: string }) {
 				const time = logLineTime(line, timeKind);
 				return (
 					<li key={line.seq} className="truncate">
-						<span className="text-muted-foreground">{time ? formatTime(time) : TIME_NOT_RECORDED}</span>{" "}
+						<span className="text-muted-foreground">
+							{time ? formatTime(time) : TIME_NOT_RECORDED}
+						</span>{" "}
 						<span className={level.className}>{level.label}</span>{" "}
 						<span className={cn(line.level === "info" ? "text-foreground" : level.className)}>
 							<UntrustedText text={line.text} />

@@ -120,7 +120,9 @@ export function Attention({
 				<h2 id="overview-attention" className="m-0 text-lead">
 					{FOCUS.attention}
 				</h2>
-				<span className="font-mono text-mono text-muted-foreground">{flagged.length + nodes.length}</span>
+				<span className="font-mono text-mono text-muted-foreground">
+					{flagged.length + nodes.length}
+				</span>
 			</div>
 			<ul className="m-0 list-none p-0">
 				{flagged.map((item) => {
@@ -282,7 +284,9 @@ export function OtherWarnings({
 					{FOCUS.otherAlerts}
 				</h2>
 				{(others.length > SHOWN_LINES || logs.hasOlder) && (
-					<span className="text-meta text-muted-foreground">{FOCUS.otherAlertsRest(shown.length)}</span>
+					<span className="text-meta text-muted-foreground">
+						{FOCUS.otherAlertsRest(shown.length)}
+					</span>
 				)}
 			</div>
 			{logs.error ? (

@@ -105,7 +105,7 @@ describe("04-A 筛选 chip：开/关两态与计数", () => {
 		expect(versionTagText(draft)).toBe("未保存");
 	});
 
-	it("渲染两态：按下的是 selection + accent 边 + accent-hover 文字，没按下的是 raised + border + fg-2，计数关着是 fg-3", () => {
+	it("渲染两态：按下的是 selection + primary 边 + primary 文字，没按下的是 secondary + border + ink-subtle，计数关着是 muted-foreground", () => {
 		const html = renderToStaticMarkup(
 			createElement(ScenarioFilterChips, {
 				chips: scenarioFilterChips(ALL, "published", FAVORITES),
@@ -117,25 +117,25 @@ describe("04-A 筛选 chip：开/关两态与计数", () => {
 		const [all, draft, published, favorite] = buttons as [string, string, string, string];
 		// 按下（已发布）
 		expect(published).toContain('aria-pressed="true"');
-		expect(published).toContain("border-accent");
+		expect(published).toContain("border-primary");
 		expect(published).toContain("bg-selection");
-		expect(published).toContain("text-(--accent-hover)");
+		expect(published).toContain("text-(--primary)");
 		expect(published).toContain("font-medium");
-		expect(published).not.toContain("bg-raised");
+		expect(published).not.toContain("bg-secondary");
 		// 没按下（全部 / 草稿 / 收藏）
 		for (const off of [all, draft, favorite]) {
 			expect(off).toContain('aria-pressed="false"');
-			expect(off).toContain("bg-raised");
+			expect(off).toContain("bg-secondary");
 			expect(off).toContain("border-border");
-			expect(off).toContain("text-fg-2");
-			expect(off).not.toContain("border-accent");
+			expect(off).toContain("text-ink-subtle");
+			expect(off).not.toContain("border-primary");
 			expect(off).not.toContain("bg-selection");
 		}
-		// 计数：mono 小字；没按下时 fg-3，按下时 accent-hover
-		expect(all).toMatch(/text-fg-3[^>]*>9</);
-		expect(draft).toMatch(/text-fg-3[^>]*>3</);
-		expect(published).toMatch(/text-\(--accent-hover\)[^>]*>6</);
-		expect(favorite).toMatch(/text-fg-3[^>]*>5</);
+		// 计数：mono 小字；没按下时 muted-foreground，按下时 primary
+		expect(all).toMatch(/text-muted-foreground[^>]*>9</);
+		expect(draft).toMatch(/text-muted-foreground[^>]*>3</);
+		expect(published).toMatch(/text-\(--primary\)[^>]*>6</);
+		expect(favorite).toMatch(/text-muted-foreground[^>]*>5</);
 		expect(html).toContain(">全部<");
 		expect(html).toContain(">草稿<");
 		expect(html).toContain(">已发布<");

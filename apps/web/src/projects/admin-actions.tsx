@@ -114,7 +114,9 @@ export function AdminActionTable({
 							<span className="text-foreground">
 								<MemberText field="account.name" text={action.user.display_name} />
 							</span>{" "}
-							<span className="font-mono text-mono text-muted-foreground">{action.user.login_name}</span>
+							<span className="font-mono text-mono text-muted-foreground">
+								{action.user.login_name}
+							</span>
 						</TableCell>
 						<TableCell>
 							<DoneCell project={project} action={action} />
@@ -168,7 +170,12 @@ function DoneCell({ project, action }: { project: string; action: AdminActionVie
 			<Tooltip>
 				<TooltipTrigger
 					render={
-						<Button variant="ghost" size="icon-sm" aria-label="接口和资源" className="text-muted-foreground" />
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="接口和资源"
+							className="text-muted-foreground"
+						/>
 					}
 				>
 					<InfoIcon />

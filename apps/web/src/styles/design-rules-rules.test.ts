@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { STATUS, type StatusKind } from "#/components/status";
 import { buttonVariants } from "@/components/ui/button";
 import {
 	contrast,
@@ -158,11 +157,9 @@ describe("改④⑤⑧⑨ 对比度规则的指针与按钮变体（数值矩阵
 		const hoverBg: Rgba = { ...color("primary"), alpha: 0.85 };
 		const card = color("card");
 		const blended: Rgba = {
-			rgb: hoverBg.rgb.map((c, i) => c * hoverBg.alpha + (card.rgb[i] ?? 0) * (1 - hoverBg.alpha)) as [
-				number,
-				number,
-				number,
-			],
+			rgb: hoverBg.rgb.map(
+				(c, i) => c * hoverBg.alpha + (card.rgb[i] ?? 0) * (1 - hoverBg.alpha),
+			) as [number, number, number],
 			alpha: 1,
 		};
 		expect(contrast(color("primary-foreground"), blended)).toBeGreaterThanOrEqual(4.5);
@@ -185,12 +182,14 @@ describe("改④⑤⑧⑨ 对比度规则的指针与按钮变体（数值矩阵
 				],
 				alpha: 1,
 			};
-			expect(contrast(color("foreground"), merged), `foreground on selection/${under}`).toBeGreaterThanOrEqual(
-				4.5,
-			);
-			expect(contrast(color("foreground"), color("selection")), `foreground on selection`).toBeGreaterThanOrEqual(
-				4.5,
-			);
+			expect(
+				contrast(color("foreground"), merged),
+				`foreground on selection/${under}`,
+			).toBeGreaterThanOrEqual(4.5);
+			expect(
+				contrast(color("foreground"), color("selection")),
+				`foreground on selection`,
+			).toBeGreaterThanOrEqual(4.5);
 		}
 	});
 });
@@ -380,7 +379,7 @@ describe("改㉒ 动效时长与缓动：duration 只用 --dur-1..5 / flow / bre
 	const EASE_OK = /^(?:out|out-strong|in|in-out|overshoot|linear)!?$/;
 
 	it("tokens.css 有 --dur-1..5 / flow / breathe 与 --ease-*；app.css 默认时长 --dur-3、默认缓动 ease-out", () => {
-		for (const [name, value] of [
+		const durations: [string, string][] = [
 			["--dur-1", "120ms"],
 			["--dur-2", "160ms"],
 			["--dur-3", "200ms"],
@@ -388,10 +387,17 @@ describe("改㉒ 动效时长与缓动：duration 只用 --dur-1..5 / flow / bre
 			["--dur-5", "320ms"],
 			["--dur-flow", "900ms"],
 			["--dur-breathe", "2000ms"],
-		]) {
+		];
+		for (const [name, value] of durations) {
 			expect(tokenDecl(name), name).toBe(value);
 		}
-		for (const name of ["--ease-out", "--ease-out-strong", "--ease-in", "--ease-in-out", "--ease-overshoot"]) {
+		for (const name of [
+			"--ease-out",
+			"--ease-out-strong",
+			"--ease-in",
+			"--ease-in-out",
+			"--ease-overshoot",
+		]) {
 			expect(tokenDecl(name), name).toMatch(/^cubic-bezier\(/);
 		}
 		expect(appDecl("--default-transition-duration")).toBe("var(--dur-3)");
@@ -430,7 +436,8 @@ describe("改㉒ 动效时长与缓动：duration 只用 --dur-1..5 / flow / bre
 	});
 
 	it("ease 只允许 out / out-strong / in / in-out / overshoot；ease-in 只用于退场（data-ending-style），ease-linear 只给 flow", () => {
-		const odd = /(?:^|[\s"':])ease-(?!out\b|out-strong\b|in(?!-)\b|in-out\b|overshoot\b|linear\b)[^\s"'`]+/;
+		const odd =
+			/(?:^|[\s"':])ease-(?!out\b|out-strong\b|in(?!-)\b|in-out\b|overshoot\b|linear\b)[^\s"'`]+/;
 		expect(scan(odd)).toEqual([]);
 		// ease-in 只出现在 overlay.ts 的 PMOTION 退场（120ms ease-in，vibedesign popover-origin）
 		const easeIn = scan(/\bease-in\b/).filter((hit) => !/^[^：]+：\s*(?:\*|\/\/|\/\*)/.test(hit));

@@ -30,7 +30,9 @@ function NativeSelect({
 }
 
 function NativeSelectOption(props: React.ComponentProps<"option">) {
-	return <option data-slot="native-select-option" className="bg-secondary text-foreground" {...props} />;
+	return (
+		<option data-slot="native-select-option" className="bg-secondary text-foreground" {...props} />
+	);
 }
 
 export { NativeSelect, NativeSelectOption };

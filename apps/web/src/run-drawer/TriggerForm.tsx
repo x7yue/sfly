@@ -382,7 +382,10 @@ function ParamsForm({
 								/>
 							)}
 							{preset && presetParams.size > 0 && (
-								<p data-testid="preset-summary" className="m-0 -mt-1 mb-3 text-meta text-muted-foreground">
+								<p
+									data-testid="preset-summary"
+									className="m-0 -mt-1 mb-3 text-meta text-muted-foreground"
+								>
 									<UntrustedParts
 										parts={[
 											fixed`已预填 `,
@@ -412,7 +415,9 @@ function ParamsForm({
 				)}
 			</SectionTitle>
 			{/* 没有入口参数时只写一句（#1086），小标题不写「0 个」。 */}
-			{decls.length === 0 && <p className="m-0 mb-3 text-meta text-muted-foreground">这个场景没有入口参数。</p>}
+			{decls.length === 0 && (
+				<p className="m-0 mb-3 text-meta text-muted-foreground">这个场景没有入口参数。</p>
+			)}
 			{/* 标签列的宽度在这里定一次，所有参数共用：输入框的左右沿对齐 */}
 			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
 				{shown.map((p) => {

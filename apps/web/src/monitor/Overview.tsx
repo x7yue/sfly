@@ -388,7 +388,9 @@ function FocusBody({
 	const charts = data.items.filter((item) => !isReadout(item));
 	return (
 		<>
-			{data.expired && <p className="m-0 text-meta text-muted-foreground">{MESSAGE.metricsExpired}</p>}
+			{data.expired && (
+				<p className="m-0 text-meta text-muted-foreground">{MESSAGE.metricsExpired}</p>
+			)}
 			{readouts.length > 0 && (
 				<FocusReadoutStrip
 					items={readouts}

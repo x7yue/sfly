@@ -5,8 +5,7 @@ import { BoxIcon, UploadIcon } from "lucide-react";
 import { Fragment, type RefObject } from "react";
 import { DocPageLink } from "#/components/doc-page-link";
 import { EmptyState, ErrorState, TableSkeleton } from "#/components/feedback/states";
-import {Page, PageHeader, Panel } from "#/components/page";
-import { CodeBlock } from "@/components/ui/code-block";
+import { Page, PageHeader, Panel } from "#/components/page";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { PAGE } from "#/lib/copy";
 import { firstParagraph } from "#/lib/node-description";
@@ -27,6 +26,7 @@ import {
 	versionRows,
 } from "#/packages/packages-model";
 import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code-block";
 import {
 	Dialog,
 	DialogBody,
@@ -247,7 +247,9 @@ function PackageTable({
 									)}
 								</TableCell>
 								<TableCell width="fit">
-									<span className="font-mono text-mono text-foreground tabular-nums">{row.refs}</span>
+									<span className="font-mono text-mono text-foreground tabular-nums">
+										{row.refs}
+									</span>
 								</TableCell>
 								<TableCell width="fit">
 									<span className="font-mono text-mono text-muted-foreground tabular-nums">
@@ -418,7 +420,10 @@ function OverviewTab({
 				{kv.map((item) => (
 					<Fragment key={item.label}>
 						<dt className="text-muted-foreground">{item.label}</dt>
-						<dd className="m-0 font-mono text-mono text-ink-subtle wrap-anywhere" title={item.title}>
+						<dd
+							className="m-0 font-mono text-mono text-ink-subtle wrap-anywhere"
+							title={item.title}
+						>
 							<UntrustedParts parts={item.value} />
 						</dd>
 					</Fragment>
@@ -488,7 +493,9 @@ function VersionsTab({
 							</span>
 						</TableCell>
 						<TableCell width="fit">
-							<span className="font-mono text-mono text-ink-subtle tabular-nums">{v.publishedAt}</span>
+							<span className="font-mono text-mono text-ink-subtle tabular-nums">
+								{v.publishedAt}
+							</span>
 						</TableCell>
 						<TableCell width="fit">
 							<span className="font-mono text-mono text-ink-subtle tabular-nums">{v.size}</span>
@@ -696,7 +703,9 @@ function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 				(n) =>
 					ioKeys(n.inputs).some((k) => k.required) || ioKeys(n.outputs).some((k) => k.required),
 			) && (
-				<p className="m-0 mb-1 text-meta text-muted-foreground">名字后面带 * 的：输入必填，输出一定会有。</p>
+				<p className="m-0 mb-1 text-meta text-muted-foreground">
+					名字后面带 * 的：输入必填，输出一定会有。
+				</p>
 			)}
 			<Table aria-label="节点类型">
 				<TableHeader>

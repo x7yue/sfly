@@ -169,7 +169,9 @@ export function ParamField({
 					onCheckedChange={(checked) => change(checked)}
 					onBlur={blur}
 				/>
-				<span className="font-mono text-mono text-ink-subtle">{value === true ? "true" : "false"}</span>
+				<span className="font-mono text-mono text-ink-subtle">
+					{value === true ? "true" : "false"}
+				</span>
 			</div>
 		);
 	} else if (param.type === "json") {
@@ -224,7 +226,11 @@ export function ParamField({
 	return (
 		<div className="col-span-full grid grid-cols-subgrid items-start">
 			{leading}
-			<label id={labelId} htmlFor={id} className="min-w-0 pt-1.5 text-body wrap-anywhere text-ink-subtle">
+			<label
+				id={labelId}
+				htmlFor={id}
+				className="min-w-0 pt-1.5 text-body wrap-anywhere text-ink-subtle"
+			>
 				<span className="font-mono">{breakableName(param.name)}</span>
 				{param.required && (
 					<span aria-hidden className="ml-0.5 text-ink-subtle">

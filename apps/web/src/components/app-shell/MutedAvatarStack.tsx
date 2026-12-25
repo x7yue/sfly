@@ -8,11 +8,7 @@ import { memberPlain } from "#/lib/member-fields";
 const MAX_VISIBLE = 3;
 
 /** 叠组里的头像底色 / 字色（Iris 弱化头像：不抢内容区的注意力）。 */
-const TONES = [
-	"bg-selection text-primary",
-	"bg-ok-bg text-ok",
-	"bg-warn-bg text-warn",
-] as const;
+const TONES = ["bg-selection text-primary", "bg-ok-bg text-ok", "bg-warn-bg text-warn"] as const;
 
 /**
  * 内容页顶栏右侧的成员头像叠组（D-08 默认：面包屑 + 头像叠组）：取项目成员列表的前三个，首字母 + 悬停显示显示名。

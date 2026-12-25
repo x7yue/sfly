@@ -14,7 +14,6 @@ import {
 import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
-import { CodeBlock } from "@/components/ui/code-block";
 import { StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
@@ -23,6 +22,7 @@ import { AGENT_CREDENTIAL, MESSAGE } from "#/lib/copy";
 import { formatDateTimeWithYear } from "#/lib/format";
 import { useProject } from "#/lib/project";
 import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code-block";
 import {
 	Dialog,
 	DialogBody,
@@ -367,7 +367,10 @@ function CredentialTable({
 							<TableCell
 								width="fit"
 								data-slot="credential-prefix"
-								className={cn("font-mono text-mono", live ? "text-foreground" : "text-muted-foreground")}
+								className={cn(
+									"font-mono text-mono",
+									live ? "text-foreground" : "text-muted-foreground",
+								)}
 							>
 								{credential.prefix}…
 							</TableCell>

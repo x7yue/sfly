@@ -94,7 +94,9 @@ function FeishuBotsPage() {
 					{(data) => <BotTable bots={data.bots} manage={manage} />}
 				</QueryView>
 			</Panel>
-			{!manage && <p className="m-0 mt-3 text-caption text-muted-foreground">{FEISHU_BOT_SETUP.manageOnly}</p>}
+			{!manage && (
+				<p className="m-0 mt-3 text-caption text-muted-foreground">{FEISHU_BOT_SETUP.manageOnly}</p>
+			)}
 			<RegisterBotDialog
 				open={registering}
 				onOpenChange={setRegistering}
@@ -233,7 +235,9 @@ function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
 				<StatusPill kind={delivery.ok ? "ok" : "danger"}>
 					{delivery.ok ? DELIVERY.delivered : DELIVERY.failed}
 				</StatusPill>
-				<span className="font-mono text-mono-sm text-muted-foreground">{formatDateTime(delivery.at)}</span>
+				<span className="font-mono text-mono-sm text-muted-foreground">
+					{formatDateTime(delivery.at)}
+				</span>
 			</div>
 			{delivery.message && (
 				<div className="text-foreground">

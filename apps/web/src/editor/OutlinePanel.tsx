@@ -159,7 +159,9 @@ function Group({
 					<Truncate untrusted className="flex-1">
 						{annotation.title}
 					</Truncate>
-					<span className="flex-none font-mono text-mono font-normal text-muted-foreground">{count}</span>
+					<span className="flex-none font-mono text-mono font-normal text-muted-foreground">
+						{count}
+					</span>
 				</button>
 			</div>
 			{open && <div className="pl-4">{children}</div>}

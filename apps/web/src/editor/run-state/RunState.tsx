@@ -628,7 +628,9 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 			body = (
 				<>
 					<p className="m-0 text-body">这个场景还没有运行过。</p>
-					<p className="m-0 mt-1 text-meta text-muted-foreground">触发一次运行后，这里会显示各节点的状态。</p>
+					<p className="m-0 mt-1 text-meta text-muted-foreground">
+						触发一次运行后，这里会显示各节点的状态。
+					</p>
 				</>
 			);
 			break;
@@ -673,7 +675,9 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 					>
 						{FOCUS.inMonitor}
 					</Link>
-					<p className="m-0 mt-3.5 text-meta text-muted-foreground">选中节点查看它在这次运行里的摘要。{HINT}</p>
+					<p className="m-0 mt-3.5 text-meta text-muted-foreground">
+						选中节点查看它在这次运行里的摘要。{HINT}
+					</p>
 				</>
 			);
 		}
