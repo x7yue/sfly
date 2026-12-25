@@ -21,12 +21,10 @@ describe("视觉用例的命名约定", () => {
 		expect(config).toContain('testIgnore: visual ? [] : ["**/visual*.spec.ts"]');
 	});
 
-	// 不止是命名：Chromium 默认按 CPU 指令集在运行时挑 Skia 的 SIMD 实现，同一份 DOM 在不同机型的 CI runner 上
-	// 会把 50% 缩放下 1px 连线的抗锯齿边缘取整成不同覆盖度（#1419：editor-run-state-stopped.png 差 17 个像素）。
-	// 配置里必须关掉运行时分发，让 arm64 本机与各种 x86_64 runner 走同一条栅格路径；这条不能靠改阈值绕过。
-	it("Chromium 固定 Skia 栅格路径，不按 runner 的指令集分发", async () => {
-		const { default: config } = await import("../../playwright.config");
-		const args = config.use?.launchOptions?.args ?? [];
-		expect(args).toContain("--disable-skia-runtime-opts");
+	it("画布隔离圆角裁剪，保持软件栅格抗锯齿路径稳定", () => {
+		const css = readFileSync(join(root, "src/styles/app.css"), "utf8");
+		const reactFlow = css.match(/\.react-flow\s*\{([\s\S]*?)\n\s*\}/)?.[1] ?? "";
+		expect(reactFlow).toContain("overflow: clip !important");
+		expect(reactFlow).toContain("transform: translateZ(0)");
 	});
 });
