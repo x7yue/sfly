@@ -7,6 +7,9 @@ import { metricPackage, openMonitor, runningScenario } from "./monitor-scenario"
 import { openOverview } from "./overview-support";
 import { createScenario, publishPackage, triggerRun } from "./support";
 
+// 这里量版面或过渡本身：减少动效时的 0.01ms 过渡会让刚变化就量的值是旧的，所以不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 运行监控版面的几处（#595 第 6 到 10 条，从 #586 的审查里挪来的，加上审查之后的两处调整）：1024×768 里图表区的预留、
 // 选中节点时图表的定位、顶栏里失败摘要和各链状态放得下就一起显示（界限按实际放不放得下定）、线路里站的格子有上限宽度
 // （站少时多出来的宽度留在行尾）。读元素排版后的实际位置，不比像素。

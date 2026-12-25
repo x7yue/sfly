@@ -1,11 +1,11 @@
 import type { ProjectView } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { FolderXIcon } from "lucide-react";
 import { EmptyState } from "#/components/feedback/states";
 import { Page } from "#/components/page";
 import { MemberText } from "#/components/untrusted-text";
 import { PROJECTS } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { FolderXIcon } from "@/components/ui/icon";
 
 /**
  * 地址里的项目进不了（不存在，或者我不是成员；两种说法一样，不透露别的项目有没有）。列出能进的项目；

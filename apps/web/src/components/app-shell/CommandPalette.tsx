@@ -2,25 +2,6 @@ import { orchestrationsApi, runListApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useCommandState } from "cmdk";
-import {
-	CircleStopIcon,
-	CircleXIcon,
-	CrosshairIcon,
-	HistoryIcon,
-	KeyboardIcon,
-	ListFilterIcon,
-	type LucideIcon,
-	PanelLeftIcon,
-	PauseIcon,
-	PlayIcon,
-	PlusIcon,
-	RadioIcon,
-	RotateCcwIcon,
-	SaveIcon,
-	SearchIcon,
-	TicketIcon,
-	WorkflowIcon,
-} from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Keys } from "#/components/page";
 import { useProjectPages } from "#/components/projects/project-pages";
@@ -43,6 +24,25 @@ import {
 	CommandList,
 	CommandShortcut,
 } from "@/components/ui/command";
+import {
+	CircleStopIcon,
+	CircleXIcon,
+	CrosshairIcon,
+	FilterIcon,
+	HistoryIcon,
+	type IconComponent,
+	KeyboardIcon,
+	PauseIcon,
+	PlayIcon,
+	PlusIcon,
+	RadioIcon,
+	RotateCcwIcon,
+	SaveIcon,
+	SearchIcon,
+	SidebarIcon,
+	TicketIcon,
+	WorkflowIcon,
+} from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { ALL_NAV_ITEMS, navLink } from "./navigation";
 import type { Overlay, ProjectOverlayApi } from "./overlays";
@@ -118,7 +118,7 @@ export function CommandPalette({
 		{
 			id: "sidebar",
 			label: "折叠 / 展开侧边栏",
-			icon: PanelLeftIcon,
+			icon: SidebarIcon,
 			shortcut: "toggle-sidebar" as const,
 			perform: toggleSidebar,
 		},
@@ -299,9 +299,9 @@ export function CommandPalette({
 	);
 }
 
-const PAGE_COMMAND_ICON: Record<PaletteShortcutId, LucideIcon> = {
+const PAGE_COMMAND_ICON: Record<PaletteShortcutId, IconComponent> = {
 	"monitor-next-failure": CircleXIcon,
-	"monitor-errors-only": ListFilterIcon,
+	"monitor-errors-only": FilterIcon,
 	"monitor-follow-live": RadioIcon,
 	"monitor-zoom-node": CrosshairIcon,
 	"monitor-log-search": SearchIcon,

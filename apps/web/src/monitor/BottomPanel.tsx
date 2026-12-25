@@ -8,7 +8,6 @@ import {
 	type RunView,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { ChevronDownIcon, ChevronUpIcon, DownloadIcon, SearchIcon, XIcon } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type ReactNode,
@@ -32,6 +31,13 @@ import { nodeNameParts } from "#/lib/run-names";
 import { shortcutText } from "#/lib/shortcuts";
 import { fixed, joinParts, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+	ChevronDownIcon,
+	ChevronUpIcon,
+	DownloadIcon,
+	SearchIcon,
+	XIcon,
+} from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList } from "@/components/ui/tabs";
 import { Truncate } from "@/components/ui/truncate";
@@ -446,7 +452,7 @@ export function BottomPanel({
 										<span className="relative flex items-center">
 											<SearchIcon
 												aria-hidden
-												className="pointer-events-none absolute left-1.5 size-3 text-muted-foreground"
+												className="pointer-events-none absolute left-1 size-4 text-muted-foreground"
 											/>
 											<Input
 												ref={searchBox}
@@ -649,7 +655,7 @@ function ScopeLabel({
 				onClick={onClear}
 				className="grid size-5.5 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
 			>
-				<XIcon aria-hidden className="size-3" />
+				<XIcon aria-hidden className="size-4" />
 			</button>
 		</span>
 	);

@@ -1,11 +1,11 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { CopyIcon, RotateCwIcon } from "lucide-react";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ApiError } from "#/lib/api";
 import { cn } from "#/lib/cn";
 import { ACTION, MESSAGE } from "#/lib/copy";
 import { type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { CopyIcon, RotateCwIcon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { writeClipboard } from "./clipboard";

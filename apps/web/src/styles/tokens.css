@@ -97,7 +97,7 @@
 	--sw-wire: 1.5px;
 	--sw-flow: 2px;
 	--sw-focus: 2px;
-	--sw-icon: 1.5px;
+	--sw-icon: 2px;
 	--sw-dot: 2px;
 
 	/* ── 字体（随前端打包，离线的内网环境也能用） ────────────────────────── */

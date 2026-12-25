@@ -17,7 +17,6 @@ test("命令面板", async ({ page, controlPlane }) => {
 	await createScenario(controlPlane, "撮合压测");
 	await page.goto("/agents");
 	await expect(page.getByRole("heading", { name: "Agent 管理" })).toBeVisible();
-	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.keyboard.press("Control+k");
 	const palette = page.getByRole("dialog", { name: "命令面板" });
 	await expect(palette.getByRole("group", { name: "运行场景" })).toBeVisible();
@@ -29,7 +28,6 @@ test("快捷键面板", async ({ page }) => {
 	// 1440×900（默认的视口）：宽到排五列，整个面板放得下、不需要滚动。
 	await page.goto("/agents");
 	await expect(page.getByRole("heading", { name: "Agent 管理" })).toBeVisible();
-	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.keyboard.press("?");
 	const dialog = page.getByRole("dialog", { name: "快捷键" });
 	await expect(dialog).toBeVisible();

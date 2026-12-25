@@ -1,19 +1,6 @@
 import type { LastRun, OrchestrationSummary } from "@sfly/schema";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
-	ArchiveIcon,
-	ArchiveRestoreIcon,
-	BellIcon,
-	CopyIcon,
-	EllipsisIcon,
-	HistoryIcon,
-	PencilLineIcon,
-	PlayIcon,
-	SlidersHorizontalIcon,
-	StarIcon,
-	WorkflowIcon,
-} from "lucide-react";
-import {
 	createContext,
 	type ReactNode,
 	useContext,
@@ -40,6 +27,19 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+	ArchiveIcon,
+	BellIcon,
+	CopyIcon,
+	HistoryIcon,
+	InboxArrowUpIcon,
+	MoreHorizontalIcon,
+	PencilLineIcon,
+	PlayIcon,
+	SlidersIcon,
+	StarIcon,
+	WorkflowIcon,
+} from "@/components/ui/icon";
 import { VersionTag } from "@/components/ui/small-parts";
 import { Truncate } from "@/components/ui/truncate";
 import {
@@ -218,7 +218,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 	// 没归档的场景在「更多操作」菜单里，归档的场景是一个按钮（见下面）。
 	const presetsItem = (
 		<DropdownMenuItem onClick={() => setDialog("presets")}>
-			<SlidersHorizontalIcon />
+			<SlidersIcon />
 			{TERM.runPreset}…
 		</DropdownMenuItem>
 	);
@@ -244,7 +244,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 						if (!unarchive.isPending) unarchive.mutate(scenario);
 					}}
 				>
-					<ArchiveRestoreIcon />
+					<InboxArrowUpIcon />
 					恢复
 				</Button>
 				<Link
@@ -264,7 +264,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 					title={`${TERM.runPreset}…`}
 					onClick={() => setDialog("presets")}
 				>
-					<SlidersHorizontalIcon />
+					<SlidersIcon />
 				</Button>
 				{presets}
 			</>
@@ -281,7 +281,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 					ref={more}
 					render={<Button variant="ghost" size="icon-sm" aria-label="更多操作" />}
 				>
-					<EllipsisIcon />
+					<MoreHorizontalIcon />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent className="w-48">
 					<DropdownMenuItem
@@ -370,8 +370,7 @@ function FavoriteStar({ favorite, onToggle }: { favorite: boolean; onToggle: () 
 		>
 			<StarIcon
 				aria-hidden="true"
-				className={cn("size-4", favorite && "text-(--primary)")}
-				fill={favorite ? "currentColor" : "none"}
+				className={cn("size-4", favorite && "text-(--primary) [&_path]:fill-current")}
 			/>
 		</button>
 	);

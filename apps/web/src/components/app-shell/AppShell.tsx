@@ -1,14 +1,6 @@
 import { agentsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useMatches } from "@tanstack/react-router";
-import {
-	LockKeyholeIcon,
-	PanelLeftCloseIcon,
-	PanelLeftOpenIcon,
-	SearchIcon,
-	TicketIcon,
-	UsersIcon,
-} from "lucide-react";
 import { createContext, useContext, useState } from "react";
 import { agentCounts } from "#/agents/agent-status";
 import { AccountMenu } from "#/components/account/AccountMenu";
@@ -23,6 +15,14 @@ import { BACKGROUND_POLL_MS } from "#/lib/polling";
 import { useProject, useProjects } from "#/lib/project";
 import { shortcutText } from "#/lib/shortcuts";
 import { useMediaQuery } from "#/lib/use-media-query";
+import {
+	LockKeyholeIcon,
+	PanelLeftCloseIcon,
+	PanelLeftOpenIcon,
+	SearchIcon,
+	TicketIcon,
+	UsersIcon,
+} from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { RowButton } from "@/components/ui/row-button";
 import { Separator } from "@/components/ui/separator";

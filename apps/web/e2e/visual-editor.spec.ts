@@ -373,8 +373,7 @@ test.describe("编排画布：节点的备注", () => {
 
 	test("悬停备注图标显示全文", async ({ page }) => {
 		// 打开时的适配视图在新壳层里缩到 51%，处于只留关键信息的 LOD 档，备注图标被藏起来：放大到 LOD 档以上再悬停。
-		// 缩放按钮的视口动画会移动图标，先开减少动效让缩放直接跳到终点（同 node-note.spec.ts）。
-		await page.emulateMedia({ reducedMotion: "reduce" });
+		// 视觉用例默认减少动效，缩放直接跳到终点，图标不会移动。
 		await zoomPastLod(page);
 		await nodeCard(page, "fetch").locator('[data-slot="note-icon"]').hover();
 		await expect(page.getByRole("tooltip")).toHaveText(notes.fetch);

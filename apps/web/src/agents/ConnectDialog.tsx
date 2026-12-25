@@ -1,4 +1,3 @@
-import { KeyRoundIcon } from "lucide-react";
 import type { RefObject } from "react";
 import { CONNECT_PANEL } from "#/agents/agents-model";
 import { ConnectSteps } from "#/agents/ConnectPanel";
@@ -14,6 +13,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { KeyRoundIcon } from "@/components/ui/icon";
 
 /**
  * 「接入一个新的 Agent」弹窗（04-E）：三步接入说明 + 可复制的注册命令。

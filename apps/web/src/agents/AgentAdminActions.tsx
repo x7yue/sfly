@@ -7,7 +7,6 @@ import {
 	runsApi,
 } from "@sfly/schema";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { KeyRoundIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AdminErrorText } from "#/agents/admin-error";
 import { queuedCount, usedSlots } from "#/agents/agent-status";
@@ -30,6 +29,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert } from "@/components/ui/form-field";
+import { KeyRoundIcon } from "@/components/ui/icon";
 
 /**
  * 一台 Agent 的管理操作（机架头部右侧，只有能管理的人看得到，`useCanAdminAgents`）：「凭据」打开凭据弹窗；

@@ -9,7 +9,6 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleStopIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { type RunNodeName, runNodeName } from "#/components/node-name";
@@ -32,6 +31,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { CircleStopIcon } from "@/components/ui/icon";
 import { runViewQuery, writeRunView } from "./live-run";
 import { cancelImpact } from "./run-model";
 import { COLLAPSE_BUTTON, COLLAPSE_LABEL } from "./top-bar";

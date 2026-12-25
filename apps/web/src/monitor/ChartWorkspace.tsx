@@ -8,7 +8,6 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { useQueries } from "@tanstack/react-query";
-import { BarChart3Icon, SearchIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ErrorState } from "#/components/feedback/states";
 import { NodeName, runNodeName } from "#/components/node-name";
@@ -24,6 +23,7 @@ import { PrimaryMetric } from "#/metrics/PrimaryMetric";
 import { primaryMetricData } from "#/metrics/use-primary-metric";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ChartBarIcon, SearchIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";
@@ -485,7 +485,7 @@ function Notice({ children, compact }: { children: React.ReactNode; compact?: bo
 				compact ? "mb-2 px-1" : "mb-2.5 rounded-lg border border-border bg-card px-4 py-6",
 			)}
 		>
-			<BarChart3Icon aria-hidden className="size-4 flex-none" />
+			<ChartBarIcon aria-hidden className="size-4 flex-none" />
 			{children}
 		</div>
 	);

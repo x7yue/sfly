@@ -50,6 +50,9 @@ export default defineConfig({
 		locale: "zh-CN",
 		timezoneId: "Asia/Shanghai",
 		colorScheme: "dark",
+		// 图标动效由脚本播放，toHaveScreenshot 的 animations: "disabled" 停不掉它，所以整个上下文开「减少动效」。
+		// 要看动效本身的 spec 自己写 test.use({ reducedMotion: "no-preference" })。
+		reducedMotion: "reduce",
 		trace: "retain-on-failure",
 	},
 	projects: [{ name: "chromium" }],

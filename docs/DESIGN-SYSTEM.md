@@ -127,7 +127,11 @@ shadcn 原生变量名就是我们的工具类名（`bg-popover`、`bg-backgroun
 
 - **4px 间距刻度**：`0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64 …`（Tailwind 的 `1/2/3/4/5/6/7/8/10/12/14/16`）。**2px 半步（`0.5`）只允许用于定位微调**（`inset-*`、`top`、`left`、`right`、`bottom`、`start`、`end`、`translate-x/y`），严禁出现在 `gap` / `padding` / `margin` / `space` / 尺寸类上；任意值 `[…px]` 只允许 4 的倍数（图形细节 `min-w-[1.5px]` 例外）。存量登记在 `design-rules-spacing.test.ts` 的 `SPACING_DEBT`（只减不增；`components/ui` 与 `components/app-shell` 必须为 0）。
 - **控件高度只留 4px 倍数**：`24`（kbd、badge、胶囊、chip）、`28`（图标按钮 `icon-sm`）、`32`（`sm` 按钮、分段、分页、紧凑行）、`36`（标准按钮、输入、下拉、侧栏行、表头、菜单行）、`40`（`lg` 按钮、页签）、`48`（舒适表行、折叠卡头）、`56`（顶栏）。`22/26/30/38/42/46` 清零；`h-*` 整数 ≤ 20 只算图形细节，不计入。存量登记在 `CONTROL_HEIGHT_DEBT`（3 个文件、4 行）。
-- **图标 3 档**：`12 / 16 / 20`（`size-3`、`size-4`、`size-5`）；画布里的图标按 em（`size-[1em]`）随语义缩放，布局用 `size-full` / `size-auto` 不算尺寸档（`design-rules-rules.test.ts` 检查）。同一个图标元素不叠两档（如 `size-4` 与 `[&_svg]:size-3` 不能同时挂在同一元素上）。根部的 `LucideProvider` 统一线宽为屏幕上的 1.5px（`nonScalingStroke`）。
+- **图标**：Kubai 线稿，一律从 `@/components/ui/icon` 导入具名导出（如 `SearchIcon`），`kubai-icons-react` 只在 `components/ui/icon.tsx` 里出现（Biome 与 `design-rules-rules.test.ts` 都拦）。
+  - 尺寸 4 档：`16`（默认，`size-4`）、`20`（`size-5`）、`24`（`size-6`）、`12`（`size-3`，只给状态胶囊和 kbd）；画布里的图标按 em（`size-[1em]`）随语义缩放，布局用 `size-full` / `size-auto` 不算尺寸档。同一个图标元素不叠两档（如 `size-4` 与 `[&_svg]:size-3` 不能同时挂在同一元素上）。
+  - 线宽固定为屏幕上的 2px（`--sw-icon`）：`app.css` 给 `svg.kubai-line path` 加了 `non-scaling-stroke`，不随尺寸变。
+  - 图标默认是装饰，对读屏隐藏；要读出来写 `label`。
+  - 动效默认关（`trigger="none"`），交互控件里的图标需要时才写 `trigger="auto"`；`LOOPING_ICON_NAMES` 里的循环图标不许开。全站暂停动效或系统「减少动效」时，图标一律静止。
 - **阴影**见 2.3：只允许 `shadow-card` / `menu` / `modal` / `sel` / `run` 与 `shadow-none`，存量登记在 `SHADOW_ARBITRARY_DEBT`（只减不增）。
 - **壳层与页面几何**（1920×1080 基准，兜底 1280×800）：
   - 壳层（`components/app-shell/AppShell.tsx`，方向 A · Inset Recessed Workspace）：`background` 沉底；左侧 240 宽侧栏（`--shell-sidebar`，无边框无投影），窗口窄于 1320px（`max-width: 1319px`）自动收成 64 宽图标轨（`--shell-rail`）；8px 外留白（`--shell-inset`）里是一张 `bg-card` 主画板 `rounded-lg` + 1px `border`；顶部 56 高单行融合顶栏（`--shell-topbar`，面包屑 + 页级状态 + 页头主操作）；画布变体（编排画布、运行监控）的顶栏中段是画布控件插槽，内容区是不滚动的画布凹槽（`data-canvas-well`，`bg-surface-inset`）。
@@ -142,7 +146,7 @@ shadcn 原生变量名就是我们的工具类名（`bg-popover`、`bg-backgroun
 |---|---|---|
 | 主题与对比度 | `src/styles/design-rules-themes.test.ts` | token 齐全、删掉的文件不再回来、WCAG 文字 / 非文字对比度硬门槛、状态色 CVD ΔE、降级规则、焦点环、禁用不透明度存量、阴影白名单、硬编码色值 |
 | 组件层规则 | `src/styles/design-rules.test.ts` | 不用 `"use client"`、旧 Iris token 名、默认阴影档、旧圆角、画布字号、弹窗 / 浮层原语、`break-all`、query key、轮询常量、滚动条对比度、圆角 5 档与连续曲率、状态文字存量、批注框明暗 |
-| 组件与动效规则 | `src/styles/design-rules-rules.test.ts` | 图表线色对比度与 CVD、主 / 次 / 危险按钮、选中文字、禁用态、动效时长只取 token 值、缓动、图标 3 档 |
+| 组件与动效规则 | `src/styles/design-rules-rules.test.ts` | 图表线色对比度与 CVD、主 / 次 / 危险按钮、选中文字、禁用态、动效时长只取 token 值、缓动、图标尺寸与入口 |
 | 间距与控件 | `src/styles/design-rules-spacing.test.ts` | S1 4px 间距（半步只给定位微调）、S2 控件高度、C1 裸 `<button>/<input>/<select>/<textarea>`（`ui` 与 `app-shell` 为 0）、C2 手写分隔线、C3 `CodeBlock` 唯一实现 |
 | 字号与字体 | `src/styles/typography.test.ts` | 字体栈、10 级字号与行高、不用旧字号名、不小于 12px、字距只给 title |
 | 同心圆角运行时 | `e2e/radius-concentric.spec.ts` | 真实页面上的 `getComputedStyle`：内层圆角 = `max(4, R_outer − padding)` |

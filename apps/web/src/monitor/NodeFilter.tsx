@@ -1,5 +1,4 @@
 import type { NodeRunView } from "@sfly/schema";
-import { ChevronDownIcon, ListFilterIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { NodeName, runNodeName } from "#/components/node-name";
 import { StatusDot } from "#/components/status";
@@ -9,6 +8,7 @@ import { nodeNameParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ChevronDownIcon, FilterIcon, XIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Truncate } from "@/components/ui/truncate";
@@ -67,9 +67,9 @@ export function NodeFilter({
 		<Popover>
 			<PopoverTrigger
 				data-active={filter ? true : undefined}
-				className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 text-meta text-foreground hover:bg-muted data-active:border-primary [&_svg]:size-3.5 [&_svg]:text-muted-foreground"
+				className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 text-meta text-foreground hover:bg-muted data-active:border-primary [&_svg]:size-4 [&_svg]:text-muted-foreground"
 			>
-				<ListFilterIcon aria-hidden />
+				<FilterIcon aria-hidden />
 				<span>
 					节点：
 					<b className="font-semibold">
@@ -260,7 +260,7 @@ export function SelectedNodeChip({
 				onClick={onClear}
 				className="grid size-6 flex-none place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
 			>
-				<XIcon aria-hidden className="size-3" />
+				<XIcon aria-hidden className="size-4" />
 			</button>
 		</span>
 	);

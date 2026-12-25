@@ -1,7 +1,6 @@
 import { orchestrationsApi, type RunListItem, runListApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { PlayIcon, SearchIcon } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import { z } from "zod";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
@@ -32,6 +31,7 @@ import {
 	recordsSubtitleParts,
 } from "#/run-records/records-model";
 import { buttonVariants } from "@/components/ui/button";
+import { PlayIcon, SearchIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Pagination } from "@/components/ui/pagination";

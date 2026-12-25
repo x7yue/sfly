@@ -1,7 +1,6 @@
 import { type AdminActionView, projectsApi } from "@sfly/schema";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { InfoIcon, ShieldCheckIcon } from "lucide-react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Panel } from "#/components/page";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
@@ -9,6 +8,7 @@ import { callApi } from "#/lib/api";
 import { PROJECTS } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { Button } from "@/components/ui/button";
+import { InfoIcon, ShieldCheckIcon } from "@/components/ui/icon";
 import {
 	Table,
 	TableBody,

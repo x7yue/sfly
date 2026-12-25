@@ -25,7 +25,13 @@
 		"indentStyle": "tab",
 		"lineWidth": 100
 	},
-	"assist": { "actions": { "source": { "organizeImports": "on" } } },
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	},
 	"linter": {
 		"enabled": true,
 		"rules": {
@@ -35,7 +41,13 @@
 	"overrides": [
 		{
 			"includes": ["**/test/**", "apps/web/e2e/**", "**/*.test.ts"],
-			"linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noTemplateCurlyInString": "off"
+					}
+				}
+			}
 		},
 		{
 			"includes": ["apps/web/src/**"],
@@ -66,6 +78,14 @@
 									{
 										"group": ["sonner"],
 										"message": "通知只经 components/feedback/notify.ts 的 notify 发，不要直接用 sonner：通知区域与命令列表的中文名称、带操作的通知不自动消失都在 components/ui/sonner.tsx 里统一（docs/DESIGN-SYSTEM.md §6.3）。"
+									},
+									{
+										"group": ["lucide-react", "lucide-react/**"],
+										"message": "图标一律从 @/components/ui/icon 导入（docs/DESIGN-SYSTEM.md §3.4）。"
+									},
+									{
+										"group": ["kubai-icons-react", "kubai-icons-react/**"],
+										"message": "kubai-icons-react 只在 components/ui/icon.tsx 里导入，别处用 @/components/ui/icon 的具名导出（docs/DESIGN-SYSTEM.md §3.4）。"
 									}
 								]
 							}
@@ -90,6 +110,14 @@
 									{
 										"group": ["#/components/ui/**"],
 										"message": "components/ui/* 一律用 @/ 引用（docs/DESIGN-SYSTEM.md §1）：components.json 里配的就是 @/，shadcn 重新拉取时按它生成。"
+									},
+									{
+										"group": ["lucide-react", "lucide-react/**"],
+										"message": "图标一律从 @/components/ui/icon 导入（docs/DESIGN-SYSTEM.md §3.4）。"
+									},
+									{
+										"group": ["kubai-icons-react", "kubai-icons-react/**"],
+										"message": "kubai-icons-react 只在 components/ui/icon.tsx 里导入，别处用 @/components/ui/icon 的具名导出（docs/DESIGN-SYSTEM.md §3.4）。"
 									}
 								]
 							}
@@ -123,6 +151,42 @@
 											"@base-ui/react/tooltip"
 										],
 										"message": "浮层原语只在 components/ui 里用：页面和别的组件用 @/components/ui 的 Dialog、Sheet、Popover、DropdownMenu、ContextMenu、Tooltip（docs/DESIGN-SYSTEM.md §6.6）。"
+									},
+									{
+										"group": ["lucide-react", "lucide-react/**"],
+										"message": "图标一律从 @/components/ui/icon 导入（docs/DESIGN-SYSTEM.md §3.4）。"
+									},
+									{
+										"group": ["kubai-icons-react", "kubai-icons-react/**"],
+										"message": "kubai-icons-react 只在 components/ui/icon.tsx 里导入，别处用 @/components/ui/icon 的具名导出（docs/DESIGN-SYSTEM.md §3.4）。"
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/web/src/components/ui/icon.tsx"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@/**", "!@/components/ui/**"],
+										"message": "apps/web 的别名只有一条规则：引用 components/ui/* 用 @/，其余一律用 #/（docs/DESIGN-SYSTEM.md §1）。"
+									},
+									{
+										"group": ["#/components/ui/**"],
+										"message": "components/ui/* 一律用 @/ 引用（docs/DESIGN-SYSTEM.md §1）：components.json 里配的就是 @/，shadcn 重新拉取时按它生成。"
+									},
+									{
+										"group": ["lucide-react", "lucide-react/**"],
+										"message": "图标一律从 @/components/ui/icon 导入（docs/DESIGN-SYSTEM.md §3.4）。"
 									}
 								]
 							}
@@ -153,11 +217,15 @@
 					"correctness": {
 						"noUnknownProperty": {
 							"level": "error",
-							"options": { "ignore": ["corner-shape"] }
+							"options": {
+								"ignore": ["corner-shape"]
+							}
 						},
 						"noUnknownFunction": {
 							"level": "error",
-							"options": { "ignore": ["superellipse"] }
+							"options": {
+								"ignore": ["superellipse"]
+							}
 						}
 					}
 				}
@@ -185,7 +253,9 @@
 		}
 	],
 	"css": {
-		"parser": { "tailwindDirectives": true }
+		"parser": {
+			"tailwindDirectives": true
+		}
 	},
 	"javascript": {
 		"formatter": {

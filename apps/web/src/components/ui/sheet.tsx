@@ -1,10 +1,10 @@
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
-import { XIcon } from "lucide-react";
 import type * as React from "react";
 import { createContext, useContext } from "react";
 import { cn } from "#/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, useMarkEdited } from "@/components/ui/dialog";
+import { XIcon } from "@/components/ui/icon";
 import { BACKDROP_MOTION } from "@/components/ui/overlay";
 
 /** 抽屉装在哪个容器里（给了就绝对定位在容器内，遮罩只盖住容器；不给时 portal 到 body、固定定位盖住整个窗口）。 */

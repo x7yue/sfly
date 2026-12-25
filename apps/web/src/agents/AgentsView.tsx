@@ -1,5 +1,4 @@
 import type { AgentView } from "@sfly/schema";
-import { PlusIcon, ServerIcon } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import {
 	AGENTS_EMPTY,
@@ -21,6 +20,7 @@ import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { MESSAGE, TERM } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
+import { PlusIcon, ServerIcon } from "@/components/ui/icon";
 import {
 	Table,
 	TableBody,

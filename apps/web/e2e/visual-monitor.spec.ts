@@ -414,7 +414,6 @@ test("运行监控：取消确认弹窗", async ({ page, controlPlane, connectAg
 	const { runId } = await runningScenario(controlPlane, connectAgent, clock);
 	await openMonitor(page, clock, runId);
 	await chartsLoaded(page);
-	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.getByRole("banner").getByRole("button", { name: "取消运行" }).click();
 	const dialog = page.getByRole("dialog", { name: /取消运行/ });
 	await expect(dialog).toBeVisible();
@@ -431,7 +430,6 @@ test("命令面板：运行监控页的「当前页面」", async ({ page, contr
 	await agent.succeed(cleanup);
 	await openMonitor(page, clock, runId);
 	await chartsLoaded(page);
-	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.keyboard.press("Control+k");
 	const palette = page.getByRole("dialog", { name: "命令面板" });
 	await expect(palette.getByRole("group", { name: "当前页面" })).toBeVisible();

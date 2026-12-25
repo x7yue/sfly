@@ -8,6 +8,9 @@ import {
 	triggerRun,
 } from "./support";
 
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 场景列表页：卡片、表格、搜索筛选、更多菜单、归档与恢复、新建场景。
 
 /** 通过 API 修改场景的说明（列表页的数据准备）。 */

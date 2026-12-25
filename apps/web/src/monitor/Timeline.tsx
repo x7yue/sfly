@@ -1,6 +1,5 @@
 import { type NodeDisplayLookup, subflowLabels } from "@sfly/orchestration";
 import type { ChainRunView, RunView, StoredOrchestrationDocument } from "@sfly/schema";
-import { CrosshairIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RunNodeName } from "#/components/node-name";
 import { ResizeHandle } from "#/components/ResizeHandle";
@@ -14,6 +13,7 @@ import { shortcutText } from "#/lib/shortcuts";
 import { fixed, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { useElementWidth } from "#/lib/use-element-width";
 import { Button } from "@/components/ui/button";
+import { CrosshairIcon, ZoomInIcon, ZoomOutIcon } from "@/components/ui/icon";
 import { ActionLegend } from "./ActionTracks";
 import { trackRows } from "./action-tracks";
 import { TIMELINE_BODY_MAX_PX } from "./detail-layout";

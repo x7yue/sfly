@@ -1,6 +1,6 @@
-import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "#/lib/cn";
+import { EyeIcon, EyeOffIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 
 /**

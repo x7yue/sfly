@@ -1,5 +1,4 @@
 import type { ParamDeclView } from "@sfly/schema";
-import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { MemberText, UntrustedParts } from "#/components/untrusted-text";
 import { cn } from "#/lib/cn";
@@ -8,6 +7,7 @@ import { MEMBER_FIELD, member, memberPlain } from "#/lib/member-fields";
 import { fixed, isPlainText, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EyeIcon, EyeOffIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";

@@ -1,8 +1,8 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { ChevronRightIcon } from "lucide-react";
 import { createContext, type ReactNode, useContext, useMemo, useRef } from "react";
 import { cn } from "#/lib/cn";
 import { type ShortcutId, shortcutById, shortcutKeys } from "#/lib/shortcuts";
+import { ChevronRightIcon } from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import {
 	MENU_POPUP_CLASS,

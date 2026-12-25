@@ -1,8 +1,8 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 引用语法就是 ${{ ... }}，不是模板字符串
 import { RUN_STATE_REFERENCE } from "@sfly/orchestration";
-import { BracesIcon } from "lucide-react";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { BracesIcon } from "@/components/ui/icon";
 import type { FieldControl } from "./fields";
 
 /**

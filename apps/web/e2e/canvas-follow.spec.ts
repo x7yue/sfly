@@ -5,6 +5,9 @@ import { dock, edge, inspector, nodeCard } from "./editor-support";
 import { type E2eFixtures, expect, test } from "./fixtures";
 import { createScenario, publishPackage, triggerRun } from "./support";
 
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 编排画布运行状态的「跟随执行」（F）和连线的流动：连线只在刚变成执行中时流动两遍，跟随执行只移动镜头。
 
 const ping = (id: string, x: number, y: number) => ({

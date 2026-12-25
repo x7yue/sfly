@@ -1,11 +1,11 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { XIcon } from "lucide-react";
 import type * as React from "react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { cn } from "#/lib/cn";
 import { INLINE_LINK_CHILDREN } from "#/lib/inline-link";
 import { Button } from "@/components/ui/button";
 import { DIALOG_FOOTER_BUTTONS, pickDialogInitialFocus } from "@/components/ui/dialog-focus";
+import { XIcon } from "@/components/ui/icon";
 import { BACKDROP_MOTION, DIALOG_MOTION } from "@/components/ui/overlay";
 
 /**

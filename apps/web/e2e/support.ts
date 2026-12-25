@@ -221,14 +221,18 @@ export const withSubflow = (agent: string, names?: { probe: string; subflow: str
  */
 export async function expectFocusVisible(locator: Locator): Promise<void> {
 	await expect(locator).toBeFocused();
-	const ring = await locator.evaluate((el) => {
-		const style = getComputedStyle(el);
-		return {
-			focusVisible: el.matches(":focus-visible"),
-			outline: `${style.outlineStyle} ${style.outlineWidth}`,
-		};
-	});
-	expect(ring).toEqual({ focusVisible: true, outline: "solid 2px" });
+	// 减少动效时所有元素有 0.01ms 的过渡（degrade.css），刚聚焦就读会读到过渡前的轮廓，所以轮询。
+	await expect
+		.poll(() =>
+			locator.evaluate((el) => {
+				const style = getComputedStyle(el);
+				return {
+					focusVisible: el.matches(":focus-visible"),
+					outline: `${style.outlineStyle} ${style.outlineWidth}`,
+				};
+			}),
+		)
+		.toEqual({ focusVisible: true, outline: "solid 2px" });
 }
 
 /**

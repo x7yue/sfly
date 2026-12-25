@@ -1,7 +1,7 @@
 import type { ProjectRoleName } from "@sfly/schema";
-import { CheckIcon, XIcon } from "lucide-react";
 import { cn } from "#/lib/cn";
 import { PROJECTS } from "#/lib/copy";
+import { CheckIcon, XIcon } from "@/components/ui/icon";
 import {
 	PROJECT_ROLE_CARD_LIST,
 	PROJECT_ROLE_PILL,
@@ -52,9 +52,9 @@ function ScopeLine({ role, row }: { role: ProjectRoleName; row: ScopeRow }) {
 	return (
 		<li className="flex items-start gap-1.5" data-scope={scope} data-allowed={allowed}>
 			{allowed ? (
-				<CheckIcon aria-hidden="true" className="mt-0.5 size-3 flex-none text-(--ok)" />
+				<CheckIcon aria-hidden="true" className="mt-0.5 size-4 flex-none text-(--ok)" />
 			) : (
-				<XIcon aria-hidden="true" className="mt-0.5 size-3 flex-none text-muted-foreground" />
+				<XIcon aria-hidden="true" className="mt-0.5 size-4 flex-none text-muted-foreground" />
 			)}
 			<span
 				className={cn(

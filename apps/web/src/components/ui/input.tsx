@@ -1,7 +1,7 @@
 import { Input as InputPrimitive } from "@base-ui/react/input";
-import { SearchIcon } from "lucide-react";
 import type * as React from "react";
 import { cn } from "#/lib/cn";
+import { SearchIcon } from "@/components/ui/icon";
 
 /**
  * 单行输入的统一外观（shadcn base-nova 风格，docs/DESIGN-SYSTEM.md §5）：高 36（h-9）· r-md 8 · 边 1px --input · 内边距 12（px-3）· 14/20 前景字。

@@ -4,6 +4,9 @@ import { expect, test } from "./fixtures";
 import { openMonitor, runningScenario } from "./monitor-scenario";
 import { advance } from "./run-records";
 
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 const timeline = (page: Page) => page.getByRole("region", { name: "链路时间线" });
 const panel = (page: Page) => page.getByRole("region", { name: "底部面板" });
 const header = (page: Page) => page.getByRole("banner");

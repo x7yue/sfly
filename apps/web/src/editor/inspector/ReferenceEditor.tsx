@@ -1,7 +1,6 @@
 import { history, historyKeymap, standardKeymap } from "@codemirror/commands";
 import { Compartment, EditorState, type Extension, Prec, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, placeholder } from "@codemirror/view";
-import { BracesIcon } from "lucide-react";
 import {
 	type CSSProperties,
 	type Ref,
@@ -17,6 +16,7 @@ import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { BracesIcon } from "@/components/ui/icon";
 import type { FieldControl } from "./fields";
 import { ReferenceList } from "./ReferenceList";
 import {
@@ -333,13 +333,7 @@ export function InsertReferenceButton({
 
 /** 说明文字里指代「插入引用」按钮：画出按钮上的同一个图标，读屏读作按钮的名称。 */
 export function InsertReferenceGlyph() {
-	return (
-		<BracesIcon
-			role="img"
-			aria-label={ACTION.insertReference}
-			className="inline size-4 align-[-0.2em]"
-		/>
-	);
+	return <BracesIcon label={ACTION.insertReference} className="inline size-4 align-[-0.2em]" />;
 }
 
 /** 补全的触发位置；manual 表示由「插入引用」打开（光标前没有 `$`）。 */

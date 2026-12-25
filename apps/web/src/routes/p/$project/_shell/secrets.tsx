@@ -1,7 +1,6 @@
 import { type SecretView, secretsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { KeyRoundIcon, LockIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
@@ -13,6 +12,7 @@ import { ManageRequired, useManageAccess } from "#/projects/manage-required";
 import { DeleteSecretDialog, SetSecretDialog } from "#/secrets/dialogs";
 import { SecretUses } from "#/secrets/SecretUses";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { KeyRoundIcon, LockIcon, TrashIcon } from "@/components/ui/icon";
 import { Notice } from "@/components/ui/small-parts";
 import {
 	Table,
@@ -166,7 +166,7 @@ function SecretRow({ project, secret }: { project: string; secret: SecretView })
 						替换
 					</Button>
 					<Button size="sm" variant="danger" onClick={() => setDeleting(true)}>
-						<Trash2Icon />
+						<TrashIcon />
 						删除
 					</Button>
 				</div>

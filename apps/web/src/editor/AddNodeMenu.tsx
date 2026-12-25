@@ -1,5 +1,4 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import { PlusIcon } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { KIND_META } from "#/components/canvas/node-display";
 import { KIND_CHIP } from "#/components/canvas/zoom-text";
@@ -18,6 +17,7 @@ import {
 	CommandItem,
 	CommandList,
 } from "@/components/ui/command";
+import { PlusIcon } from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";

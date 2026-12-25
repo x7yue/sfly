@@ -1,5 +1,4 @@
 import type { RunNotificationState, RunStatus } from "@sfly/schema";
-import { BanIcon, CheckIcon, ClockIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { cn } from "#/lib/cn";
 import {
 	CANCELLING_LABEL,
@@ -8,6 +7,7 @@ import {
 	RUN_STATUS_LABEL,
 } from "#/lib/copy";
 import { nodeStatusDisplay } from "#/lib/node-status";
+import { BanIcon, CheckIcon, ClockIcon, TriangleAlertIcon, XIcon } from "@/components/ui/icon";
 
 /**
  * 状态语法见 docs/design/iris/M4-spec/SPEC.md 的 4.5 / 5.5。状态一律用这些组件表达，不要自己拼颜色。
@@ -302,7 +302,7 @@ export function StatusPill({
 	);
 }
 
-/** 胶囊的前导形状（SPEC 5.5）：✓ / ⚠ / ✕ / 6px 圆点带光晕 / 时钟 / 斜杠环，都是 11px。 */
+/** 胶囊的前导形状（SPEC 5.5）：✓ / ⚠ / ✕ / 6px 圆点带光晕 / 时钟 / 斜杠环，都是 12px。 */
 const CAPSULE_LEAD: Record<StatusKind, { surface: string; text: string; icon: React.ReactNode }> = {
 	ok: { surface: "bg-ok-bg", text: "text-ok", icon: <CheckIcon className="size-3" /> },
 	warn: {
@@ -325,7 +325,7 @@ const CAPSULE_LEAD: Record<StatusKind, { surface: string; text: string; icon: Re
 };
 
 /**
- * 状态胶囊（SPEC 5.5）：高 24 · r-pill · 12/16 500 · `-bg` 底 + 主色文字 + 11px 前导图标 · 左 8 右 10。
+ * 状态胶囊（SPEC 5.5）：高 24 · r-pill · 12/16 500 · `-bg` 底 + 主色文字 + 12px 前导图标 · 左 8 右 10。
  * 只给 `label` 时按七标签词表找 token（「已取消」→ skipped、「重试」→ warn）；也可以直接给 `kind`。
  */
 export function StatusCapsule({
@@ -353,7 +353,7 @@ export function StatusCapsule({
 				className,
 			)}
 		>
-			<span aria-hidden="true" className="inline-grid size-2.75 flex-none place-items-center">
+			<span aria-hidden="true" className="inline-grid size-3 flex-none place-items-center">
 				{resolved === "running" ? (
 					<StatusDot kind="running" size="sm" pulse className="shadow-run" />
 				) : (

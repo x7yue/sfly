@@ -8,7 +8,7 @@ import { cn } from "#/lib/cn";
  * 高 24（h-6）、左右 8（px-2）、gap 4（gap-1）、圆角 r-sm 4（卡片 r-md 8 − 内边距 4）。
  */
 const badgeVariants = cva(
-	"inline-flex h-6 w-fit shrink-0 items-center gap-1 overflow-hidden rounded-sm border px-2 text-caption whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3!",
+	"inline-flex h-6 w-fit shrink-0 items-center gap-1 overflow-hidden rounded-sm border px-2 text-caption whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-4!",
 	{
 		variants: {
 			variant: {

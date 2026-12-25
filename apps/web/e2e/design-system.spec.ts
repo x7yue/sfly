@@ -8,6 +8,9 @@ import { createScenario, publishPackage } from "./support";
 import { twoVersions } from "./versions-support";
 import { seedWall } from "./wall-support";
 
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 单一深色主题的 --ring（#9AA7FF）：焦点环色（docs/DESIGN-SYSTEM.md §2.3）
 const RING = "rgb(154, 167, 255)";
 

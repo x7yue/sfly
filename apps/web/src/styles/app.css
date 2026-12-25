@@ -254,6 +254,10 @@
 			--animate-pulse: none;
 		}
 	}
+	/* 线稿图标的线宽按屏幕像素算（--sw-icon），不随图标尺寸变 */
+	svg.kubai-line path {
+		vector-effect: non-scaling-stroke;
+	}
 	html,
 	body,
 	#app {

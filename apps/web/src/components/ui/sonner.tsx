@@ -1,14 +1,14 @@
-import {
-	CircleCheckIcon,
-	InfoIcon,
-	Loader2Icon,
-	OctagonXIcon,
-	TriangleAlertIcon,
-} from "lucide-react";
 import type * as React from "react";
 import { useEffect } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import { TOAST_HOLD_MS } from "#/components/feedback/toast-timing";
+import {
+	CircleCheckIcon,
+	InfoIcon,
+	LoaderCircleIcon,
+	OctagonXIcon,
+	TriangleAlertIcon,
+} from "@/components/ui/icon";
 
 /** sonner 的通知列表（`<ol>`），Alt+T 把焦点移到它上面。 */
 const TOASTER = "[data-sonner-toaster]";
@@ -89,7 +89,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
 				info: <InfoIcon className="size-4 text-ink-subtle" />,
 				warning: <TriangleAlertIcon className="size-4 text-warn" />,
 				error: <OctagonXIcon className="size-4 text-danger" />,
-				loading: <Loader2Icon className="size-4 animate-spin text-ink-subtle" />,
+				loading: <LoaderCircleIcon className="size-4 animate-spin text-ink-subtle" />,
 			}}
 			style={
 				{

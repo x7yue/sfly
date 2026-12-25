@@ -11,7 +11,6 @@ import {
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Banner } from "#/components/feedback/banner";
 import { ErrorMessage } from "#/components/feedback/error-message";
@@ -48,6 +47,7 @@ import {
 	useCanListSecrets,
 } from "#/presets/SecretNameInput";
 import { Button } from "@/components/ui/button";
+import { CheckIcon, TriangleAlertIcon, XIcon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type CheckRow, type LocalState, type Preflight, preflightChecks } from "./checks";
 import { readLastPreset, rememberPreset } from "./last-preset";
@@ -592,7 +592,7 @@ const CHECK_ICON: Record<
 	{ icon: React.ReactNode; className: string; label: string }
 > = {
 	ok: { icon: <CheckIcon />, className: "bg-ok-bg text-ok", label: "通过" },
-	warn: { icon: <AlertTriangleIcon />, className: "bg-warn-bg text-warn", label: "提醒" },
+	warn: { icon: <TriangleAlertIcon />, className: "bg-warn-bg text-warn", label: "提醒" },
 	blocked: { icon: <XIcon />, className: "bg-danger-bg text-danger", label: "不通过" },
 };
 
@@ -613,7 +613,7 @@ function CheckItem({
 		>
 			<span
 				className={cn(
-					"mt-0.5 grid size-4 flex-none place-items-center rounded-full [&_svg]:size-2.75",
+					"mt-0.5 grid size-5 flex-none place-items-center rounded-full [&_svg]:size-4",
 					icon.className,
 				)}
 			>

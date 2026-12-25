@@ -1,5 +1,4 @@
 import type { AttemptView, NodeRunView } from "@sfly/schema";
-import { ListTreeIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { ActionTable } from "#/actions/ActionTable";
 import { ActionToolbar } from "#/actions/ActionToolbar";
@@ -13,6 +12,7 @@ import { ACTION, ACTION_PAGE, MESSAGE, TERM } from "#/lib/copy";
 import { nodeNameParts } from "#/lib/run-names";
 import { fixed, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { ListTreeIcon } from "@/components/ui/icon";
 import { attemptClockNote } from "./attempt-clock";
 import { Hint } from "./Hint";
 import { setActionTimeKind, useActionTimeKind } from "./log-time-kind";

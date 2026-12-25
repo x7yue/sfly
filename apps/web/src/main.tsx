@@ -1,6 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { LucideProvider } from "lucide-react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { alignPulses } from "#/components/status";
@@ -41,10 +40,8 @@ void refreshIdentity().then(() => {
 
 createRoot(root).render(
 	<StrictMode>
-		<LucideProvider strokeWidth={1.5} nonScalingStroke>
-			<QueryClientProvider client={router.options.context.queryClient}>
-				<RouterProvider router={router} />
-			</QueryClientProvider>
-		</LucideProvider>
+		<QueryClientProvider client={router.options.context.queryClient}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>
 	</StrictMode>,
 );

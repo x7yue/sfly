@@ -18,7 +18,6 @@ import {
 	type RemovedNodeKind,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { Trash2Icon } from "lucide-react";
 import { forwardRef, useEffect, useMemo, useState } from "react";
 import type { CanvasInfo } from "#/components/canvas/context";
 import { type DocNode, isRemovedDocNode } from "#/components/canvas/flow";
@@ -43,6 +42,7 @@ import { nameWithIdParts, packageNodeParts } from "#/lib/run-names";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { MetricDeclarations, type NodeMetricsInfo } from "#/metrics/MetricDeclarations";
 import { Button } from "@/components/ui/button";
+import { TrashIcon } from "@/components/ui/icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Truncate } from "@/components/ui/truncate";
 import {
@@ -354,7 +354,7 @@ function NodeInspector({
 							aria-disabled={readOnly || undefined}
 							onClick={() => context.onDelete([id])}
 						>
-							<Trash2Icon />
+							<TrashIcon />
 						</Button>
 					)
 				}
@@ -616,7 +616,7 @@ function GroupInspector({
 						aria-disabled={readOnly || undefined}
 						onClick={() => context.onDelete(ids)}
 					>
-						<Trash2Icon />
+						<TrashIcon />
 						删除选中的节点
 					</Button>
 				</div>

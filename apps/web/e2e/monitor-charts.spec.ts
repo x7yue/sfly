@@ -11,6 +11,9 @@ import {
 } from "./monitor-scenario";
 import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
 
+// 这里量版面或过渡本身：减少动效时的 0.01ms 过渡会让刚变化就量的值是旧的，所以不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 运行监控页的图表工作区：按节点分组的指标图表、筛选、只看、
 // 悬停联动、拖选缩放、实时追加、选中节点。
 

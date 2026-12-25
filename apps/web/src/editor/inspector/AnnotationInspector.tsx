@@ -5,12 +5,12 @@ import {
 	annotationColor,
 	withoutEdgeWhitespace,
 } from "@sfly/schema";
-import { Trash2Icon, XIcon } from "lucide-react";
 import { AnnotationColorPicker } from "#/components/canvas/AnnotationColorPicker";
 import { UntrustedText } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { TrashIcon, XIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Truncate } from "@/components/ui/truncate";
@@ -95,7 +95,7 @@ export function AnnotationInspector({
 						aria-disabled={readOnly || undefined}
 						onClick={() => context.onDeleteAnnotation(id)}
 					>
-						<Trash2Icon />
+						<TrashIcon />
 					</Button>
 				}
 			/>

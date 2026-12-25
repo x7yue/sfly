@@ -1,6 +1,5 @@
 import { type AgentCredentialView, agentsApi, domainKey } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CopyIcon } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AdminErrorText, mayHaveIssued } from "#/agents/admin-error";
 import { useInstallUrl } from "#/agents/connect-command";
@@ -33,6 +32,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
+import { CopyIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import {
 	Table,

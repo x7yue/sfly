@@ -1,5 +1,4 @@
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
-import { FlagIcon } from "lucide-react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Elapsed } from "#/components/elapsed";
 import { STATUS, StatusDot } from "#/components/status";
@@ -17,6 +16,7 @@ import {
 } from "#/lib/format";
 import type { LogTimeKind } from "#/monitor/log-time-kind";
 import { Button } from "@/components/ui/button";
+import { FlagIcon } from "@/components/ui/icon";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Truncate } from "@/components/ui/truncate";
 import { partitionPoint } from "./action-details";
@@ -463,7 +463,7 @@ function ItemRow({
 					style={{ paddingLeft: 12 + row.indent * INDENT_PX }}
 				>
 					{row.kind === "mark" && (
-						<FlagIcon aria-hidden className="size-3 flex-none text-muted-foreground" />
+						<FlagIcon aria-hidden className="size-4 flex-none text-muted-foreground" />
 					)}
 					<Truncate untrusted>{row.name}</Truncate>
 				</span>
@@ -513,7 +513,7 @@ function Result({ row }: { row: Exclude<ActionRow, { kind: "count-only" }> }) {
 	if (row.kind === "mark") {
 		return (
 			<span className="flex items-center gap-1.5 text-muted-foreground">
-				<FlagIcon aria-hidden className="size-3 flex-none" />
+				<FlagIcon aria-hidden className="size-4 flex-none" />
 				{NODE_ACTIONS.results.mark}
 			</span>
 		);

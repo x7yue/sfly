@@ -6,6 +6,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { ICON_SIZES as ICON_TIERS, LOOPING_ICON_NAMES } from "@/components/ui/icon";
 
 /** 颜色：rgb 三个通道 0..1，alpha 0..1。 */
 export type Rgba = { rgb: [number, number, number]; alpha: number };
@@ -386,17 +387,13 @@ export const scanLines = (
 			}),
 		);
 
-/** 从 `lucide-react` 导入的本地名（`X as Y` 取 Y）。 */
-export function lucideNames(text: string): Set<string> {
-	const names = new Set<string>();
-	for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"lucide-react"/g))
+/** 从 `@/components/ui/icon` 导入的名字：本地名 → 导出名（`X as Y` 是 Y → X）。 */
+export function iconNames(text: string): Map<string, string> {
+	const names = new Map<string, string>();
+	for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"@\/components\/ui\/icon"/g))
 		for (const part of (m[1] ?? "").split(",")) {
-			const local = part
-				.trim()
-				.split(/\s+as\s+/)
-				.pop()
-				?.trim();
-			if (local) names.add(local);
+			const [exported = "", local = exported] = part.trim().split(/\s+as\s+/);
+			if (exported && !exported.startsWith("type ")) names.set(local, exported);
 		}
 	return names;
 }
@@ -419,44 +416,77 @@ function tagEnd(text: string, from: number): number {
 	return text.length;
 }
 
-/** 允许的图标尺寸（px）：docs/DESIGN-SYSTEM.md §3.4 只留 3 档：12 / 16 / 20。Tailwind 的 size-* 单位是 0.25rem = 4px。 */
-export const ICON_PX = new Set([12, 16, 20]);
-/** Tailwind size-* 名字：3=12px、4=16px、5=20px。 */
-export const ICON_SIZES = new Set(["3", "4", "5"]);
+/** 允许的图标尺寸（px）：和 components/ui/icon.tsx 同一份。 */
+export const ICON_PX: ReadonlySet<number> = new Set(ICON_TIERS);
+/** 对应的 Tailwind size-* 名字（单位 0.25rem = 4px）：3 / 4 / 5 / 6。 */
+export const ICON_SIZES: ReadonlySet<string> = new Set(ICON_TIERS.map((px) => String(px / 4)));
 const CANVAS_ICON_SIZE = /^\[\d*\.?\d+em\]$/;
+/** 12px 只给状态胶囊和 kbd。 */
+const SMALL_ICON_FILES = new Set(["components/status.tsx", "components/ui/kbd.tsx"]);
+const ICON_RULE =
+	"docs/DESIGN-SYSTEM.md §3.4：图标只用 12（仅状态胶囊与 kbd）/ 16 / 20 / 24，即 size-3 / 4 / 5 / 6";
 const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
 
-/**
- * 改㉓：lucide 图标上自己写了的尺寸只许 3 档 12 / 16 / 20（`size-3 / size-4 / size-5` 或 `width=` / `height=` 的像素数），
- * 画布里的图标按 em（`size-[1.25em]`）随缩放文字一起变。
- */
+/** 文件里每个图标的开标签：导出名、标签原文、位置说明。 */
+function iconTags(at: string, text: string) {
+	const names = iconNames(text);
+	return [...text.matchAll(/<([A-Z]\w*)\b/g)].flatMap((m) => {
+		const exported = names.get(m[1] ?? "");
+		if (!exported) return [];
+		const open = text.slice(m.index, tagEnd(text, m.index + m[0].length));
+		return [{ exported, open, where: `${at}:${lineAt(text, m.index)} 的 <${m[1]}>` }];
+	});
+}
+
+/** 改㉓：图标上自己写了的尺寸只许 4 档（12 只在 SMALL_ICON_FILES 里）；画布里的图标按 em 随缩放文字一起变。 */
 export function iconSizeViolations(at: string, text: string): string[] {
-	const names = lucideNames(text);
-	if (names.size === 0) return [];
 	const canvas = at.startsWith("components/canvas/");
+	const tierOk = (px: number) => ICON_PX.has(px) && (px !== 12 || SMALL_ICON_FILES.has(at));
 	const found: string[] = [];
-	for (const m of text.matchAll(/<([A-Z][\w]*)\b/g)) {
-		if (!names.has(m[1] ?? "")) continue;
-		const start = m.index ?? 0;
-		const open = text.slice(start, tagEnd(text, start + m[0].length));
-		const where = `${at}:${lineAt(text, start)} 的 <${m[1]}>`;
+	for (const { open, where } of iconTags(at, text)) {
 		for (const size of open.matchAll(/\bsize-(\[[^\]]*\]|[^\s"'`}]+)/g)) {
 			const value = size[1] ?? "";
-			// size-full / size-auto 是布局尺寸（图标填满外层），不是图标阶梯
-			if (ICON_SIZES.has(value) || value === "full" || value === "auto") continue;
+			// size-full / size-auto 是布局尺寸（图标填满外层），不是图标档位
+			if (value === "full" || value === "auto") continue;
+			if (ICON_SIZES.has(value) && tierOk(Number(value) * 4)) continue;
 			if (canvas && CANVAS_ICON_SIZE.test(value)) continue;
-			found.push(
-				`${where} 用了 ${size[0]}（docs/design/iris/M4-spec/SPEC.md 的 5.11：图标只留 3 档 12 / 16 / 20，即 size-3 / 4 / 5${canvas ? "，画布里的图标按 em 写" : ""}）`,
-			);
+			found.push(`${where} 用了 ${size[0]}（${ICON_RULE}${canvas ? "，画布里按 em 写" : ""}）`);
 		}
-		for (const dim of open.matchAll(/\b(?:width|height)=\{?(\d+(?:\.\d+)?)\}?(?=[\s/>])/g)) {
+		for (const dim of open.matchAll(/\b(?:width|height|size)=\{?(\d+(?:\.\d+)?)\}?(?=[\s/>]|$)/g)) {
 			const px = Number(dim[1]);
-			if (!ICON_PX.has(px) && !(canvas && px >= 8 && px <= 32)) {
-				found.push(
-					`${where} 用了 ${dim[0]}（docs/design/iris/M4-spec/SPEC.md 的 5.11：图标只留 3 档 12 / 16 / 20）`,
-				);
-			}
+			if (!tierOk(px) && !(canvas && px >= 8 && px <= 32))
+				found.push(`${where} 用了 ${dim[0]}（${ICON_RULE}）`);
 		}
 	}
 	return found;
+}
+
+/** 图标库只有一个入口：lucide-react 哪里都不许导入，kubai-icons-react 只许 components/ui/icon.tsx 导入（biome.json 也拦）。 */
+export function iconImportViolations(at: string, text: string): string[] {
+	return [
+		...text.matchAll(
+			/\b(?:from|import)\s*\(?\s*["'](lucide-react|kubai-icons-react)(?:\/[^"']*)?["']/g,
+		),
+	]
+		.filter((m) => m[1] === "lucide-react" || at !== "components/ui/icon.tsx")
+		.map(
+			(m) =>
+				`${at}:${lineAt(text, m.index)} 导入了 ${m[1]}（图标一律从 @/components/ui/icon 导入）`,
+		);
+}
+
+/** 循环图标的导出名：slug 转大驼峰加 Icon（more-horizontal → MoreHorizontalIcon）。 */
+const LOOPING_EXPORTS = new Set(
+	[...LOOPING_ICON_NAMES].map(
+		(slug) => `${slug.replace(/(?:^|-)(\w)/g, (_, c: string) => c.toUpperCase())}Icon`,
+	),
+);
+
+/** 循环图标不许开动效：悬停或聚焦期间会一直转，所以 trigger 只能不写或写 "none"。 */
+export function loopingIconMotionViolations(at: string, text: string): string[] {
+	return iconTags(at, text).flatMap(({ exported, open, where }) => {
+		if (!LOOPING_EXPORTS.has(exported)) return [];
+		const trigger = /\btrigger=(?!\{?["']none["'])\S+/.exec(open);
+		return trigger ? [`${where} 是循环图标，不能写 ${trigger[0]}`] : [];
+	});
 }

@@ -1,9 +1,9 @@
 import { authApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { TriangleAlertIcon } from "lucide-react";
 import { apiQuery } from "#/lib/api";
 import { cn } from "#/lib/cn";
 import { originProblem, originProblemText } from "#/lib/origin";
+import { TriangleAlertIcon } from "@/components/ui/icon";
 
 /**
  * 浏览器打开的地址和控制面认的公开地址不一致时的提示（登录页、初始化页和控制台的顶部）：

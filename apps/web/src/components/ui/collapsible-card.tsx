@@ -1,7 +1,7 @@
-import { ChevronDownIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { StatusCapsule, type StatusKind } from "#/components/status";
 import { cn } from "#/lib/cn";
+import { ChevronDownIcon } from "@/components/ui/icon";
 
 /**
  * 折叠卡（docs/DESIGN-SYSTEM.md §5）：收起 48 高（h-12）r-lg 16 · secondary + border · 头 14/20 500 foreground · 左 chev 16（旋转 160ms）· 右侧计数胶囊 24；

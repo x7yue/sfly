@@ -1,10 +1,10 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type Annotation, type AnnotationColor, annotationColor } from "@sfly/schema";
-import { ChevronDownIcon, GroupIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { cn } from "#/lib/cn";
 import { ANNOTATION_COLOR_LABEL } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
+import { ChevronDownIcon, GroupIcon } from "@/components/ui/icon";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AnnotationColorPicker } from "./AnnotationColorPicker";
@@ -61,7 +61,7 @@ function ColorButton({
 							render={
 								<Toolbar.Button
 									aria-label={`颜色：${ANNOTATION_COLOR_LABEL[color]}`}
-									className="flex h-7.5 cursor-pointer items-center gap-1 rounded-md px-1.5 text-ink-subtle hover:bg-muted hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground [&_svg]:size-3.5"
+									className="flex h-7.5 cursor-pointer items-center gap-1 rounded-md px-1.5 text-ink-subtle hover:bg-muted hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground [&_svg]:size-4"
 								/>
 							}
 						/>

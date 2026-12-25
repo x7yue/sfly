@@ -1,8 +1,8 @@
 import type { ChartView } from "@sfly/schema";
-import { EyeIcon } from "lucide-react";
 import { ACTION, FOCUS, INSPECTOR_PAGE, TERM } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { EyeIcon } from "@/components/ui/icon";
 import { type FocusItems, isFocused } from "./use-focus-items";
 
 /**

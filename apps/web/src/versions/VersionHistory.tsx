@@ -3,15 +3,6 @@ import { domainKey, orchestrationsApi, queryKey, type VersionSummaryView } from 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
-	ChevronDownIcon,
-	ChevronRightIcon,
-	ChevronUpIcon,
-	HistoryIcon,
-	PencilRulerIcon,
-	Undo2Icon,
-	UploadIcon,
-} from "lucide-react";
-import {
 	type KeyboardEvent,
 	type ReactNode,
 	useEffect,
@@ -43,6 +34,15 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import {
+	ChevronDownIcon,
+	ChevronRightIcon,
+	ChevronUpIcon,
+	HistoryIcon,
+	PencilRulerIcon,
+	Undo2Icon,
+	UploadIcon,
+} from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { VersionTag } from "@/components/ui/small-parts";
 import { clearDraft, hasDraft } from "./draft";

@@ -1,6 +1,5 @@
 import { type NodeDisplayLookup, nodeOutsideCardText } from "@sfly/orchestration";
 import type { ChainRunView, NodeRunView } from "@sfly/schema";
-import { ChevronRightIcon } from "lucide-react";
 import { NodeName, type RunNodeName } from "#/components/node-name";
 import { nodeStatusView, STATUS, StatusDot, type StatusKind } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
@@ -11,6 +10,7 @@ import { NODE_STATUS } from "#/lib/node-status";
 import { nodeNameParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
+import { ChevronRightIcon } from "@/components/ui/icon";
 import { Truncate } from "@/components/ui/truncate";
 import { ActionTracks } from "./ActionTracks";
 import type { PreparedTracks, TrackView } from "./action-tracks";
