@@ -67,7 +67,7 @@ export function AccountMenu({
 					title="账号"
 					aria-label={user.display_name}
 					className={cn(
-						"flex cursor-pointer items-center gap-2.5 rounded-sm text-left hover:bg-primary aria-expanded:bg-primary",
+						"flex cursor-pointer items-center gap-3 rounded-sm text-left hover:bg-primary aria-expanded:bg-primary",
 						collapsed ? "size-9 justify-center px-0" : "w-full px-2 py-1",
 					)}
 				>
@@ -90,8 +90,8 @@ export function AccountMenu({
 				</DropdownMenuTrigger>
 				<DropdownMenuContent side="top" align="start" className="w-56">
 					<DropdownMenuGroup>
-						<DropdownMenuLabel className="flex flex-col gap-0.5">
-							<span className="flex items-center gap-1.5 text-foreground">
+						<DropdownMenuLabel className="flex flex-col gap-1">
+							<span className="flex items-center gap-2 text-foreground">
 								{user.display_name}
 								{user.is_platform_admin && <Badge>平台管理员</Badge>}
 							</span>

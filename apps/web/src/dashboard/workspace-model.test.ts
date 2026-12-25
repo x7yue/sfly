@@ -1,17 +1,19 @@
-import type { DashboardSetup, RunListItem } from "@sfly/schema";
+import type { DashboardEndedRun, DashboardSetup, RunListItem } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import {
+	attentionRuns,
+	averageSuccessDurationMs,
 	formatChineseDuration,
 	formatSuccessRate,
 	headerPrimaryAction,
 	headerSubtitleParts,
-	KPI_PENDING_NOTE,
 	KPI_PLACEHOLDER,
 	kpiCards,
 	prepDetailPlain,
 	prepItems,
 	RECENT_RUNS_SHOWN,
 	recentRunRows,
+	runDistribution,
 	runRowModel,
 	WORKSPACE_EMPTY,
 	WORKSPACE_TABLE,
@@ -82,33 +84,117 @@ describe("03 工作台：两态与页头", () => {
 	});
 });
 
-describe("03 工作台：KPI 卡（D-15 未拍板时为占位，不接假数据）", () => {
-	it("未传口径的数字时，今日运行 / 成功率 / 平均耗时 显示占位符与「口径待定」，不是画板上的演示值", () => {
+const ended = (over: Partial<DashboardEndedRun> = {}): DashboardEndedRun =>
+	({
+		id: "run-ended-1",
+		orchestration_id: "00000000-0000-0000-0000-000000000001",
+		orchestration_name: "混合压测",
+		orchestration_version: 12,
+		triggered_by: "林知远",
+		started_at: "2026-12-23T13:50:00",
+		ended_at: "2026-12-23T13:52:00",
+		status: "success",
+		...over,
+	}) as DashboardEndedRun;
+
+describe("03 工作台：KPI 卡（全部取 DashboardView 里已有的口径，不出现「口径待定」）", () => {
+	it("没有统计或窗口内没有样本时：今日运行 / 成功率 / 平均耗时 显示占位符「—」与简洁的空态说明，不接演示数字", () => {
 		const cards = kpiCards({ running: 1 });
 		expect(cards.map((c) => c.id)).toEqual(["running", "today", "successRate", "avgDuration"]);
 		expect(cards.map((c) => c.label)).toEqual(["运行中", "今日运行", "成功率", "平均耗时"]);
-		const placeholder = cards.filter((c) => c.pending);
-		expect(placeholder.map((c) => c.id)).toEqual(["today", "successRate", "avgDuration"]);
-		for (const c of placeholder) {
+		const empty = cards.filter((c) => c.empty);
+		expect(empty.map((c) => c.id)).toEqual(["today", "successRate", "avgDuration"]);
+		for (const c of empty) {
 			expect(c.value).toBe(KPI_PLACEHOLDER);
-			expect(c.note).toBe(KPI_PENDING_NOTE);
+			expect(c.note).not.toContain("口径待定");
 		}
-		const text = cards.map((c) => `${c.value} ${c.note}`).join(" ");
-		expect(text).not.toMatch(/128|96\.9%|2 分 41 秒/);
+		const zero = kpiCards({
+			running: 0,
+			stats: { success: 0, failed: 0, cancelled: 0 },
+			ended: [],
+		});
+		expect(zero[1]).toMatchObject({
+			value: "0",
+			note: "最近 24 小时 · 还没有结束的运行",
+			empty: true,
+		});
+		expect(zero[2]).toMatchObject({
+			value: KPI_PLACEHOLDER,
+			note: "最近 24 小时 · 还没有结束的运行",
+			empty: true,
+		});
+		expect(zero[3]).toMatchObject({
+			value: KPI_PLACEHOLDER,
+			note: "最近 24 小时 · 还没有成功的运行",
+			empty: true,
+		});
+		const text = cards.map((c) => `${c.label} ${c.value} ${c.note}`).join(" ");
+		expect(text).not.toMatch(/口径待定|128|96\.9%|2 分 41 秒/);
 	});
 
 	it("运行中是真实数字；没有运行时副文写「当前没有运行」", () => {
-		const running = kpiCards({ running: 1, runningLabel: "#4821 · 混合压测" });
-		expect(running[0]).toMatchObject({ value: "1", note: "#4821 · 混合压测", pending: false });
+		const running = kpiCards({ running: 1, runningLabel: "#4821" });
+		expect(running[0]).toMatchObject({ value: "1", note: "#4821", empty: false });
 		expect(kpiCards({ running: 0 })[0]?.note).toBe("当前没有运行");
 	});
 
-	it("口径拍板后传入数字就格式化：今日运行取整数字面量、成功率一位小数、平均耗时中文", () => {
-		const cards = kpiCards({ running: 0, today: 128, successRate: 0.969, avgDurationMs: 161_000 });
-		expect(cards[1]).toMatchObject({ value: "128", pending: false });
-		expect(cards[2]).toMatchObject({ value: "96.9%", pending: false });
-		expect(cards[3]).toMatchObject({ value: "2 分 41 秒", pending: false });
+	it("传入统计与窗口内的成功运行：今日运行取已结束总数、成功率一位小数、平均耗时取成功运行的平均值", () => {
+		const cards = kpiCards({
+			running: 2,
+			stats: { success: 8, failed: 1, cancelled: 1 },
+			ended: [
+				ended({
+					id: "a",
+					status: "success",
+					started_at: "2026-12-23T13:50:00",
+					ended_at: "2026-12-23T13:52:00",
+				}),
+				ended({
+					id: "b",
+					status: "success",
+					started_at: "2026-12-23T13:00:00",
+					ended_at: "2026-12-23T13:01:00",
+				}),
+				ended({
+					id: "c",
+					status: "cancelled",
+					started_at: "2026-12-23T12:00:00",
+					ended_at: "2026-12-23T12:00:05",
+				}),
+				ended({
+					id: "d",
+					status: "failed",
+					started_at: "2026-12-23T11:00:00",
+					ended_at: "2026-12-23T11:00:10",
+					failure: null,
+					focus: [],
+				}),
+			],
+		});
+		expect(cards[1]).toMatchObject({ value: "10", note: "最近 24 小时 · 已结束", empty: false });
+		expect(cards[2]).toMatchObject({
+			value: "80.0%",
+			note: "最近 24 小时 · 8/10 成功",
+			empty: false,
+		});
+		// (120s + 60s) / 2 = 90s = 1 分 30 秒
+		expect(cards[3]).toMatchObject({
+			value: "1 分 30 秒",
+			note: "最近 24 小时 · 成功运行",
+			empty: false,
+		});
 		expect(formatSuccessRate(1)).toBe("100.0%");
+	});
+
+	it("平均耗时只看成功运行；没有成功运行或耗时无效时为 undefined", () => {
+		expect(averageSuccessDurationMs([])).toBeUndefined();
+		expect(averageSuccessDurationMs([ended({ status: "cancelled" })])).toBeUndefined();
+		expect(
+			averageSuccessDurationMs([
+				ended({ started_at: "2026-12-23T13:00:00", ended_at: "2026-12-23T13:00:03" }),
+				ended({ started_at: "2026-12-23T13:00:00", ended_at: "2026-12-23T12:59:59" }),
+			]),
+		).toBe(3000);
 	});
 
 	it("中文耗时格式：秒、分秒、小时分", () => {
@@ -117,6 +203,57 @@ describe("03 工作台：KPI 卡（D-15 未拍板时为占位，不接假数据�
 		expect(formatChineseDuration(134_000)).toBe("2 分 14 秒");
 		expect(formatChineseDuration(242_000)).toBe("4 分 02 秒");
 		expect(formatChineseDuration(3_900_000)).toBe("1 小时 05 分");
+	});
+});
+
+describe("03 工作台：状态分布与需要关注", () => {
+	it("状态分布：成功 / 失败 / 已取消 / 运行中，已结束总数只算窗口内结束的运行", () => {
+		const distribution = runDistribution({ running: 2, success: 8, failed: 1, cancelled: 1 });
+		expect(distribution.ended).toBe(10);
+		expect(distribution.segments.map((s) => [s.id, s.label, s.count])).toEqual([
+			["success", "成功", 8],
+			["failed", "失败", 1],
+			["cancelled", "已取消", 1],
+			["running", "运行中", 2],
+		]);
+	});
+
+	it("需要关注：只列失败的运行，取出失败节点与折成一行的报错开头，最多 3 条", () => {
+		const items = attentionRuns([
+			ended({ id: "ok", status: "success" }),
+			ended({
+				id: "fail-1",
+				status: "failed",
+				orchestration_name: "订单链路",
+				failure: {
+					chain_instance_id: "c1",
+					chain_id: "main",
+					subflow: false,
+					node_id: "check",
+					display_name: "复核",
+					attempt: 2,
+					error: { kind: "node_error", message: "断言失败\n第二行", location: null },
+				},
+				focus: [],
+			}),
+			ended({
+				id: "fail-2",
+				status: "failed",
+				orchestration_name: "巡检",
+				failure: null,
+				focus: [],
+			}),
+		]);
+		expect(items).toEqual([
+			{
+				id: "fail-1",
+				scenarioName: "订单链路",
+				nodeLabel: "复核",
+				headline: "断言失败 第二行",
+			},
+			{ id: "fail-2", scenarioName: "巡检", nodeLabel: null, headline: null },
+		]);
+		expect(attentionRuns([])).toEqual([]);
 	});
 });
 

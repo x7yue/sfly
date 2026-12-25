@@ -116,7 +116,7 @@ export function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) 
 					<DropdownMenuGroup>
 						<DropdownMenuLabel>{PROJECTS.switcher}</DropdownMenuLabel>
 						{projects.data && list.length === 0 && (
-							<p className="m-0 px-2 py-1.5 text-body text-muted-foreground">
+							<p className="m-0 px-2 py-2 text-body text-muted-foreground">
 								{PROJECTS.noneDescription}
 							</p>
 						)}

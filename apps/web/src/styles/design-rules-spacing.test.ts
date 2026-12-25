@@ -232,17 +232,7 @@ describe("S1 非 4px 间距类：ui / app-shell 零容忍，其余文件 ratchet
 });
 
 /** S1 首版 ratchet：Wave 2A 时业务页面的非 4px 间距类（Wave 3 各域清零后删表）。 */
-const SPACING_DEBT: Record<string, number> = {
-	"components/account/AccountMenu.tsx": 3,
-	"components/account/AuthPage.tsx": 1,
-	"components/account/OriginNotice.tsx": 1,
-	"components/projects/NoProject.tsx": 1,
-	"components/projects/ProjectSwitcher.tsx": 1,
-	"dashboard/WorkspaceView.tsx": 3,
-	"routes/p/$project/_shell/orchestrations/index.tsx": 5,
-	"scenarios/ScenarioEmpty.tsx": 2,
-	"scenarios/ScenarioList.tsx": 13,
-};
+const SPACING_DEBT: Record<string, number> = {};
 
 // ───────────────────────── S2 ─────────────────────────
 
@@ -305,11 +295,7 @@ describe("C1 裸控件：components/ui/** 与 components/app-shell/** 之外不�
 });
 
 /** C1 首版 ratchet：业务页面里的裸控件（Wave 3 各域改用 Button / Input / NativeSelect / RowButton / RowButton render 后清零）。 */
-const RAW_CONTROL_DEBT: Record<string, number> = {
-	"components/account/PasswordInput.tsx": 1,
-	"dashboard/WorkspaceView.tsx": 2,
-	"scenarios/ScenarioList.tsx": 1,
-};
+const RAW_CONTROL_DEBT: Record<string, number> = {};
 
 // ───────────────────────── C2 / C3 ─────────────────────────
 

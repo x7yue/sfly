@@ -51,6 +51,7 @@ function NameDescriptionDialog({
 	onOpen,
 	onSubmit,
 	returnFocus,
+	wide = false,
 	children,
 }: {
 	open: boolean;
@@ -67,6 +68,8 @@ function NameDescriptionDialog({
 	onSubmit: (values: { name: string; description: string }) => void;
 	/** 关闭后焦点回到的元素（从菜单里打开时，菜单项已经不在了）。 */
 	returnFocus?: React.RefObject<HTMLElement | null> | undefined;
+	/** 带说明的宽弹窗（640）：新建场景、编辑名称和说明；复制场景是窄弹窗（560）。 */
+	wide?: boolean;
 	/** 名称和说明之后的额外字段（复制场景的目标项目）。 */
 	children?: React.ReactNode;
 }) {
@@ -85,7 +88,7 @@ function NameDescriptionDialog({
 	const nameError = name.trim() ? undefined : "填写场景名称";
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent finalFocus={returnFocus}>
+			<DialogContent finalFocus={returnFocus} className={wide ? "w-[640px]" : undefined}>
 				<form
 					noValidate
 					onSubmit={(e) => {
@@ -121,6 +124,7 @@ function NameDescriptionDialog({
 										onChange={(e) => setText(e.target.value)}
 										placeholder="这个场景测什么、在哪个环境跑（可选）"
 										rows={3}
+										className="min-h-24"
 									/>
 								)}
 							</FormField>
@@ -171,6 +175,7 @@ export function NewScenarioDialog({
 			description="新场景自带一个入口节点，建好后进入编排画布搭建链路。"
 			initialName=""
 			submitLabel="新建"
+			wide
 			pending={create.isPending}
 			error={create.error}
 			onOpen={create.reset}
@@ -300,6 +305,7 @@ export function EditScenarioDialog({
 			initialName={scenario.name}
 			initialDescription={scenario.description}
 			submitLabel="保存"
+			wide
 			pending={update.isPending}
 			error={update.error}
 			onOpen={update.reset}

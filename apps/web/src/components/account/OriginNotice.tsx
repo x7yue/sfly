@@ -29,7 +29,7 @@ export function OriginNotice({ className }: { className?: string }) {
 				className,
 			)}
 		>
-			<TriangleAlertIcon aria-hidden className="mt-0.5 size-4 flex-none text-danger" />
+			<TriangleAlertIcon aria-hidden className="mt-1 size-4 flex-none text-danger" />
 			<p className="m-0">{originProblemText(problem)}</p>
 		</div>
 	);

@@ -41,7 +41,7 @@ import {
 	PlusIcon,
 	SearchIcon,
 } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";
 
@@ -177,31 +177,28 @@ function ScenariosPage() {
 				}
 			/>
 			{!showEmpty && (
-				<>
-					<div className="mb-2 flex flex-wrap items-center gap-2">
-						<div className="relative w-65">
-							<SearchIcon
-								aria-hidden
-								className="pointer-events-none absolute top-1/2 left-2.25 size-4 -translate-y-1/2 text-muted-foreground"
-							/>
-							<Input
-								type="search"
-								aria-label="搜索场景"
-								placeholder="按名称、说明或 Agent 搜索"
-								className="pl-7.5"
-								ref={searchBox.ref}
-								value={searchBox.value}
-								onChange={(e) => searchBox.onChange(e.target.value)}
-								onKeyDown={searchBox.onKeyDown}
-							/>
-						</div>
+				<section
+					aria-label="筛选与视图"
+					className="mb-4 flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+				>
+					<div className="flex flex-wrap items-center gap-2">
+						<SearchInput
+							aria-label="搜索场景"
+							placeholder="按名称、说明或 Agent 搜索"
+							className="min-w-56 max-w-md flex-1"
+							ref={searchBox.ref}
+							value={searchBox.value}
+							onChange={(e) => searchBox.onChange(e.target.value)}
+							onKeyDown={searchBox.onKeyDown}
+						/>
 						<ScenarioFilterChips
 							chips={chips}
 							onSelect={(id) => setSearch({ filter: id === "all" ? undefined : id })}
 						/>
+						<span className="flex-1" />
 						<NativeSelect
 							aria-label="排序"
-							className="w-37.5"
+							className="w-40"
 							value={sort}
 							onChange={(e) =>
 								setSearch({
@@ -215,7 +212,6 @@ function ScenariosPage() {
 								</option>
 							))}
 						</NativeSelect>
-						<span className="flex-1" />
 						<Segmented
 							label="视图"
 							value={view}
@@ -226,7 +222,7 @@ function ScenariosPage() {
 							]}
 						/>
 					</div>
-					<div className="mb-3.5 flex flex-wrap items-center gap-2">
+					<div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
 						<Segmented
 							label="最近运行"
 							value={search.status ?? "all"}
@@ -261,10 +257,10 @@ function ScenariosPage() {
 							</span>
 						</Button>
 					</div>
-				</>
+				</section>
 			)}
 			{!showEmpty && view === "card" && visible.length > 0 && (
-				<div className="mb-2.5 flex items-center gap-2">
+				<div className="mb-2 flex items-center gap-2">
 					<LayersIcon aria-hidden="true" className="size-4 flex-none text-(--primary)" />
 					<h2 className="m-0 text-body-strong text-foreground">
 						<UntrustedText text={projectName} />

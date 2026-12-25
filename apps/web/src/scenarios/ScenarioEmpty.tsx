@@ -48,7 +48,7 @@ export function ScenarioEmptyCard({
 			>
 				<LayersIcon className="size-5" />
 			</span>
-			<div className="flex flex-col items-center gap-1.5">
+			<div className="flex flex-col items-center gap-2">
 				<h3 className="m-0 text-lead text-foreground">{SCENARIO_EMPTY_TITLE}</h3>
 				<p className="m-0 max-w-120 text-body text-ink-subtle">{SCENARIO_EMPTY_EXPLANATION}</p>
 			</div>
@@ -67,7 +67,7 @@ export function ScenarioEmptyCard({
 							) : (
 								<span
 									aria-hidden="true"
-									className="size-3.5 flex-none rounded-full border border-danger bg-danger-bg"
+									className="size-4 flex-none rounded-full border border-danger bg-danger-bg"
 								/>
 							)}
 							<span className="flex-none text-meta text-foreground">{item.title}</span>
@@ -91,7 +91,7 @@ export function ScenarioEmptyCard({
 				</div>
 			</div>
 			<div className="flex flex-col items-center gap-2">
-				<span className="inline-flex items-center gap-1 text-meta font-medium text-(--primary)">
+				<span className="inline-flex items-center gap-2 text-meta font-medium text-(--primary)">
 					{links.templates(templateLabel)}
 					<ChevronRightIcon aria-hidden="true" className="size-4" />
 				</span>

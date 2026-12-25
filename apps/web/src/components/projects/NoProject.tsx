@@ -28,7 +28,7 @@ export function NoProject({ project, projects }: { project: string; projects: Pr
 								<Link to="/p/$project" params={{ project: p.id }} className={INLINE_LINK}>
 									<MemberText field="project.display_name" text={p.display_name} />
 								</Link>
-								<span className="ml-1.5 font-mono text-mono text-muted-foreground">
+								<span className="ml-2 font-mono text-mono text-muted-foreground">
 									<MemberText field="project.id" text={p.id} />
 								</span>
 							</li>

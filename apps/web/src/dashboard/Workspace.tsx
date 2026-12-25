@@ -9,14 +9,20 @@ import { LIVE_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceView } from "./WorkspaceView";
-import { kpiCards, recentRunRows, WORKSPACE_TITLE, workspacePhase } from "./workspace-model";
+import {
+	attentionRuns,
+	kpiCards,
+	recentRunRows,
+	WORKSPACE_TITLE,
+	workspacePhase,
+} from "./workspace-model";
 
 /** 最近运行表要取的运行数：只展示前 6 行，多取一些用于确认顺序与刷新。 */
 const RECENT_RUNS_FETCH = 20;
 
 /**
- * 03 工作台。数据：控制台概览（两态判定与「运行中」）+ 运行列表（最近运行表）。
- * KPI 的今日运行 / 成功率 / 平均耗时 口径待 D-15 拍板，未传数字，由 model 显示占位符。
+ * 03 工作台。数据：控制台概览（两态判定、最近 24 小时的运行统计、Agent 槽位、失败运行）
+ * + 运行列表（最近运行表）。KPI、状态分布与右侧信息轨都直接用接口里已有的数字，不再留占位口径。
  */
 export function Workspace() {
 	const project = useProject();
@@ -75,7 +81,15 @@ export function Workspace() {
 			project={project}
 			generatedAt={data.generated_at}
 			setup={data.setup}
-			kpis={kpiCards({ running: data.runs.running, runningLabel })}
+			kpis={kpiCards({
+				running: data.runs.running,
+				runningLabel,
+				stats: data.runs,
+				ended: data.recent_ended,
+			})}
+			stats={data.runs}
+			agents={data.agents}
+			attention={attentionRuns(data.recent_ended)}
 			rows={recentRunRows(runs.data?.runs ?? [], Date.now())}
 			runsLoading={runs.isPending}
 			actions={actions}
