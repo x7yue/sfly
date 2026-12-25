@@ -129,6 +129,41 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": [
+				"**/*.tsx",
+				"**/*.jsx",
+				"**/*.js",
+				"**/*.mjs",
+				"**/*.cjs",
+				"!apps/web/src/components/ui/**"
+			],
+			"plugins": ["./biome-plugins/no-raw-table.grit"]
+		},
+		{
+			"includes": ["apps/web/e2e/**"],
+			"plugins": ["./biome-plugins/e2e-text-editing-keys.grit"]
+		},
+		{
+			"includes": ["apps/server/src/**"],
+			"plugins": [
+				"./biome-plugins/tx-callback-pool.grit",
+				"./biome-plugins/no-direct-output.grit",
+				"./biome-plugins/clock-seam.grit"
+			]
+		},
+		{
+			"includes": ["apps/server/src/http/**"],
+			"plugins": ["./biome-plugins/raw-version-document.grit"]
+		},
+		{
+			"includes": ["apps/server/src/**", "apps/server/test/**"],
+			"plugins": ["./biome-plugins/db-construction.grit"]
+		},
+		{
+			"includes": ["apps/server/test/**"],
+			"plugins": ["./biome-plugins/test-temp-dir.grit"]
 		}
 	],
 	"css": {
@@ -140,16 +175,8 @@
 		}
 	},
 	"plugins": [
-		"./biome-plugins/run-view-cache.grit",
-		"./biome-plugins/e2e-text-editing-keys.grit",
 		"./biome-plugins/e2e-fixed-wait.grit",
-		"./biome-plugins/no-raw-table.grit",
-		"./biome-plugins/tx-callback-pool.grit",
-		"./biome-plugins/db-construction.grit",
-		"./biome-plugins/raw-version-document.grit",
-		"./biome-plugins/no-direct-output.grit",
-		"./biome-plugins/test-temp-dir.grit",
-		"./biome-plugins/clock-seam.grit",
+		"./biome-plugins/run-view-cache.grit",
 		"./biome-plugins/single-entry.grit"
 	]
 }
