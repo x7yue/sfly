@@ -7,12 +7,14 @@
 //     fixtures/ 在 biome.json 的 files.includes 里被排除，`pnpm lint:ts` 不检查它们，否则「应该命中」的样例会让它失败。
 //     每个规则单独跑一遍（只加载这一个规则），报出的诊断才对得上这个规则；另外再基于仓库真实的 biome.json（含全部 overrides）
 //     跑一遍全部 hit/miss 样例与重叠目录探针，防止 overrides 路径写错、漏配或互相覆盖导致规则静默失效。
-//   - Biome 2.4.5 overrides 语义（实测结论，由本文件末尾的重叠目录探针守卫）：
-//     1. `overrides[].plugins` 对同一文件是「累加合并」而非后条覆盖前条；省略 `plugins` 的后续 override（如 components/ui/**、
-//        components/feedback/**、**/*.test.ts）不会清空前面启用的插件；需要排除子目录时必须在对应 override 的 `includes`
-//        里写否定模式（如 `!apps/web/src/components/ui/**`）。
+//   - Biome 2.4.5 overrides 语义（实测结论，由本文件末尾的重叠目录与跨目录探针守卫）：
+//     1. 顶层 `plugins` 与 `overrides[].plugins` 对同一文件均为「累加合并」而非后条覆盖前条；省略 `plugins` 或写
+//        `plugins: []` 的后续 override（如 components/ui/**、components/feedback/**、**/*.test.ts）不会清空前面启用的插件；
+//        需要排除子目录时必须在对应 override 的 `includes` 里写否定模式（如 `!apps/web/src/components/ui/**`）。
 //     2. `overrides[].linter.rules.style.noRestrictedImports` 对同一文件是「整条替换」不合并，所以 components/ui/**、
 //        components/feedback/** 重复写全了别名规则；而只有 `plugins` 字段的 override 不会影响前面设置的 linter 规则。
+//     3. 4 条在 `.grit` 内无正向 `$filename` 约束的规则保持等价全仓作用域：`e2e-fixed-wait`、`run-view-cache`、`single-entry`
+//        留在顶层 `plugins`，`no-raw-table`（仅匹配 JSX 元素）按 `["**/*.tsx", "**/*.jsx", "!apps/web/src/components/ui/**"]` 生效。
 import { spawnSync } from "node:child_process";
 import {
 	copyFileSync,
@@ -400,6 +402,18 @@ const IMPORT_CASES: {
 	},
 ];
 
+// 现有 fixtures 为单插件极简代码，在开启 recommended 的真实 biome.json 下会触发下面 5 条预期内置规则：
+// - no-direct-output/hit 刻意测试不带 `node:` 的导入与 `process!` 非空断言解构；
+// - tx-callback-pool/{hit,miss} 刻意省略回调参数/变量使用以聚焦事务写法。
+// 真实配置测试只忽略这 5 条，其余任何语法错误、内部错误、无效 biome-ignore 或意外内置 lint 诊断都会直接失败。
+const EXPECTED_FIXTURE_BUILTIN_RULES = new Set([
+	"lint/style/useNodejsImportProtocol",
+	"lint/style/noNonNullAssertion",
+	"lint/correctness/noUnusedFunctionParameters",
+	"lint/correctness/noUnusedVariables",
+	"lint/correctness/noInvalidUseBeforeDeclaration",
+]);
+
 describe("真实 biome.json 配置回归（overrides[].plugins 作用域与叠加语义）", () => {
 	describe.each(plugins)("%s 在真实 biome.json 下", (plugin) => {
 		const hitDir = join(fixturesDir, plugin, "hit");
@@ -428,9 +442,9 @@ describe("真实 biome.json 配置回归（overrides[].plugins 作用域与叠�
 			const { diagnostics, files } = lintWithRealConfig(workDir, hitFiles);
 			expect(
 				diagnostics
-					.filter((d) => d.category !== "plugin" && !d.category.startsWith("lint/"))
+					.filter((d) => d.category !== "plugin" && !EXPECTED_FIXTURE_BUILTIN_RULES.has(d.category))
 					.map((d) => `${d.category}: ${d.message}`),
-				"真实 biome.json 检查 hit 样例时出现解析或内部错误。",
+				"真实 biome.json 检查 hit 样例时出现非预期诊断（语法错误、无效 biome-ignore 或意外内置规则异常）。",
 			).toEqual([]);
 			expect(
 				files,
@@ -466,9 +480,9 @@ describe("真实 biome.json 配置回归（overrides[].plugins 作用域与叠�
 			const { diagnostics, files } = lintWithRealConfig(workDir, missFiles);
 			expect(
 				diagnostics
-					.filter((d) => d.category !== "plugin" && !d.category.startsWith("lint/"))
+					.filter((d) => d.category !== "plugin" && !EXPECTED_FIXTURE_BUILTIN_RULES.has(d.category))
 					.map((d) => `${d.category}: ${d.message}`),
-				"真实 biome.json 检查 miss 样例时出现解析或内部错误。",
+				"真实 biome.json 检查 miss 样例时出现非预期诊断（语法错误、无效 biome-ignore 或意外内置规则异常）。",
 			).toEqual([]);
 			expect(
 				files,
@@ -486,8 +500,102 @@ describe("真实 biome.json 配置回归（overrides[].plugins 作用域与叠�
 		});
 	});
 
+	it("无正向 $filename 约束的 4 条插件在 apps/web 之外目录仍然命中（防静默收窄）", () => {
+		const crossDir = join(scratch, "real-cross-dir");
+		rmSync(crossDir, { recursive: true, force: true });
+		mkdirSync(crossDir, { recursive: true });
+		symlinkSync(pluginsDir, join(crossDir, "biome-plugins"));
+
+		const probes: Record<string, string> = {
+			// packages/ 下：e2e-fixed-wait、run-view-cache、single-entry 均须命中
+			"packages/probe/foo.ts": [
+				"export async function probe(page: { waitForTimeout(ms: number): Promise<void> }) {",
+				"\tawait page.waitForTimeout(100);",
+				'\tconst a = apiQuery(runsApi.get, { id: "1" });',
+				'\tconst b = queryKey(runsApi.get, { id: "1" });',
+				'\tconst c = apiQuery(runFocusApi.focus, { id: "1" });',
+				'\tconst d = apiQuery(actionsApi.summary, { id: "1" });',
+				"\treturn [a, b, c, d];",
+				"}",
+			].join("\n"),
+			// apps/server/src/ 下：同样须命中这 3 条全仓规则（不因 server/src overrides 被覆盖）
+			"apps/server/src/probe.ts": [
+				"export async function probe(page: { waitForTimeout(ms: number): Promise<void> }) {",
+				"\tawait page.waitForTimeout(100);",
+				'\tconst a = apiQuery(runsApi.get, { id: "1" });',
+				'\tconst b = apiQuery(runFocusApi.focus, { id: "1" });',
+				"\treturn [a, b];",
+				"}",
+			].join("\n"),
+			// packages/ 下的 .tsx：no-raw-table 须命中 <table> 与 <table />
+			"packages/probe/foo.tsx": [
+				"export const TableA = () => <table><tbody><tr /></tbody></table>;",
+				"export const TableB = () => <table />;",
+			].join("\n"),
+			// packages/ 下的 .jsx：no-raw-table 同样须命中
+			"packages/probe/bar.jsx": ["export const TableJsx = () => <table />;"].join("\n"),
+			// apps/web/src/components/ui/ 下仍保持排除，不误报 no-raw-table
+			"apps/web/src/components/ui/table-probe.tsx": [
+				"export const UiTable = () => <table />;",
+			].join("\n"),
+		};
+
+		const probeFiles = Object.keys(probes).sort();
+		for (const [rel, content] of Object.entries(probes)) {
+			const full = join(crossDir, rel);
+			mkdirSync(dirname(full), { recursive: true });
+			writeFileSync(full, `${content}\n`);
+		}
+
+		const { diagnostics, files } = lintWithRealConfig(crossDir, probeFiles);
+		expect(files).toBe(probeFiles.length);
+		expect(
+			diagnostics
+				.filter((d) => d.category !== "plugin")
+				.map(
+					(d) =>
+						`${relPathIn(crossDir, d.location?.path)}:${d.location?.start.line} ${d.category}: ${d.message}`,
+				),
+			"跨目录探针出现非插件诊断（语法或内置规则异常）。",
+		).toEqual([]);
+
+		const expectPluginHits = (file: string, expected: [line: number, keyword: string][]) => {
+			const actual = diagnostics
+				.filter((d) => d.category === "plugin" && relPathIn(crossDir, d.location?.path) === file)
+				.sort((a, b) => (a.location?.start.line ?? 0) - (b.location?.start.line ?? 0));
+			expect(
+				actual.map((d) => d.location?.start.line),
+				`${file} 的跨目录插件命中行号不符合预期：若此处漏报，说明无正向 $filename 约束的插件在 biome.json 中被意外收窄了作用域。`,
+			).toEqual(expected.map(([line]) => line));
+			for (const [line, keyword] of expected) {
+				const msg = actual.find((d) => d.location?.start.line === line)?.message ?? "";
+				expect(msg, `${file}:${line} 命中的插件诊断应包含「${keyword}」`).toContain(keyword);
+			}
+		};
+
+		expectPluginHits("packages/probe/foo.ts", [
+			[2, "端到端测试不先 sleep 固定时长再断言"],
+			[3, "运行视图的缓存只能经 monitor/live-run.ts 读写"],
+			[4, "运行视图的缓存只能经 monitor/live-run.ts 读写"],
+			[5, "关注项读数只用 focus/use-run-focus.ts 的 useRunFocus"],
+			[6, "动作摘要只用 actions/use-task-actions.ts 的 useActionSummary"],
+		]);
+		expectPluginHits("apps/server/src/probe.ts", [
+			[2, "端到端测试不先 sleep 固定时长再断言"],
+			[3, "运行视图的缓存只能经 monitor/live-run.ts 读写"],
+			[4, "关注项读数只用 focus/use-run-focus.ts 的 useRunFocus"],
+		]);
+		expectPluginHits("packages/probe/foo.tsx", [
+			[1, "控制台里不手写 <table>"],
+			[2, "控制台里不手写 <table>"],
+		]);
+		expectPluginHits("packages/probe/bar.jsx", [[1, "控制台里不手写 <table>"]]);
+		expectPluginHits("apps/web/src/components/ui/table-probe.tsx", []);
+	});
+
 	it("重叠目录下 plugins 累加生效，且不顶掉 noRestrictedImports 与 noTemplateCurlyInString", () => {
 		const overlapDir = join(scratch, "real-overlap");
+		rmSync(overlapDir, { recursive: true, force: true });
 		mkdirSync(overlapDir, { recursive: true });
 		symlinkSync(pluginsDir, join(overlapDir, "biome-plugins"));
 
@@ -553,6 +661,20 @@ describe("真实 biome.json 配置回归（overrides[].plugins 作用域与叠�
 
 		const { diagnostics, files } = lintWithRealConfig(overlapDir, probeFiles);
 		expect(files).toBe(probeFiles.length);
+		expect(
+			diagnostics
+				.filter(
+					(d) =>
+						d.category !== "plugin" &&
+						!d.category.endsWith("noRestrictedImports") &&
+						!d.category.endsWith("noTemplateCurlyInString"),
+				)
+				.map(
+					(d) =>
+						`${relPathIn(overlapDir, d.location?.path)}:${d.location?.start.line} ${d.category}: ${d.message}`,
+				),
+			"重叠目录探针出现非预期诊断（语法或意外内置规则异常）。",
+		).toEqual([]);
 
 		const diagsAt = (file: string) =>
 			diagnostics.filter((d) => relPathIn(overlapDir, d.location?.path) === file);
