@@ -4,10 +4,10 @@ import { cn } from "#/lib/cn";
 type Edge = "top" | "bottom" | "left";
 
 const EDGE_CLASS: Record<Edge, string> = {
-	top: "right-0 left-0 -top-1.25 h-2.25 cursor-row-resize",
-	bottom: "right-0 left-0 -bottom-1.25 h-2.25 cursor-row-resize",
+	top: "right-0 left-0 -top-1 h-2 cursor-row-resize",
+	bottom: "right-0 left-0 -bottom-1 h-2 cursor-row-resize",
 	// 面板自己裁剪溢出（圆角），拖动条贴在边缘内侧。
-	left: "top-0 bottom-0 left-0 w-2.25 cursor-col-resize",
+	left: "top-0 bottom-0 left-0 w-2 cursor-col-resize",
 };
 
 /**
@@ -107,8 +107,8 @@ export function ResizeHandle({
 				className={cn(
 					"absolute rounded-sm bg-border-strong opacity-55 transition-opacity group-hover:opacity-100 group-data-active:opacity-100",
 					horizontal
-						? "top-1/2 left-0.75 h-10 w-0.75 -translate-y-1/2"
-						: "top-0.75 left-1/2 h-0.75 w-10 -translate-x-1/2",
+						? "top-1/2 left-0 h-8 w-1 -translate-y-1/2"
+						: "top-0 left-1/2 h-1 w-8 -translate-x-1/2",
 				)}
 			/>
 		</div>

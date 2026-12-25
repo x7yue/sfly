@@ -12,8 +12,8 @@ import { LOD_FAR_THRESHOLD, LOD_THRESHOLD } from "./geometry";
  */
 /** 含中文的文字（卡片头部、状态、连线标签、区域标题、卡片第二行）：12px。 */
 export const ZOOM_TEXT_12 = "text-[length:max(0.75rem,calc(0.75rem/var(--canvas-zoom)))]";
-/** 卡片标题：14px，语义缩放时在屏幕上约 12px。 */
-export const ZOOM_TEXT_TITLE = "text-[length:max(0.875rem,calc(0.75rem/var(--canvas-zoom)))]";
+/** 卡片标题：14px，语义缩放时在屏幕上不小于 13px（看全图也读得出节点名）。 */
+export const ZOOM_TEXT_TITLE = "text-[length:max(0.875rem,calc(0.8125rem/var(--canvas-zoom)))]";
 /** 语义缩放时隐藏的细节（卡片第二行、标签、连线标签）。 */
 export const LOD_HIDDEN = "in-data-[lod=true]:hidden";
 /**

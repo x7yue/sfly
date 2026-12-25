@@ -28,7 +28,7 @@ export function Header({
 }) {
 	const readOnly = useInspectorReadOnly();
 	return (
-		<div className="flex-none border-b border-border px-5 pt-4 pb-2.5">
+		<div className="flex-none border-b border-border px-5 pt-4 pb-3">
 			<div className="flex items-start gap-3">
 				<span
 					className="grid size-9 flex-none place-items-center rounded-md bg-muted text-primary [&_svg]:size-5"
@@ -40,16 +40,16 @@ export function Header({
 					<h2 className="m-0 line-clamp-2 text-[16px] leading-[24px] font-medium wrap-anywhere">
 						{title}
 					</h2>
-					<p className="m-0 mt-0.5 flex min-w-0 items-center gap-1 font-mono text-[12px] leading-[16px] text-muted-foreground">
+					<p className="m-0 mt-1 flex min-w-0 items-center gap-1 font-mono text-[12px] leading-[16px] text-muted-foreground">
 						{row}
 					</p>
 					{detail && (
-						<div className="m-0 mt-0.5 flex min-w-0 items-center font-mono text-[12px] leading-[16px] text-muted-foreground">
+						<div className="m-0 mt-1 flex min-w-0 items-center font-mono text-[12px] leading-[16px] text-muted-foreground">
 							{detail}
 						</div>
 					)}
 				</div>
-				<span className="flex flex-none items-center gap-1.5">
+				<span className="flex flex-none items-center gap-2">
 					{status}
 					{actions}
 					<Button

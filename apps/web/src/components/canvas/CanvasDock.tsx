@@ -22,16 +22,16 @@ import { viewportDuration } from "./motion";
 
 /** 悬浮控件组：半透明表面 + 浮起阴影。 */
 const floatGroupClass =
-	"absolute z-10 flex items-center gap-1.5 rounded-lg border border-border bg-card p-1.25 shadow-menu";
+	"absolute z-10 flex items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-menu";
 
 /**
- * 底部工具条占的高度加留白（px）：画布上的右键菜单底边最低到窗口底边上面这么多（工具条 bottom-3.5 = 14px，
- * 条高约 44px，再留 6px），往下展开放不下时整个移到上面，不盖住工具条。
+ * 底部工具条占的高度加留白（px）：画布上的右键菜单底边最低到窗口底边上面这么多（工具条 bottom-3 = 12px，
+ * 条高 42px，再留 10px），往下展开放不下时整个移到上面，不盖住工具条。
  */
 export const DOCK_CLEARANCE = 64;
 
 export function GroupDivider() {
-	return <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />;
+	return <span aria-hidden className="mx-1 h-5 w-px bg-border" />;
 }
 
 /** 工具条上的图标按钮，悬停显示名称与快捷键（`shortcut` 是注册表 id）。 */
@@ -61,7 +61,7 @@ export function ToolButton({
 						focusableWhenDisabled={false}
 						onClick={onClick}
 						className={cn(
-							"grid size-7.5 cursor-pointer place-items-center rounded-md text-ink-subtle hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-4",
+							"grid size-8 cursor-pointer place-items-center rounded-md text-ink-subtle hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-4",
 							pressed && "bg-muted text-foreground",
 						)}
 					/>
@@ -125,7 +125,7 @@ export function CanvasDock({
 	};
 	return (
 		// 两侧的占位等宽时工具条居中；左侧占位不小于 clearLeft、右侧不小于 clearRight，放不下时整条往中间挤。
-		<div className="pointer-events-none absolute inset-x-0 bottom-3.5 z-10 flex">
+		<div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex">
 			<span className="min-w-0 flex-1" style={{ minWidth: clearLeft }} />
 			{/* Base UI 的工具条：整条只有一个 Tab 停靠点，← → 在按钮之间移动；禁用的按钮不参与。 */}
 			<Toolbar.Root
@@ -160,7 +160,7 @@ export function CanvasDock({
 				</ToolButton>
 				<output
 					aria-label="缩放比例"
-					className="min-w-13 text-center font-mono text-mono text-ink-subtle"
+					className="min-w-12 text-center font-mono text-mono text-ink-subtle"
 				>
 					{Math.round(zoom * 100)}%
 				</output>

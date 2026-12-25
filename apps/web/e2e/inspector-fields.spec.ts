@@ -55,7 +55,7 @@ async function openUpload(page: Page, controlPlane: TestControlPlane) {
 	return inspector(page);
 }
 
-test("参数名很长也不被截断：必填星号看得见，名称列共用一个宽度，有按钮的字段控件右沿对齐", async ({
+test("参数名置顶、控件全宽：必填星号看得见，长名称不截断；有行内按钮的字段控件与输入框左右对齐", async ({
 	page,
 	controlPlane,
 }) => {
@@ -68,17 +68,22 @@ test("参数名很长也不被截断：必填星号看得见，名称列共用�
 		await expect(label).toBeVisible();
 		expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 	}
-	// 太长的名称折行，而不是截断成省略号。
-	expect((await box(long)).height).toBeGreaterThan((await box(required)).height + 10);
 
-	// 名称列共用一个宽度：控件从同一个位置开始；有按钮的两个字段控件的右沿对齐。
+	// 1920×1080 检查器改造：标签置顶、控件全宽。两条标签左对齐，各自在控件上方。
 	const frame = panel.locator('[data-slot="reference-editor"]').first();
 	const input = panel.getByRole("textbox", { name: "输入 request_timeout_ms_for_upload_retries" });
-	const labels = await Promise.all([box(required), box(long)]);
-	expect(labels[0].x).toBeCloseTo(labels[1].x, 0);
-	const [a, b] = await Promise.all([box(frame), box(input)]);
-	expect(a.x).toBeCloseTo(b.x, 0);
-	expect(a.x + a.width).toBeCloseTo(b.x + b.width, 0);
+	const [requiredLabel, longLabel, frameBox, inputBox] = await Promise.all([
+		box(required),
+		box(long),
+		box(frame),
+		box(input),
+	]);
+	expect(requiredLabel.x).toBeCloseTo(longLabel.x, 0);
+	expect(requiredLabel.y + requiredLabel.height).toBeLessThanOrEqual(frameBox.y);
+	expect(longLabel.y + longLabel.height).toBeLessThanOrEqual(inputBox.y);
+	// 控件占满同一列：外框与输入框左右对齐（行内的 ƒ / 放大编辑按钮不会把控件挤出列）。
+	expect(frameBox.x).toBeCloseTo(inputBox.x, 0);
+	expect(frameBox.x + frameBox.width).toBeCloseTo(inputBox.x + inputBox.width, 0);
 });
 
 test("输入到一半不报错：第一次失焦才显示，错误文字与输入框关联，之后随输入更新", async ({

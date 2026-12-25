@@ -60,17 +60,19 @@ export const DOCK_SPACE = 72;
 
 /** 小地图展开尺寸（#1400）：160×104，展开的玻璃面板。 */
 export const MINIMAP_SIZE = { width: 160, height: 104 } as const;
-/** 小地图展开时头部「概览」一行的高度。 */
-/** 展开的小地图里缩略图的位置与尺寸（140×68，左上角 10,30）。 */
-export const MINIMAP_THUMB = { x: 10, y: 30, width: 140, height: 68 } as const;
+/** 小地图展开时头部「概览」一行的高度（h-8 = 32）。 */
+/** 展开的小地图里缩略图的位置与尺寸（144×64，左上角 8,32；四周留 8 / 底边 8）。 */
+export const MINIMAP_THUMB = { x: 8, y: 32, width: 144, height: 64 } as const;
 /** 小地图收起尺寸（#1400 切片 5）：44×40 的玻璃按钮，只留图标。 */
 export const MINIMAP_COLLAPSED_SIZE = { width: 44, height: 40 } as const;
 
-/** 底部工具条在编辑模式下的宽度（量出来的），e2e（panel-resize.spec.ts）检查它不会超过这个值。 */
+/** 底部工具条在编辑模式下的宽度（量出来的），e2e（panel-resize.spec.ts）检查它不会超过这个值。
+ * 算法：外框边框 2 + 内边距 2×4 + 12 个 size-8 按钮 384 + 缩放读数 min-w-12 48 + 4 条分隔（mx-1 + w-px = 9）36 + 16 个 gap-1 间隔 64 = 542。 */
 export const DOCK_WIDTH = 542;
+/** 工具条占的高度（含 1px 上下边框，向上取 4px 倍数）。 */
 const DOCK_HEIGHT = 44;
-/** 工具条离视口底边的距离（bottom-3.5）。 */
-const DOCK_BOTTOM = 14;
+/** 工具条离视口底边的距离（bottom-3，与左下角小地图的 FLOAT_GAP 12 同一条底边）。 */
+const DOCK_BOTTOM = 12;
 /** 工具条右端与检查器左边缘的最小间距。 */
 export const DOCK_INSPECTOR_GAP = 8;
 /** 工具条左端与收起的小地图之间的间距。 */

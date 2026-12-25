@@ -77,14 +77,14 @@ test("1280×800（侧栏自动收成图标轨）：检查器默认 400×702，�
 	expect(collapsed.x + collapsed.width).toBeLessThanOrEqual(toolbar.x - 4);
 	expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(panel.x - 8);
 
-	// 键盘展开：Enter 打开小地图（缩略图 140×68，面板 160×104，标题「概览」）。凹槽 1190 宽，展开的 160 与工具条、检查器同一行放得下：
+	// 键盘展开：Enter 打开小地图（缩略图 144×64，面板 160×104，标题「概览」）。凹槽 1190 宽，展开的 160 与工具条、检查器同一行放得下：
 	// 边距 12 + 160 + 间距 4 + 工具条 542 + 间距 8 + 检查器 400 + 边距 12 = 1138 ≤ 1190，不抬到工具条上方。
 	await expand.focus();
 	await page.keyboard.press("Enter");
 	await expect(page.locator(".react-flow__minimap")).toBeVisible();
 	const thumb = await box(page.locator(".react-flow__minimap"));
-	expect(Math.round(thumb.width)).toBe(140);
-	expect(Math.round(thumb.height)).toBe(68);
+	expect(Math.round(thumb.width)).toBe(144);
+	expect(Math.round(thumb.height)).toBe(64);
 	const collapse = page.getByRole("button", { name: "收起小地图" });
 	await expect(collapse).toHaveAttribute("aria-expanded", "true");
 	await expect(collapse).toContainText("概览");

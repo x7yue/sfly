@@ -22,9 +22,9 @@ const read = (rel: string) =>
 	);
 
 describe("画布周边 chrome 几何（#1400 切片 5）", () => {
-	it("minimap：展开 160×104、缩略图 140×68 @(10,30)、收起 44×40", () => {
+	it("minimap：展开 160×104、缩略图 144×64 @(8,32)、收起 44×40", () => {
 		expect(MINIMAP_SIZE).toEqual({ width: 160, height: 104 });
-		expect(MINIMAP_THUMB).toEqual({ x: 10, y: 30, width: 140, height: 68 });
+		expect(MINIMAP_THUMB).toEqual({ x: 8, y: 32, width: 144, height: 64 });
 		expect(MINIMAP_COLLAPSED_SIZE).toEqual({ width: 44, height: 40 });
 	});
 

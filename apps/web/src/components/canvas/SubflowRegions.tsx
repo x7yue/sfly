@@ -11,6 +11,7 @@ import { UntrustedText } from "#/components/untrusted-text";
 import { cn } from "#/lib/cn";
 import { subflowLabel } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
+import { Button } from "@/components/ui/button";
 import { useFlowCanvas } from "./context";
 import type { SfEdge, SfNode } from "./flow";
 import { ZOOM_TEXT_12 } from "./zoom-text";
@@ -110,15 +111,16 @@ export function SubflowRegions({
 						>
 							{onSelect ? (
 								// 不进 Tab 顺序：画布只有画布区域一个停靠点（键盘用方向键浏览节点）。
-								<button
-									type="button"
+								<Button
+									variant="ghost"
+									size="icon"
 									tabIndex={-1}
 									aria-label={`选中子流程 ${untrustedPlain(r.name)} 的全部节点`}
-									className="pointer-events-auto flex min-w-0 cursor-pointer items-center gap-2"
+									className="pointer-events-auto h-auto w-auto min-w-0 gap-2 rounded-md border-transparent px-0 py-0 font-normal text-inherit"
 									onClick={() => onSelect(r.members)}
 								>
 									<RegionTitle name={r.name} />
-								</button>
+								</Button>
 							) : (
 								<RegionTitle name={r.name} />
 							)}

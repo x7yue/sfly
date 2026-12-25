@@ -174,7 +174,7 @@ export function useRunDecorations(
 					statuses.find((s) => s.kind === "danger") ??
 					statuses[0];
 				return (
-					<span className="inline-flex items-center gap-1.5">
+					<span className="inline-flex items-center gap-2">
 						{instances.length > 1 && <span>{instances.length} 个实例 ·</span>}
 						{shown && (
 							<StatusPill kind={shown.kind} className={cn(ZOOM_TEXT_12, "leading-none")}>
@@ -230,7 +230,7 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 		<span
 			data-testid="canvas-run"
 			title={state.status === "error" ? untrustedPlain(state.error.message, "text") : undefined}
-			className="flex items-center gap-1.5 px-1.5"
+			className="flex items-center gap-2 px-2"
 		>
 			{body}
 		</span>
@@ -252,7 +252,7 @@ export function RunTopRight({
 }) {
 	const project = useProject();
 	return (
-		<div className="flex flex-none items-center gap-1.5">
+		<div className="flex flex-none items-center gap-2">
 			<ModeSegmented mode={mode} onMode={onMode} />
 			{run && (
 				<Link
@@ -361,7 +361,7 @@ function Header({
 	onCollapse(): void;
 }) {
 	return (
-		<div className="flex-none border-b border-border px-5 pt-4 pb-2.5">
+		<div className="flex-none border-b border-border px-5 pt-4 pb-3">
 			<div className="flex items-start gap-3">
 				<span
 					className="grid size-9 flex-none place-items-center rounded-md bg-muted text-primary [&_svg]:size-5"
@@ -373,11 +373,11 @@ function Header({
 					<h2 className="m-0 line-clamp-2 text-[16px] leading-[24px] font-medium wrap-anywhere">
 						{title}
 					</h2>
-					<p className="m-0 mt-0.5 flex min-w-0 items-center gap-1 font-mono text-[12px] leading-[16px] text-muted-foreground">
+					<p className="m-0 mt-1 flex min-w-0 items-center gap-1 font-mono text-[12px] leading-[16px] text-muted-foreground">
 						{row}
 					</p>
 				</div>
-				<span className="flex flex-none items-center gap-1.5">
+				<span className="flex flex-none items-center gap-2">
 					{status}
 					<Button
 						variant="ghost"
@@ -477,11 +477,11 @@ function NodeRunInspector({
 			/>
 			<div
 				data-testid="run-inspector-body"
-				className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-body"
+				className="min-h-0 flex-1 overflow-auto px-4 py-3 text-body"
 			>
 				<dl
 					data-testid="run-summary"
-					className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-meta"
+					className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-2 text-meta"
 				>
 					<Row label="运行">
 						{shortId(run.id)} · v{run.orchestration_version}
@@ -505,14 +505,11 @@ function NodeRunInspector({
 					)}
 				</dl>
 				{view?.error && (
-					<div
-						role="alert"
-						className="mt-3 rounded-lg border border-danger bg-danger-bg px-3 py-2.5"
-					>
+					<div role="alert" className="mt-3 rounded-lg border border-danger bg-danger-bg px-3 py-3">
 						<Badge variant="danger" className="font-mono">
 							<UntrustedText text={view.error.kind} />
 						</Badge>
-						<p className="m-0 mt-1.5 break-words text-meta">
+						<p className="m-0 mt-2 break-words text-meta">
 							<UntrustedText text={errorHeadline(view.error.message)} />
 						</p>
 						{view.error.location && (
@@ -564,9 +561,9 @@ function NodeRunInspector({
 						{MESSAGE.loadFailed(TERM.action)}：<ErrorMessage error={actions.error} />
 					</p>
 				)}
-				<p className="m-0 mt-3.5 mb-2.5 text-meta text-muted-foreground">{HINT}</p>
+				<p className="m-0 mt-4 mb-3 text-meta text-muted-foreground">{HINT}</p>
 				{view && (
-					<div className="flex flex-wrap gap-1.5">
+					<div className="flex flex-wrap gap-2">
 						<Link
 							{...runMonitorLink(run.id, { view: "detail", node: id })}
 							viewTransition={runViewTransition("to-monitor")}
@@ -659,7 +656,7 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 			const end = run.ended_at ? Date.parse(run.ended_at) : now;
 			body = (
 				<>
-					<dl className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-meta">
+					<dl className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-2 text-meta">
 						<Row label="运行">
 							{shortId(run.id)} · v{run.orchestration_version}
 						</Row>
@@ -676,11 +673,11 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 					<Link
 						{...runMonitorLink(run.id, { view: "overview" })}
 						viewTransition={runViewTransition("to-monitor")}
-						className={cn(buttonVariants(), "mt-3.5")}
+						className={cn(buttonVariants(), "mt-4")}
 					>
 						{FOCUS.inMonitor}
 					</Link>
-					<p className="m-0 mt-3.5 text-meta text-muted-foreground">
+					<p className="m-0 mt-4 text-meta text-muted-foreground">
 						选中节点查看它在这次运行里的摘要。{HINT}
 					</p>
 				</>
@@ -695,7 +692,7 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 				icon={ActivityIcon}
 				onCollapse={onCollapse}
 			/>
-			<div className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-body">{body}</div>
+			<div className="min-h-0 flex-1 overflow-auto px-4 py-3 text-body">{body}</div>
 		</>
 	);
 }

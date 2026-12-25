@@ -21,7 +21,7 @@ export function DiffMark({ mark, kind, label }: { mark: Mark; kind: StatusKind; 
 		<span
 			data-diff-mark={mark}
 			className={cn(
-				"absolute bottom-[calc(100%-1px)] left-5 rounded-md border bg-muted px-1.5 font-sans leading-[1.4] font-medium whitespace-nowrap",
+				"absolute bottom-[calc(100%-1px)] left-5 rounded-md border bg-muted px-2 font-sans leading-[1.4] font-medium whitespace-nowrap",
 				MARK_LINE[mark],
 				STATUS[kind].text,
 				ZOOM_TEXT_12,

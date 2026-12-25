@@ -307,26 +307,38 @@ export interface ReferenceEditorHandle {
 	insertReference(): void;
 }
 
-/** 输入框旁的「插入引用」按钮：点它弹出与输入 `$` 相同的补全。name 是字段名，用在无障碍名称里。 */
+/**
+ * 输入框旁的「插入引用」按钮（1920×1080 检查器改造：行内 `ƒ` 引用切换）：点它弹出与输入 `$` 相同的补全。
+ * name 是字段名，用在无障碍名称里；`active` 表示这个字段的值里已经有引用（`${{ … }}`），按钮亮起，
+ * 和原型里的 `.fx.on` 一样。高 36 与输入框等高，宽 32，圆角 r-md 8。
+ */
 export function InsertReferenceButton({
 	name,
 	editor,
+	active = false,
 }: {
 	name: string;
 	editor: RefObject<ReferenceEditorHandle | null>;
+	active?: boolean;
 }) {
 	return (
 		<Button
-			variant="ghost"
+			variant="default"
 			size="icon"
-			className="flex-none"
+			aria-pressed={active}
+			className={cn(
+				"h-9 w-8 flex-none rounded-md",
+				active && "border-primary/50 bg-selection text-foreground hover:bg-selection",
+			)}
 			aria-label={`在 ${untrustedPlain(name)} 中${ACTION.insertReference}`}
 			title={ACTION.insertReference}
 			// 不抢走输入框的焦点：光标留在原处，引用就插在那里。
 			onMouseDown={(e) => e.preventDefault()}
 			onClick={() => editor.current?.insertReference()}
 		>
-			<BracesIcon />
+			<span aria-hidden className="font-mono text-mono font-semibold">
+				ƒ
+			</span>
 		</Button>
 	);
 }

@@ -127,8 +127,8 @@ export function TriggerForm({
 	if (!preflight.data) {
 		return (
 			<output aria-label="正在检查" className="flex flex-col gap-3">
-				<Skeleton className="h-7.5 w-full" />
-				<Skeleton className="h-7.5 w-full" />
+				<Skeleton className="h-8 w-full" />
+				<Skeleton className="h-8 w-full" />
 				<Skeleton className="h-24 w-full" />
 			</output>
 		);
@@ -419,7 +419,7 @@ function ParamsForm({
 				<p className="m-0 mb-3 text-meta text-muted-foreground">这个场景没有入口参数。</p>
 			)}
 			{/* 标签列的宽度在这里定一次，所有参数共用：输入框的左右沿对齐 */}
-			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
+			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-3 gap-y-3">
 				{shown.map((p) => {
 					const presetParam = presetParams.get(p.name);
 					const presetRef =
@@ -514,7 +514,7 @@ function ParamsForm({
 			<SectionTitle>触发前检查</SectionTitle>
 			<ul
 				aria-label="触发前检查"
-				className="m-0 mb-3.5 list-none overflow-hidden rounded-lg border border-border p-0"
+				className="m-0 mb-4 list-none overflow-hidden rounded-lg border border-border p-0"
 			>
 				{checks.rows.map((row) => (
 					<CheckItem
@@ -568,7 +568,7 @@ function RunningNotice({ orchestrationId }: { orchestrationId: string }) {
 	const first = runs[0];
 	if (!first) return null;
 	return (
-		<output className="mb-3 flex items-center gap-2 rounded-lg border border-running bg-running-bg px-2.5 py-2 text-body text-running">
+		<output className="mb-3 flex items-center gap-2 rounded-lg border border-running bg-running-bg px-3 py-2 text-body text-running">
 			<StatusPill kind="running">
 				<span className="sr-only">运行中</span>
 			</StatusPill>
@@ -609,11 +609,11 @@ function CheckItem({
 	return (
 		<li
 			data-state={row.state}
-			className="flex items-start gap-2.5 border-b border-border px-3 py-2 text-body last:border-b-0"
+			className="flex items-start gap-3 border-b border-border px-3 py-2 text-body last:border-b-0"
 		>
 			<span
 				className={cn(
-					"mt-0.5 grid size-5 flex-none place-items-center rounded-full [&_svg]:size-4",
+					"mt-1 grid size-5 flex-none place-items-center rounded-full [&_svg]:size-4",
 					icon.className,
 				)}
 			>
@@ -730,7 +730,7 @@ function TriggerError({ error, onLocate }: { error: Error; onLocate?: (nodeId: s
 	return (
 		<div
 			role="alert"
-			className="mb-3.5 whitespace-pre-line rounded-lg border border-danger bg-danger-bg px-3 py-2 text-body text-danger"
+			className="mb-4 whitespace-pre-line rounded-lg border border-danger bg-danger-bg px-3 py-2 text-body text-danger"
 		>
 			触发失败：{problems ? "预检没有通过（场景刚刚被修改过）" : <ErrorMessage error={error} />}
 			{problems && <ProblemList problems={problems} onLocate={onLocate} />}

@@ -59,7 +59,7 @@ export function EditorTopLeft({
 }) {
 	const project = useProject();
 	return (
-		<div className="flex min-w-0 flex-1 items-center gap-1.5">
+		<div className="flex min-w-0 flex-1 items-center gap-2">
 			<Link
 				to="/p/$project/orchestrations"
 				params={{ project }}
@@ -68,7 +68,7 @@ export function EditorTopLeft({
 			>
 				<ArrowLeftIcon />
 			</Link>
-			<nav aria-label="面包屑" className="flex min-w-0 items-center gap-1.25">
+			<nav aria-label="面包屑" className="flex min-w-0 items-center gap-1">
 				<span className="text-meta whitespace-nowrap text-muted-foreground">场景编排</span>
 				<span aria-hidden className="text-meta text-muted-foreground">
 					/
@@ -101,23 +101,24 @@ export function ModeSegmented({
 	return (
 		<fieldset
 			aria-label="模式"
-			className="m-0 inline-flex h-[30px] w-[92px] shrink-0 gap-0.5 rounded-md border border-border bg-secondary p-0.5"
+			className="m-0 inline-flex h-8 w-[92px] shrink-0 gap-1 rounded-md border border-border bg-secondary p-1"
 		>
 			{MODE_OPTIONS.map((option) => {
 				const pressed = isModePressed(mode, option.value);
 				return (
-					<button
+					<Button
 						key={option.value}
-						type="button"
+						variant="ghost"
 						aria-pressed={pressed}
 						onClick={() => onMode(option.value)}
 						className={cn(
-							"flex h-6 flex-1 cursor-pointer items-center justify-center rounded-sm text-meta text-muted-foreground hover:text-foreground",
-							pressed && "bg-selection font-medium text-foreground hover:text-foreground",
+							"h-6 flex-1 rounded-sm border-transparent px-0 text-meta font-normal text-muted-foreground hover:bg-transparent hover:text-foreground",
+							pressed &&
+								"bg-selection font-medium text-foreground hover:bg-selection hover:text-foreground",
 						)}
 					>
 						{option.label}
-					</button>
+					</Button>
 				);
 			})}
 		</fieldset>
@@ -174,27 +175,27 @@ export function EditorTopRight({
 		if (conflict) setShowConflict(true);
 	}, [conflict]);
 	return (
-		<div className="flex flex-none items-center gap-1.5">
+		<div className="flex flex-none items-center gap-2">
 			<MutedAvatarStack project={project} />
 			{readOnly ? (
-				<span className="flex items-center gap-1.5 px-1 text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground">
+				<span className="flex items-center gap-2 px-1 text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground">
 					<span
 						aria-hidden
-						className="size-1.5 flex-none rounded-full border-[1.5px] border-queued"
+						className="size-2 flex-none rounded-full border-[1.5px] border-queued"
 					/>
 					<span>{snapshotLabel(version)}</span>
 				</span>
 			) : conflict ? (
-				<button type="button" className="cursor-pointer px-1" onClick={() => setShowConflict(true)}>
+				<Button variant="ghost" className="h-auto p-0" onClick={() => setShowConflict(true)}>
 					<StatusPill kind="danger">保存被拦截</StatusPill>
-				</button>
+				</Button>
 			) : unsaved ? (
 				<StatusPill kind="warn" className="px-1">
 					{dirty ? "有未保存的修改" : "还没有保存过版本"}
 				</StatusPill>
 			) : (
-				<span className="flex items-center gap-1.5 px-1 text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground">
-					<span aria-hidden className="size-1.5 flex-none rounded-full bg-ok" />
+				<span className="flex items-center gap-2 px-1 text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground">
+					<span aria-hidden className="size-2 flex-none rounded-full bg-ok" />
 					<span>
 						已保存
 						{base.created_at ? ` ${formatHourMinute(base.created_at)}` : ""}
@@ -205,7 +206,7 @@ export function EditorTopRight({
 				to="/p/$project/orchestrations/$id/versions"
 				params={{ project, id: orchestration.id }}
 				aria-label="版本历史"
-				className="inline-flex h-[30px] w-[104px] shrink-0 items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 font-mono text-[12px] leading-[16px] text-foreground hover:bg-muted"
+				className="inline-flex h-8 w-[104px] shrink-0 items-center gap-2 rounded-md border border-border bg-secondary px-3 font-mono text-[12px] leading-[16px] text-foreground hover:bg-muted"
 			>
 				<span>{version === 0 ? "未保存过" : `v${version}`}</span>
 				{version > 0 && (

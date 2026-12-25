@@ -1,5 +1,5 @@
-// 01-A 顶栏（#1402）：返回钮 32 · 场景编排面包屑 · 场景名 16/24 500 · 版本钮 30（104×30，mono 版本号 + 草稿 tag + chev）·
-// 保存态 6px ok 点 + 「已保存 HH:mm」12/16 fg-3。保存态和版本钮都不新增 Tab 停靠点。
+// 01-A 顶栏（#1402）：返回钮 32 · 场景编排面包屑 · 场景名 16/24 500 · 版本钮 32（104×32，mono 版本号 + 草稿 tag + chev）·
+// 保存态 8px ok 点 + 「已保存 HH:mm」12/16 fg-3。保存态和版本钮都不新增 Tab 停靠点。
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -18,8 +18,8 @@ describe("场景编排顶栏（01-A）", () => {
 		expect(source).not.toMatch(/<h1 className="[^"]*text-lead/);
 	});
 
-	it("版本钮 30 高 104 宽，mono 版本号 + 草稿 tag + chev，仍是「版本历史」链接", () => {
-		expect(source).toContain("h-[30px]");
+	it("版本钮 32 高 104 宽，mono 版本号 + 草稿 tag + chev，仍是「版本历史」链接", () => {
+		expect(source).toContain("h-8");
 		expect(source).toContain("w-[104px]");
 		expect(source).toContain("rounded-md");
 		expect(source).toContain("bg-secondary");
@@ -30,8 +30,8 @@ describe("场景编排顶栏（01-A）", () => {
 		expect(source).toContain('aria-label="版本历史"');
 	});
 
-	it("已保存态：6px ok 实心点 + 「已保存 HH:mm」12/16 muted-foreground", () => {
-		expect(source).toMatch(/size-1\.5[^"]*rounded-full[^"]*bg-ok/);
+	it("已保存态：8px ok 实心点 + 「已保存 HH:mm」12/16 muted-foreground", () => {
+		expect(source).toMatch(/size-2[^"]*rounded-full[^"]*bg-ok/);
 		expect(source).toMatch(/text-\[12px\][^"]*leading-\[16px\][^"]*text-muted-foreground/);
 		expect(source).toContain("已保存");
 		expect(source).toContain("formatHourMinute");

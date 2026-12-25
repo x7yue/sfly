@@ -162,7 +162,7 @@ function DrawerBody({
 				ref={bodyRef}
 				tabIndex={-1}
 				onFocus={(event) => event.target === event.currentTarget && handOverFocus()}
-				className="min-h-0 flex-1 overflow-auto px-4.5 py-3.5 focus:outline-hidden"
+				className="min-h-0 flex-1 overflow-auto px-4 py-3 focus:outline-hidden"
 			>
 				{runId ? (
 					<RunSummary runId={runId} />

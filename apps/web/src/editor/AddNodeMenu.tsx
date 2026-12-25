@@ -8,7 +8,8 @@ import { member } from "#/lib/member-fields";
 import { firstParagraph } from "#/lib/node-description";
 import { shortcutKeys } from "#/lib/shortcuts";
 import type { TextPart } from "#/lib/untrusted-text";
-import { fixed, untrusted } from "#/lib/untrusted-text";
+import { fixed, untrusted, untrustedPlain } from "#/lib/untrusted-text";
+import { Button } from "@/components/ui/button";
 import {
 	Command,
 	CommandEmpty,
@@ -133,11 +134,12 @@ export function AddNodeMenu({
 							render={
 								<PopoverTrigger
 									render={
-										<button
-											type="button"
+										<Button
+											variant="ghost"
+											size="icon"
 											ref={trigger}
 											aria-label="添加节点"
-											className="grid size-8 cursor-pointer place-items-center rounded-full border border-border-strong bg-muted text-foreground hover:bg-secondary [&_svg]:size-4"
+											className="grid place-items-center rounded-full border-border-strong bg-muted text-foreground hover:bg-secondary [&_svg]:size-4"
 										/>
 									}
 								/>
@@ -204,6 +206,7 @@ export function AddNodeMenu({
 										<CommandItem
 											key={value}
 											value={`recent:${value}`}
+											className={entry.kind === "package" ? ROW_AUTO : undefined}
 											onSelect={() =>
 												entry.kind === "package" ? pick(entry) : pickBuiltin(entry.kind)
 											}
@@ -243,6 +246,7 @@ export function AddNodeMenu({
 											key={item.node}
 											value={packageValue(item)}
 											keywords={[item.title, item.node, g.name]}
+											className={ROW_AUTO}
 											onSelect={() => pick(item)}
 										>
 											<PackageRow item={item} detail={item.node} />
@@ -271,23 +275,35 @@ function BuiltinRow({ item }: { item: BuiltinItem }) {
 	);
 }
 
+/**
+ * 两行文字的节点包行（标题 + 说明）按内容自然长高，不能用 `CommandItem` 写死的单行高 36：
+ * 说明折两行时文字会溢出到下一行、和下一项叠在一起（审计图 19）。改成 `h-auto` + `py-2`（4px 垂直内距），
+ * 说明只排一行、放不下时截断并给出完整的 `title`（Tip 029）。
+ */
+const ROW_AUTO = "h-auto py-2";
+
 /** detail 是右侧的等宽说明：在包分组里是节点名，在「最近使用」里是 包名/节点名。 */
 function PackageRow({ item, detail }: { item: PackageItem; detail: string }) {
 	const summary = firstParagraph(item.description);
+	const title = untrustedPlain(item.title);
 	return (
 		<>
 			<KindChip kind="package" />
 			{summary ? (
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="truncate">
+				<span className="flex min-w-0 flex-1 flex-col gap-1">
+					<span data-slot="package-title" className="truncate" title={title}>
 						<UntrustedText text={item.title} />
 					</span>
-					<span className="line-clamp-2 text-meta text-muted-foreground">
+					<span
+						data-slot="package-summary"
+						className="truncate text-meta text-muted-foreground"
+						title={untrustedPlain(summary)}
+					>
 						<UntrustedText text={summary} />
 					</span>
 				</span>
 			) : (
-				<span className="truncate">
+				<span className="truncate" title={title}>
 					<UntrustedText text={item.title} />
 				</span>
 			)}

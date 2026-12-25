@@ -148,7 +148,7 @@ export function AnnotationInspector({
 						<li
 							// biome-ignore lint/suspicious/noArrayIndexKey: 同一个成员可能写了两次（来自命令行），只能按位置区分
 							key={i}
-							className="flex items-center gap-1 rounded-md bg-secondary py-0.5 pr-0.5 pl-2.5 text-body"
+							className="flex items-center gap-1 rounded-md bg-secondary py-1 pr-1 pl-3 text-body"
 						>
 							<Truncate untrusted className="flex-1">
 								{m.label}

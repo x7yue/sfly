@@ -100,7 +100,7 @@ export function SubflowNameForm({
 		>
 			<div className="flex flex-col gap-2 p-3">
 				<SubflowNameField inputRef={focusRef} field={field} />
-				<div className="flex justify-end gap-1.5">
+				<div className="flex justify-end gap-2">
 					<Button type="button" variant="ghost" size="sm" onClick={onBack}>
 						返回
 					</Button>
@@ -168,7 +168,7 @@ export function AsyncForm({
 				</label>
 				<p className="m-0 text-meta text-muted-foreground">一并新建子流程入口节点和调度连线。</p>
 				{withSubflow && <SubflowNameField inputRef={nameInput} field={field} />}
-				<div className="flex justify-end gap-1.5">
+				<div className="flex justify-end gap-2">
 					<Button type="button" variant="ghost" size="sm" onClick={onBack}>
 						返回
 					</Button>

@@ -1,4 +1,4 @@
-// 01-A 顶栏右侧（#1402 切片 2）：头像叠组 · 「编辑 / 只读」Segmented 92×30 · 校验 36 · 运行 36（D-05）。
+// 01-A 顶栏右侧（#1402 切片 2）：头像叠组 · 「编辑 / 只读」Segmented 92×32 · 校验 36 · 运行 36（D-05）。
 // 01-C 只读模式：只读快照态、运行禁用、校验仍可用、画布不可编辑、检查器只读横幅。
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,7 @@ const runState = readFileSync(
 );
 
 describe("顶栏右侧（01-A）", () => {
-	it("头像叠组、Segmented 92×30、校验 36 次按钮、运行 36 按钮都在右上控件组", () => {
+	it("头像叠组、Segmented 92×32、校验 36 次按钮、运行 36 按钮都在右上控件组", () => {
 		const right = chrome.slice(chrome.indexOf("export function EditorTopRight"));
 		expect(right).toContain("MutedAvatarStack");
 		expect(right).toContain("<ModeSegmented");
@@ -38,12 +38,12 @@ describe("顶栏右侧（01-A）", () => {
 		expect(right).toMatch(/size-4/);
 	});
 
-	it("Segmented 是「编辑 / 只读」两段，92×30，激活块 selection 44×24", () => {
+	it("Segmented 是「编辑 / 只读」两段，92×32，激活块 selection 24 高", () => {
 		expect(chrome).not.toContain('["run", "运行状态"');
 		expect(chrome).toContain("编辑");
 		expect(chrome).toContain("只读");
 		expect(chrome).toMatch(
-			/aria-label="模式"[\s\S]{0,400}w-\[92px\][\s\S]{0,100}h-\[30px\]|aria-label="模式"[\s\S]{0,400}h-\[30px\][\s\S]{0,100}w-\[92px\]/,
+			/aria-label="模式"[\s\S]{0,400}w-\[92px\][\s\S]{0,100}\bh-8\b|aria-label="模式"[\s\S]{0,400}\bh-8\b[\s\S]{0,100}w-\[92px\]/,
 		);
 		expect(chrome).toMatch(/rounded-md[^"]*border-border[^"]*bg-secondary/);
 		expect(chrome).toMatch(/bg-selection[^"]*text-foreground/);
