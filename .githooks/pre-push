@@ -50,6 +50,11 @@ branches=0
 bad=()
 pushed_branches=()
 while read -r _local_ref local_sha remote_ref _remote_sha; do
+	# 先记录所有 refs/heads/* 目标分支（含同批删除的远端分支），避免待删的 origin/spec/*
+	# 被误选作同批其他分支的 diff 基准。
+	if [[ $remote_ref == refs/heads/* ]]; then
+		pushed_branches+=("${remote_ref#refs/heads/}")
+	fi
 	[[ $local_sha == "$zero" || $remote_ref == refs/tags/* ]] && continue
 	branches=1
 	if [[ $remote_ref == refs/heads/* ]]; then
@@ -65,7 +70,6 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
 			exit 1
 		fi
 		remote_branch=${remote_ref#refs/heads/}
-		pushed_branches+=("$remote_branch")
 		branch_name_allowed "$remote_branch" || bad+=("$remote_branch")
 	fi
 done
@@ -238,10 +242,8 @@ detect_diff_base() {
 		[[ -n $candidate ]] || continue
 		is_pushed_remote_ref "$candidate" && continue
 		git rev-parse -q --verify "${candidate}^{commit}" >/dev/null 2>&1 || continue
-		git merge-base "$candidate" HEAD >/dev/null 2>&1 || continue
-		if ! git merge-base --is-ancestor "$candidate" HEAD 2>/dev/null && [[ -z $nearest ]]; then
-			continue
-		fi
+		# 每个 origin/spec/* 候选必须无条件是 HEAD 的真实祖先，非祖先一律跳过。
+		git merge-base --is-ancestor "$candidate" HEAD 2>/dev/null || continue
 		count=$(git rev-list --count "${candidate}..HEAD" 2>/dev/null || echo "")
 		[[ -n $count ]] || continue
 		if [[ -z $nearest ]] || ((count < nearest)); then
