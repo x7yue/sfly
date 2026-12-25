@@ -237,13 +237,14 @@ export function MonitorTopBar({
 				search={{ run: run.id }}
 				viewTransition={runViewTransition("to-canvas")}
 				title={ACTION.openInCanvas}
-				className={buttonVariants({ className: COLLAPSE_BUTTON })}
+				className={buttonVariants({ size: "sm", className: COLLAPSE_BUTTON })}
 			>
 				<WorkflowIcon />
 				<span className={COLLAPSE_LABEL}>{ACTION.openInCanvas}</span>
 			</Link>
 			{run.status === "running" ? (
 				<CancelRunButton
+					size="sm"
 					runId={run.id}
 					orchestrationId={run.orchestration_id}
 					orchestrationVersion={run.orchestration_version}
@@ -254,6 +255,7 @@ export function MonitorTopBar({
 			) : (
 				<Button
 					variant="primary"
+					size="sm"
 					title={`${ACTION.rerun}（${shortcutText("monitor-rerun")}）`}
 					className={COLLAPSE_BUTTON}
 					onClick={() => setRerunOpen(true)}
@@ -334,7 +336,11 @@ function RunSwitcher({ run }: { run: RunView }) {
 		<DropdownMenu open={open} onOpenChange={setOpen}>
 			<DropdownMenuTrigger
 				render={
-					<Button aria-label={`切换运行（当前 ${shortId(run.id)}）`} className="font-mono">
+					<Button
+						size="sm"
+						aria-label={`切换运行（当前 ${shortId(run.id)}）`}
+						className="font-mono"
+					>
 						<StatusDot kind={status.kind} />
 						{shortId(run.id)}
 						<ChevronDownIcon className="text-muted-foreground" />

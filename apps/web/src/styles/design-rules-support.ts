@@ -233,15 +233,19 @@ export function degradeViolations(css: string): string[] {
 		out.push("无法解析 @media (prefers-contrast: more)");
 	}
 	if (more) {
+		// 用字面量正则一次扫出声明、按名字查表（不以字符串拼 RegExp：reference-tree-check 的规则 C 要求能静态确定）。
+		const declarations = new Map<string, string>();
+		for (const m of more.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g))
+			declarations.set(m[1] as string, (m[2] as string).trim().replace(/\s+/g, " "));
 		for (const [name, value] of [
 			["--border", "var(--border-strong)"],
 			["--input", "var(--ink-subtle)"],
 			["--muted-foreground", "var(--ink-subtle)"],
 		] as const) {
-			if (!new RegExp(`${name}:\\s*${value.replace(/[()]/g, "\\$&")}\\s*;`).test(more))
-				out.push(`prefers-contrast: more 缺 ${name}: ${value}`);
+			if (declarations.get(name) !== value) out.push(`prefers-contrast: more 缺 ${name}: ${value}`);
 		}
-		if (!/--sw-focus:\s*3px\s*;/.test(more)) out.push("prefers-contrast: more 缺 --sw-focus: 3px");
+		if (declarations.get("--sw-focus") !== "3px")
+			out.push("prefers-contrast: more 缺 --sw-focus: 3px");
 	}
 	return out;
 }

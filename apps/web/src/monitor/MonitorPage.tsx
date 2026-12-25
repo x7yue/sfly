@@ -296,8 +296,8 @@ function FailureBanner({ run, onClose }: { run: RunView; onClose: () => void }) 
 			tone="danger"
 			title="运行失败"
 			inline
-			// SPEC 5.7 页内横幅一行高 44：sm 按钮 30 + 上下各 6（py-1.5）+ 1px 底边 = 43（原来 py-2 是 47）。
-			className="flex-none rounded-none border-x-0 border-t-0 py-1.5"
+			// 页内横幅一行高，不超过 44：sm 按钮 32（4px 栅格，h-8）+ 上下各 4（py-1，4px 间距刻度）+ 1px 底边 = 41。
+			className="flex-none rounded-none border-x-0 border-t-0 py-1"
 			onDismiss={onClose}
 			actions={
 				failure && (

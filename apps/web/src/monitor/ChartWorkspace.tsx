@@ -593,7 +593,9 @@ function NodeGroup({
 					<NativeSelect
 						aria-label={`${name} 的尝试`}
 						title="切换查看这个节点的每次尝试"
-						className="w-full [&_select]:h-6.5 [&_select]:text-meta"
+						// 紧凑下拉（13px 字）：右内边距收到 32（pr-8），16px 的箭头在 right-3（距离右边 12–28），
+						// 文字与箭头之间仍有 4px；右侧 168px 的固定列里「第 2 次尝试（最新）」不会被裁。
+						className="w-full [&_select]:h-6.5 [&_select]:pr-8 [&_select]:text-meta"
 						value={String(attempt.attempt)}
 						onChange={(e) => onAttempt(Number(e.target.value))}
 					>

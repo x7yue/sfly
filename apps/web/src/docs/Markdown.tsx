@@ -69,7 +69,8 @@ function codeText(children: React.ReactNode): string {
 	return String(code ?? "").replace(/\n$/, "");
 }
 
-const PROSE = "max-w-[min(920px,72ch)] text-pretty";
+// 长文档的正文栏宽 42em（14px 正文下 588px）、行高 22px（leading-5.5）：比全局 text-body 的 14/20 松一档，读长段落不累。
+const PROSE = "max-w-[42em] leading-5.5 text-pretty";
 
 // 字号按 docs/design/iris/M4-spec/SPEC.md 的 3.2 与 pages-admin.md 的 14「开发文档」：h1 section 20/28 600 · h2 lead 16/24 500 · h3 body-strong 14/22 500 · h4 meta 13/18 500。
 const COMPONENTS: Components = {
@@ -94,7 +95,7 @@ const COMPONENTS: Components = {
 	),
 	li: ({ children }) => <li className={PROSE}>{children}</li>,
 	blockquote: ({ children }) => (
-		<blockquote className="my-3 max-w-[min(920px,72ch)] border-l-2 border-border-strong pl-3 text-ink-subtle [&>p]:my-1">
+		<blockquote className="my-3 max-w-[42em] border-l-2 border-border-strong pl-3 leading-5.5 text-ink-subtle [&>p]:my-1">
 			{children}
 		</blockquote>
 	),

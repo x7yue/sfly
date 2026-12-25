@@ -60,7 +60,7 @@ describe("#1412 04-L 壳层：目录 240 + 间距 16 + 正文 836", () => {
 				createElement("p", null, "正文"),
 			),
 		);
-		expect(markup).toContain("xl:grid-cols-[240px_minmax(0,920px)]");
+		expect(markup).toContain("xl:grid-cols-[240px_minmax(0,836px)]");
 		expect(markup).toContain("xl:gap-4");
 		expect(markup).toContain("xl:items-start");
 		expect(markup).toContain("正文");
