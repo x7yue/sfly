@@ -16,6 +16,9 @@ import { expect, test } from "./fixtures";
 import { runningScenario } from "./monitor-scenario";
 import { box, createScenario, expectFocusVisible, overlap, publishPackage } from "./support";
 
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 编排画布的布局与动效：检查器最宽时的画布、新节点的落点、子流程区域标题、连线选中、视口动画、工具条的方向键。
 
 test("1440 宽检查器拖到最宽：画布留得下小地图和工具条，两者不重叠，工具条不贴着窗口边缘", async ({

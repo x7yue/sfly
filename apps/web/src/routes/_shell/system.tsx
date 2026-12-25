@@ -1,13 +1,13 @@
 import { adminApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { LockKeyholeIcon, RotateCwIcon } from "lucide-react";
 import { EmptyState, QueryView } from "#/components/feedback/states";
 import { Page, PageHeader, Panel, SectionHeading } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { PAGE } from "#/lib/copy";
 import { useIdentity } from "#/lib/identity";
 import { Button } from "@/components/ui/button";
+import { LockKeyholeIcon, RotateCwIcon } from "@/components/ui/icon";
 import { MigrationProgress, MigrationStatusPill, REFRESH_MS } from "./-system-view";
 
 export const Route = createFileRoute("/_shell/system")({

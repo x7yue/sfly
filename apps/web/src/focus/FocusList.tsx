@@ -6,7 +6,6 @@ import {
 	type StoredOrchestrationDocument,
 	sameFocusList,
 } from "@sfly/schema";
-import { ChevronDownIcon, ChevronUpIcon, GripVerticalIcon, XIcon } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { NodeName } from "#/components/node-name";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
@@ -31,6 +30,7 @@ import {
 } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ChevronDownIcon, ChevronUpIcon, GripVerticalIcon, XIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Truncate } from "@/components/ui/truncate";
 import { QuotaCount } from "./FocusToggle";

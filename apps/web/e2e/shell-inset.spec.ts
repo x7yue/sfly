@@ -2,6 +2,9 @@ import type { Page } from "@playwright/test";
 import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
 
+// 这里量版面或过渡本身：减少动效时的 0.01ms 过渡会让刚变化就量的值是旧的，所以不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 1920×1080 方向的壳层（docs/DESIGN-SYSTEM.md §3.4「壳层与页面几何」，方向 A · Inset Recessed Workspace）：
 // 沉底 --background、240 侧栏（<1320px 自动收成 64 图标轨）、8px 外留白里的 16 圆角 bg-card 主画板 + 56 高单行融合顶栏；
 // 没有毛玻璃、没有主题切换；七项主导航短名长名、底部入口顺序与权限、焦点环 2px --ring。

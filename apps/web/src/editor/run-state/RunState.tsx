@@ -7,7 +7,6 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { ActivityIcon, BoxIcon, type LucideIcon, PanelRightCloseIcon } from "lucide-react";
 import { forwardRef, type ReactNode, useMemo } from "react";
 import { currentActivity } from "#/actions/current-activity";
 import { ActionArea, CurrentActions } from "#/actions/InspectorActions";
@@ -54,6 +53,12 @@ import { runMonitorLink } from "#/monitor/run-link";
 import { chainRunStatus, runStatus } from "#/monitor/run-model";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+	ActivityIcon,
+	type IconComponent,
+	PackageIcon,
+	PanelRightCloseIcon,
+} from "@/components/ui/icon";
 import { type EditorMode, ModeSegmented } from "../EditorChrome";
 import { InspectorWidthHandle, useInspectorWidth } from "../inspector/inspector-width";
 import { NodeCharts } from "./NodeCharts";
@@ -346,20 +351,20 @@ function Header({
 	row,
 	title,
 	status,
-	icon: Icon = BoxIcon,
+	icon: Icon = PackageIcon,
 	onCollapse,
 }: {
 	row: ReactNode;
 	title: ReactNode;
 	status?: ReactNode;
-	icon?: LucideIcon;
+	icon?: IconComponent;
 	onCollapse(): void;
 }) {
 	return (
 		<div className="flex-none border-b border-border px-5 pt-4 pb-2.5">
 			<div className="flex items-start gap-3">
 				<span
-					className="grid size-9 flex-none place-items-center rounded-md bg-muted text-primary [&_svg]:size-[18px]"
+					className="grid size-9 flex-none place-items-center rounded-md bg-muted text-primary [&_svg]:size-5"
 					aria-hidden
 				>
 					<Icon />

@@ -1,6 +1,5 @@
 import type { DashboardSetup } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { ChevronRightIcon, PlusIcon, WorkflowIcon } from "lucide-react";
 import { ErrorState } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { StatusCapsule } from "#/components/status";
@@ -8,6 +7,7 @@ import { UntrustedParts } from "#/components/untrusted-text";
 import { ACTION } from "#/lib/copy";
 import { member } from "#/lib/member-fields";
 import { Button } from "@/components/ui/button";
+import { ChevronRightIcon, PlusIcon, WorkflowIcon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
 	Table,

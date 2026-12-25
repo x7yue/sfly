@@ -1,4 +1,3 @@
-import { FlagIcon } from "lucide-react";
 import { useMemo } from "react";
 import { STATUS } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
@@ -12,6 +11,7 @@ import {
 	untrustedPartsPlain,
 	untrustedPlain,
 } from "#/lib/untrusted-text";
+import { FlagIcon } from "@/components/ui/icon";
 import {
 	type BandRun,
 	layoutTracks,
@@ -200,11 +200,10 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 					key={f.item.key}
 					data-track-item={f.item.key}
 					aria-hidden
-					className="absolute top-1.5 size-3 -translate-x-0.5 text-foreground"
+					title={itemTitle(f.item)}
+					className="absolute top-1 size-4 -translate-x-0.5 text-foreground"
 					style={{ left: pct(f.at) }}
-				>
-					<title>{itemTitle(f.item)}</title>
-				</FlagIcon>
+				/>
 			))}
 		</>
 	);
@@ -291,7 +290,7 @@ export function ActionLegend({ tracks }: { tracks: readonly PreparedTracks[] }) 
 			<b key="r" className="inline-block h-3 w-0.75 bg-foreground" />,
 			has((o) => o.rare.length > 0),
 		],
-		[TERM.mark, <FlagIcon key="m" className="size-3 text-foreground" />, has((o) => o.marks > 0)],
+		[TERM.mark, <FlagIcon key="m" className="size-4 text-foreground" />, has((o) => o.marks > 0)],
 	];
 	return (
 		<>

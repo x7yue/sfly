@@ -1,5 +1,5 @@
-import { InfoIcon } from "lucide-react";
 import { cn } from "#/lib/cn";
+import { InfoIcon } from "@/components/ui/icon";
 import type { ToastPhase } from "./toast-timing";
 
 /**

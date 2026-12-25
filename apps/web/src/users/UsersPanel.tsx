@@ -1,7 +1,6 @@
 import { type UserView, usersApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { UsersIcon } from "lucide-react";
 import { useState } from "react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Panel } from "#/components/page";
@@ -23,6 +22,7 @@ import {
 } from "#/projects/role-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { UsersIcon } from "@/components/ui/icon";
 import { Notice } from "@/components/ui/small-parts";
 import {
 	Table,

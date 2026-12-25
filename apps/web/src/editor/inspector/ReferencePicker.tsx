@@ -1,10 +1,10 @@
-import { BracesIcon, XIcon } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
 import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { BracesIcon, XIcon } from "@/components/ui/icon";
 import type { FieldControl } from "./fields";
 import { ReferenceList } from "./ReferenceList";
 import { completionGroups, moveActive, type ReferenceChoice } from "./reference-completion";

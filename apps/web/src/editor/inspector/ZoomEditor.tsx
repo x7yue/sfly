@@ -1,4 +1,3 @@
-import { Maximize2Icon } from "lucide-react";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
 import { Button } from "@/components/ui/button";
@@ -11,6 +10,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { MaximizeIcon } from "@/components/ui/icon";
 import {
 	InsertReferenceButton,
 	InsertReferenceGlyph,
@@ -65,7 +65,7 @@ export function ZoomEditor({
 				title="放大编辑"
 				onClick={() => setOpen(true)}
 			>
-				<Maximize2Icon />
+				<MaximizeIcon />
 			</Button>
 			<Dialog
 				open={open}

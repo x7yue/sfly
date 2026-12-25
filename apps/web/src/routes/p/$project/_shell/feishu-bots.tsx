@@ -6,7 +6,6 @@ import {
 } from "@sfly/schema";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { BotIcon } from "lucide-react";
 import { useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
@@ -26,6 +25,7 @@ import { formatDateTime } from "#/lib/format";
 import { STATUS_POLL_MS } from "#/lib/polling";
 import { hasScope, useProject, useProjectScopes } from "#/lib/project";
 import { Button } from "@/components/ui/button";
+import { BotIcon } from "@/components/ui/icon";
 import {
 	Table,
 	TableBody,

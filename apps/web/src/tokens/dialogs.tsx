@@ -9,7 +9,6 @@ import {
 	tokensApi,
 } from "@sfly/schema";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CopyIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
@@ -39,6 +38,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
+import { CopyIcon, TrashIcon, TriangleAlertIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";
@@ -518,7 +518,7 @@ export function RevokeTokenDialog({
 						取消
 					</Button>
 					<Button variant="danger" disabled={revoke.isPending} onClick={() => revoke.mutate()}>
-						<Trash2Icon />
+						<TrashIcon />
 						吊销令牌
 					</Button>
 				</DialogFooter>

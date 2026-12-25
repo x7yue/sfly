@@ -1,14 +1,6 @@
 import { agentsApi, orchestrationsApi, packagesApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import {
-	ArchiveIcon,
-	LayersIcon,
-	LayoutGridIcon,
-	ListIcon,
-	PlusIcon,
-	SearchIcon,
-} from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import { useOverlays } from "#/components/app-shell/overlays";
@@ -41,6 +33,14 @@ import { ScenarioEmptyCard } from "#/scenarios/ScenarioEmpty";
 import { ScenarioFilterChips } from "#/scenarios/ScenarioFilters";
 import { ScenarioCards, ScenarioRunDrawer, ScenarioTable } from "#/scenarios/ScenarioList";
 import { Button } from "@/components/ui/button";
+import {
+	ArchiveIcon,
+	LayersIcon,
+	LayoutGridIcon,
+	ListIcon,
+	PlusIcon,
+	SearchIcon,
+} from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";

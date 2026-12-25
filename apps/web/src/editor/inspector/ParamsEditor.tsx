@@ -1,5 +1,4 @@
 import type { OrchestrationNode } from "@sfly/schema";
-import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useId, useState } from "react";
 import { MemberText } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
@@ -14,6 +13,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { PlusIcon, TrashIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
@@ -113,7 +113,7 @@ export function ParamsEditor({
 									onChange(params.filter((_, i) => i !== index));
 								}}
 							>
-								<Trash2Icon />
+								<TrashIcon />
 							</Button>
 						</div>
 						{nameError && (

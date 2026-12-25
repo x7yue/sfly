@@ -1,13 +1,5 @@
 import type { RunListItem } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import {
-	AlertTriangleIcon,
-	BanIcon,
-	CheckIcon,
-	ChevronRightIcon,
-	ClockIcon,
-	XIcon,
-} from "lucide-react";
 import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
 import { runStatusView, StatusCapsule } from "#/components/status";
@@ -22,6 +14,14 @@ import {
 	runShortId,
 } from "#/run-records/records-model";
 import { buttonVariants } from "@/components/ui/button";
+import {
+	BanIcon,
+	CheckIcon,
+	ChevronRightIcon,
+	ClockIcon,
+	TriangleAlertIcon,
+	XIcon,
+} from "@/components/ui/icon";
 import { VersionTag } from "@/components/ui/small-parts";
 
 /** 摘要卡的色调：图标气泡与标题按运行结果取 token。 */
@@ -32,7 +32,7 @@ const TONE: Record<
 	danger: {
 		bubble: "bg-danger-bg",
 		text: "text-(--danger)",
-		icon: <AlertTriangleIcon className="size-4" />,
+		icon: <TriangleAlertIcon className="size-4" />,
 	},
 	ok: { bubble: "bg-ok-bg", text: "text-(--ok)", icon: <CheckIcon className="size-4" /> },
 	running: {

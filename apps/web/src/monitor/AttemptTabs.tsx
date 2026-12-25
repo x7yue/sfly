@@ -10,7 +10,6 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { DownloadIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { NodeName } from "#/components/node-name";
@@ -38,6 +37,7 @@ import {
 } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { DownloadIcon } from "@/components/ui/icon";
 import { attemptAgentTimes } from "./attempt-clock";
 import { Hint } from "./Hint";
 import { useTimeAxis } from "./monitor-state";

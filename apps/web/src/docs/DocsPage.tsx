@@ -1,7 +1,6 @@
 import { type DocPageView, docsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { BookOpenIcon, DownloadIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { EmptyState, ErrorState, QueryView } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
@@ -10,6 +9,7 @@ import { cn } from "#/lib/cn";
 import { PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { buttonVariants } from "@/components/ui/button";
+import { BookOpenIcon, DownloadIcon } from "@/components/ui/icon";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {

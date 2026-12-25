@@ -1,6 +1,6 @@
-import { ChevronDownIcon } from "lucide-react";
 import type * as React from "react";
 import { cn } from "#/lib/cn";
+import { ChevronDownIcon } from "@/components/ui/icon";
 
 /**
  * 原生下拉（shadcn/ui base-nova 风格，docs/DESIGN-SYSTEM.md §5，外观同 Input：高 36 · r-md 8 · --secondary 底 + --input 描边，chev 16 右侧 12）。

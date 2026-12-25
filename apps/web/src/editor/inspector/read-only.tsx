@@ -1,5 +1,5 @@
-import { EyeIcon } from "lucide-react";
 import { createContext, useContext } from "react";
+import { EyeIcon } from "@/components/ui/icon";
 
 /**
  * 01-C 只读快照（#1402 切片 2）：检查器只读上下文。只读时标题区下加只读模式说明横幅，

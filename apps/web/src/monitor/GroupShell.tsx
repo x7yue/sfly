@@ -1,4 +1,4 @@
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon } from "@/components/ui/icon";
 import { Truncate } from "@/components/ui/truncate";
 
 /** 运行监控图表工作区里一个分组的外框（节点的图表组、平台自带图表共用）。 */

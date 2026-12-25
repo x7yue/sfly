@@ -1,7 +1,6 @@
 import { authApi, type CurrentUser } from "@sfly/schema";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { KeyRoundIcon, LogOutIcon, ServerIcon, TicketIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { callApi } from "#/lib/api";
@@ -19,6 +18,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { KeyRoundIcon, LogOutIcon, ServerIcon, TicketIcon, UsersIcon } from "@/components/ui/icon";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 
 /**

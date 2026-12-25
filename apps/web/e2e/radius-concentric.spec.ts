@@ -2,6 +2,9 @@ import type { Page } from "@playwright/test";
 import { createEditorScenario, nodeCard, openEditor } from "./editor-support";
 import { expect, test } from "./fixtures";
 
+// 这里量版面或过渡本身：减少动效时的 0.01ms 过渡会让刚变化就量的值是旧的，所以不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 /**
  * 同心圆角（docs/DESIGN-SYSTEM.md §3.3）：每个有圆角的非胶囊元素找最近的圆角祖先，
  * 落在祖先的角区里（距两条相邻边都 < R_outer）时，内层圆角 ≤ max(4, R_outer − 内缩距离)。
@@ -153,6 +156,10 @@ test("命令面板：浮层 24、输入行 56、列表内边距 8、结果行 8�
 	await page.keyboard.press("Control+k");
 	const palette = page.getByRole("dialog", { name: "命令面板" });
 	await expect(palette).toBeVisible();
+	// 面板放大进场：等它到 640 再量，不然量到的是动画中间值。
+	await expect
+		.poll(() => rounded(page, '[data-slot="dialog-content"]').then((s) => s.width))
+		.toBe(640);
 	const surface = await rounded(page, '[data-slot="dialog-content"]');
 	expect(surface).toMatchObject({ r: 24, pad: 0, width: 640 });
 	expect(

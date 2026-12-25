@@ -1,7 +1,6 @@
 import { type RunView, runsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, ChevronDownIcon, PauseIcon, PlayIcon, WorkflowIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { NodeNameInline } from "#/components/node-name";
@@ -31,6 +30,13 @@ import {
 	DropdownMenuLabel,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+	ArrowLeftIcon,
+	ChevronDownIcon,
+	PauseIcon,
+	PlayIcon,
+	WorkflowIcon,
+} from "@/components/ui/icon";
 import { Truncate } from "@/components/ui/truncate";
 import { CancelRunButton } from "./CancelRunDialog";
 import { useChainsFit } from "./chains-fit";

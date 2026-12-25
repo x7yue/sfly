@@ -11,6 +11,9 @@ import {
 	triggerRun,
 } from "./support";
 
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 运行记录页（04-C / 04-D）：单表（进行中与历史都在一张表里）、分页底卡、选中运行后的右侧详情面板。
 
 const MINUTE = 60_000;

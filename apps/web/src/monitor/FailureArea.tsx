@@ -1,5 +1,4 @@
 import type { RunView } from "@sfly/schema";
-import { ChevronRightIcon, OctagonXIcon } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { NodeNameInline } from "#/components/node-name";
 import { StatusDot } from "#/components/status";
@@ -9,6 +8,7 @@ import { formatClock } from "#/lib/format";
 import { nodeNameParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { ChevronRightIcon, OctagonXIcon } from "@/components/ui/icon";
 import type { OverviewTarget } from "./Overview";
 import { allRunFailures, failureSummary, type RunFailure } from "./run-model";
 

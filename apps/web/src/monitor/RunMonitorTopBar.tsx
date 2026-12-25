@@ -1,6 +1,5 @@
 import type { RunView } from "@sfly/schema";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, CopyIcon, PlayIcon } from "lucide-react";
 import { useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { StatusPill } from "#/components/status";
@@ -12,6 +11,7 @@ import { runViewTransition } from "#/lib/view-transition";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ArrowLeftIcon, CopyIcon, PlayIcon } from "@/components/ui/icon";
 import { Truncate } from "@/components/ui/truncate";
 import { CancelQueueButton } from "./CancelQueueButton";
 import { RunPresetInfo } from "./RunPresetInfo";

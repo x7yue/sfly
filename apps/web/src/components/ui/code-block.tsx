@@ -1,10 +1,10 @@
-import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState } from "react";
 import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
 import { cn } from "#/lib/cn";
 import { MESSAGE } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
+import { CheckIcon, CopyIcon } from "@/components/ui/icon";
 
 /**
  * 代码块（全仓唯一实现，docs/DESIGN-SYSTEM.md §5 合并了 page.tsx 的重复实现）：底 --surface-inset · r-md 8 · 边 --border · 内边距 12/8（px-3 py-2）·

@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 import { Page, PageHeader } from "#/components/page";
 import { MemberText } from "#/components/untrusted-text";
@@ -9,6 +8,7 @@ import { AdminActionsPanel } from "#/projects/admin-actions";
 import { MembersPanel } from "#/projects/members";
 import { RenameProjectDialog } from "#/projects/RenameProjectDialog";
 import { Button } from "@/components/ui/button";
+import { PlusIcon, UsersIcon } from "@/components/ui/icon";
 import { Notice } from "@/components/ui/small-parts";
 
 export const Route = createFileRoute("/p/$project/_shell/settings")({

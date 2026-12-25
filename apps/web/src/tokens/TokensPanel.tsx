@@ -1,6 +1,5 @@
 import type { TokenView } from "@sfly/schema";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { KeyRoundIcon, LockIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
@@ -10,6 +9,7 @@ import { SCOPE_SEPARATOR, scopeLabels, TOKEN_STATE_LABEL } from "#/lib/copy";
 import { formatDateTimeWithYear } from "#/lib/format";
 import { useNow } from "#/lib/use-now";
 import { Button } from "@/components/ui/button";
+import { KeyRoundIcon, LockIcon } from "@/components/ui/icon";
 import { KindChip, Notice } from "@/components/ui/small-parts";
 import {
 	Table,

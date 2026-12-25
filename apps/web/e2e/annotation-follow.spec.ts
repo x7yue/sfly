@@ -25,6 +25,9 @@ import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage, triggerRun } from "./support";
 import { showCanvases } from "./versions-support";
 
+// 这里量版面或过渡本身：减少动效时的 0.01ms 过渡会让刚变化就量的值是旧的，所以不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 注释框跟着成员走（#314）：拖动标题带时成员（子流程成员的全部节点）一起移动，一步撤销；
 // 选中或悬停注释框时成员高亮、框里的非成员节点变淡；只读的画布上悬停照样高亮，不能拖动。
 

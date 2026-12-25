@@ -11,8 +11,10 @@ import {
 	hitsLine,
 	ICON_PX,
 	ICON_SIZES,
+	iconImportViolations,
+	iconNames,
 	iconSizeViolations,
-	lucideNames,
+	loopingIconMotionViolations,
 	parseColor,
 	type Rgba,
 	ratchetViolations,
@@ -460,45 +462,84 @@ describe("改㉒ 动效时长与缓动：duration 只用 --dur-1..5 / flow / bre
 	});
 });
 
-// ───────────────────────── 改㉓ lucide 图标尺寸 ─────────────────────────
+// ───────────────────────── 改㉓ 图标 ─────────────────────────
 
-describe("改㉓ lucide 图标只留 3 档 12 / 16 / 20（size-3 / 4 / 5，或 width/height 像素）；画布按 em", () => {
-	it("允许的尺寸集合：3 个像素数对应 3 个 size-* 名字", () => {
-		expect([...ICON_PX].sort((a, b) => a - b)).toEqual([12, 16, 20]);
-		expect([...ICON_SIZES].sort()).toEqual(["3", "4", "5"]);
+describe("改㉓ 图标只用 12（仅状态胶囊与 kbd）/ 16 / 20 / 24（size-3 / 4 / 5 / 6）；画布按 em；只有一个入口", () => {
+	const withImport = (body: string) =>
+		`import { FlagIcon, X as CrossIcon, WorkflowIcon as Flow } from "@/components/ui/icon";\n${body}`;
+	const all = (check: (at: string, text: string) => string[]) =>
+		sources.flatMap(({ at, lines }) => check(at, lines.join("\n")));
+
+	it("允许的尺寸集合：4 个像素数对应 4 个 size-* 名字", () => {
+		expect([...ICON_PX]).toEqual([12, 16, 20, 24]);
+		expect([...ICON_SIZES]).toEqual(["3", "4", "5", "6"]);
 	});
 
-	it("检查函数按 JSX 解析图标标签：该拦的拦、该放的放（画布图标按 em 随缩放字号）", () => {
-		const mock = (at: string, body: string) =>
-			iconSizeViolations(at, `import { FlagIcon, X as CrossIcon } from "lucide-react";\n${body}`);
-		// 允许：size-3（12px）、size-4（16px）、size-5（20px）、默认、width/height=16、size-full（布局尺寸）
-		expect(mock("monitor/A.tsx", '<FlagIcon className="size-3" />')).toEqual([]);
-		expect(mock("monitor/A.tsx", '<CrossIcon className="size-4" />')).toEqual([]);
-		expect(mock("monitor/A.tsx", '<FlagIcon className="size-5" />')).toEqual([]);
-		expect(mock("monitor/A.tsx", "<FlagIcon width={16} height={16} />")).toEqual([]);
-		expect(mock("monitor/A.tsx", "<FlagIcon />")).toEqual([]);
-		expect(mock("components/ui/a.tsx", '<FlagIcon className="size-full" />')).toEqual([]);
-		// 画布里的图标按 em 写
+	it("尺寸检查按 JSX 解析图标标签：该拦的拦、该放的放", () => {
+		const mock = (at: string, body: string) => iconSizeViolations(at, withImport(body));
+		for (const ok of [
+			"<FlagIcon />",
+			'<CrossIcon className="size-4" />',
+			'<FlagIcon className="size-5" />',
+			'<FlagIcon className="size-6" />',
+			'<FlagIcon className="size-full" />',
+			"<FlagIcon width={16} height={16} />",
+			"<FlagIcon size={24} />",
+			// 不是图标入口导出的组件不管
+			'<MyThing className="size-3.5" />',
+		])
+			expect(mock("monitor/A.tsx", ok), ok).toEqual([]);
+		for (const bad of [
+			'<FlagIcon className="size-3" />',
+			'<CrossIcon className="size-3.5" />',
+			'<FlagIcon className="size-2.75" />',
+			'<FlagIcon className="size-4.5" />',
+			'<FlagIcon className="size-7" />',
+			'<FlagIcon className="size-[1.15em]" />',
+			"<FlagIcon width={18} />",
+			"<FlagIcon size={12} />",
+		])
+			expect(mock("monitor/A.tsx", bad), bad).toHaveLength(1);
+		// 12px 只给状态胶囊和 kbd；画布里的图标按 em 写
+		expect(mock("components/status.tsx", '<FlagIcon className="size-3" />')).toEqual([]);
+		expect(mock("components/ui/kbd.tsx", '<FlagIcon className="size-3" />')).toEqual([]);
 		expect(mock("components/canvas/A.tsx", '<FlagIcon className="size-[1.15em]" />')).toEqual([]);
-		// 该拦：旧档 size-3.5 / size-2.75 / size-3.25 / size-3.75 / size-6、width={24}
-		expect(mock("monitor/A.tsx", '<FlagIcon className="size-3.5" />')).toHaveLength(1);
-		expect(mock("monitor/A.tsx", '<FlagIcon className="size-2.75" />')).toHaveLength(1);
-		expect(mock("monitor/A.tsx", '<FlagIcon className="size-3.25" />')).toHaveLength(1);
-		expect(mock("monitor/A.tsx", '<FlagIcon className="size-6" />')).toHaveLength(1);
-		expect(mock("monitor/A.tsx", "<FlagIcon width={24} />")).toHaveLength(1);
-		// 不是 lucide 的组件不管
-		expect(mock("monitor/A.tsx", '<MyThing className="size-3.5" />')).toEqual([]);
 	});
 
-	it("lucideNames：从 lucide-react 的 import 里取本地名（支持 as 改名）", () => {
-		const names = lucideNames('import { CheckIcon, X as CloseIcon } from "lucide-react";');
-		expect([...names].sort()).toEqual(["CheckIcon", "CloseIcon"]);
+	it("iconNames：从图标入口的 import 里取本地名与导出名（支持 as 改名，不算类型）", () => {
+		const names = iconNames(
+			'import { CheckIcon, type IconComponent, XIcon as CloseIcon } from "@/components/ui/icon";',
+		);
+		expect([...names]).toEqual([
+			["CheckIcon", "CheckIcon"],
+			["CloseIcon", "XIcon"],
+		]);
 	});
 
-	it("仓库扫描：图标全部在 3 档 12 / 16 / 20 内（欠账为零）", () => {
-		const violations = sources.flatMap(({ at, lines }) => iconSizeViolations(at, lines.join("\n")));
-		expect(violations).toEqual([]);
-		// 自检：扫描确实认得 lucide 图标（不是空跑）
-		expect(scan(/from "lucide-react"/).length).toBeGreaterThan(50);
+	it("入口检查：lucide-react 哪里都拦，kubai-icons-react 只放行 components/ui/icon.tsx", () => {
+		const lucide = 'import { Search } from "lucide-react";';
+		const kubai = 'import { Search } from "kubai-icons-react/line";';
+		expect(iconImportViolations("monitor/A.tsx", lucide)).toHaveLength(1);
+		expect(iconImportViolations("components/ui/icon.tsx", lucide)).toHaveLength(1);
+		expect(iconImportViolations("monitor/A.tsx", kubai)).toHaveLength(1);
+		expect(iconImportViolations("monitor/A.tsx", 'import("kubai-icons-react")')).toHaveLength(1);
+		expect(iconImportViolations("components/ui/icon.tsx", kubai)).toEqual([]);
+	});
+
+	it("循环图标不许开动效（改名导入也认得），别的图标可以", () => {
+		const mock = (body: string) => loopingIconMotionViolations("monitor/A.tsx", withImport(body));
+		expect(mock('<Flow trigger="auto" />')).toHaveLength(1);
+		expect(mock('<Flow className="size-4" trigger={on ? "parent" : "none"} />')).toHaveLength(1);
+		expect(mock('<Flow trigger="none" />')).toEqual([]);
+		expect(mock("<Flow />")).toEqual([]);
+		expect(mock('<FlagIcon trigger="auto" />')).toEqual([]);
+	});
+
+	it("仓库扫描：尺寸、入口、循环动效都没有违规", () => {
+		expect(all(iconSizeViolations)).toEqual([]);
+		expect(all(iconImportViolations)).toEqual([]);
+		expect(all(loopingIconMotionViolations)).toEqual([]);
+		// 自检：扫描确实认得图标（不是空跑）
+		expect(scan(/from "@\/components\/ui\/icon"/).length).toBeGreaterThan(50);
 	});
 });

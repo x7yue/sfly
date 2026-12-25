@@ -1,6 +1,5 @@
 import type { RunView } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { PlayIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { PanelWidthHandle } from "#/components/PanelWidthHandle";
 import { MemberText } from "#/components/untrusted-text";
@@ -11,6 +10,7 @@ import { CancelRunButton } from "#/monitor/CancelRunDialog";
 import { useLiveRun } from "#/monitor/live-run";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { PlayIcon } from "@/components/ui/icon";
 import {
 	Sheet,
 	SheetClose,

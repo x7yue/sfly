@@ -1,7 +1,7 @@
 import { ANNOTATION_COLORS, type AnnotationColor } from "@sfly/schema";
-import { CheckIcon } from "lucide-react";
 import { cn } from "#/lib/cn";
 import { ANNOTATION_COLOR_LABEL } from "#/lib/copy";
+import { CheckIcon } from "@/components/ui/icon";
 
 /**
  * 注释框的颜色选择（ADR 0025）：一排六个色块，下面写颜色名，当前的带对勾和描边；按钮用 aria-pressed，和 `Segmented` 一样。
@@ -33,7 +33,7 @@ export function AnnotationColorPicker({
 				>
 					<span
 						data-annotation-color={color}
-						className="grid size-5.5 place-items-center rounded-full bg-canvas-annotation-swatch text-primary-foreground outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-primary group-aria-pressed:outline-solid [&_svg]:size-3.5"
+						className="grid size-5.5 place-items-center rounded-full bg-canvas-annotation-swatch text-primary-foreground outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-primary group-aria-pressed:outline-solid [&_svg]:size-4"
 					>
 						{color === value && <CheckIcon aria-hidden />}
 					</span>

@@ -27,6 +27,9 @@ import {
 	triggerRun,
 } from "./support";
 
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 编排画布的「运行状态」模式：节点叠加运行状态，检查器给出运行摘要与监控页入口。
 
 const edge = (page: Page, from: string, to: string) =>

@@ -1,7 +1,6 @@
 import { schemaDescription } from "@sfly/orchestration";
 import type { NodeTypeView, PackageSummary, PackageVersionView } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { BoxIcon, UploadIcon } from "lucide-react";
 import { Fragment, type RefObject } from "react";
 import { DocPageLink } from "#/components/doc-page-link";
 import { EmptyState, ErrorState, TableSkeleton } from "#/components/feedback/states";
@@ -36,6 +35,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { PackageIcon, UploadIcon } from "@/components/ui/icon";
 import { KindChip, VersionTag } from "@/components/ui/small-parts";
 import {
 	Table,
@@ -132,7 +132,7 @@ export function PackagesView({
 			) : rows.length === 0 ? (
 				<Panel>
 					<EmptyState
-						icon={<BoxIcon />}
+						icon={<PackageIcon />}
 						title={PACKAGES_EMPTY.title}
 						description={PACKAGES_EMPTY.description}
 					>
@@ -397,7 +397,7 @@ function OverviewTab({
 					aria-hidden="true"
 					className="grid size-9 flex-none place-items-center rounded-md border border-border bg-muted text-muted-foreground [&_svg]:size-4"
 				>
-					<BoxIcon />
+					<PackageIcon />
 				</span>
 				<h2 className="m-0 font-mono text-lead">
 					<UntrustedText text={pkg.name} />

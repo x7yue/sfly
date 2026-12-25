@@ -1,7 +1,7 @@
-import { CheckIcon, ChevronRightIcon, LayersIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { StatusCapsule } from "#/components/status";
 import { UntrustedParts } from "#/components/untrusted-text";
+import { CheckIcon, ChevronRightIcon, LayersIcon } from "@/components/ui/icon";
 import {
 	type PrepFixTarget,
 	SCENARIO_EMPTY_EXPLANATION,

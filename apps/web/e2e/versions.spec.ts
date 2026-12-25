@@ -12,6 +12,9 @@ import { expect, test } from "./fixtures";
 import { box } from "./support";
 import { saveSameVersion, saveSecondVersion, showCanvases, twoVersions } from "./versions-support";
 
+// 这里量版面或过渡本身：减少动效时的 0.01ms 过渡会让刚变化就量的值是旧的，所以不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 版本历史与对比、恢复、保存冲突（409）。
 
 const versionList = (page: Page) => page.getByRole("list", { name: "版本" });

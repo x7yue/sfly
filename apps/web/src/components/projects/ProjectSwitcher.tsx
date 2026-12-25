@@ -1,6 +1,5 @@
 import type { ProjectView } from "@sfly/schema";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { ChevronsUpDownIcon, FolderPlusIcon, ZapIcon } from "lucide-react";
 import { useState } from "react";
 import { MemberText } from "#/components/untrusted-text";
 import { cn } from "#/lib/cn";
@@ -20,6 +19,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ChevronsUpDownIcon, FolderPlusIcon, ZapIcon } from "@/components/ui/icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useProjectPages } from "./project-pages";
 

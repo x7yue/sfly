@@ -5,6 +5,9 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { createScenario, failRun, publishPackage, scenarioUsing, triggerRun } from "./support";
 
+// 这里改完样式就同步读计算值：减少动效时的 0.01ms 过渡会让它读到旧值，所以不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 /** 把 CSS 变量解析成计算后的颜色。 */
 const colorOf = (page: Page, cssVar: string) =>
 	page.evaluate((name: string) => {

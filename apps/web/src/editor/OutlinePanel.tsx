@@ -1,5 +1,4 @@
 import { type Annotation, annotationColor } from "@sfly/schema";
-import { ChevronRightIcon, PanelLeftCloseIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import { idParts, KIND_META } from "#/components/canvas/node-display";
 import { cn } from "#/lib/cn";
@@ -7,6 +6,7 @@ import { MESSAGE, TERM } from "#/lib/copy";
 import { memberPlain } from "#/lib/member-fields";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { ChevronRightIcon, PanelLeftCloseIcon, SearchIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Truncate } from "@/components/ui/truncate";
 import type { CanvasOutline, OutlineNode } from "./outline";
@@ -202,7 +202,7 @@ function NodeList({
 							// 节点 ID 先单独转写再拼进悬停的全文；点击定位用原值（上面的 onLocate）。
 							label={n.title === n.id ? title : `${title}\n${memberPlain("node.id", n.id)}`}
 						>
-							{Icon && <Icon aria-hidden className="size-3.5 flex-none text-muted-foreground" />}
+							{Icon && <Icon aria-hidden className="size-4 flex-none text-muted-foreground" />}
 							<Truncate untrusted className="flex-1">
 								{n.title}
 							</Truncate>

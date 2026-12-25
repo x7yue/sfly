@@ -1,15 +1,15 @@
+import { PAGE } from "#/lib/copy";
+import type { ShortcutId } from "#/lib/shortcuts";
 import {
 	BookOpenIcon,
 	BotIcon,
-	BoxIcon,
+	type IconComponent,
 	LayoutDashboardIcon,
-	type LucideIcon,
+	PackageIcon,
 	PlayIcon,
 	ServerIcon,
 	WorkflowIcon,
-} from "lucide-react";
-import { PAGE } from "#/lib/copy";
-import type { ShortcutId } from "#/lib/shortcuts";
+} from "@/components/ui/icon";
 
 /**
  * 外壳的主导航：侧边栏、命令面板的「跳转」分组、G 开头的跳转快捷键都从这里生成。
@@ -29,7 +29,7 @@ export interface NavItem {
 	label: string;
 	/** 侧边栏里显示的短名（Iris REFINED 的侧栏短名 / 04-A 画板）。 */
 	short: string;
-	icon: LucideIcon;
+	icon: IconComponent;
 	shortcut: ShortcutId;
 }
 
@@ -61,7 +61,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 		to: "/p/$project/packages",
 		label: PAGE.packages,
 		short: "节点包",
-		icon: BoxIcon,
+		icon: PackageIcon,
 		shortcut: "go-packages",
 	},
 	{

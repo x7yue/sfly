@@ -1,20 +1,20 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { useReactFlow, useStore } from "@xyflow/react";
-import {
-	CrosshairIcon,
-	HandIcon,
-	MapIcon,
-	MinusIcon,
-	MousePointer2Icon,
-	PanelLeftIcon,
-	PanelRightIcon,
-	PlusIcon,
-	ScanIcon,
-} from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { type ShortcutId, shortcutText } from "#/lib/shortcuts";
+import {
+	CrosshairIcon,
+	CursorIcon,
+	HandIcon,
+	MapIcon,
+	MinusIcon,
+	PanelRightIcon,
+	PlusIcon,
+	ScanIcon,
+	SidebarIcon,
+} from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MAX_ZOOM, MIN_ZOOM } from "./geometry";
@@ -144,7 +144,7 @@ export function CanvasDock({
 					pressed={tool === "pointer"}
 					onClick={() => onTool("pointer")}
 				>
-					<MousePointer2Icon />
+					<CursorIcon />
 				</ToolButton>
 				<ToolButton
 					label="抓手"
@@ -198,7 +198,7 @@ export function CanvasDock({
 						pressed={outline.open}
 						onClick={outline.onToggle}
 					>
-						<PanelLeftIcon />
+						<SidebarIcon />
 					</ToolButton>
 				)}
 				<ToolButton

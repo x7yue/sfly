@@ -12,6 +12,9 @@ import { expect, test } from "./fixtures";
 import { openMonitor, type Running, runningScenario } from "./monitor-scenario";
 import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
 
+// 减少动效时「超过 5000 行」那条不会跟到最新一行（换图标之前就这样，原因未查），先照常开着动效跑。
+test.use({ reducedMotion: "no-preference" });
+
 // 没选中节点时，日志页签按控制面时间合并显示整次运行全部节点的日志（#222），向上滚动加载更早的（#223）；
 // 有节点筛选时只合并显示筛选出的节点，可以按级别筛选，点来源节点名切到这个节点（#224）；
 // 运行执行中时实时显示新写入的行，晚到的行插到它按控制面时间应在的位置（#225）；

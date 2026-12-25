@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LockKeyholeIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { EmptyState } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
@@ -7,6 +6,7 @@ import { PAGE } from "#/lib/copy";
 import { useIdentity } from "#/lib/identity";
 import { UsersPanel } from "#/users/UsersPanel";
 import { Button } from "@/components/ui/button";
+import { LockKeyholeIcon, PlusIcon } from "@/components/ui/icon";
 
 export const Route = createFileRoute("/_shell/admin/users")({
 	staticData: { crumb: PAGE.users },

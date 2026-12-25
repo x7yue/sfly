@@ -4,15 +4,6 @@ import type {
 	StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import {
-	ArrowLeftIcon,
-	ChevronDownIcon,
-	PlayIcon,
-	Redo2Icon,
-	ShieldCheckIcon,
-	Undo2Icon,
-	Wand2Icon,
-} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { MutedAvatarStack } from "#/components/app-shell/MutedAvatarStack";
 import { GroupDivider, ToolButton } from "#/components/canvas/CanvasDock";
@@ -25,6 +16,15 @@ import { shortcutKeys, shortcutText } from "#/lib/shortcuts";
 import { ConflictDialog } from "#/versions/ConflictDialog";
 import type { Versioning } from "#/versions/useVersionedDraft";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+	ArrowLeftIcon,
+	ChevronDownIcon,
+	PlayIcon,
+	Redo2Icon,
+	ShieldCheckIcon,
+	Undo2Icon,
+	WandSparklesIcon,
+} from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Truncate } from "@/components/ui/truncate";
@@ -213,7 +213,7 @@ export function EditorTopRight({
 						草稿
 					</span>
 				)}
-				<ChevronDownIcon className="ml-auto size-3 text-muted-foreground" />
+				<ChevronDownIcon className="ml-auto size-4 text-muted-foreground" />
 			</Link>
 			{!readOnly && (
 				<Button
@@ -299,7 +299,7 @@ export function EditorDockTools({
 				<Redo2Icon />
 			</ToolButton>
 			<ToolButton label="整理布局" shortcut="canvas-tidy" onClick={onTidy}>
-				<Wand2Icon />
+				<WandSparklesIcon />
 			</ToolButton>
 		</>
 	);

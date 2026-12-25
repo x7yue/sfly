@@ -1,7 +1,7 @@
-import { InfoIcon, OctagonXIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
+import { InfoIcon, OctagonXIcon, TriangleAlertIcon, XIcon } from "@/components/ui/icon";
 
 /**
  * 页内横幅：需要立刻注意、而且要留在原处的页面状态（运行失败、连接断开、数据可能过期），

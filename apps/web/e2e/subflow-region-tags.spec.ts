@@ -3,6 +3,9 @@ import { dock, nodeCard } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { stoppingRun } from "./stop-subflow-scenario";
 
+// 减少动效时缩放一步到位，停在的那一档标签间隙只有 3px（换图标之前就这样），先照常开着动效跑。
+test.use({ reducedMotion: "no-preference" });
+
 // 子流程区域标题行右边的运行状态（「• 成功」）和卡片上边线外面的标签（always）不叠在一起（#595）：
 // 区域上方留出标题行，标题行和卡片之间再留出标签的位置（REGION_PADDING.top）。标签缩得太小时不显示（语义缩放），
 // 所以从刚显示标签的缩放（最紧的一档）开始，逐档放大，每一档都量。读元素的实际位置，不比像素。

@@ -7,7 +7,6 @@ import {
 	projectsApi,
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDownIcon, UsersIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
@@ -31,6 +30,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
+import { ChevronDownIcon, UsersIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
@@ -217,7 +217,7 @@ function MemberRow({
 						<ChevronDownIcon
 							aria-hidden="true"
 							className={cn(
-								"pointer-events-none absolute right-2 size-3",
+								"pointer-events-none absolute right-2 size-4",
 								PROJECT_ROLE_CHEVRON[member.role],
 							)}
 						/>

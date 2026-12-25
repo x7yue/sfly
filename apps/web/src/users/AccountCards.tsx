@@ -1,6 +1,6 @@
-import { CheckIcon, XIcon } from "lucide-react";
 import { cn } from "#/lib/cn";
 import { PLATFORM_ACCOUNT_CARDS, type PlatformAccountCounts } from "#/projects/role-access";
+import { CheckIcon, XIcon } from "@/components/ui/icon";
 
 /**
  * 用户页下方的两张平台账号说明卡（#1410，10-A2 / ADR 0029）：平台管理员是用户上的一个标记（在每个项目里拥有项目
@@ -32,11 +32,11 @@ export function AccountCards({ counts }: { counts: PlatformAccountCounts }) {
 								data-allowed={bullet.allowed}
 							>
 								{bullet.allowed ? (
-									<CheckIcon aria-hidden="true" className="mt-0.5 size-3 flex-none text-(--ok)" />
+									<CheckIcon aria-hidden="true" className="mt-0.5 size-4 flex-none text-(--ok)" />
 								) : (
 									<XIcon
 										aria-hidden="true"
-										className="mt-0.5 size-3 flex-none text-muted-foreground"
+										className="mt-0.5 size-4 flex-none text-muted-foreground"
 									/>
 								)}
 								<span

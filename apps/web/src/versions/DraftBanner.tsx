@@ -4,11 +4,11 @@ import {
 	orchestrationsApi,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { callApi } from "#/lib/api";
 import { formatDateTime } from "#/lib/format";
 import { Button } from "@/components/ui/button";
+import { TriangleAlertIcon } from "@/components/ui/icon";
 import { ConflictDialog } from "./ConflictDialog";
 import type { Versioning } from "./useVersionedDraft";
 

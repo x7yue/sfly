@@ -24,7 +24,6 @@ import {
 	useStoreApi,
 	ViewportPortal,
 } from "@xyflow/react";
-import { ChevronDownIcon, MapIcon } from "lucide-react";
 import {
 	type ReactNode,
 	useCallback,
@@ -40,6 +39,7 @@ import { useShortcut } from "#/components/shortcuts";
 import { UntrustedParts } from "#/components/untrusted-text";
 import { cn } from "#/lib/cn";
 import { ContextMenu } from "@/components/ui/context-menu";
+import { ChevronDownIcon, MapIcon } from "@/components/ui/icon";
 import { AnnotationBoxes } from "./AnnotationBoxes";
 import {
 	annotationDrop,

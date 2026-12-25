@@ -1,7 +1,6 @@
 import { ApiError } from "@sfly/client";
 import { orchestrationsApi, type ParamDeclView, type PresetView, presetsApi } from "@sfly/schema";
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
-import { CheckIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { QueryView, TableSkeleton } from "#/components/feedback/states";
 import { MemberText, UntrustedParts } from "#/components/untrusted-text";
@@ -25,6 +24,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
+import { CheckIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CopyPresetForm } from "./CopyPresetForm";
@@ -224,7 +224,7 @@ function PresetList({
 			</DialogHeader>
 			<DialogBody>
 				{receipt && (
-					<output className="mb-3 flex items-center gap-1.5 text-meta text-ok [&_svg]:size-3.5 [&_svg]:flex-none">
+					<output className="mb-3 flex items-center gap-1.5 text-meta text-ok [&_svg]:size-4 [&_svg]:flex-none">
 						<CheckIcon aria-hidden />
 						<span>
 							<UntrustedParts parts={receipt} />

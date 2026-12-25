@@ -1,6 +1,6 @@
-import { BoxIcon, type LucideIcon, PanelRightCloseIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { type IconComponent, PackageIcon, PanelRightCloseIcon } from "@/components/ui/icon";
 import { ReadOnlyBanner, useInspectorReadOnly } from "./read-only";
 
 /**
@@ -14,7 +14,7 @@ export function Header({
 	detail,
 	status,
 	actions,
-	icon: Icon = BoxIcon,
+	icon: Icon = PackageIcon,
 	onCollapse,
 }: {
 	row: ReactNode;
@@ -23,7 +23,7 @@ export function Header({
 	/** 状态胶囊（运行状态里的节点状态）；编辑模式没有。 */
 	status?: ReactNode;
 	actions?: ReactNode;
-	icon?: LucideIcon;
+	icon?: IconComponent;
 	onCollapse(): void;
 }) {
 	const readOnly = useInspectorReadOnly();
@@ -31,7 +31,7 @@ export function Header({
 		<div className="flex-none border-b border-border px-5 pt-4 pb-2.5">
 			<div className="flex items-start gap-3">
 				<span
-					className="grid size-9 flex-none place-items-center rounded-md bg-muted text-primary [&_svg]:size-[18px]"
+					className="grid size-9 flex-none place-items-center rounded-md bg-muted text-primary [&_svg]:size-5"
 					aria-hidden
 				>
 					<Icon />

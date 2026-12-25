@@ -2,16 +2,16 @@ import type { ProjectRoleName } from "@sfly/schema";
 import { projectsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { apiQuery } from "#/lib/api";
+import { PROJECTS } from "#/lib/copy";
+import { useProjectScopes } from "#/lib/project";
 import {
 	ChevronRightIcon,
 	LayoutGridIcon,
 	ListTreeIcon,
 	LockKeyholeIcon,
-	SlidersHorizontalIcon,
-} from "lucide-react";
-import { apiQuery } from "#/lib/api";
-import { PROJECTS } from "#/lib/copy";
-import { useProjectScopes } from "#/lib/project";
+	SlidersIcon,
+} from "@/components/ui/icon";
 
 /**
  * 只有「管理」范围才能看的项目页（项目令牌、项目密钥，#1075）读不读列表：
@@ -66,7 +66,7 @@ export function ManageRequiredCard({
 			to: "/p/$project/settings" as const,
 			label: PROJECTS.settings,
 			detail: "查看成员和各自的角色，找到项目管理员",
-			icon: SlidersHorizontalIcon,
+			icon: SlidersIcon,
 		},
 	];
 	const roleText = role && role !== "project_admin" ? PROJECTS.role[role] : undefined;

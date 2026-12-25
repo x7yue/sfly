@@ -1,5 +1,4 @@
 import { Command as CommandPrimitive } from "cmdk";
-import { SearchIcon } from "lucide-react";
 import type * as React from "react";
 import { useCallback, useRef } from "react";
 import { KeyHint } from "#/components/page";
@@ -12,6 +11,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { SearchIcon } from "@/components/ui/icon";
 
 /**
  * 命令面板（cmdk + Dialog，docs/DESIGN-SYSTEM.md §5、§3.4）：
