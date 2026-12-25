@@ -1,6 +1,6 @@
 /**
  * `design-rules.test.ts` / `design-rules-themes.test.ts` 的共用辅助（#1397，docs/design/iris/M4-spec/SPEC.md 的 8.7）。
- * 颜色计算（sRGB、WCAG 对比度、OKLab ΔE、CIEDE2000 + Machado 色盲模拟）、主题样式解析与违规判定。
+ * 颜色计算（sRGB、WCAG 对比度、CIEDE2000 + Machado 色盲模拟）、CSS 块读取与规则判定。
  * 全部是纯函数：输入字符串 / JSON，反例夹具直接喂进来就能证明规则会拦。
  */
 
@@ -47,26 +47,6 @@ export const luminance = ({ rgb }: Rgba) => {
 export const contrast = (a: Rgba, b: Rgba) => {
 	const [hi = 0, lo = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
 	return (hi + 0.05) / (lo + 0.05);
-};
-
-const oklab = ({ rgb }: Rgba) => {
-	const [r, g, b] = rgb.map(linear) as [number, number, number];
-	const [l, m, s] = [
-		0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b,
-		0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
-		0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b,
-	].map(Math.cbrt) as [number, number, number];
-	return [
-		0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
-		1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
-		0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
-	];
-};
-
-/** OKLab 欧氏距离 ×100（D-07 延用的图表线 / 状态形状色差，阈值 ≥ 7 / ≥ 10）。 */
-export const oklabDeltaE = (a: Rgba, b: Rgba) => {
-	const [x, y] = [oklab(a), oklab(b)];
-	return Math.hypot(...x.map((v, i) => v - (y[i] ?? 0))) * 100;
 };
 
 type Srgb255 = [number, number, number];
@@ -186,48 +166,7 @@ export function simulateCvd(hex: string, kind: CvdKind): string {
 	return toHex(out);
 }
 
-/** docs/design/iris/M3-palettes/themes/iris-themes.json 的结构（只列测试用到的字段）。 */
-type TokenRecord = { hex: string; alpha: number; rgba: string };
-export type ThemeJson = {
-	order: string[];
-	default: string;
-	palettes: Record<
-		string,
-		{
-			tokens: {
-				color: Record<string, TokenRecord>;
-				float: Record<string, { value: number }>;
-			};
-			effect: Record<string, TokenRecord>;
-		}
-	>;
-};
-
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
-const norm = (value: string) => value.replace(/\s+/g, "").toLowerCase();
-
-type CssBlock = { selector: string; decls: Map<string, string> };
-export type ThemeCss = { root: CssBlock; overrides: Map<string, CssBlock> };
-
-function parseBlock(selector: string, body: string): CssBlock {
-	const decls = new Map<string, string>();
-	for (const m of stripComments(body).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
-		decls.set(m[1] as string, norm(m[2] as string));
-	}
-	return { selector, decls };
-}
-
-/** 解析 iris-themes.css：`:root`（zinc）+ 各 `[data-theme="…"]` 覆盖块。 */
-export function parseThemeCss(css: string): ThemeCss {
-	const clean = stripComments(css);
-	const rootMatch = /:root\s*\{([\s\S]*?)\n\}/.exec(clean);
-	if (!rootMatch) throw new Error("iris-themes.css 里找不到 :root 块");
-	const overrides = new Map<string, CssBlock>();
-	for (const m of clean.matchAll(/\[data-theme="([\w-]+)"\]\s*\{([\s\S]*?)\n\}/g)) {
-		overrides.set(m[1] as string, parseBlock(m[1] as string, m[2] as string));
-	}
-	return { root: parseBlock(":root", rootMatch[1] as string), overrides };
-}
 
 /** 取 css 文本里 `header` 对应的 at-rule / 规则块的大括号内容（按括号配对，先去注释）。 */
 export function cssBlock(rawCss: string, header: string): string {
@@ -244,122 +183,6 @@ export function cssBlock(rawCss: string, header: string): string {
 		}
 	}
 	throw new Error(`${header} 没有闭合`);
-}
-
-/**
- * 加①「主题完整性」：iris-themes.json 的 5 套 × 46 色 + 4 效果色 + 15 float 与 iris-themes.css 的
- * `:root` / `[data-theme]` 块逐值一致。float（圆角、描边宽）只在 `:root`，覆盖块不得重写。
- */
-export function themeCompletenessViolations(css: string, json: ThemeJson): string[] {
-	const parsed = parseThemeCss(css);
-	const out: string[] = [];
-	const expected = json.order;
-	for (const theme of expected) {
-		const palette = json.palettes[theme];
-		if (!palette) {
-			out.push(`${theme}: json 里没有这套主题`);
-			continue;
-		}
-		const block = theme === json.default ? parsed.root : parsed.overrides.get(theme);
-		if (!block) {
-			out.push(`${theme}: iris-themes.css 里没有对应的块`);
-			continue;
-		}
-		for (const [name, token] of Object.entries(palette.tokens.color)) {
-			const got = block.decls.get(`--${name}`);
-			if (got !== norm(token.rgba))
-				out.push(`${theme} --${name}: 期望 ${token.rgba}，实际 ${got ?? "缺失"}`);
-		}
-		for (const [name, effect] of Object.entries(palette.effect)) {
-			const got = block.decls.get(`--${name}`);
-			if (got !== norm(effect.rgba))
-				out.push(`${theme} 效果 --${name}: 期望 ${effect.rgba}，实际 ${got ?? "缺失"}`);
-		}
-		for (const [name, effect] of Object.entries(json.palettes[json.default]?.effect ?? {})) {
-			if (!(name in palette.effect)) out.push(`${theme}: 缺效果色 ${name}（${effect.rgba}）`);
-		}
-		for (const [name, float] of Object.entries(palette.tokens.float)) {
-			const got = parsed.root.decls.get(`--${name}`);
-			if (got !== `${float.value}px`)
-				out.push(`:root --${name}: 期望 ${float.value}px，实际 ${got ?? "缺失"}`);
-			if (theme !== json.default && block.decls.has(`--${name}`))
-				out.push(`${theme} 覆盖块重写了 float --${name}`);
-		}
-	}
-	// 覆盖块里不该有多余的颜色变量（名字对不上 json）；每套主题都必须有全部颜色与效果色
-	const defaultColors = new Set(Object.keys(json.palettes[json.default]?.tokens.color ?? {}));
-	const defaultEffects = new Set(Object.keys(json.palettes[json.default]?.effect ?? {}));
-	const allColors = new Set(defaultColors);
-	const allEffects = new Set(defaultEffects);
-	for (const theme of expected) {
-		const palette = json.palettes[theme];
-		if (!palette) continue;
-		for (const key of Object.keys(palette.tokens.color)) allColors.add(key);
-		for (const key of Object.keys(palette.effect)) allEffects.add(key);
-	}
-	for (const theme of expected) {
-		const palette = json.palettes[theme];
-		if (!palette) continue;
-		for (const key of allColors)
-			if (!(key in palette.tokens.color)) out.push(`${theme}: 缺颜色 ${key}`);
-		for (const key of allEffects)
-			if (!(key in palette.effect)) out.push(`${theme}: 缺效果色 ${key}`);
-	}
-	return out;
-}
-
-/**
- * 加②「主题切换」：`data-theme` 只改颜色。覆盖块不得出现 `--r-*` / `--sw-*` / 字体 / 动效 / 壳层尺寸等非颜色变量，
- * 也不得有 `[data-theme="zinc"]`（无属性即 zinc）。
- */
-export function themeSwitchViolations(css: string): string[] {
-	const clean = stripComments(css);
-	const out: string[] = [];
-	if (/\[data-theme="zinc"\]/.test(clean))
-		out.push('[data-theme="zinc"]: zinc 应为无属性，不写覆盖块');
-	const nonColor =
-		/^--(r-|sw-|font-|dur-|ease-|shell-|text-selection|slide-|menu-shift|palette-scale)/;
-	const parsed = parseThemeCss(css);
-	for (const [theme, block] of parsed.overrides) {
-		for (const name of block.decls.keys())
-			if (nonColor.test(name)) out.push(`${theme}: 覆盖块改了非颜色变量 ${name}`);
-	}
-	// 主题切换块（覆盖块）里的值只应是颜色 / 效果色 / 主题字面量：值里不该出现 px 以外的长度（圆角、描边宽）
-	for (const [theme, block] of parsed.overrides) {
-		for (const [name, value] of block.decls)
-			if (/^--(r|sw)-/.test(name) || /^--dur-/.test(name)) out.push(`${theme}: ${name} = ${value}`);
-	}
-	return out;
-}
-
-/** 加⑤「真 alpha」：带 alpha（alpha < 1）的 token 必须写成 `rgba()` 且 alpha < 1；不透明的必须是 6 位十六进制。 */
-export function alphaViolations(json: ThemeJson): string[] {
-	const out: string[] = [];
-	for (const theme of json.order) {
-		const palette = json.palettes[theme];
-		if (!palette) {
-			out.push(`${theme}: json 里没有这套主题`);
-			continue;
-		}
-		const entries: [string, TokenRecord][] = [
-			...Object.entries(palette.tokens.color),
-			...Object.entries(palette.effect),
-		];
-		for (const [name, token] of entries) {
-			const rgba = token.rgba.trim();
-			if (token.alpha < 1) {
-				const m = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(rgba);
-				if (!m) {
-					out.push(`${theme} ${name}: alpha ${token.alpha} < 1，但值是 ${rgba}（应为 rgba()）`);
-				} else if (!(Number(m[4]) < 1 && Number(m[4]) > 0)) {
-					out.push(`${theme} ${name}: rgba 的 alpha ${m[4]} 不在 (0, 1)`);
-				}
-			} else if (!/^#[0-9a-f]{6}$/i.test(rgba)) {
-				out.push(`${theme} ${name}: 不透明 token 应为 6 位十六进制，实际 ${rgba}`);
-			}
-		}
-	}
-	return out;
 }
 
 /**
@@ -468,34 +291,6 @@ export function focusTransitionClassViolations(line: string): string[] {
 /** 加⑪「主题字面量」：源码 / 非主题样式里不得出现 `rgba(0,0,0…)` / `rgb(0,0,0)` 字面阴影墨色，应引用 `--shadow-*`。 */
 export function literalInkViolations(text: string): string[] {
 	return [...text.matchAll(/(?<![a-zA-Z])rgba?\(\s*0\s*,\s*0\s*,\s*0\b/g)].map((m) => m[0]);
-}
-
-/** 加⑤（源码侧）：不得用 `color-mix()` 现算 token。 */
-export function colorMixViolations(text: string): string[] {
-	return [...text.matchAll(/\bcolor-mix\(/g)].map((m) => m[0]);
-}
-
-export type ThemeModel = {
-	theme: string;
-	color: (name: string) => Rgba;
-	/** top 叠在 under 上（如 glass-72 叠在 selection 上）。 */
-	over: (top: string, under: string) => Rgba;
-};
-
-/** 按主题取颜色的查询器：直接读 iris-themes.json 的 rgba（`#RRGGBB` 或 `rgba(…)`）。 */
-export function themeModels(json: ThemeJson): Record<string, ThemeModel> {
-	const out: Record<string, ThemeModel> = {};
-	for (const theme of json.order) {
-		const palette = json.palettes[theme];
-		if (!palette) continue;
-		const color = (name: string): Rgba => {
-			const token = palette.tokens.color[name] ?? palette.effect[name];
-			if (!token) throw new Error(`${theme}: 没有 token ${name}`);
-			return parseColor(token.rgba);
-		};
-		out[theme] = { theme, color, over: (top, under) => over(color(top), color(under)) };
-	}
-	return out;
 }
 
 export type Sample = { at: string; line: string };

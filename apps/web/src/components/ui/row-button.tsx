@@ -9,7 +9,7 @@ import { cn } from "#/lib/cn";
  * - 禁用只退文字色到 disabled-fg，不降整块不透明度；焦点环沿用全局 :focus-visible。
  * - 整行是按钮：里面不要嵌套可聚焦的可交互元素（链接、按钮），只要用 `render={<Link />}` 换元素。
  */
-export type RowButtonSize = "compact" | "default" | "comfortable";
+type RowButtonSize = "compact" | "default" | "comfortable";
 
 const ROW_BUTTON_BASE =
 	"relative flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 text-left text-body text-ink-subtle transition-colors outline-none select-none hover:bg-accent hover:text-foreground aria-selected:selected-row aria-current:selected-row data-selected:selected-row data-selected:text-foreground disabled:cursor-not-allowed disabled:text-disabled-fg disabled:hover:bg-transparent";
@@ -34,4 +34,4 @@ function RowButton({
 	);
 }
 
-export { RowButton, ROW_BUTTON_BASE, ROW_BUTTON_SIZE };
+export { RowButton };
