@@ -40,20 +40,20 @@ export function ScenarioEmptyCard({
 	return (
 		<section
 			aria-label={SCENARIO_EMPTY_TITLE}
-			className="mx-auto flex w-full max-w-165 flex-col items-center gap-4 rounded-xl border border-border bg-surface px-6 py-8 text-center"
+			className="mx-auto flex w-full max-w-165 flex-col items-center gap-4 rounded-lg border border-border bg-card px-6 py-8 text-center"
 		>
 			<span
 				aria-hidden="true"
-				className="inline-grid size-13 flex-none place-items-center rounded-xl border border-border bg-raised-2 text-fg-3"
+				className="inline-grid size-12 flex-none place-items-center rounded-lg border border-border bg-muted text-muted-foreground"
 			>
 				<LayersIcon className="size-5" />
 			</span>
 			<div className="flex flex-col items-center gap-1.5">
-				<h3 className="m-0 text-lead text-fg-1">{SCENARIO_EMPTY_TITLE}</h3>
-				<p className="m-0 max-w-120 text-body text-fg-2">{SCENARIO_EMPTY_EXPLANATION}</p>
+				<h3 className="m-0 text-lead text-foreground">{SCENARIO_EMPTY_TITLE}</h3>
+				<p className="m-0 max-w-120 text-body text-ink-subtle">{SCENARIO_EMPTY_EXPLANATION}</p>
 			</div>
-			<div className="w-full max-w-137 rounded-lg border border-border bg-raised px-4 py-3 text-left">
-				<div className="pb-2 text-caption text-fg-3">{SCENARIO_EMPTY_PREP_LABEL}</div>
+			<div className="w-full max-w-137 rounded-lg border border-border bg-secondary px-4 py-3 text-left">
+				<div className="pb-2 text-caption text-muted-foreground">{SCENARIO_EMPTY_PREP_LABEL}</div>
 				<div className="divide-y divide-border border-t border-border">
 					{prep.map((item) => (
 						<div
@@ -63,24 +63,24 @@ export function ScenarioEmptyCard({
 							className="flex min-h-10 items-center gap-2 py-2"
 						>
 							{item.ready ? (
-								<CheckIcon aria-hidden="true" className="size-3.5 flex-none text-(--ok)" />
+								<CheckIcon aria-hidden="true" className="size-4 flex-none text-(--ok)" />
 							) : (
 								<span
 									aria-hidden="true"
 									className="size-3.5 flex-none rounded-full border border-danger bg-danger-bg"
 								/>
 							)}
-							<span className="flex-none text-meta text-fg-1">{item.title}</span>
+							<span className="flex-none text-meta text-foreground">{item.title}</span>
 							<span className="ml-auto flex min-w-0 items-center gap-2">
 								{item.ready && item.meta ? (
-									<span className="truncate font-mono text-mono-sm text-fg-3">
+									<span className="truncate font-mono text-mono-sm text-muted-foreground">
 										<UntrustedParts parts={item.meta} />
 									</span>
 								) : null}
 								{item.ready ? null : item.fix ? (
 									<>
 										<StatusCapsule kind="danger" label="未就绪" />
-										<span className="flex-none text-meta font-medium text-(--accent-hover)">
+										<span className="flex-none text-meta font-medium text-(--primary)">
 											{links.fix(item.fix.target, item.fix.label)}
 										</span>
 									</>
@@ -91,11 +91,11 @@ export function ScenarioEmptyCard({
 				</div>
 			</div>
 			<div className="flex flex-col items-center gap-2">
-				<span className="inline-flex items-center gap-1 text-meta font-medium text-(--accent-hover)">
+				<span className="inline-flex items-center gap-1 text-meta font-medium text-(--primary)">
 					{links.templates(templateLabel)}
-					<ChevronRightIcon aria-hidden="true" className="size-3.5" />
+					<ChevronRightIcon aria-hidden="true" className="size-4" />
 				</span>
-				<p className="m-0 text-meta text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					{SCENARIO_EMPTY_FOOTNOTE_PREFIX}
 					{links.docs} / {links.quickstart}
 				</p>

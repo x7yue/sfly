@@ -114,13 +114,13 @@ describe("03-A 工作台 · 运行概览（渲染）", () => {
 		expect(html).not.toMatch(/>128<|96\.9%|2 分 41 秒/);
 	});
 
-	it("最近运行表：复用 ui/table（表头 h-9 = 36、行 h-11.5 = 46、末行不画线）", () => {
+	it("最近运行表：复用 ui/table（表头 h-9 = 36、行 h-12 = 48、末行不画线）", () => {
 		expect(html).toContain('data-slot="table"');
 		expect(html).toContain('data-slot="table-head"');
 		expect(html).toMatch(/data-slot="table-head"[^>]*\bh-9\b/);
-		// 表头 1 行（TableHeader 让行高回到 auto，由 TableHead 的 h-9 定 36）+ 数据 2 行（TableRow 舒适密度 h-11.5 = 46）
+		// 表头 1 行（TableHeader 让行高回到 auto，由 TableHead 的 h-9 定 36）+ 数据 2 行（TableRow 舒适密度 h-12 = 48）
 		expect(html.match(/data-slot="table-row"/g) ?? []).toHaveLength(3);
-		expect(html.match(/data-slot="table-row"[^>]*\bh-11\.5\b/g) ?? []).toHaveLength(3);
+		expect(html.match(/data-slot="table-row"[^>]*\bh-12\b/g) ?? []).toHaveLength(3);
 		expect(html).toContain("[&amp;_tr]:h-auto");
 		expect(html.match(/data-testid="run-status"/g) ?? []).toHaveLength(2);
 		expect(html).toContain("[&amp;_tr:last-child]:border-0");

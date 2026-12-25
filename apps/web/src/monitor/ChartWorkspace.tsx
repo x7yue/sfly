@@ -330,7 +330,7 @@ export function ChartWorkspace({
 						ref={toolbar}
 						role="toolbar"
 						aria-label="图表工具栏"
-						className="sticky top-0 z-4 -mx-3 mb-2.5 flex flex-wrap items-center gap-2 border-b border-border bg-bg px-3 pt-2.5 pb-2"
+						className="sticky top-0 z-4 -mx-3 mb-2.5 flex flex-wrap items-center gap-2 border-b border-border bg-background px-3 pt-2.5 pb-2"
 					>
 						<NodeFilter
 							label={filterLabel}
@@ -351,13 +351,13 @@ export function ChartWorkspace({
 								onClear={() => actions.report({ type: "select", node: null })}
 							/>
 						)}
-						<span className="text-meta text-fg-3" data-testid="chart-count">
+						<span className="text-meta text-muted-foreground" data-testid="chart-count">
 							{chartCountText(shown.length, chartCount, showPlatform)}
 						</span>
 						<div className="relative w-55">
 							<SearchIcon
 								aria-hidden
-								className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-fg-3"
+								className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
 							/>
 							<Input
 								aria-label="搜索图表或节点"
@@ -481,8 +481,8 @@ function Notice({ children, compact }: { children: React.ReactNode; compact?: bo
 	return (
 		<div
 			className={cn(
-				"flex items-center gap-2 text-body text-fg-3",
-				compact ? "mb-2 px-1" : "mb-2.5 rounded-xl border border-border bg-surface px-4 py-6",
+				"flex items-center gap-2 text-body text-muted-foreground",
+				compact ? "mb-2 px-1" : "mb-2.5 rounded-lg border border-border bg-card px-4 py-6",
 			)}
 		>
 			<BarChart3Icon aria-hidden className="size-4 flex-none" />
@@ -563,12 +563,12 @@ function NodeGroup({
 			note={note && <NoteIcon note={note} className="flex-none size-4" />}
 			header={
 				<>
-					<span className="min-w-0 truncate font-mono text-fg-2">
+					<span className="min-w-0 truncate font-mono text-ink-subtle">
 						<UntrustedParts parts={title} />
 					</span>
 					{group.chainName && (
 						<span
-							className="flex-none text-meta text-fg-3"
+							className="flex-none text-meta text-muted-foreground"
 							title={untrustedPartsPlain(chainParts(chain))}
 						>
 							<UntrustedParts parts={group.chainName} />
@@ -593,7 +593,9 @@ function NodeGroup({
 					<NativeSelect
 						aria-label={`${name} 的尝试`}
 						title="切换查看这个节点的每次尝试"
-						className="w-full [&_select]:h-6.5 [&_select]:text-meta"
+						// 紧凑下拉（13px 字）：右内边距收到 32（pr-8），16px 的箭头在 right-3（距离右边 12–28），
+						// 文字与箭头之间仍有 4px；右侧 168px 的固定列里「第 2 次尝试（最新）」不会被裁。
+						className="w-full [&_select]:h-6.5 [&_select]:pr-8 [&_select]:text-meta"
 						value={String(attempt.attempt)}
 						onChange={(e) => onAttempt(Number(e.target.value))}
 					>

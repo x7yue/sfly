@@ -58,11 +58,11 @@ describe("角色范围与 ADR 0029 一致", () => {
 		expect(roleAllowsScope("project_admin", "manage")).toBe(true);
 	});
 
-	it("角色胶囊三档样式不同：管理员选中底、编辑者 raised-2、只读描边", () => {
-		expect(ROLE_PILL_BASE).toContain("rounded-pill");
-		expect(PROJECT_ROLE_PILL.project_admin).toBe("bg-selection text-(--accent-hover)");
-		expect(PROJECT_ROLE_PILL.editor).toBe("bg-raised-2 text-fg-1");
-		expect(PROJECT_ROLE_PILL.read_only).toBe("border border-border bg-raised text-fg-2");
+	it("角色胶囊三档样式不同：管理员选中底、编辑者 muted、只读描边", () => {
+		expect(ROLE_PILL_BASE).toContain("rounded-full");
+		expect(PROJECT_ROLE_PILL.project_admin).toBe("bg-selection text-(--primary)");
+		expect(PROJECT_ROLE_PILL.editor).toBe("bg-muted text-foreground");
+		expect(PROJECT_ROLE_PILL.read_only).toBe("border border-border bg-secondary text-ink-subtle");
 		expect(new Set(Object.values(PROJECT_ROLE_PILL)).size).toBe(3);
 	});
 
@@ -72,8 +72,8 @@ describe("角色范围与 ADR 0029 一致", () => {
 		expect(platformRoleLabel(true)).toBe("平台管理员");
 		expect(platformRoleLabel(false)).toBe("普通用户");
 		expect(PLATFORM_ROLE_PILL).toEqual({
-			admin: "bg-selection text-(--accent-hover)",
-			regular: "bg-raised-2 text-fg-1",
+			admin: "bg-selection text-(--primary)",
+			regular: "bg-muted text-foreground",
 		});
 	});
 

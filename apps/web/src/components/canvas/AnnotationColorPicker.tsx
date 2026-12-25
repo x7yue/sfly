@@ -29,11 +29,11 @@ export function AnnotationColorPicker({
 					type="button"
 					aria-pressed={color === value}
 					onClick={() => onChange(color)}
-					className="group flex w-8 cursor-pointer flex-col items-center gap-1 rounded-md py-1 text-meta text-fg-3 hover:text-fg-1 aria-pressed:text-fg-1"
+					className="group flex w-8 cursor-pointer flex-col items-center gap-1 rounded-md py-1 text-meta text-muted-foreground hover:text-foreground aria-pressed:text-foreground"
 				>
 					<span
 						data-annotation-color={color}
-						className="grid size-5.5 place-items-center rounded-full bg-canvas-annotation-swatch text-accent-fg outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-accent group-aria-pressed:outline-solid [&_svg]:size-3.5"
+						className="grid size-5.5 place-items-center rounded-full bg-canvas-annotation-swatch text-primary-foreground outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-primary group-aria-pressed:outline-solid [&_svg]:size-3.5"
 					>
 						{color === value && <CheckIcon aria-hidden />}
 					</span>

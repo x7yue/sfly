@@ -47,14 +47,14 @@ function FocusReadout({
 				),
 				children: (
 					<>
-						<span className="flex items-start gap-1.5 text-meta text-fg-2">
+						<span className="flex items-start gap-1.5 text-meta text-ink-subtle">
 							<StatusDot kind={nodeStatusView(item.source.status).kind} className="mt-1.25" />
 							<span className="line-clamp-2 wrap-anywhere">
 								<MemberText field="focus_item.title" text={item.title} />
 							</span>
 						</span>
 						{item.unavailable ? (
-							<span className="text-meta text-fg-3">
+							<span className="text-meta text-muted-foreground">
 								<UntrustedParts parts={chartMissingParts(item.chart)} />
 							</span>
 						) : (
@@ -63,7 +63,7 @@ function FocusReadout({
 						{item.anomaly ? (
 							<AnomalyNote item={item} generatedAt={generatedAt} />
 						) : (
-							<span className="font-mono text-mono wrap-anywhere text-fg-3">
+							<span className="font-mono text-mono wrap-anywhere text-muted-foreground">
 								<UntrustedParts parts={readingFoot(item, generatedAt, runEnded)} />
 							</span>
 						)}
@@ -124,7 +124,7 @@ export function FocusReadoutStrip({
 							generatedAt={generatedAt}
 							runEnded={runEnded}
 							render={renderItem?.(item)}
-							className={renderItem ? "w-full cursor-pointer hover:bg-fg-1/3" : undefined}
+							className={renderItem ? "w-full cursor-pointer hover:bg-foreground/3" : undefined}
 						/>
 					</li>
 				))}

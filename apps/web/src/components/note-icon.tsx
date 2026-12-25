@@ -84,7 +84,7 @@ export function NoteIcon({
 		},
 		"data-slot": "note-icon",
 		className: cn(
-			"inline-grid size-[1.6em] cursor-default place-items-center rounded-sm text-fg-3 transition-colors hover:text-fg-1 data-popup-open:text-fg-1 [&_svg]:size-[1.1em]",
+			"inline-grid size-[1.6em] cursor-default place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground data-popup-open:text-foreground [&_svg]:size-[1.1em]",
 			className,
 		),
 	};

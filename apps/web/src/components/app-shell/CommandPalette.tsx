@@ -365,11 +365,11 @@ function ResultsStatus() {
 	return <output className="sr-only">{text}</output>;
 }
 
-/** 底栏（#1400，SPEC 4.2）：高 40，上方 glass-line；左：↵ 打开 / ⌘↵ 重跑 / ⌘K 更多动作，右：结果数。 */
+/** 底栏（docs/DESIGN-SYSTEM.md §5）：高 40，上方 1px --border；左：↵ 打开 / ⌘↵ 重跑 / ⌘K 更多动作，右：结果数。 */
 function PaletteFooter() {
 	const count = useCommandState((state) => state.filtered.count);
 	return (
-		<footer className="flex h-10 flex-none items-center gap-3.5 border-t border-glass-line px-3.5 text-[12px] leading-[16px] text-fg-3">
+		<footer className="flex h-10 flex-none items-center gap-3 border-t border-border px-4 text-caption text-muted-foreground">
 			<span className="inline-flex items-center gap-1">
 				<Kbd>{"↵" as KeyLabel}</Kbd>
 				打开
@@ -383,7 +383,7 @@ function PaletteFooter() {
 				更多动作
 			</span>
 			<span
-				className="ml-auto font-mono text-[12px] leading-[16px] text-fg-3"
+				className="ml-auto font-mono text-[12px] leading-[16px] text-muted-foreground"
 				data-testid="palette-count"
 			>
 				{count} 项结果

@@ -8,11 +8,7 @@ import { memberPlain } from "#/lib/member-fields";
 const MAX_VISIBLE = 3;
 
 /** 叠组里的头像底色 / 字色（Iris 弱化头像：不抢内容区的注意力）。 */
-const TONES = [
-	"bg-selection text-accent-hover",
-	"bg-ok-bg text-ok",
-	"bg-warn-bg text-warn",
-] as const;
+const TONES = ["bg-selection text-primary", "bg-ok-bg text-ok", "bg-warn-bg text-warn"] as const;
 
 /**
  * 内容页顶栏右侧的成员头像叠组（D-08 默认：面包屑 + 头像叠组）：取项目成员列表的前三个，首字母 + 悬停显示显示名。
@@ -31,8 +27,8 @@ export function MutedAvatarStack({ project }: { project: string }) {
 					key={member.user_id}
 					title={memberPlain("account.name", member.display_name)}
 					className={cn(
-						"grid size-6.5 flex-none place-items-center rounded-full text-caption font-semibold ring-2 ring-raised",
-						i > 0 && "-ml-1.5",
+						"grid size-7 flex-none place-items-center rounded-full text-caption font-semibold ring-2 ring-secondary",
+						i > 0 && "-ml-1",
 						TONES[i % TONES.length],
 					)}
 				>
@@ -42,7 +38,7 @@ export function MutedAvatarStack({ project }: { project: string }) {
 			{overflow > 0 && (
 				<span
 					title={`另有 ${overflow} 位成员`}
-					className="-ml-1.5 grid size-6.5 flex-none place-items-center rounded-full bg-raised-2 text-caption font-medium text-fg-2 ring-2 ring-raised"
+					className="-ml-1 grid size-7 flex-none place-items-center rounded-full bg-muted text-caption font-medium text-ink-subtle ring-2 ring-secondary"
 				>
 					+{overflow}
 				</span>

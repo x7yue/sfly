@@ -58,18 +58,19 @@ export function RunMonitorTopBar({
 			</Link>
 			<nav
 				aria-label="面包屑"
-				className="flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-fg-3"
+				className="flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground"
 			>
 				<span className="truncate">
 					{name === undefined ? "场景" : <Truncate parts={[member("scenario.name", name)]} />}
 				</span>
 				<span aria-hidden>/</span>
-				<span className="flex-none text-fg-1">运行监控</span>
+				<span className="flex-none text-foreground">运行监控</span>
 			</nav>
-			<span className="font-mono text-[13px] leading-[20px] text-accent-hover">
-				#{shortId(run.id)}
-			</span>
-			<span data-testid="run-elapsed" className="flex-none text-[13px] leading-[20px] text-fg-2">
+			<span className="font-mono text-[13px] leading-[20px] text-primary">#{shortId(run.id)}</span>
+			<span
+				data-testid="run-elapsed"
+				className="flex-none text-[13px] leading-[20px] text-ink-subtle"
+			>
 				{elapsedText}
 			</span>
 			<output data-testid="run-status" aria-live="polite" className="flex-none">
@@ -78,7 +79,7 @@ export function RunMonitorTopBar({
 				</StatusPill>
 			</output>
 			<Badge>只读快照</Badge>
-			<span className="min-w-0 truncate text-[13px] leading-[20px] text-fg-3">
+			<span className="min-w-0 truncate text-[13px] leading-[20px] text-muted-foreground">
 				<TriggeredAt by={run.triggered_by} via={run.triggered_via} at={run.started_at} />
 			</span>
 			{run.preset && <RunPresetInfo preset={run.preset} />}

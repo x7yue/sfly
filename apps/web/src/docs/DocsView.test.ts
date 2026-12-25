@@ -4,7 +4,7 @@ import type { DocPageView } from "@sfly/schema";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { contrast, parseColor, type ThemeJson, themeModels } from "#/styles/design-rules-support";
+import { contrast, cssBlock, parseColor } from "#/styles/design-rules-support";
 import { CodeBlock } from "@/components/ui/code-block";
 import { DocsLayout, DocsToc, OpenApiDownload } from "./DocsPage";
 import { groupDocs } from "./docs-model";
@@ -70,8 +70,8 @@ describe("#1412 04-L 壳层：目录 240 + 间距 16 + 正文 836", () => {
 		expect(nav).toContain("xl:w-60");
 		expect(nav).toContain("xl:sticky");
 		expect(nav).toContain("xl:top-5");
-		expect(nav).toContain("rounded-xl");
-		expect(nav).toContain("bg-surface");
+		expect(nav).toContain("rounded-lg");
+		expect(nav).toContain("bg-card");
 		expect(nav).toContain("border-border");
 		expect(nav).toContain("hidden");
 		// 窄屏下拉：只在 <1280 出现（xl:hidden），是当前页选择器
@@ -81,7 +81,7 @@ describe("#1412 04-L 壳层：目录 240 + 间距 16 + 正文 836", () => {
 	});
 });
 
-describe("#1412 目录：四组标题、当前项 selection 底 + 2px accent 左条（selected-row）+ aria-current", () => {
+describe("#1412 目录：四组标题、当前项 selection 底 + 2px primary 左条（selected-row）+ aria-current", () => {
 	it("组标题按 开始 / 节点 SDK / CLI 参考 / 参考 出现", () => {
 		const markup = html(createElement(DocsToc, { groups: groupOf(PAGES), current: "quickstart" }));
 		const titles = [...markup.matchAll(/<p[^>]*>([^<]+)<\/p>/g)].map((m) => m[1]);
@@ -98,10 +98,10 @@ describe("#1412 目录：四组标题、当前项 selection 底 + 2px accent 左
 		expect(active).toContain('aria-current="page"');
 		expect(active).toContain("selected-row");
 		expect(active).toContain("font-medium");
-		expect(active).toContain("text-fg-1");
+		expect(active).toContain("text-foreground");
 		expect(other).not.toContain("aria-current");
 		expect(other).not.toContain("selected-row");
-		expect(other).toContain("text-fg-2");
+		expect(other).toContain("text-ink-subtle");
 	});
 
 	it("窄屏下拉的选项按组列出全部页，当前页选中", () => {
@@ -121,33 +121,33 @@ describe("#1412 页头 OpenAPI 下载入口", () => {
 		expect(markup).toContain('href="/docs/api-client.md"');
 		expect(markup).toContain('download="api-client.md"');
 		expect(markup).toContain("下载 OpenAPI 规范");
-		expect(markup).toContain("bg-accent");
-		expect(markup).toContain("text-accent-fg");
+		expect(markup).toContain("bg-primary");
+		expect(markup).toContain("text-primary-foreground");
 		expect(markup).toContain('data-slot="openapi-download"');
 	});
 });
 
-describe("#1412 代码块：高 = 行数 × 21 + 24、不自动换行、着色 token", () => {
-	it("3 行代码块高 87px，whitespace-pre + overflow-x-auto，没有 whitespace-pre-wrap", () => {
+describe("#1412 代码块：高 = 行数 × 20 + 16（对齐 4px 网格）、不自动换行、着色 token", () => {
+	it("3 行代码块高 76px，whitespace-pre + overflow-x-auto，没有 whitespace-pre-wrap", () => {
 		const markup = html(createElement(CodeBlock, { code: "line1\nline2\nline3\n" }));
 		expect(markup).toContain('data-slot="code-block"');
-		expect(markup).toContain("height:87px");
+		expect(markup).toContain("height:76px");
 		expect(markup).toContain("whitespace-pre");
 		expect(markup).toContain("overflow-x-auto");
-		expect(markup).toContain("bg-sunk");
+		expect(markup).toContain("bg-surface-inset");
 		expect(markup).toContain("rounded-md");
-		expect(markup).toContain("p-3");
+		expect(markup).toContain("px-3 py-2");
 		expect(markup).toContain("text-mono");
 		expect(markup).not.toContain("whitespace-pre-wrap");
 		// 复制按钮在块里
 		expect(markup).toContain('aria-label="复制"');
 	});
 
-	it("空代码块按 1 行算高（21 + 24 = 45px）", () => {
-		expect(html(createElement(CodeBlock, { code: "" }))).toContain("height:45px");
+	it("空代码块按 1 行算高（20 + 16 = 36px）", () => {
+		expect(html(createElement(CodeBlock, { code: "" }))).toContain("height:36px");
 	});
 
-	it("语法着色：键 running、字符串 ok、数字 warn、注释 fg-3、标点 fg-2", () => {
+	it("语法着色：键 running、字符串 ok、数字 warn、注释 muted-foreground、标点 ink-subtle", () => {
 		const markup = html(createElement(CodeBlock, { code: '{"n": 2} # 注释' }));
 		expect(markup).toContain('data-token="string"');
 		expect(markup).toContain('data-token="number"');
@@ -155,8 +155,8 @@ describe("#1412 代码块：高 = 行数 × 21 + 24、不自动换行、着色 t
 		expect(markup).toContain('data-token="punct"');
 		expect(markup).toContain("text-(--ok)");
 		expect(markup).toContain("text-(--warn)");
-		expect(markup).toContain("text-fg-3");
-		expect(markup).toContain("text-fg-2");
+		expect(markup).toContain("text-muted-foreground");
+		expect(markup).toContain("text-ink-subtle");
 	});
 
 	it("wrap（```prompt 提示词）才换行、不按行数定高、不着色", () => {
@@ -168,24 +168,19 @@ describe("#1412 代码块：高 = 行数 × 21 + 24、不自动换行、着色 t
 		expect(markup).toContain("text-body");
 		expect(markup).not.toContain("height:");
 		expect(markup).not.toContain("data-token=");
-		expect(markup).toContain("bg-sunk");
+		expect(markup).toContain("bg-surface-inset");
 	});
 
-	it("5 套主题下语法色在 sunk 底上全部 ≥ 4.5", () => {
-		const repoRoot = join(import.meta.dirname, "../../../..");
-		const json = JSON.parse(
-			readFileSync(join(repoRoot, "docs/design/iris/M3-palettes/themes/iris-themes.json"), "utf8"),
-		) as ThemeJson;
-		const models = themeModels(json);
+	it("语法色在 surface-inset 底上全部 ≥ 4.5（tokens.css 单一深色主题）", () => {
+		const tokensCss = readFileSync(join(import.meta.dirname, "../styles/tokens.css"), "utf8");
+		const root = cssBlock(tokensCss, ":root");
+		const value = (name: string) =>
+			new RegExp(`(?:^|[\\s;])--${name}\\s*:\\s*([^;]+);`).exec(root)?.[1]?.trim() ?? "";
+		const inset = parseColor(value("surface-inset"));
 		const fails: string[] = [];
-		for (const theme of json.order) {
-			const model = models[theme];
-			if (!model) continue;
-			const sunk = model.color("sunk");
-			for (const fg of ["running", "ok", "warn", "fg-3", "fg-2", "fg-1"]) {
-				const value = contrast(model.color(fg), sunk);
-				if (value < 4.5) fails.push(`${theme} ${fg} on sunk = ${value.toFixed(2)}`);
-			}
+		for (const fg of ["running", "ok", "warn", "muted-foreground", "ink-subtle", "foreground"]) {
+			const v = contrast(parseColor(value(fg)), inset);
+			if (v < 4.5) fails.push(`${fg} on surface-inset = ${v.toFixed(2)}`);
 		}
 		expect(fails).toEqual([]);
 		expect(contrast(parseColor("#000000"), parseColor("#000000"))).toBe(1);
@@ -196,7 +191,7 @@ describe("#1412 Markdown：代码块换用 #1399、锚点与链接保留", () =>
 	it("```sh 代码块不换行、按行数定高；```prompt 提示词换行", () => {
 		const sh = html(createElement(Markdown, { source: "```sh\necho 1\necho 2\n```\n" }));
 		expect(sh).toContain('data-slot="code-block"');
-		expect(sh).toContain("height:66px");
+		expect(sh).toContain("height:56px");
 		expect(sh).not.toContain("whitespace-pre-wrap");
 		const prompt = html(createElement(Markdown, { source: "```prompt\n请帮我开发\n```\n" }));
 		expect(prompt).toContain("whitespace-pre-wrap");

@@ -21,8 +21,8 @@ describe("场景编排顶栏（01-A）", () => {
 	it("版本钮 30 高 104 宽，mono 版本号 + 草稿 tag + chev，仍是「版本历史」链接", () => {
 		expect(source).toContain("h-[30px]");
 		expect(source).toContain("w-[104px]");
-		expect(source).toContain("rounded-sm");
-		expect(source).toContain("bg-raised");
+		expect(source).toContain("rounded-md");
+		expect(source).toContain("bg-secondary");
 		expect(source).toContain("font-mono");
 		expect(source).toContain("草稿");
 		expect(source).toMatch(/ChevronDownIcon/);
@@ -30,9 +30,9 @@ describe("场景编排顶栏（01-A）", () => {
 		expect(source).toContain('aria-label="版本历史"');
 	});
 
-	it("已保存态：6px ok 实心点 + 「已保存 HH:mm」12/16 fg-3", () => {
+	it("已保存态：6px ok 实心点 + 「已保存 HH:mm」12/16 muted-foreground", () => {
 		expect(source).toMatch(/size-1\.5[^"]*rounded-full[^"]*bg-ok/);
-		expect(source).toMatch(/text-\[12px\][^"]*leading-\[16px\][^"]*text-fg-3/);
+		expect(source).toMatch(/text-\[12px\][^"]*leading-\[16px\][^"]*text-muted-foreground/);
 		expect(source).toContain("已保存");
 		expect(source).toContain("formatHourMinute");
 		expect(source).not.toContain(">已保存</span>");

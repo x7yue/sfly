@@ -75,22 +75,22 @@ export function ManageRequiredCard({
 		<section
 			data-testid="manage-required"
 			aria-label={PROJECTS.manageRequiredTitle(what)}
-			className="mx-auto w-full max-w-[680px] rounded-xl border border-border bg-surface px-6 py-8 text-center"
+			className="mx-auto w-full max-w-[680px] rounded-lg border border-border bg-card px-6 py-8 text-center"
 		>
 			<span
 				aria-hidden
-				className="mx-auto mb-4 grid size-13 place-items-center rounded-xl border border-border bg-raised-2 text-fg-3 [&_svg]:size-5"
+				className="mx-auto mb-4 grid size-12 place-items-center rounded-lg border border-border bg-muted text-muted-foreground [&_svg]:size-5"
 			>
 				<LockKeyholeIcon />
 			</span>
-			<h3 className="m-0 mb-2 text-lead text-fg-1">{what}仅项目管理员可见</h3>
-			<p className="mx-auto mt-0 mb-5 max-w-[540px] text-body text-fg-2 text-balance">
+			<h3 className="m-0 mb-2 text-lead text-foreground">{what}仅项目管理员可见</h3>
+			<p className="mx-auto mt-0 mb-5 max-w-[540px] text-body text-ink-subtle text-balance">
 				{roleText
 					? `你当前角色是「${roleText}」，查看和${action}${what}需要「管理」范围。`
 					: `查看和${action}${what}需要这个项目的「管理」范围。`}
 				{PROJECTS.manageRequiredDescription}
 			</p>
-			<p className="m-0 mb-2 text-caption text-fg-3">你可以前往</p>
+			<p className="m-0 mb-2 text-caption text-muted-foreground">你可以前往</p>
 			<ul className="m-0 flex list-none flex-col gap-2 p-0 text-left">
 				{entries.map((entry) => {
 					const Icon = entry.icon;
@@ -99,19 +99,16 @@ export function ManageRequiredCard({
 							<Link
 								to={entry.to}
 								params={{ project }}
-								className="flex h-14 items-center gap-3 rounded-lg border border-border bg-raised px-3 transition-colors hover:bg-raised-2"
+								className="flex h-14 items-center gap-3 rounded-lg border border-border bg-secondary px-3 transition-colors hover:bg-muted"
 							>
-								<span className="grid size-8 flex-none place-items-center rounded-sm border border-border bg-raised-2 text-(--accent-hover) [&_svg]:size-4">
+								<span className="grid size-8 flex-none place-items-center rounded-md border border-border bg-muted text-(--primary) [&_svg]:size-4">
 									<Icon />
 								</span>
 								<span className="flex min-w-0 flex-1 flex-col">
-									<span className="text-body font-medium text-fg-1">{entry.label}</span>
-									<span className="text-caption text-fg-3">{entry.detail}</span>
+									<span className="text-body font-medium text-foreground">{entry.label}</span>
+									<span className="text-caption text-muted-foreground">{entry.detail}</span>
 								</span>
-								<ChevronRightIcon
-									aria-hidden
-									className="size-3.5 flex-none text-(--accent-hover)"
-								/>
+								<ChevronRightIcon aria-hidden className="size-4 flex-none text-(--primary)" />
 							</Link>
 						</li>
 					);

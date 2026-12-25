@@ -39,17 +39,17 @@ test("版本历史：时间线列出草稿 / 已发布、作者与时间；默�
 	await expect(versionRow(page, 1)).toContainText("已发布");
 	await expect(versionRow(page, 1)).toContainText("首个版本");
 
-	// 选中最新草稿：selection 实底 + accent 描边，卡片 352×76（设计稿）；未选中的是 surface 底。
+	// 选中最新草稿：selection 实底 + primary 描边，卡片 352×78（设计稿 76 + VersionTag 统一到 24 高多出 2）；未选中的是 card 底。
 	const card2 = versionRow(page, 2).getByRole("button");
 	await expect(card2).toHaveAttribute("aria-current", "true");
-	await expect(card2).toHaveCSS("background-color", "rgb(39, 39, 42)");
-	await expect(card2).toHaveCSS("border-top-color", "rgb(250, 250, 250)");
+	await expect(card2).toHaveCSS("background-color", "rgb(36, 38, 58)");
+	await expect(card2).toHaveCSS("border-top-color", "rgb(124, 140, 255)");
 	const card1 = versionRow(page, 1).getByRole("button");
 	await expect(card1).not.toHaveAttribute("aria-current", /.*/);
-	await expect(card1).toHaveCSS("background-color", "rgb(17, 17, 19)");
+	await expect(card1).toHaveCSS("background-color", "rgb(14, 17, 22)");
 	const card = await box(card2);
 	expect(Math.round(card.width)).toBe(352);
-	expect(Math.round(card.height)).toBe(76);
+	expect(Math.round(card.height)).toBe(78);
 
 	// 页头：标题固定「版本历史」，副题写场景名、草稿、已发布与总数；主按钮「发布 v2」。
 	await expect(page.getByRole("heading", { level: 1, name: "版本历史" })).toBeVisible();
@@ -76,16 +76,16 @@ test("版本历史：时间线列出草稿 / 已发布、作者与时间；默�
 	const rows = diff.getByRole("list", { name: "字段差异" }).getByRole("listitem");
 	await expect(rows).toHaveCount(5);
 	const row = (label: string) => rows.filter({ has: page.getByText(label, { exact: true }) });
-	// 字段级并排 diff：旧值在 del 里（raised 底），新值在 ins 里（selection 底 + accent 描边 + accent-hover 字），两个值框 30 高。
+	// 字段级并排 diff：旧值在 del 里（secondary 底），新值在 ins 里（selection 底 + primary 描边 + primary 字），两个值框 30 高。
 	const url = row("fetch · 参数 url");
 	await expect(url.locator("del")).toHaveText("https://example.test/snap");
 	await expect(url.locator("ins")).toHaveText("https://example.test/v2");
 	await expect(url.locator("del")).toHaveCSS("height", "30px");
 	await expect(url.locator("ins")).toHaveCSS("height", "30px");
-	await expect(url.locator("del")).toHaveCSS("background-color", "rgb(24, 24, 27)");
-	await expect(url.locator("ins")).toHaveCSS("background-color", "rgb(39, 39, 42)");
-	await expect(url.locator("ins")).toHaveCSS("border-top-color", "rgb(250, 250, 250)");
-	await expect(url.locator("ins")).toHaveCSS("color", "rgb(228, 228, 231)");
+	await expect(url.locator("del")).toHaveCSS("background-color", "rgb(20, 23, 29)");
+	await expect(url.locator("ins")).toHaveCSS("background-color", "rgb(36, 38, 58)");
+	await expect(url.locator("ins")).toHaveCSS("border-top-color", "rgb(124, 140, 255)");
+	await expect(url.locator("ins")).toHaveCSS("color", "rgb(124, 140, 255)");
 	await expect(row("新增节点").locator("ins")).toHaveText("report（包节点）");
 	await expect(row("新增节点").locator("del")).toHaveText("—");
 	await expect(row("删除节点").locator("del")).toHaveText("sub_ping（包节点）");
@@ -255,8 +255,8 @@ test("回滚旧版本：确认后用它的内容生成一个新版本，历史�
 	// 危险操作是描边样式：透明底 + danger 描边和文字，不用实心红（docs/design/iris/M4-spec/SPEC.md 的 5.8「Modal 与危险确认」）。
 	const confirm = dialog.getByRole("button", { name: "回滚为版本 3" });
 	await expect(confirm).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-	await expect(confirm).toHaveCSS("border-top-color", "rgb(255, 79, 64)");
-	await expect(confirm).toHaveCSS("color", "rgb(255, 79, 64)");
+	await expect(confirm).toHaveCSS("border-top-color", "rgb(255, 122, 120)");
+	await expect(confirm).toHaveCSS("color", "rgb(255, 122, 120)");
 	await dialog.getByRole("button", { name: "取消" }).click();
 	await expect(dialog).toHaveCount(0);
 	await expect(versionList(page).getByRole("listitem")).toHaveCount(2);

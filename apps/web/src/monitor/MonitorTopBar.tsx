@@ -69,7 +69,10 @@ function FocusFreshness({ run }: { run: RunView }) {
 	const generatedAt = focus.data?.generated_at;
 	if (!generatedAt) return null;
 	return (
-		<span data-testid="focus-freshness" className="flex-none text-meta whitespace-nowrap text-fg-3">
+		<span
+			data-testid="focus-freshness"
+			className="flex-none text-meta whitespace-nowrap text-muted-foreground"
+		>
 			{FOCUS.dataUpdated(formatClock(generatedAt))}
 		</span>
 	);
@@ -128,7 +131,7 @@ export function MonitorTopBar({
 		<header
 			ref={bar}
 			style={{ height: MONITOR_TOPBAR_HEIGHT }}
-			className="flex flex-none items-center gap-2.5 border-b border-border bg-surface px-3"
+			className="flex flex-none items-center gap-2.5 border-b border-border bg-card px-3"
 		>
 			<Link
 				to="/p/$project/runs"
@@ -149,7 +152,7 @@ export function MonitorTopBar({
 					)}
 					<Badge className="font-mono">v{run.orchestration_version}</Badge>
 				</h1>
-				<span className="flex min-w-0 text-meta text-fg-3">
+				<span className="flex min-w-0 text-meta text-muted-foreground">
 					<span className="min-w-0 truncate">
 						<TriggeredAt by={run.triggered_by} via={run.triggered_via} at={run.started_at} />
 					</span>
@@ -222,7 +225,7 @@ export function MonitorTopBar({
 					aria-label="暂停动效"
 					aria-pressed={paused}
 					title={paused ? "动效已暂停（全站），点击恢复" : "暂停全站的脉冲动效"}
-					className="aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
+					className="aria-pressed:bg-muted aria-pressed:text-foreground"
 					onClick={toggleMotionPaused}
 				>
 					<PauseIcon />
@@ -234,13 +237,14 @@ export function MonitorTopBar({
 				search={{ run: run.id }}
 				viewTransition={runViewTransition("to-canvas")}
 				title={ACTION.openInCanvas}
-				className={buttonVariants({ className: COLLAPSE_BUTTON })}
+				className={buttonVariants({ size: "sm", className: COLLAPSE_BUTTON })}
 			>
 				<WorkflowIcon />
 				<span className={COLLAPSE_LABEL}>{ACTION.openInCanvas}</span>
 			</Link>
 			{run.status === "running" ? (
 				<CancelRunButton
+					size="sm"
 					runId={run.id}
 					orchestrationId={run.orchestration_id}
 					orchestrationVersion={run.orchestration_version}
@@ -251,6 +255,7 @@ export function MonitorTopBar({
 			) : (
 				<Button
 					variant="primary"
+					size="sm"
 					title={`${ACTION.rerun}（${shortcutText("monitor-rerun")}）`}
 					className={COLLAPSE_BUTTON}
 					onClick={() => setRerunOpen(true)}
@@ -296,14 +301,14 @@ function FailureSummary({ failure }: { failure: RunFailure }) {
 					data-fit-summary
 					onClick={() => actions.report({ type: "failure", node: failure.ref })}
 					className={cn(
-						"block h-6.5 min-w-24 max-w-max flex-[100000_1_0%] truncate rounded-md px-1.5 text-left text-caption leading-6.5 text-fg-2 hover:bg-raised hover:text-fg-1",
+						"block h-6.5 min-w-24 max-w-max flex-[100000_1_0%] truncate rounded-md px-1.5 text-left text-caption leading-6.5 text-ink-subtle hover:bg-secondary hover:text-foreground",
 						SUMMARY_MIN,
 					)}
 				/>
 			}
 		>
 			失败于{" "}
-			<span className="text-fg-1">
+			<span className="text-foreground">
 				<NodeNameInline node={failure.node} />
 			</span>
 			{failureAttempt(failure)}
@@ -331,10 +336,14 @@ function RunSwitcher({ run }: { run: RunView }) {
 		<DropdownMenu open={open} onOpenChange={setOpen}>
 			<DropdownMenuTrigger
 				render={
-					<Button aria-label={`切换运行（当前 ${shortId(run.id)}）`} className="font-mono">
+					<Button
+						size="sm"
+						aria-label={`切换运行（当前 ${shortId(run.id)}）`}
+						className="font-mono"
+					>
 						<StatusDot kind={status.kind} />
 						{shortId(run.id)}
-						<ChevronDownIcon className="text-fg-3" />
+						<ChevronDownIcon className="text-muted-foreground" />
 					</Button>
 				}
 			/>
@@ -342,7 +351,7 @@ function RunSwitcher({ run }: { run: RunView }) {
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>本场景的运行</DropdownMenuLabel>
 					{runs.isPending && (
-						<p className="m-0 px-1.5 py-1 text-meta text-fg-3">{MESSAGE.loading}</p>
+						<p className="m-0 px-1.5 py-1 text-meta text-muted-foreground">{MESSAGE.loading}</p>
 					)}
 					{runs.error && (
 						<p className="m-0 px-1.5 py-1 text-meta text-danger">
@@ -359,11 +368,11 @@ function RunSwitcher({ run }: { run: RunView }) {
 								onClick={() =>
 									navigate({ to: "/p/$project/runs/$id", params: { project, id: r.id } })
 								}
-								className="gap-2.5 aria-current:bg-raised-2"
+								className="gap-2.5 aria-current:bg-muted"
 							>
 								<StatusPill kind={s.kind}>{s.label}</StatusPill>
 								<span className="font-mono">{shortId(r.id)}</span>
-								<span className="ml-auto pl-4 font-mono text-mono text-fg-3">
+								<span className="ml-auto pl-4 font-mono text-mono text-muted-foreground">
 									v{r.orchestration_version} · {r.triggered_by} · {formatDateTime(r.started_at)}
 								</span>
 							</DropdownMenuItem>

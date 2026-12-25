@@ -29,7 +29,7 @@ export function RunStateConnect({
 			data-invalid={control?.["aria-invalid"]}
 			aria-label={`在 ${untrustedPlain(name)} 中接入运行状态`}
 			title={`填入 ${RUN_STATE_REFERENCE}`}
-			className="w-full justify-start text-fg-2 data-invalid:border-danger"
+			className="w-full justify-start text-ink-subtle data-invalid:border-danger"
 			onClick={onConnect}
 		>
 			<BracesIcon />

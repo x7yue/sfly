@@ -34,15 +34,15 @@ export function HostReadings({ agent }: { agent: AgentView }) {
 
 /** 一项读数：左边是标签（三级文字），右边是值（等宽）；值太长时截断、悬停看全文，不撑破整行。 */
 const TONE_CLASS: Record<Tone, string> = {
-	normal: "text-fg-2",
-	muted: "text-fg-3",
+	normal: "text-ink-subtle",
+	muted: "text-muted-foreground",
 	warn: "text-warn",
 };
 
 function ReadingItem({ reading }: { reading: Reading }) {
 	return (
 		<span data-reading={reading.key} className="flex min-w-0 max-w-full items-baseline gap-1.5">
-			<span className="flex-none text-fg-3">
+			<span className="flex-none text-muted-foreground">
 				<UntrustedParts parts={reading.label} />
 			</span>
 			<Truncate parts={reading.value} className={cn("font-mono", TONE_CLASS[reading.tone])} />
@@ -53,8 +53,8 @@ function ReadingItem({ reading }: { reading: Reading }) {
 /** 行尾的「快照 N 前」：`Elapsed` 按控制面时间每秒走一次；过期时加 warn 的一段，悬停说明为什么算过期。 */
 function SnapshotTime({ note }: { note: SnapshotNote }) {
 	return (
-		<span className="ml-auto flex-none text-fg-3" title={note.title ?? undefined}>
-			快照 <Elapsed since={note.measuredAt} className="font-mono text-fg-2" /> 前
+		<span className="ml-auto flex-none text-muted-foreground" title={note.title ?? undefined}>
+			快照 <Elapsed since={note.measuredAt} className="font-mono text-ink-subtle" /> 前
 			{note.stale && <span className="text-warn"> · 已过期</span>}
 		</span>
 	);

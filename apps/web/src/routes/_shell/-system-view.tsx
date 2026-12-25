@@ -68,24 +68,29 @@ export function MigrationProgress({ data }: { data: SecretMigrationView }) {
 	const done = migrationDone(data);
 	return (
 		<div className="p-5" data-migration-panel="">
-			<p className="m-0 mb-4 text-body text-fg-1" data-migration-state={done ? "done" : "running"}>
+			<p
+				className="m-0 mb-4 text-body text-foreground"
+				data-migration-state={done ? "done" : "running"}
+			>
 				{done ? "全部处理完了。" : "还没处理完。"}
 			</p>
 			<dl className="m-0 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
 				{migrationStats(data).map((stat) => (
 					<div
 						key={stat.label}
-						className="flex flex-col gap-1 rounded-lg border border-border bg-raised p-3.5"
+						className="flex flex-col gap-1 rounded-lg border border-border bg-secondary p-3.5"
 					>
-						<dt className="text-caption text-fg-2">{stat.label}</dt>
-						<dd className={cn("m-0 font-mono text-hero text-fg-1", stat.tone)}>{stat.value}</dd>
-						<dd className="m-0 text-caption text-fg-3">{stat.detail}</dd>
+						<dt className="text-caption text-ink-subtle">{stat.label}</dt>
+						<dd className={cn("m-0 font-mono text-hero text-foreground", stat.tone)}>
+							{stat.value}
+						</dd>
+						<dd className="m-0 text-caption text-muted-foreground">{stat.detail}</dd>
 					</div>
 				))}
 			</dl>
 			{data.held_by.length > 0 && <HeldBy agents={data.held_by} />}
 			{data.last_failure && (
-				<div className="mt-4 text-body text-fg-2">
+				<div className="mt-4 text-body text-ink-subtle">
 					<span>最近一次失败（{formatDateTime(data.last_failure.at)}）：运行 </span>
 					<Link
 						{...runMonitorLink(data.last_failure.run_id, {})}
@@ -132,7 +137,7 @@ const heldColumns = dataColumns<HeldAgent>((col) => [
 		header: "最后连着",
 		cell: ({ row }) =>
 			row.original.last_seen_at ? formatDateTime(row.original.last_seen_at) : "没有记录",
-		meta: { className: "font-mono text-mono-sm text-fg-3", width: "fit" },
+		meta: { className: "font-mono text-mono-sm text-muted-foreground", width: "fit" },
 	}),
 ]);
 
@@ -143,8 +148,8 @@ const heldColumns = dataColumns<HeldAgent>((col) => [
 export function HeldBy({ agents }: { agents: HeldAgent[] }) {
 	return (
 		<div className="mt-5">
-			<h2 className="m-0 text-lead text-fg-1">在等哪些 Agent 交还</h2>
-			<p className="m-0 mt-1 mb-3 text-body text-fg-2">
+			<h2 className="m-0 text-lead text-foreground">在等哪些 Agent 交还</h2>
+			<p className="m-0 mt-1 mb-3 text-body text-ink-subtle">
 				这些 Agent 重连之后，它们挡住的运行才能处理；一直不重连的就一直等着。
 			</p>
 			<DataTable
@@ -153,7 +158,9 @@ export function HeldBy({ agents }: { agents: HeldAgent[] }) {
 				data={agents}
 				rowKey={(a) => `${a.project}/${a.agent}`}
 			/>
-			<p className="m-0 mt-2 text-caption text-fg-3">最后连着：Agent 最近一次上报心跳的时间。</p>
+			<p className="m-0 mt-2 text-caption text-muted-foreground">
+				最后连着：Agent 最近一次上报心跳的时间。
+			</p>
 		</div>
 	);
 }

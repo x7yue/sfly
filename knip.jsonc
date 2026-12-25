@@ -44,7 +44,11 @@
 				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
 				"src/components/ui/code-block.tsx",
 				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
-				"src/components/ui/pagination.tsx"
+				"src/components/ui/pagination.tsx",
+				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
+				"src/components/ui/hover-card.tsx",
+				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
+				"src/components/ui/scroll-area.tsx"
 			],
 			// shadcn（和 React Flow UI）拉下来的组件按原样导出整套子组件：现在没用到的留着，要用时直接 import，不再改生成的文件。
 			"ignoreIssues": {

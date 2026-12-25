@@ -61,7 +61,7 @@ export function ParamsEditor({
 
 	return (
 		<div className="flex flex-col gap-2">
-			{params.length === 0 && <p className="m-0 text-meta text-fg-3">还没有参数。</p>}
+			{params.length === 0 && <p className="m-0 text-meta text-muted-foreground">还没有参数。</p>}
 			{params.map((param, index) => {
 				const nameKey = draftKey(nodeId, `params.${index}.name`);
 				const nameError = errors.find((e) => e.field === `params.${index}.name`)?.message;
@@ -74,7 +74,7 @@ export function ParamsEditor({
 						// biome-ignore lint/suspicious/noArrayIndexKey: 参数名可以编辑，没有稳定的键
 						key={index}
 						aria-label={`参数 ${memberPlain("param.name", param.name)}`}
-						className="m-0 flex flex-col gap-2 rounded-lg border border-border bg-surface p-2.5"
+						className="m-0 flex flex-col gap-2 rounded-lg border border-border bg-card p-2.5"
 					>
 						<div className="flex gap-1.5">
 							<Input
@@ -388,7 +388,7 @@ function SecretRefField({
 				canList={canList}
 				onChange={(name) => onChange(name === "" ? undefined : name)}
 			/>
-			<p id={helpId} className="m-0 text-meta text-fg-3">
+			<p id={helpId} className="m-0 text-meta text-muted-foreground">
 				{SECRET_NAME_HELP[canList ? "manage" : "other"]}
 			</p>
 		</div>

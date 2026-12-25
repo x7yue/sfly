@@ -710,14 +710,14 @@ export function FlowCanvas({
 				className={cn(
 					// 画布铺满视口，焦点环画在内侧（docs/DESIGN-SYSTEM.md §7）。React Flow、工具条和检查器会盖住画布区域自己的轮廓，
 					// 所以焦点环再画在最上层的 ::after 上。
-					"absolute inset-0 overflow-hidden bg-sunk -outline-offset-2",
-					"after:pointer-events-none after:absolute after:inset-0 after:z-20 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus",
+					"absolute inset-0 overflow-hidden bg-surface-inset -outline-offset-2",
+					"after:pointer-events-none after:absolute after:inset-0 after:z-20 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
 					String.raw`[&_.react-flow\_\_viewport-portal]:pointer-events-none`,
 					String.raw`data-[tool=hand]:[&_.react-flow\_\_pane]:cursor-grab data-[tool=hand]:[&_.react-flow\_\_node]:cursor-grab`,
 					// 框选的矩形用中性的选中色；框选结束后 React Flow 画在选中节点外面的可拖动矩形不要
 					// （它盖住框里没选中的节点；整组拖动直接拖任意一个选中的节点）。
 					// 类名里的下划线在 Tailwind 的任意值里会变成空格，要转义成 \_。
-					"[--xy-selection-background-color:var(--focus-halo)] [--xy-selection-border:1px_dashed_var(--accent)]",
+					"[--xy-selection-background-color:var(--focus-halo)] [--xy-selection-border:1px_dashed_var(--primary)]",
 					String.raw`[&_.react-flow\_\_nodesselection]:hidden`,
 				)}
 			>
@@ -836,7 +836,7 @@ export function FlowCanvas({
 					{hint && grabbedAt && (
 						<ViewportPortal>
 							<output
-								className="pointer-events-none absolute z-10 w-max origin-top -translate-x-1/2 rounded-md border border-border-strong bg-raised-2 px-2 py-1 text-meta text-fg-1 shadow-menu [scale:calc(1/var(--canvas-zoom))]"
+								className="pointer-events-none absolute z-10 w-max origin-top -translate-x-1/2 rounded-md border border-border-strong bg-muted px-2 py-1 text-meta text-foreground shadow-menu [scale:calc(1/var(--canvas-zoom))]"
 								style={{
 									left: grabbedAt.x + NODE_SIZE.width / 2,
 									top: grabbedAt.y + NODE_SIZE.height + DROP_HINT_GAP,
@@ -858,13 +858,13 @@ export function FlowCanvas({
 						gap={22}
 						size={1}
 						color="var(--dot-grid)"
-						bgColor="var(--sunk)"
+						bgColor="var(--surface-inset)"
 					/>
 					{minimapSlot &&
 						createPortal(
 							minimap ? (
 								<div
-									className="glass-surface pointer-events-auto relative overflow-hidden rounded-xl"
+									className="border border-border bg-popover pointer-events-auto relative overflow-hidden rounded-lg"
 									style={{ width: MINIMAP_SIZE.width, height: MINIMAP_SIZE.height }}
 								>
 									<button
@@ -872,7 +872,7 @@ export function FlowCanvas({
 										aria-label="收起小地图"
 										aria-expanded
 										onClick={toggleMinimap}
-										className="flex h-[30px] w-full cursor-pointer items-center justify-between border-0 bg-transparent px-2.5 text-caption text-fg-3"
+										className="flex h-[30px] w-full cursor-pointer items-center justify-between border-0 bg-transparent px-2.5 text-caption text-muted-foreground"
 									>
 										概览
 										<ChevronDownIcon className="size-[1em]" aria-hidden />
@@ -919,7 +919,7 @@ export function FlowCanvas({
 									aria-label="展开小地图"
 									aria-expanded={false}
 									onClick={toggleMinimap}
-									className="glass-surface pointer-events-auto grid cursor-pointer place-items-center rounded-xl text-body text-fg-2"
+									className="border border-border bg-popover pointer-events-auto grid cursor-pointer place-items-center rounded-lg text-body text-ink-subtle"
 									style={{
 										width: MINIMAP_COLLAPSED_SIZE.width,
 										height: MINIMAP_COLLAPSED_SIZE.height,

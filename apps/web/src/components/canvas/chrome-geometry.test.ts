@@ -44,13 +44,14 @@ describe("画布周边 chrome 几何（#1400 切片 5）", () => {
 		expect(minimapLifted(undefined, 0)).toBe(false);
 	});
 
-	it("检查器默认 400×780，下限 372 不变；窄凹槽退回下限", () => {
-		expect(INSPECTOR_SIZE).toEqual({ width: 400, height: 780 });
-		expect(INSPECTOR_MIN_WIDTH).toBe(372);
-		expect(clampPanelWidth(null, 1154, 372, 750, 400)).toBe(400);
-		expect(clampPanelWidth(null, 994, 372, 750, 400)).toBe(372);
-		expect(clampPanelWidth(392, 1154, 372, 750, 400)).toBe(392);
-		expect(clampPanelWidth(null, 1154, 372, 750)).toBe(372);
+	it("检查器默认 400 宽（高度随凹槽自适应），拖动下限 360，上限视口 50%", () => {
+		expect(INSPECTOR_SIZE).toEqual({ width: 400 });
+		expect(INSPECTOR_MIN_WIDTH).toBe(360);
+		expect(clampPanelWidth(null, 1154, INSPECTOR_MIN_WIDTH, 0, INSPECTOR_SIZE.width)).toBe(400);
+		expect(clampPanelWidth(392, 1154, INSPECTOR_MIN_WIDTH)).toBe(392);
+		expect(clampPanelWidth(300, 1154, INSPECTOR_MIN_WIDTH)).toBe(360);
+		expect(clampPanelWidth(2000, 1920, INSPECTOR_MIN_WIDTH)).toBe(960);
+		expect(clampPanelWidth(300, 640, INSPECTOR_MIN_WIDTH)).toBe(360);
 	});
 
 	it("FlowCanvas：小地图收起态是 44×40 按钮、展开态有「概览」头与收起按钮，都走 toggleMinimap", () => {

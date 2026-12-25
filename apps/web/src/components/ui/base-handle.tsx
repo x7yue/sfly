@@ -29,14 +29,14 @@ export function BaseHandle({
 			data-state={state}
 			data-lit={lit}
 			className={cn(
-				"min-h-0! min-w-0! border-[1.5px] border-wire bg-sunk",
+				"min-h-0! min-w-0! border-[1.5px] border-input bg-surface-inset",
 				// 命中范围比圆点大：透明的伪元素向四周各伸出 8px，外观不变。
 				"before:absolute before:-inset-2 before:rounded-full data-[state=connected]:before:hidden",
-				variant === "chain" ? "rounded-full" : "rounded-[2px] border-running",
-				"data-[state=connected]:border-wire data-[state=connected]:bg-wire",
+				variant === "chain" ? "rounded-full" : "rounded-sm border-running",
+				"data-[state=connected]:border-input data-[state=connected]:bg-input",
 				variant === "dispatch" && "data-[state=connected]:border-running",
 				"data-[state=open]:border-dashed",
-				"data-[lit=selected]:border-accent! data-[lit=selected]:bg-accent!",
+				"data-[lit=selected]:border-primary! data-[lit=selected]:bg-primary!",
 				"data-[lit=running]:border-running! data-[lit=running]:bg-running!",
 				className,
 			)}

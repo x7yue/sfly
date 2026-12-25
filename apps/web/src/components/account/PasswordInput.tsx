@@ -23,12 +23,12 @@ export function PasswordInput({ className, ref, ...props }: React.ComponentProps
 				aria-pressed={shown}
 				title={shown ? "隐藏" : "显示"}
 				onClick={() => setShown((v) => !v)}
-				className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-sm text-fg-3 hover:bg-hover-glass hover:text-fg-1"
+				className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
 			>
 				{shown ? (
-					<EyeIcon aria-hidden className="size-3.75" />
+					<EyeIcon aria-hidden className="size-4" />
 				) : (
-					<EyeOffIcon aria-hidden className="size-3.75" />
+					<EyeOffIcon aria-hidden className="size-4" />
 				)}
 			</button>
 		</div>

@@ -30,9 +30,9 @@ function UsageRow({ usage }: { usage: { text: string; ariaLabel: string } }) {
 			data-testid="slot-usage"
 			role="note"
 			aria-label={usage.ariaLabel}
-			className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-sunk px-2 py-0.75 text-meta"
+			className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-surface-inset px-2 py-0.75 text-meta"
 		>
-			<Truncate className="font-mono text-fg-2">{usage.text}</Truncate>
+			<Truncate className="font-mono text-ink-subtle">{usage.text}</Truncate>
 		</div>
 	);
 }
@@ -45,21 +45,21 @@ function ActivityRow({ activity }: { activity: CurrentActivity }) {
 	return (
 		<div
 			data-testid="slot-activity"
-			className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-sunk px-2 py-0.75 text-meta"
+			className="mt-2 flex min-w-0 items-center gap-1.5 rounded-md bg-surface-inset px-2 py-0.75 text-meta"
 		>
 			{activity.kind === "action" ? (
 				<>
-					<span className="flex-none text-fg-3">{NODE_ACTIONS.doingNow}</span>
-					<Truncate untrusted className="text-fg-1">
+					<span className="flex-none text-muted-foreground">{NODE_ACTIONS.doingNow}</span>
+					<Truncate untrusted className="text-foreground">
 						{activity.name}
 					</Truncate>
 					<Elapsed
 						since={activity.startedAt}
-						className="ml-auto flex-none pl-1.5 font-mono text-fg-3"
+						className="ml-auto flex-none pl-1.5 font-mono text-muted-foreground"
 					/>
 				</>
 			) : (
-				<Truncate untrusted className="text-fg-1">
+				<Truncate untrusted className="text-foreground">
 					{activity.message}
 				</Truncate>
 			)}

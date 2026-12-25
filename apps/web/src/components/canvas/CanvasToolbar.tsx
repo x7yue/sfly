@@ -32,7 +32,7 @@ function FloatingToolbar({
 			aria-label={label}
 			// nopan / nodrag：在工具条上按住拖动不平移画布、不拖动节点。
 			className={cn(
-				"nopan nodrag pointer-events-auto flex w-max items-center gap-0.5 rounded-lg border border-border-strong bg-raised p-0.75 shadow-glass",
+				"nopan nodrag pointer-events-auto flex w-max items-center gap-0.5 rounded-lg border border-border-strong bg-secondary p-0.75 shadow-menu",
 				"[scale:calc(1/var(--canvas-zoom))]",
 				origin === "bottom-left" ? "origin-bottom-left" : "origin-bottom",
 				className,
@@ -61,7 +61,7 @@ function ColorButton({
 							render={
 								<Toolbar.Button
 									aria-label={`颜色：${ANNOTATION_COLOR_LABEL[color]}`}
-									className="flex h-7.5 cursor-pointer items-center gap-1 rounded-md px-1.5 text-fg-2 hover:bg-raised-2 hover:text-fg-1 data-popup-open:bg-raised-2 data-popup-open:text-fg-1 [&_svg]:size-3.5"
+									className="flex h-7.5 cursor-pointer items-center gap-1 rounded-md px-1.5 text-ink-subtle hover:bg-muted hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground [&_svg]:size-3.5"
 								/>
 							}
 						/>

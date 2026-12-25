@@ -1,38 +1,19 @@
 /*
- * 降级规则（docs/design/iris/M4-spec/SPEC.md 的 2.4 / 6.3）。
- * iris-themes.css 只带 token，不含降级；这里把四组规则写进产品样式：
- *   1. @media (prefers-reduced-motion: reduce)        所有 animation / transition 0.01ms，脉冲与呼吸停下
- *   2. @media (prefers-reduced-transparency: reduce)   玻璃面回退 raised-2 实底 + border + shadow-card
- *   3. @supports not (… backdrop-filter …)             同上实底回退（浏览器不支持 backdrop-filter）
- *   4. [data-deco="low"]                               去顶部柔光、点阵、外发光、呼吸光晕，保留状态色
- * 另含 D-06（按 REVIEW 建议默认，待设计确认）：prefers-contrast: more 映射到 Iris token。
+ * 降级规则（docs/DESIGN-SYSTEM.md §2.2）：单套极致深色、实体表面，不做平面背景上的毛玻璃。
+ * 只保留无障碍降级：
+ *   1. @media (prefers-reduced-motion: reduce)   所有 animation / transition 0.01ms，脉冲与呼吸停下，浮层不缩放
+ *   2. @media (prefers-contrast: more)           把安静的描边、辅助文字、连线提亮一档，焦点环加粗
+ *   3. 强制颜色模式（forced-colors: active）      在 app.css 的 components 层
  * 位于 components 层（app.css 中 @import … layer(components)），排在 base / vendor 之上。
  */
 
-/* ── 玻璃面配方（docs/design/iris/M4-spec/SPEC.md 的 2.2）：侧栏 / 检查器 / 浮层用 glass-72；顶栏加 .glass-surface--topbar（glass-60）── */
-.glass-surface {
-	background: var(--glass-72);
-	-webkit-backdrop-filter: blur(20px) saturate(140%);
-	backdrop-filter: blur(20px) saturate(140%);
-	border: 1px solid var(--glass-border);
-	box-shadow:
-		inset 0 1px 0 var(--hairline),
-		var(--shadow-glass);
-}
-.glass-surface--topbar {
-	background: var(--glass-60);
-}
-
-/* 顶部柔光（radial，--glow → --glow-0）与点阵画布：data-deco="low" 时去掉 */
-.glow-top {
-	background: radial-gradient(60% 40% at 50% 0%, var(--glow) 0%, var(--glow-0) 100%);
-}
+/* 点阵画布（画布背景用 React Flow 的 SVG pattern，这里留给需要 CSS 点阵的背景） */
 .dot-grid {
 	background-image: radial-gradient(var(--dot-grid) var(--sw-dot), transparent var(--sw-dot));
 	background-size: 20px 20px;
 }
 
-/* ── 1. 减少动效（docs/design/iris/M4-spec/SPEC.md 的 2.4 / 6.3）：所有 animation / transition 0.01ms，状态点静止、连线不流动 ── */
+/* ── 1. 减少动效：所有 animation / transition 0.01ms，状态点静止、连线不流动、浮层不缩放 ── */
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
@@ -59,82 +40,18 @@
 	}
 }
 
-/* ── 2. / 3. 减少透明 / 不支持 backdrop-filter：玻璃面回退 raised-2 实底 + border + shadow-card，内高光保留 ── */
-@media (prefers-reduced-transparency: reduce) {
-	.glass-surface,
-	.glass-surface--topbar {
-		background: var(--raised-2);
-		-webkit-backdrop-filter: none;
-		backdrop-filter: none;
-		border-color: var(--border);
-		box-shadow:
-			inset 0 1px 0 var(--hairline),
-			var(--shadow-card);
-	}
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-	.glass-surface,
-	.glass-surface--topbar {
-		background: var(--raised-2);
-		-webkit-backdrop-filter: none;
-		backdrop-filter: none;
-		border-color: var(--border);
-		box-shadow:
-			inset 0 1px 0 var(--hairline),
-			var(--shadow-card);
-	}
-}
-
-/* ── 4. 低装饰（docs/design/iris/M4-spec/SPEC.md 的 2.4 / 6.3）：去顶部柔光、点阵、外发光、呼吸光晕；选中只留 accent 1.5px 描边 + 内高光，状态色不变 ── */
-/* 选择器写成 :root[data-deco="low"]（优先级 0,2,0）：和后面 @media (prefers-contrast: more) 里的 :root（0,1,0）同时生效时，
-   低装饰仍然赢，--dot-grid 保持透明，不会被高对比度的高亮网格盖回来；挂在根元素以外的节点上时 [data-deco="low"] 同样生效。 */
-:root[data-deco="low"],
-[data-deco="low"] {
-	/* 顶部柔光与点阵：颜色变透明，用到 --glow / --dot-grid 的地方自然消失（画布的 SVG 点阵、场景列表的径向渐变都读它） */
-	--glow: transparent;
-	--glow-0: transparent;
-	--dot-grid: transparent;
-	/* 外发光：选中 / 运行中的彩色光晕去掉 */
-	--sel-glow: transparent;
-	--run-glow: transparent;
-	/* 选中节点只留 accent 1.5px 描边（--sw-select），运行中节点不画外环 */
-	--shadow-sel: 0 0 0 var(--sw-select) var(--accent);
-	--shadow-run: none;
-}
-[data-deco="low"] .glow-top {
-	display: none;
-}
-[data-deco="low"] .dot-grid {
-	background-image: none;
-}
-/* 画布点阵是 React Flow 画的 SVG <pattern>，不是 background-image：直接藏掉背景层（画布底色在容器 bg-sunk 上） */
-[data-deco="low"] .react-flow__background {
-	display: none;
-}
-[data-deco="low"] .pulse-ring::after {
-	animation: none !important;
-	display: none;
-}
-[data-deco="low"] .edge-anim {
-	animation: none !important;
-}
-
 /*
- * D-06（按 REVIEW 建议默认，待设计确认）：系统要求更高对比度时，把安静的描边、辅助文字、连线提亮一档，
- * 焦点环加粗——只加强已经达标的默认值，全部映射到 Iris token。
+ * 2. 更高对比度：把描边、辅助文字、连线提亮一档，焦点环加粗——只加强已经达标的默认值，全部映射到 tokens.css 的变量。
  */
 @media (prefers-contrast: more) {
 	:root {
 		--border: var(--border-strong);
-		--border-strong: var(--fg-3);
-		--border-field: var(--fg-2);
-		--fg-3: var(--fg-2);
-		--wire: var(--fg-3);
-		--glass-border: var(--border-strong);
-		--glass-line: var(--border);
-		--dot-grid: var(--glass-border);
+		--input: var(--ink-subtle);
+		--muted-foreground: var(--ink-subtle);
+		--ink-subtle: var(--foreground);
+		--dot-grid: var(--border-strong);
 		--sw-focus: 3px;
-		scrollbar-color: var(--fg-2) transparent;
+		scrollbar-color: var(--ink-subtle) transparent;
 	}
 	[data-annotation-color] {
 		--canvas-annotation-line: oklch(

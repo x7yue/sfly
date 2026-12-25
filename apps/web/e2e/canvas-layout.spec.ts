@@ -30,10 +30,11 @@ test("1440 宽检查器拖到最宽：画布留得下小地图和工具条，两
 	await dock(page).getByRole("button", { name: "小地图" }).click();
 
 	const panel = await box(inspector(page));
-	// 上限 = 画布凹槽宽度（1154）减去给画布留的 750px（小地图 + 工具条 + 间距）= 404，不是凹槽的 60%（692）。
-	expect(Math.round(panel.width)).toBe(404);
-	// 固定高度 780，但 1440×900 的凹槽高 802，上下各留 12 只剩 778，按回退公式取 778。
-	expect(Math.round(panel.height)).toBe(778);
+	// 1440×900 的凹槽 1174×826（侧栏 240、顶栏 56、主画板 1px 描边）。上限 = 凹槽宽 1174 减去给画布留的 750px
+	// （小地图 + 工具条 + 间距）= 424，视口 50% 是 720，取小的 424。
+	expect(Math.round(panel.width)).toBe(424);
+	// 高度跟随凹槽：826 − 上下边距 12+12 = 802。
+	expect(Math.round(panel.height)).toBe(802);
 	const toolbar = await box(dock(page));
 	const minimap = await box(page.locator(".react-flow__minimap"));
 	expect(toolbar.width).toBeLessThanOrEqual(542);
@@ -42,7 +43,7 @@ test("1440 宽检查器拖到最宽：画布留得下小地图和工具条，两
 	expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(panel.x - 8);
 });
 
-test("1280×800 展开侧栏：检查器回退到 372×678，收起的小地图 44×40 与工具条并排不重叠；展开后抬到工具条上方；键盘可开关", async ({
+test("1280×800（侧栏自动收成图标轨）：检查器默认 400×702，收起的小地图 44×40 与工具条并排不重叠；展开的小地图同一行也放得下、同样不重叠；键盘可开关", async ({
 	page,
 	controlPlane,
 }) => {
@@ -52,9 +53,13 @@ test("1280×800 展开侧栏：检查器回退到 372×678，收起的小地图 
 	await nodeCard(page, "fetch").click();
 
 	const panel = await box(inspector(page));
-	// 凹槽 994 宽：默认 400 放不下（上限 994-750=244 小于下限），退回下限 372；高度 702-24=678。
-	expect(Math.round(panel.width)).toBe(372);
-	expect(Math.round(panel.height)).toBe(678);
+	// 窄于 1320px 侧栏自动收成 64 图标轨（docs/DESIGN-SYSTEM.md §3.4）：凹槽 1190×726。
+	// 检查器默认 400（上限 1190-750=440，放得下）；高度 726-24=702。
+	expect(Math.round(panel.width)).toBe(400);
+	expect(Math.round(panel.height)).toBe(702);
+	expect(Math.round((await box(page.getByRole("complementary", { name: "侧边栏" }))).width)).toBe(
+		64,
+	);
 
 	const toolbar = await box(dock(page));
 	// 默认小地图收起：44×40 的展开按钮，没有缩略图。
@@ -69,7 +74,8 @@ test("1280×800 展开侧栏：检查器回退到 372×678，收起的小地图 
 	expect(collapsed.x + collapsed.width).toBeLessThanOrEqual(toolbar.x - 4);
 	expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(panel.x - 8);
 
-	// 键盘展开：Enter 打开小地图（缩略图 140×68，面板 160×104，标题「概览」），同一行放不下，抬到工具条上方。
+	// 键盘展开：Enter 打开小地图（缩略图 140×68，面板 160×104，标题「概览」）。凹槽 1190 宽，展开的 160 与工具条、检查器同一行放得下：
+	// 边距 12 + 160 + 间距 4 + 工具条 542 + 间距 8 + 检查器 400 + 边距 12 = 1138 ≤ 1190，不抬到工具条上方。
 	await expand.focus();
 	await page.keyboard.press("Enter");
 	await expect(page.locator(".react-flow__minimap")).toBeVisible();
@@ -82,7 +88,7 @@ test("1280×800 展开侧栏：检查器回退到 372×678，收起的小地图 
 	const header = await box(collapse);
 	// 外框 160×104（标题按钮在 1px 边框内是 158 宽）。
 	const outer = await collapse.evaluate((el) => {
-		const r = el.closest(".glass-surface")?.getBoundingClientRect();
+		const r = el.parentElement?.getBoundingClientRect();
 		if (!r) throw new Error("小地图外框不在");
 		return { x: r.x, y: r.y, width: r.width, height: r.height };
 	});
@@ -91,9 +97,18 @@ test("1280×800 展开侧栏：检查器回退到 372×678，收起的小地图 
 	expect(Math.round(header.width)).toBe(158);
 	const expandedPanel = outer;
 	expect(overlap(toolbar, expandedPanel)).toBe(false);
-	expect(expandedPanel.y + expandedPanel.height).toBeLessThanOrEqual(toolbar.y - 4);
+	expect(expandedPanel.x + expandedPanel.width).toBeLessThanOrEqual(toolbar.x - 4);
+	expect(expandedPanel.y + expandedPanel.height).toBeLessThanOrEqual(
+		toolbar.y + toolbar.height + 20,
+	);
+	// 同一行、贴同一条底边（12px 边距）：展开后只往上长高。
+	expect(Math.round(expandedPanel.y + expandedPanel.height)).toBe(
+		Math.round(collapsed.y + collapsed.height),
+	);
 	expect(thumb.y).toBeGreaterThanOrEqual(header.y + 30 - 1);
 	expect(thumb.y + thumb.height).toBeLessThanOrEqual(expandedPanel.y + expandedPanel.height + 1);
+	// 展开的小地图同样不压住检查器。
+	expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(panel.x - 8);
 
 	// 键盘收起：回到 44×40 的按钮，缩略图从 DOM 里拿掉。
 	await collapse.focus();

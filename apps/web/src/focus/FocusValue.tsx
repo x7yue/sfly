@@ -25,18 +25,18 @@ export function FocusValue({
 		<span
 			className={cn(
 				"font-mono text-section whitespace-nowrap",
-				isStaleValue(item) ? "text-fg-2" : "text-fg-1",
+				isStaleValue(item) ? "text-ink-subtle" : "text-foreground",
 				className,
 			)}
 		>
 			{series && (
-				<span className="mr-1 text-meta font-normal text-fg-3">
+				<span className="mr-1 text-meta font-normal text-muted-foreground">
 					<UntrustedText text={series} />
 				</span>
 			)}
 			{focusValueText(item)}
 			{item.unit && (
-				<small className="ml-0.75 text-meta font-normal text-fg-3">
+				<small className="ml-0.75 text-meta font-normal text-muted-foreground">
 					<UntrustedText text={item.unit} />
 				</small>
 			)}

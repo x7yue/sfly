@@ -39,7 +39,9 @@ function EditorPage() {
 			to="/p/$project/orchestrations/$id"
 			errorTitle={MESSAGE.loadFailed(TERM.scenario)}
 			pending={<Loading />}
-			frame={(node) => <div className="absolute inset-0 overflow-auto bg-bg p-6">{node}</div>}
+			frame={(node) => (
+				<div className="absolute inset-0 overflow-auto bg-background p-6">{node}</div>
+			)}
 		>
 			{(scenario) => <Editor scenario={scenario} />}
 		</InProject>
@@ -50,7 +52,7 @@ function Loading() {
 	return (
 		<output
 			aria-label={MESSAGE.loading}
-			className="absolute inset-0 grid place-items-center bg-sunk text-body text-fg-3"
+			className="absolute inset-0 grid place-items-center bg-surface-inset text-body text-muted-foreground"
 		>
 			加载场景…
 		</output>
@@ -69,7 +71,7 @@ function Editor({ scenario }: { scenario: OrchestrationView }) {
 	});
 	if (head.error && !head.data) {
 		return (
-			<div className="absolute inset-0 overflow-auto bg-bg p-6">
+			<div className="absolute inset-0 overflow-auto bg-background p-6">
 				<ErrorState
 					title={MESSAGE.loadFailed(TERM.scenario)}
 					error={head.error}

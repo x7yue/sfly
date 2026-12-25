@@ -62,7 +62,7 @@ export function RunLogDrawer({
 			}
 		>
 			{empty && logs.loaded ? (
-				<p className="m-0 text-fg-3">
+				<p className="m-0 text-muted-foreground">
 					{logs.expired ? MESSAGE.logsExpired : (emptyText ?? MESSAGE.logOutputPending)}
 				</p>
 			) : logs.loaded ? (
@@ -85,7 +85,7 @@ export function RunLogDrawer({
 					/>
 				</div>
 			) : (
-				<p className="m-0 text-fg-3">{MESSAGE.loading}</p>
+				<p className="m-0 text-muted-foreground">{MESSAGE.loading}</p>
 			)}
 		</LogDrawerFrame>
 	);

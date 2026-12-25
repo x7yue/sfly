@@ -89,7 +89,7 @@ function CreatedNotice({ user, onDismiss }: { user: UserView; onDismiss: () => v
 	return (
 		<output
 			data-slot="user-created"
-			className="mb-3 flex items-center gap-3 rounded-lg border border-ok bg-ok-bg px-3 py-2 text-body text-fg-1"
+			className="mb-3 flex items-center gap-3 rounded-lg border border-ok bg-ok-bg px-3 py-2 text-body text-foreground"
 		>
 			<span className="flex-1">
 				已建用户 <MemberText field="account.name" text={user.display_name} />（
@@ -139,8 +139,8 @@ function InitialAvatar({ name, disabled }: { name: string; disabled: boolean }) 
 			title={memberPlain("account.name", name)}
 			aria-hidden="true"
 			className={cn(
-				"inline-grid size-6.5 flex-none place-items-center rounded-pill border-2 border-raised text-caption font-semibold select-none",
-				disabled ? "bg-disabled-bg text-disabled-fg" : "bg-selection text-(--accent-hover)",
+				"inline-grid size-6.5 flex-none place-items-center rounded-full border-2 border-muted text-caption font-semibold select-none",
+				disabled ? "bg-disabled-bg text-disabled-fg" : "bg-selection text-(--primary)",
 			)}
 		>
 			{initial}
@@ -160,11 +160,11 @@ function UserRow({ user }: { user: UserView }) {
 				<span className="flex min-w-0 items-center gap-2.5">
 					<InitialAvatar name={user.display_name} disabled={disabled} />
 					<span className="flex min-w-0 flex-col">
-						<span className="truncate text-body font-medium text-fg-1">
+						<span className="truncate text-body font-medium text-foreground">
 							<MemberText field="account.name" text={user.display_name} />
 						</span>
 						<span className="flex items-center gap-1.5">
-							<span className="truncate font-mono text-mono-sm text-fg-3">
+							<span className="truncate font-mono text-mono-sm text-muted-foreground">
 								<MemberText field="account.name" text={user.login_name} />
 							</span>
 							{isMe && <Badge>你</Badge>}
@@ -185,17 +185,17 @@ function UserRow({ user }: { user: UserView }) {
 			<TableCell className="whitespace-nowrap">
 				{disabled ? (
 					<span title={`停用于 ${formatDateTime(user.disabled_at ?? "")}`}>
-						<span className="inline-flex h-6 items-center rounded-pill bg-warn-bg px-2.5">
+						<span className="inline-flex h-6 items-center rounded-full bg-warn-bg px-2.5">
 							<StatusPill kind="warn">已停用</StatusPill>
 						</span>
 					</span>
 				) : (
-					<span className="inline-flex h-6 items-center rounded-pill bg-ok-bg px-2.5">
+					<span className="inline-flex h-6 items-center rounded-full bg-ok-bg px-2.5">
 						<StatusPill kind="ok">正常</StatusPill>
 					</span>
 				)}
 			</TableCell>
-			<TableCell className="font-mono whitespace-nowrap text-mono text-fg-2">
+			<TableCell className="font-mono whitespace-nowrap text-mono text-ink-subtle">
 				{formatDateTime(user.created_at)}
 			</TableCell>
 			<TableCell>

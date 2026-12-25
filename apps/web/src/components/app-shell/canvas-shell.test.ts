@@ -1,4 +1,4 @@
-// #1402 切片 3：编排画布套上 #1398 的壳层（248 侧栏 + 60 顶栏 + 1156×804 画布凹槽）。
+// #1402 切片 3 / v2 1920：编排画布套上方向 A 壳层（240 侧栏 / 64 图标轨 + 56 融合顶栏 + 内嵌圆角画布凹槽）。
 // 断言各文件的结构（读源码）：画布路由在 _shell 下面、AppShell 有画布变体与顶栏插槽、
 // 画布控件在顶栏里、检查器 / 大纲 / 小地图 / 抽屉相对凹槽定位、宽度上限按凹槽宽度算。
 import { existsSync, readFileSync } from "node:fs";
@@ -25,23 +25,26 @@ const inspectorWidth = read("../../editor/inspector/inspector-width.tsx");
 const tokens = read("../../styles/tokens.css");
 
 describe("画布壳层（#1402 切片 3）", () => {
-	it("壳层尺寸令牌：侧栏 248（收起 68）、顶栏 60", () => {
-		expect(tokens).toContain("--shell-sidebar: 248px;");
-		expect(tokens).toContain("--shell-sidebar-rail: 68px;");
-		expect(tokens).toContain("--shell-topbar: 60px;");
+	it("壳层尺寸令牌：侧栏 240（收起 64）、顶栏 56、外留白 8", () => {
+		expect(tokens).toContain("--shell-sidebar: 240px;");
+		expect(tokens).toContain("--shell-rail: 64px;");
+		expect(tokens).toContain("--shell-topbar: 56px;");
+		expect(tokens).toContain("--shell-inset: 8px;");
 		expect(shell).toContain("w-(--shell-sidebar)");
+		expect(shell).toContain("w-(--shell-rail)");
 		expect(shell).toContain("h-(--shell-topbar)");
-		expect(shell).toContain("glass-surface--topbar");
+		expect(shell).toContain("rounded-lg border border-border bg-card");
+		expect(shell).not.toContain("glass-surface");
+		expect(shell).toContain("max-width: 1319px");
 	});
 
 	it("AppShell 有画布变体：顶栏里留插槽，内容区是凹槽（圆角、边框、sunk、不滚动）", () => {
 		expect(shell).toMatch(/variant\s*=\s*"default"/);
 		expect(shell).toContain('variant === "canvas"');
 		expect(shell).toContain("useCanvasTopbar");
-		expect(shell).toMatch(/data-canvas-well[\s\S]{0,200}rounded-2xl/);
-		expect(shell).toMatch(
-			/relative[^"]*overflow-hidden[^"]*rounded-2xl border border-border bg-sunk/,
-		);
+		// 凹槽：主画板（--card 圆角 16）里沉底 --surface-inset 的不滚动画布区
+		expect(shell).toMatch(/data-canvas-well[\s\S]{0,120}bg-surface-inset/);
+		expect(shell).toMatch(/relative min-h-0 flex-1 overflow-hidden bg-surface-inset/);
 	});
 
 	it("画布路由在 _shell 下（/p/$project/orchestrations/$id），旧的全屏路由文件已删除", () => {
@@ -59,7 +62,7 @@ describe("画布壳层（#1402 切片 3）", () => {
 		expect(editor).toContain("useCanvasTopbar");
 		expect(editor).toContain("createPortal");
 		expect(editor).toMatch(
-			/<div ref=\{setWell\} className="absolute inset-0 overflow-hidden bg-sunk">/,
+			/<div ref=\{setWell\} className="absolute inset-0 overflow-hidden bg-surface-inset">/,
 		);
 		expect(editor).not.toContain("fixed inset-0");
 		expect(editor).not.toContain("window.innerWidth");
@@ -91,10 +94,13 @@ describe("画布壳层（#1402 切片 3）", () => {
 
 	it("检查器、大纲、小地图相对凹槽定位（12 留白），不再让开 60 顶栏（top-15.5）", () => {
 		// 切片 5：检查器固定 400×780（top-3 加 height 回退），小地图由凹槽左下的位置槽定位（left-3 / FLOAT_GAP）。
-		expect(inspector).toContain("absolute top-3 right-3 z-10");
+		expect(inspector).toContain("bg-popover absolute top-3 right-3 z-10");
+		expect(inspector).toContain("rounded-xl");
 		expect(inspector).not.toContain("top-15.5");
-		expect(runState).toContain("absolute top-3 right-3 z-10");
+		expect(inspector).not.toContain("glass-surface");
+		expect(runState).toContain("bg-popover absolute top-3 right-3 z-10");
 		expect(runState).not.toContain("top-15.5");
+		expect(runState).not.toContain("glass-surface");
 		expect(outline).toContain("absolute top-3 bottom-36 left-3 z-10");
 		expect(outline).not.toContain("top-15.5");
 		expect(flow).toContain("absolute left-3 z-10");

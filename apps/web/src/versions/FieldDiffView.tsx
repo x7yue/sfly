@@ -32,10 +32,10 @@ function FieldDiffRowView({ row }: { row: FieldDiffRow }) {
 	const { label, before, after } = rowContent(row);
 	return (
 		<li className="flex min-w-0 flex-col">
-			<span className="text-meta text-fg-2 wrap-anywhere">{label}</span>
+			<span className="text-meta text-ink-subtle wrap-anywhere">{label}</span>
 			<div className="mt-1.5 grid grid-cols-1 gap-1.5 lg:grid-cols-[minmax(0,312fr)_44px_minmax(0,292fr)] lg:items-center">
 				<ValueBox side="old" value={before} />
-				<span aria-hidden="true" className="font-mono text-mono text-fg-3 lg:pl-3">
+				<span aria-hidden="true" className="font-mono text-mono text-muted-foreground lg:pl-3">
 					→
 				</span>
 				<ValueBox side="new" value={after} />
@@ -140,12 +140,16 @@ function ValueBox({ side, value }: { side: "old" | "new"; value: React.ReactNode
 				// 30 高（设计稿 312×30）：行高 21 + 上下 3.5 + 边框 1×2。
 				"flex min-h-7.5 min-w-0 items-center rounded-md border px-2.5 py-0.875 font-mono text-mono no-underline whitespace-pre-wrap wrap-anywhere",
 				side === "old"
-					? "border-border bg-raised text-fg-2"
-					: "border-accent bg-selection font-medium text-(--accent-hover)",
+					? "border-border bg-secondary text-ink-subtle"
+					: "border-primary bg-selection font-medium text-(--primary)",
 			)}
 		>
 			<span className="min-w-0">
-				{value === undefined || value === null ? <span className="text-fg-3">—</span> : value}
+				{value === undefined || value === null ? (
+					<span className="text-muted-foreground">—</span>
+				) : (
+					value
+				)}
 			</span>
 		</Tag>
 	);

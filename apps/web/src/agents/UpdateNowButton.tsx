@@ -110,18 +110,18 @@ export function UpdateNowButton({
 					</DialogHeader>
 					<DialogBody>
 						{tasks.length === 0 ? (
-							<p className="m-0 text-body text-fg-2">Agent 手上没有任务，确认后立即更新。</p>
+							<p className="m-0 text-body text-ink-subtle">Agent 手上没有任务，确认后立即更新。</p>
 						) : (
 							<div className="flex flex-col gap-1.5 text-body">
-								<div className="text-fg-2">会被终止的 {tasks.length} 个任务：</div>
+								<div className="text-ink-subtle">会被终止的 {tasks.length} 个任务：</div>
 								<ul aria-label="会被终止的任务" className="m-0 flex list-none flex-col gap-1.5 p-0">
 									{tasks.map((task) => (
 										<li
 											key={`${task.task_id}:${task.attempt}`}
-											className="flex items-baseline gap-2 rounded-md border border-border bg-bg px-3 py-1.5"
+											className="flex items-baseline gap-2 rounded-md border border-border bg-background px-3 py-1.5"
 										>
 											<NodeName node={task} />
-											<span className="text-meta text-fg-3">
+											<span className="text-meta text-muted-foreground">
 												运行 <span className="font-mono">{shortId(task.run_id)}</span> ·{" "}
 												{attemptLabel(task.attempt)} · {nodeStatusView(task.status).label}
 											</span>

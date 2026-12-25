@@ -62,7 +62,7 @@ function AgentChips({
 	nowrap?: boolean;
 }) {
 	if (scenario.agents.length === 0) {
-		return <span className="text-meta text-fg-3">未选择 Agent</span>;
+		return <span className="text-meta text-muted-foreground">未选择 Agent</span>;
 	}
 	const offline = scenario.agents.filter((a) => a.status !== "online").length;
 	const chips = scenario.agents.map((a) => {
@@ -78,9 +78,9 @@ function AgentChips({
 				key={a.name}
 				title={`${untrustedPlain(a.name)}${a.default ? "（默认 Agent）" : ""} · ${state}`}
 				className={cn(
-					"inline-flex h-5.5 items-center gap-1.25 rounded-md border border-border bg-raised px-1.75 font-mono text-mono-sm whitespace-nowrap",
-					a.default ? "text-fg-1" : "text-fg-2",
-					a.status !== "online" && "border-dashed text-fg-3",
+					"inline-flex h-5.5 items-center gap-1.25 rounded-md border border-border bg-secondary px-1.75 font-mono text-mono-sm whitespace-nowrap",
+					a.default ? "text-foreground" : "text-ink-subtle",
+					a.status !== "online" && "border-dashed text-muted-foreground",
 				)}
 			>
 				<StatusDot kind={a.status === "online" ? "ok" : "skipped"} />
@@ -114,7 +114,7 @@ function AgentChips({
 /** 最近一次运行：状态、开始时间、触发人、耗时；运行中时状态可以直接进入监控页。 */
 function LastRunInfo({ run, className }: { run: LastRun | null; className?: string }) {
 	const project = useProject();
-	if (!run) return <span className="text-fg-3">{MESSAGE.neverRun}</span>;
+	if (!run) return <span className="text-muted-foreground">{MESSAGE.neverRun}</span>;
 	// 取消后等待清理的运行显示为「取消中」（故事 70）。
 	const status = runStatusView(run.status, { cancelling: run.cancelling });
 	const end = run.ended_at ? new Date(run.ended_at).getTime() : controlPlaneNow();
@@ -366,11 +366,11 @@ function FavoriteStar({ favorite, onToggle }: { favorite: boolean; onToggle: () 
 				e.stopPropagation();
 				onToggle();
 			}}
-			className="grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-fg-3 transition-colors hover:text-fg-1 focus-visible:outline-2 focus-visible:outline-accent"
+			className="grid size-6 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
 		>
 			<StarIcon
 				aria-hidden="true"
-				className={cn("size-4", favorite && "text-(--accent-hover)")}
+				className={cn("size-4", favorite && "text-(--primary)")}
 				fill={favorite ? "currentColor" : "none"}
 			/>
 		</button>
@@ -410,7 +410,7 @@ function ScenarioCard({
 			aria-label={untrustedPlain(scenario.name)}
 			data-list-item
 			data-status={statusKind}
-			className="@container/scenario flex flex-col rounded-xl border border-border bg-surface transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
+			className="@container/scenario flex flex-col rounded-lg border border-border bg-card transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
 		>
 			<div className="flex flex-1 flex-col gap-1.5 px-4 pt-3.5 pb-3">
 				<div className="flex items-start gap-2">
@@ -435,7 +435,7 @@ function ScenarioCard({
 					</h2>
 					<FavoriteStar favorite={favorite} onToggle={() => onToggleFavorite(scenario.id)} />
 				</div>
-				<div className="flex flex-nowrap items-center gap-1.5 font-mono text-mono-sm whitespace-nowrap text-fg-3">
+				<div className="flex flex-nowrap items-center gap-1.5 font-mono text-mono-sm whitespace-nowrap text-muted-foreground">
 					<span className="truncate">
 						{scenario.node_count} 节点
 						{scenario.subflow_count > 0 && ` · ${scenario.subflow_count} 子流程`} · 更新{" "}
@@ -443,7 +443,7 @@ function ScenarioCard({
 					</span>
 				</div>
 				{scenario.description && (
-					<p className="m-0 line-clamp-1 text-caption text-fg-2">
+					<p className="m-0 line-clamp-1 text-caption text-ink-subtle">
 						{/* 说明是多行的正文：换行、制表符是排版，不写成异常的字符。 */}
 						<UntrustedText text={scenario.description} mode="text" />
 					</p>
@@ -456,13 +456,13 @@ function ScenarioCard({
 				</div>
 			</div>
 			<div className="mx-4 border-t border-border" />
-			<div className="mt-2.5 mb-1 flex flex-nowrap items-center gap-2 px-4 text-caption whitespace-nowrap text-fg-3">
+			<div className="mt-2.5 mb-1 flex flex-nowrap items-center gap-2 px-4 text-caption whitespace-nowrap text-muted-foreground">
 				最近运行 <LastRunInfo run={run} />
 			</div>
 			<footer className="flex items-center gap-1.5 border-t border-border px-4 py-2">
 				<ScenarioActions scenario={scenario} />
 				<span className="flex-1" />
-				<span className="text-caption text-fg-3">
+				<span className="text-caption text-muted-foreground">
 					{scenario.archived_at
 						? `归档于 ${formatDateTime(scenario.archived_at)}`
 						: `更新于 ${formatDateTime(scenario.updated_at)}`}
@@ -519,7 +519,7 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 			cell: ({ row: { original: s } }) => (
 				<>
 					<span className="flex items-center gap-1.5">
-						<WorkflowIcon aria-hidden className="size-3.5 flex-none text-fg-3" />
+						<WorkflowIcon aria-hidden className="size-4 flex-none text-muted-foreground" />
 						<Truncate
 							untrusted
 							render={<ScenarioTableLink id={s.id} />}
@@ -530,7 +530,7 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 					</span>
 					{/* 说明是多行的正文，这里只有一行：排版的字符折成空格再截断（和卡片同一个正文规则）。没有说明时和卡片一样不写（#1088）。 */}
 					{s.description && (
-						<Truncate untrusted className="text-meta text-fg-3">
+						<Truncate untrusted className="text-meta text-muted-foreground">
 							{foldTextLayout(s.description)}
 						</Truncate>
 					)}
@@ -540,7 +540,7 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 		col.display({
 			id: "last_run",
 			header: "最近运行",
-			meta: { width: "fit", className: "text-meta text-fg-2" },
+			meta: { width: "fit", className: "text-meta text-ink-subtle" },
 			cell: ({ row }) => <LastRunInfo run={row.original.last_run} />,
 		}),
 		col.display({
@@ -558,14 +558,14 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 		col.display({
 			id: "nodes",
 			header: "节点",
-			meta: { width: "fit", className: "text-meta text-fg-2" },
+			meta: { width: "fit", className: "text-meta text-ink-subtle" },
 			cell: ({ row: { original: s } }) =>
 				`${s.node_count}${s.subflow_count > 0 ? ` · ${s.subflow_count} 子流程` : ""}`,
 		}),
 		col.display({
 			id: "updated",
 			header: "更新",
-			meta: { width: "fit", className: "font-mono text-mono text-fg-3" },
+			meta: { width: "fit", className: "font-mono text-mono text-muted-foreground" },
 			cell: ({ row: { original: s } }) => formatDateTime(s.archived_at ?? s.updated_at),
 		}),
 		col.display({
@@ -589,7 +589,7 @@ export function ScenarioTable({ scenarios }: { scenarios: OrchestrationSummary[]
 			columns={tableColumns}
 			data={scenarios}
 			rowKey={(s) => s.id}
-			rowProps={() => ({ "data-list-item": "", className: "has-[:focus-visible]:bg-fg-1/3" })}
+			rowProps={() => ({ "data-list-item": "", className: "has-[:focus-visible]:bg-foreground/3" })}
 		/>
 	);
 }

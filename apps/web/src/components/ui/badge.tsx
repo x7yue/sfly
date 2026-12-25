@@ -5,13 +5,14 @@ import { cn } from "#/lib/cn";
 
 /**
  * 徽标：版本号、计数、标签。状态请用 StatusPill（#/components/status），徽标只在需要「框起来」时带状态色。
+ * 高 24（h-6）、左右 8（px-2）、gap 4（gap-1）、圆角 r-sm 4（卡片 r-md 8 − 内边距 4）。
  */
 const badgeVariants = cva(
-	"inline-flex h-5 w-fit shrink-0 items-center gap-1.25 overflow-hidden rounded-md border px-1.75 text-caption whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3!",
+	"inline-flex h-6 w-fit shrink-0 items-center gap-1 overflow-hidden rounded-sm border px-2 text-caption whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3!",
 	{
 		variants: {
 			variant: {
-				default: "border-border bg-raised-2 text-fg-2",
+				default: "border-border bg-muted text-ink-subtle",
 				ok: "border-ok bg-ok-bg text-ok",
 				warn: "border-warn bg-warn-bg text-warn",
 				danger: "border-danger bg-danger-bg text-danger",

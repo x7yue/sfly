@@ -117,24 +117,26 @@ export function FailureArea({
 					{title}
 				</h2>
 				{first.endedAt && (
-					<span className="ml-auto font-mono text-mono font-normal whitespace-nowrap text-fg-2">
+					<span className="ml-auto font-mono text-mono font-normal whitespace-nowrap text-ink-subtle">
 						{FAILURE_AREA.failedAt(formatClock(first.endedAt))}
 					</span>
 				)}
 			</div>
 			<p
 				data-testid="failure-node"
-				className="m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-section text-fg-1"
+				className="m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-section text-foreground"
 			>
 				<span className="flex items-baseline gap-2">
 					<StatusDot kind="danger" className="self-center" />
 					<FullNodeName failure={first} />
 				</span>
 				{first.attempt !== null && (
-					<span className="text-meta font-normal text-fg-2">{attemptLabel(first.attempt)}</span>
+					<span className="text-meta font-normal text-ink-subtle">
+						{attemptLabel(first.attempt)}
+					</span>
 				)}
 				{first.chain && (
-					<span className="text-meta font-normal text-fg-3">
+					<span className="text-meta font-normal text-muted-foreground">
 						<UntrustedParts parts={first.chain} />
 					</span>
 				)}
@@ -145,7 +147,7 @@ export function FailureArea({
 					data-testid="failure-reason"
 					data-clamped={clamped || undefined}
 					// 最多 4 行（见上）：更长的在末尾省略，全文在「展开全文」里。
-					className="m-0 line-clamp-4 max-w-full text-body text-pretty wrap-anywhere text-fg-1"
+					className="m-0 line-clamp-4 max-w-full text-body text-pretty wrap-anywhere text-foreground"
 				>
 					<UntrustedText text={first.message} />
 				</p>
@@ -153,7 +155,7 @@ export function FailureArea({
 			{first.location && (
 				<p
 					data-testid="failure-location"
-					className="m-0 font-mono text-mono text-fg-2 wrap-anywhere"
+					className="m-0 font-mono text-mono text-ink-subtle wrap-anywhere"
 				>
 					{ERROR_LOCATION_LABEL}：<UntrustedText text={first.location} />
 				</p>
@@ -174,7 +176,7 @@ export function FailureArea({
 						onClick={() => setExpanded((open) => !open)}
 					>
 						<ChevronRightIcon
-							className="transition-[rotate] duration-(--dur-base) ease-out motion-reduce:transition-none"
+							className="transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
 							style={{ rotate: expanded ? "90deg" : "0deg" }}
 						/>
 						{FAILURE_AREA.fullMessage(expanded)}
@@ -185,7 +187,7 @@ export function FailureArea({
 				<pre
 					id={fullId}
 					data-testid="failure-full"
-					className="m-0 max-h-80 overflow-auto rounded-md border border-border bg-sunk p-3 font-mono text-mono wrap-anywhere whitespace-pre-wrap text-fg-1"
+					className="m-0 max-h-80 overflow-auto rounded-md border border-border bg-surface-inset p-3 font-mono text-mono wrap-anywhere whitespace-pre-wrap text-foreground"
 				>
 					<UntrustedText text={fullText} mode="text" />
 				</pre>
@@ -226,7 +228,7 @@ function OtherFailures({
 }) {
 	const shown = failures.slice(0, MAX_OTHER_FAILURES);
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-danger pt-2.5 text-meta text-fg-2">
+		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-danger pt-2.5 text-meta text-ink-subtle">
 			<span>{FAILURE_AREA.others(failures.length)}</span>
 			<ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0">
 				{shown.map((failure) => (

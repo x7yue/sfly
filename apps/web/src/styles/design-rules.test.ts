@@ -12,39 +12,29 @@ import {
 	luminance,
 	over,
 	parseColor,
-	parseThemeCss,
 	type Rgba,
 	ratchetViolations,
 	readSources,
 	type ScanRule,
 	scanLines,
 	scanRule,
-	type ThemeJson,
-	type ThemeModel,
-	themeModels,
 } from "./design-rules-support";
 
 /**
- * 组件层设计规则（#1397，docs/design/iris/M4-spec/SPEC.md 的 8.7「改」24 条 + 「加」里扫源码的几条）。
- * 对比度数值（改④⑤⑥⑧⑨⑫、加③④）与主题完整性/切换/降级/焦点环/真 alpha/禁用态/阴影档位/字面量在
- * design-rules-themes.test.ts；字号阶梯在 typography.test.ts；旧 token 清理在 theme-tokens.test.ts。
- * 每条规则：拦该拦的夹具 + 扫仓库；产品代码还没迁完的写成 ratchet（文件 → 行数，只许减少，归后续迁移 issue）。
+ * 组件层设计规则（v2 1920×1080 重构，docs/DESIGN-SYSTEM.md §1、§2、§3 的规则）。
+ * 对比度数值矩阵（WCAG 2.2 文本 / 非文本、CVD 色差、降级、焦点环、字面墨色）在 design-rules-themes.test.ts；
+ * 4px 间距 / 控件高度 / 裸控件 / 手写分割线在 design-rules-spacing.test.ts；
+ * 字号阶梯在 typography.test.ts。
+ * 每条规则：拦该拦的夹具 + 扫仓库；还没迁完的写 ratchet（文件 → 行数，只许减少，归 Wave 3 各域）。
  */
 
 const webRoot = join(import.meta.dirname, "..", "..");
-const repoRoot = join(webRoot, "..", "..");
 const srcDir = join(webRoot, "src");
 const stylesDir = join(srcDir, "styles");
 const read = (path: string) => readFileSync(path, "utf8");
 const sources = readSources(srcDir);
 const appCss = read(join(stylesDir, "app.css"));
 const tokensCss = read(join(stylesDir, "tokens.css"));
-const themesJson = JSON.parse(
-	read(join(repoRoot, "docs/design/iris/M3-palettes/themes/iris-themes.json")),
-) as ThemeJson;
-const models = themeModels(themesJson);
-const THEME_NAMES = themesJson.order;
-const DEFAULT_THEME = themesJson.default;
 const STATUS_TOKENS = ["ok", "warn", "danger", "running", "queued", "skipped"] as const;
 
 const scan = (pattern: RegExp, extra: Partial<ScanRule> = {}) =>
@@ -53,6 +43,18 @@ const scan = (pattern: RegExp, extra: Partial<ScanRule> = {}) =>
 /** ratchet 断言：命中行按文件不超过登记行数，报错时附明细。 */
 function expectRatchet(hits: string[], debt: Record<string, number>) {
 	expect(ratchetViolations(hits, debt), detailOf(hits, debt).join("\n")).toEqual([]);
+}
+
+/** tokens.css 的 :root 声明（去注释、压空白）。 */
+const rootBlock = cssBlock(tokensCss, ":root");
+function tokenDecl(name: string): string | undefined {
+	const clean = rootBlock.replace(/\/\*[\s\S]*?\*\//g, "");
+	return new RegExp(`(?:^|[\\s;])${name}\\s*:\\s*([^;]+);`).exec(clean)?.[1]?.trim();
+}
+function tokenColor(name: string): Rgba {
+	const value = tokenDecl(`--${name}`);
+	if (!value) throw new Error(`tokens.css 缺 --${name}`);
+	return parseColor(value);
 }
 
 // ───────────────────────── LINE_RULES（按行检查，零违规才保留） ─────────────────────────
@@ -80,33 +82,33 @@ const LINE_RULES: LineRule[] = [
 		],
 	},
 	{
-		name: "shadcn 默认色名换成 Iris token（改⑭）",
+		name: "shadcn 原生语义色为唯一真源，旧 Iris token 名不再出现（docs/DESIGN-SYSTEM.md §2.1 / 改⑭ 反转）",
 		pattern:
-			/\b(?:bg|text|border|ring|ring-offset|outline|from|via|to|fill|stroke|divide|decoration|placeholder|caret|accent)-(?:background|foreground|card|card-foreground|popover|popover-foreground|secondary|secondary-foreground|muted|muted-foreground|destructive|destructive-foreground|input|ring)(?![-\w])/,
-		fix: "换成 Iris token（docs/design/iris/M4-spec/SPEC.md 的 2 / 8.7 改⑭）：bg-background → bg、text-foreground → text-fg-1、bg-card → bg-surface、bg-popover → bg-raised、bg-muted → bg-raised-2、text-muted-foreground → text-fg-3、bg-destructive → bg-danger、border-input → border-field、ring-ring → ring-focus、outline-ring → outline-focus。accent / accent-fg 是 Iris 主操作色，不再是 shadcn 的悬停色（shadcn 的中性悬停色改名 --ui-accent / --ui-accent-foreground）。",
+			/\b(?:bg|text|border|ring|outline|from|via|to|fill|stroke|divide|decoration|placeholder|caret|accent)-(?:bg|surface|raised|raised-2|sunk|glass|glass-line|hairline|fg-1|fg-2|fg-3|border-field|focus|accent-hover|accent-fg|wire|disabled-border)(?![-\w])|\b(?:rounded-xs|rounded-pill|rounded-3xl|rounded-\[2px\]|duration-\(--dur-(?:fast|base)\)|ease-pop)\b/,
+		fix: "换回 shadcn 原生 token 工具类（docs/DESIGN-SYSTEM.md §1.2）：bg-background、text-foreground、text-ink-subtle、text-muted-foreground、bg-card、bg-popover、bg-secondary、bg-muted、bg-surface-inset、bg-primary、text-primary-foreground、border-input、border-ring；圆角只用 rounded-sm / md / lg / xl / 2xl / full。",
 		blocked: {
-			at: "components/ui/popover.tsx",
-			line: '<div className="bg-popover text-foreground ring-foreground/10" />',
+			at: "components/panel.tsx",
+			line: '<div className="bg-bg text-fg-1 rounded-pill" />',
 		},
 		allowed: [
 			{
 				at: "components/panel.tsx",
-				line: '<div className="bg-bg text-fg-1 bg-surface border-border-field" />',
+				line: '<div className="bg-background text-foreground bg-surface-inset border-input rounded-full" />',
 			},
 			{
 				at: "components/panel.tsx",
-				line: '<div className="bg-raised text-accent bg-accent text-accent-fg" />',
+				line: '<div className="bg-popover bg-secondary bg-muted bg-primary text-primary-foreground hover:bg-accent hover:bg-primary/85" />',
 			},
 			{
 				at: "components/canvas/FlowCanvas.tsx",
-				line: '<div className="focus-visible:after:outline-2 focus-visible:after:outline-focus" />',
+				line: '<div className="focus-visible:after:outline-2 focus-visible:after:outline-ring" />',
 			},
 		],
 	},
 	{
-		name: "shadcn 的默认阴影档换成 6 档 token（改⑮）",
+		name: "shadcn 的默认阴影档换成 5 档 token（改⑮）",
 		pattern: /\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/,
-		fix: "阴影只用 6 档（docs/design/iris/M4-spec/SPEC.md 的 3.4 / 8.7 改⑮）：shadow-card / shadow-menu / shadow-glass / shadow-modal / shadow-sel / shadow-run（另有 shadow-none）；shadcn 带的默认档不在设计系统里。",
+		fix: "阴影只用 token（docs/DESIGN-SYSTEM.md §3.4）：shadow-card / shadow-menu / shadow-modal / shadow-sel / shadow-run（另有 shadow-none）；shadcn 带的默认档不在设计系统里。",
 		blocked: { at: "components/ui/popover.tsx", line: '<div className="shadow-md" />' },
 		allowed: [
 			{ at: "components/ui/popover.tsx", line: '<div className="shadow-menu" />' },
@@ -149,7 +151,7 @@ const LINE_RULES: LineRule[] = [
 	{
 		name: "进出场不用其他关键帧动画（改㉑：只允许 pulse / spin / flow / breathe / ring / none）",
 		pattern: /\banimate-(?!pulse\b|spin\b|flow\b|breathe\b|ring\b|none\b)/,
-		fix: "只允许 animate-pulse / animate-spin / animate-flow / animate-breathe / animate-ring / none（docs/design/iris/M4-spec/SPEC.md 的 8.7 改㉑）；flow / breathe / ring 只给 running 态元素。",
+		fix: "只允许 animate-pulse / animate-spin / animate-flow / animate-breathe / animate-ring / none；flow / breathe / ring 只给 running 态元素。",
 		blocked: { at: "components/ui/popover.tsx", line: '<div className="animate-in fade-in" />' },
 		allowed: [
 			{ at: "components/ui/skeleton.tsx", line: '<div className="animate-pulse" />' },
@@ -189,7 +191,7 @@ const LINE_RULES: LineRule[] = [
 	},
 ];
 
-describe("设计规则（docs/design/iris/M4-spec/SPEC.md 的 8.7 改：按行检查的规则，每条有该拦的和不该拦的样例）", () => {
+describe("设计规则（按行检查的规则，每条有该拦的和不该拦的样例）", () => {
 	for (const rule of LINE_RULES) {
 		it(`${rule.name}：拦该拦的、放过不该拦的`, () => {
 			expect(hitsLine(rule, rule.blocked), `该拦的样例没拦（${rule.blocked.at}）`).toBe(true);
@@ -204,73 +206,60 @@ describe("设计规则（docs/design/iris/M4-spec/SPEC.md 的 8.7 改：按行�
 			).toEqual([]);
 		});
 	}
-
-	it("改⑭ 覆盖 outline- / ring-offset- 前缀（已退役的 --ring 等别名不得作为工具类出现）", () => {
-		const rule = LINE_RULES.find((r) => r.name.includes("改⑭"));
-		expect(rule).toBeDefined();
-		for (const line of [
-			'<div className="focus-visible:after:outline-ring" />',
-			'<div className="outline-background" />',
-			'<div className="ring-offset-ring" />',
-			'<div className="outline-2 outline-offset-2" />',
-		]) {
-			const hit = hitsLine(rule!, { at: "sample.tsx", line });
-			expect(hit, line).toBe(line.includes("outline-2 outline-offset-2") ? false : true);
-		}
-	});
 });
+
 // ───────────────────────── 设计规范 ─────────────────────────
 
-describe("设计规范（docs/design/iris/M4-spec/SPEC.md 的 8.7 改①②③⑩⑪⑰⑱⑳ 与保留项）", () => {
-	it("改① 组件里不写色值（rgb / hsl / oklch / 十六进制），用 token；白名单是 var(--<iris-token>) 与 Tailwind token 工具类", () => {
-		expect(scan(/rgba?\(|hsla?\(|oklch\(|["'[]#[0-9a-fA-F]{3,8}["'\]]|_rgb\(|rgb_\(/)).toEqual([]);
-		// 反例夹具
+describe("设计规范（docs/DESIGN-SYSTEM.md §2.1、§3.4）", () => {
+	it("改① 组件里不写色值（rgb / hsl / oklch / 十六进制），用 token；白名单是 var(--<token>) 与 Tailwind token 工具类", () => {
 		const literal = /rgba?\(|hsla?\(|oklch\(|["'[]#[0-9a-fA-F]{3,8}["'\]]|_rgb\(|rgb_\(/;
+		expect(scan(literal)).toEqual([]);
 		expect(literal.test('style={{ color: "rgba(255, 0, 0, 0.5)" }}')).toBe(true);
 		expect(literal.test('<div className="bg-[#ff0000]" />')).toBe(true);
-		expect(literal.test('<div className="bg-ok text-running border-border-field" />')).toBe(false);
-		// 白名单：token 工具类都在 @theme inline 里映射到 var(--<iris-token>)
+		expect(literal.test('<div className="bg-ok text-running border-input" />')).toBe(false);
+		// shadcn 原生变量与领域增量都在 app.css 的 @theme inline 里映射到 var(--<token>)
 		for (const name of [
-			...STATUS_TOKENS,
-			"bg",
-			"surface",
-			"raised-2",
-			"fg-1",
-			"border-field",
-			"focus",
-			"accent-fg",
+			"background",
+			"foreground",
+			"card",
+			"popover",
+			"primary",
+			"primary-foreground",
+			"secondary",
+			"muted",
+			"muted-foreground",
+			"accent",
+			"destructive",
+			"border",
+			"input",
+			"ring",
+			"surface-inset",
+			"ink-subtle",
+			"border-strong",
+			...STATUS_TOKENS.flatMap((s) => [s, `${s}-bg`]),
 		]) {
 			expect(appCss, `--color-${name}`).toContain(`--color-${name}: var(--${name});`);
 		}
-		const used = new Set(
-			scan(/\b(?:bg|text|border|ring|fill|stroke|from|via|to)-([a-z][a-z0-9-]*)/).flatMap((hit) => {
-				const name =
-					/\b(?:bg|text|border|ring|fill|stroke|from|via|to)-([a-z][a-z0-9-]*)/.exec(hit)?.[1] ??
-					"";
-				return /^(?:ok|warn|danger|running|queued|skipped)(?:-bg)?$/.test(name) ? [name] : [];
-			}),
+	});
+
+	it("改⑥ 滚动条滑块用 --border-strong（细拇指 8px + 滚动容器 scrollbar-gutter: stable，根元素不留槽）；对表面 1.48–1.83 的已知缺口记录在案", () => {
+		expect(appCss).toContain("scrollbar-color: var(--border-strong) transparent;");
+		// 槽留在真正滚动的容器上（#main 与监控里的滚动区），根元素不滚动、不留 15px 空白
+		const shell = readFileSync(join(webRoot, "src/components/app-shell/AppShell.tsx"), "utf8");
+		expect(shell).toContain("[scrollbar-gutter:stable]");
+		expect(readFileSync(join(stylesDir, "app.css"), "utf8")).not.toMatch(
+			/:root\s*\{[^}]*scrollbar-gutter/,
 		);
-		expect(used.size).toBeGreaterThan(0);
-	});
-
-	it("改⑥ 滚动条滑块 = raised-2 on surface ≥ 3 在当前 5 套主题里达不到（实测 1.14–1.34）——绑定断言 + 已知缺口 skip", () => {
-		expect(appCss).toContain("scrollbar-color: var(--raised-2) transparent;");
-		const ratios = THEME_NAMES.map((theme) => {
-			const m = models[theme] as ThemeModel;
-			return contrast(m.color("raised-2"), m.color("surface"));
-		});
-		// 现状记录（不是门槛）：5 套都低于 3，等主题包补 --scrollbar-thumb
-		expect(Math.min(...ratios)).toBeGreaterThan(1);
+		const ratios = ["background", "card", "popover", "secondary", "muted", "surface-inset"].map(
+			(s) => contrast(tokenColor("border-strong"), tokenColor(s)),
+		);
+		// 现状记录（不是门槛）：滑块是辅助图形，hover 态 --input 为 3.21–3.96
+		expect(Math.min(...ratios)).toBeGreaterThan(1.4);
 		expect(Math.max(...ratios)).toBeLessThan(3);
-	});
-
-	// TODO(D-07 / #1393)：scrollbar-thumb ≥ 3 待主题包补槽位色（或设计确认滑块可低于 3:1）。
-	it.skip("改⑥ 滚动条滑块 raised-2 on surface ≥ 3（D-07：主题包没有 scrollbar-thumb 槽位色，实测 zinc 1.14 / iris 1.20 / aurora 1.34 / ember 1.18 / lime 1.22）", () => {
-		const low = THEME_NAMES.filter((theme) => {
-			const m = models[theme] as ThemeModel;
-			return contrast(m.color("raised-2"), m.color("surface")) < 3;
-		});
-		expect(low).toEqual([]);
+		const hover = ["background", "card", "popover", "secondary", "muted", "surface-inset"].map(
+			(s) => contrast(tokenColor("input"), tokenColor(s)),
+		);
+		expect(Math.min(...hover)).toBeGreaterThanOrEqual(3);
 	});
 
 	it("改⑩ 不得出现 < 12px 的字号：删掉 text-2xs（任意值与行内字号在 typography.test.ts）", () => {
@@ -279,8 +268,8 @@ describe("设计规范（docs/design/iris/M4-spec/SPEC.md 的 8.7 改①②③�
 		expect(appCss).not.toMatch(/--text-2xs\s*:/);
 	});
 
-	it("改⑪ 圆角只用 --r-* 工具类（xs / sm / md / lg / xl / 2xl / 3xl / pill + Tailwind 自带 rounded / rounded-full / rounded-none）；任意值只允许 var(--r-*)", () => {
-		const RADIUS = "(?:none|xs|sm|md|lg|xl|2xl|3xl|pill|full)";
+	it("改⑪ 圆角只用 5 档（sm / md / lg / xl / 2xl / full / none）+ 任意值只允许 var(--radius-*)/inherit；欠账为零", () => {
+		const RADIUS = "(?:none|sm|md|lg|xl|2xl|full)";
 		const SIDES = "(?:-(?:t|r|b|l|s|e|tl|tr|bl|br|ss|se|ee|es))?";
 		const utility = new RegExp(`^rounded(?:${SIDES}-${RADIUS})?$`);
 		const arbitrary = /^rounded(?:-[a-z]+)?-\[(.*)\]$/;
@@ -288,52 +277,48 @@ describe("设计规范（docs/design/iris/M4-spec/SPEC.md 的 8.7 改①②③�
 			const tokens = hit.split(/[:\s"']+/).filter((t) => t.startsWith("rounded"));
 			return tokens.some((t) => {
 				const arb = arbitrary.exec(t);
-				if (arb) return !/^var\(--r-[\w-]+\)$/.test(arb[1] ?? "");
+				if (arb) return !/^(?:var\(--radius-[\w-]+\)|inherit)$/.test(arb[1] ?? "");
 				return !utility.test(t);
 			});
 		});
-		// 已知违例：rounded-[2px] 字面值 19 行（新体系不再允许字面 2px，改用 rounded-xs = 6px 或 rounded-pill）→ #1399 / #1400 / #1403 / #1406
-		const debt = ROUNDED_LITERAL_DEBT;
-		expectRatchet(bad, debt);
-		expect(debt["monitor/ActionTracks.tsx"]).toBe(6);
+		expect(bad).toEqual([]);
 		// 反例夹具
 		expect(utility.test("rounded-md")).toBe(true);
-		expect(utility.test("rounded-pill")).toBe(true);
-		expect(utility.test("rounded-b-xl")).toBe(true);
 		expect(utility.test("rounded-full")).toBe(true);
-		expect(utility.test("rounded-4xl")).toBe(false);
+		expect(utility.test("rounded-b-xl")).toBe(true);
+		expect(utility.test("rounded-xs")).toBe(false);
+		expect(utility.test("rounded-pill")).toBe(false);
+		expect(utility.test("rounded-3xl")).toBe(false);
 		expect(arbitrary.exec("rounded-[2px]")?.[1]).toBe("2px");
-		expect(arbitrary.exec("rounded-lg-[var(--r-md)]")?.[1]).toBe("var(--r-md)");
-		expect(appCss).toMatch(/--radius-pill:\s*var\(--r-pill\)/);
-		// 行内 borderRadius 只许 var(--r-*)（NodeCard 的 NODE_RADIUS 是数据常量，已登记）
+		expect(arbitrary.exec("rounded-[var(--radius-md)]")?.[1]).toBe("var(--radius-md)");
+		// tokens.css 的 5 档 + app.css 映射 + 连续曲率渐进增强
+		expect(tokenDecl("--radius-sm")).toBe("4px");
+		expect(tokenDecl("--radius-md")).toBe("8px");
+		expect(tokenDecl("--radius-lg")).toBe("16px");
+		expect(tokenDecl("--radius-xl")).toBe("20px");
+		expect(tokenDecl("--radius-2xl")).toBe("24px");
+		expect(tokenDecl("--radius-full")).toBe("9999px");
+		for (const r of ["sm", "md", "lg", "xl", "2xl", "full"])
+			expect(appCss).toContain(`--radius-${r}: var(--radius-${r});`);
+		expect(appCss).toMatch(
+			/@supports \(corner-shape: superellipse\(1\.25\)\)\s*\{[\s\S]*corner-shape:\s*superellipse\(1\.25\)/,
+		);
+		// 行内 borderRadius 只许 var(--radius-*)（NodeCard 的 NODE_RADIUS 是数据常量，已登记）
 		const inline = scanLines(sources, (line) => {
 			const m = /borderRadius:\s*([^,}]+)/.exec(line);
 			if (!m) return [];
 			const v = (m[1] ?? "").trim().replace(/^["']|["']$/g, "");
-			return /^var\(--r-[\w-]+\)$/.test(v) || v === "NODE_RADIUS" ? [] : [`borderRadius: ${v}`];
+			return /^var\(--radius-[\w-]+\)$/.test(v) || v === "NODE_RADIUS"
+				? []
+				: [`borderRadius: ${v}`];
 		});
 		expect(inline).toEqual([]);
 	});
 });
 
-/** 改⑪ 的已知违例：字面 rounded-[2px] 的 19 行（迁到 rounded-xs / rounded-pill，归各页面迁移 PR）。 */
-const ROUNDED_LITERAL_DEBT: Record<string, number> = {
-	"components/ResizeHandle.tsx": 1,
-	"components/chain-progress.tsx": 1,
-	"components/ui/base-handle.tsx": 1,
-	"components/ui/tooltip.tsx": 1,
-	"components/untrusted-text.tsx": 1,
-	"monitor/ActionTracks.tsx": 6,
-	"monitor/PlatformGroup.tsx": 3,
-	"monitor/Timeline.tsx": 1,
-	"monitor/TimelineRows.tsx": 2,
-	"run-drawer/RunSummary.tsx": 2,
-};
-
 describe("改⑰ 已删除的 canvas-subflow：源码里禁止出现（子流程区域改用 surface 实色）", () => {
 	it("源码 0 处颜色类 / token；只剩 lib/shortcuts.ts 的快捷键 id 字符串（不是颜色，1 行登记）", () => {
 		expect(scan(/\bcanvas-subflow\b/, { allow: ["lib/shortcuts.ts"] })).toEqual([]);
-		// 快捷键 id 只是字符串，跟颜色类无关；单独登记，防止别处再冒出 canvas-subflow
 		expectRatchet(scan(/\bcanvas-subflow\b/), { "lib/shortcuts.ts": 1 });
 		expect(
 			scan(
@@ -341,63 +326,59 @@ describe("改⑰ 已删除的 canvas-subflow：源码里禁止出现（子流程
 			),
 		).toEqual([]);
 		expect(/\bcanvas-subflow\b/.test('<div className="bg-canvas-subflow-soft" />')).toBe(true);
-		expect(/\bcanvas-subflow\b/.test('<div className="bg-surface" />')).toBe(false);
+		expect(/\bcanvas-subflow\b/.test('<div className="bg-card" />')).toBe(false);
 	});
 });
 
-describe("改⑱ 禁止任意 shadow-[0_0_0…]；彩色光晕只允许 shadow-sel / shadow-run / focus-halo / glow 变量", () => {
+describe("改⑱ 禁止任意 shadow-[0_0_0…var(--状态色)]；彩色光晕只留 shadow-sel / shadow-run / focus-halo", () => {
 	const COLOR_GLOW =
-		/--(?:signal|ok|warn|danger|pending|skipped|stopped|cancelled|running|queued)[\w-]*\)/;
+		/--(?:ok|warn|danger|running|queued|skipped|signal|pending|stopped|cancelled)[\w-]*\)/;
 	it("源码里没有 shadow-[…var(--<状态色>)] 的零偏移发光", () => {
 		const hits = scan(/\bshadow-\[0_0_0[^\]]*\]/).filter((hit) => {
 			const classes = hit.slice(hit.indexOf("：") + 1);
 			return COLOR_GLOW.test(classes);
 		});
 		expect(hits).toEqual([]);
-		// 现在只剩内描边 / 选中光环用的 --sel-glow / --border-strong 等，不是状态色发光
+		// 只剩内描边 / 选中光环（AnnotationBoxes ×2、NodeCard ×1），不是状态色发光
 		expect(scan(/\bshadow-\[0_0_0/).length).toBe(3);
-		expect(COLOR_GLOW.test("shadow-[0_0_0_3px_var(--signal-soft)]")).toBe(true);
-		expect(COLOR_GLOW.test("shadow-[0_0_0_2px_var(--sel-glow)]")).toBe(false);
+		expect(COLOR_GLOW.test("shadow-[0_0_0_3px_var(--ok-bg)]")).toBe(true);
+		expect(COLOR_GLOW.test("shadow-[0_0_0_2px_var(--focus-halo)]")).toBe(false);
 	});
 
-	it("app.css 的 focus-glow 用 --focus-halo；iris-themes.css 的 --shadow-sel / --shadow-run 只用 --sel-glow / --accent / --run-glow / --running", () => {
+	it("app.css 的 focus-glow 用 --focus-halo；tokens.css 的 --shadow-sel / --shadow-run 只用 --focus-halo / --primary / --run-glow / --running", () => {
 		expect(cssBlock(appCss, "@utility focus-glow")).toMatch(
 			/box-shadow:\s*0 0 0 3px var\(--focus-halo\)/,
 		);
 		expect(appCss).toMatch(
-			/@utility selected-row\s*\{[^}]*box-shadow:\s*inset 2px 0 0 var\(--accent\)/,
+			/@utility selected-row\s*\{[^}]*box-shadow:\s*inset 2px 0 0 var\(--primary\)/,
 		);
-		const themes = parseThemeCss(read(join(stylesDir, "iris-themes.css"))).root.decls;
-		// parseThemeCss 的 decls 已去掉空白（norm）：比对时同样去掉空白
-		expect(themes.get("--shadow-sel")).toBe(
-			"0 0 0 4px var(--sel-glow), 0 0 24px -6px var(--accent)".replace(/\s+/g, ""),
+		expect(tokenDecl("--shadow-sel")).toBe(
+			"0 0 0 4px var(--focus-halo), 0 0 24px -6px var(--primary)",
 		);
-		expect(themes.get("--shadow-run")).toBe(
-			"0 0 0 3px var(--run-glow), 0 0 8px 1px var(--running)".replace(/\s+/g, ""),
-		);
-		expect(themes.get("--shadow-card")).toContain("rgba(0,0,0,.4)");
+		expect(tokenDecl("--shadow-run")).toBe("0 0 0 3px var(--run-glow), 0 0 8px 1px var(--running)");
+		expect(tokenDecl("--shadow-card")).toContain("rgb(0 0 0 / 40%)");
 	});
 
-	it("源码里不再新增任意 shadow-[…]（14 行已登记）与行内 boxShadow（1 行已登记）", () => {
+	it("源码里不再新增任意 shadow-[…]（12 行已登记）与行内 boxShadow（1 行已登记）", () => {
 		const hits = scan(/(?:\b[\w-]+:)*shadow-\[/);
 		expectRatchet(hits, SHADOW_ARBITRARY_DEBT);
+		expect([...countByFile(hits).keys()].sort()).toEqual(Object.keys(SHADOW_ARBITRARY_DEBT).sort());
 		expectRatchet(scan(/\bboxShadow\s*:/), { "editor/inspector/ReferenceEditor.tsx": 1 });
 		// 反例：没登记的文件加一行 shadow-[…] 立刻报
 		expect(
 			ratchetViolations(
-				['monitor/New.tsx:1：<div className="shadow-[0_0_0_1px_var(--accent)]" />'],
+				['monitor/New.tsx:1：<div className="shadow-[0_0_0_1px_var(--primary)]" />'],
 				SHADOW_ARBITRARY_DEBT,
 			),
 		).toHaveLength(1);
 	});
 });
 
-/** 改⑱ / 加⑩ 的已知违例：任意 shadow-[…] 的 14 行（内描边、选中光环、顶部渐隐，迁到 shadow-sel / shadow-run / focus-glow / border）。 */
+/** 改⑱ / 加⑩ 的已知违例：任意 shadow-[…] 的 12 行（内描边、选中光环、顶部渐隐，迁到 shadow-sel / shadow-run / focus-glow / border）。 */
 const SHADOW_ARBITRARY_DEBT: Record<string, number> = {
 	"actions/ActionToolbar.tsx": 1,
 	"components/canvas/AnnotationBoxes.tsx": 2,
 	"components/canvas/NodeCard.tsx": 5,
-	"components/ui/segmented.tsx": 1,
 	"components/ui/table.tsx": 1,
 	"focus/FocusToggle.tsx": 1,
 	"monitor/BottomPanel.tsx": 1,
@@ -405,7 +386,7 @@ const SHADOW_ARBITRARY_DEBT: Record<string, number> = {
 };
 // ───────────────────────── 状态色文字（改②③） ─────────────────────────
 
-describe("改②③ 状态色文字 text-(ok|warn|danger|running|queued|skipped) 只允许在 components/status.tsx；signal 等旧名已删除", () => {
+describe("改②③ 状态色文字 text-(ok|warn|danger|running|queued|skipped) 只允许在 components/status.tsx；旧名已删除", () => {
 	const RULE = /\btext-(ok|warn|danger|running|queued|skipped)(?![\w-])/;
 	const hits = scan(RULE, { allow: ["components/status.tsx"] });
 
@@ -419,7 +400,6 @@ describe("改②③ 状态色文字 text-(ok|warn|danger|running|queued|skipped)
 
 	it("components/status.tsx 之外只出现在已登记的文件里（改用 StatusPill / StatusDot；只许减少）", () => {
 		expectRatchet(hits, STATUS_TEXT_DEBT);
-		// 登记的 57 个文件数与命中文件数一致（没有多余登记）
 		expect([...countByFile(hits).keys()].sort()).toEqual(Object.keys(STATUS_TEXT_DEBT).sort());
 	});
 
@@ -441,7 +421,7 @@ describe("改②③ 状态色文字 text-(ok|warn|danger|running|queued|skipped)
 	});
 });
 
-/** 改②③ 的已知违例：还在自己拼状态色文字的文件（改用 StatusPill / StatusDot；迁移归 #1399 / #1400 / #1403 …）。 */
+/** 改②③ 的已知违例：还在自己拼状态色文字的文件（改用 StatusPill / StatusDot；迁移归 Wave 3 各域）。 */
 const STATUS_TEXT_DEBT: Record<string, number> = {
 	"actions/ActionToolbar.tsx": 1,
 	"actions/InspectorActions.tsx": 2,
@@ -450,8 +430,7 @@ const STATUS_TEXT_DEBT: Record<string, number> = {
 	"agents/HostReadings.tsx": 2,
 	"agents/credentials/CredentialsDialog.tsx": 1,
 	"components/account/OriginNotice.tsx": 1,
-	// 顶栏成员头像的字色按 Iris SPEC 的头像色对（ok-bg/ok、warn-bg/warn）：是头像着色、不是状态文字，不用 StatusPill / StatusDot（#1398）。
-	// 旧 AppShell 里的 1 行状态色文字随 #1398 重做壳层一并清掉了，登记已删。
+	// 顶栏成员头像的字色是头像着色、不是状态文字，不用 StatusPill / StatusDot。
 	"components/app-shell/MutedAvatarStack.tsx": 2,
 	"components/canvas/FlowEdge.tsx": 1,
 	"components/feedback/banner.tsx": 2,
@@ -499,12 +478,10 @@ const STATUS_TEXT_DEBT: Record<string, number> = {
 	"versions/DraftBanner.tsx": 1,
 	"versions/VersionHistory.tsx": 2,
 };
-
 // ───────────────────────── 状态语法（改⑫） ─────────────────────────
 
-describe("改⑫ STATUS：6 token × 5 主题；每种状态一个标记形状；只有 running 有动画；queued / skipped 静止", () => {
+describe("改⑫ STATUS：6 token 单一深色主题；每种状态一个标记形状；只有 running 有动画；queued / skipped 静止", () => {
 	const kinds = Object.keys(STATUS) as StatusKind[];
-	/** 6 个状态 token（#1399 M-03 收窄后）：tone / text 用 text-<状态色>，已跳过是中性灰用 text-fg-3。 */
 	const TOKEN_OF: Record<StatusKind, string> = {
 		ok: "ok",
 		running: "running",
@@ -514,19 +491,18 @@ describe("改⑫ STATUS：6 token × 5 主题；每种状态一个标记形状�
 		skipped: "skipped",
 	};
 
-	it("6 种状态 token，tone / text 只用 text-<状态色> 或辅助文字色 text-fg-3", () => {
+	it("6 种状态 token，tone 用 text-<状态色>，text 用 text-<状态色> 或辅助文字色 text-muted-foreground", () => {
 		expect(kinds.sort()).toEqual(["danger", "ok", "queued", "running", "skipped", "warn"]);
 		for (const k of kinds) {
 			const c = `text-${TOKEN_OF[k]}`;
 			expect(STATUS[k].tone, `${k}.tone`).toBe(c);
-			expect(["text-fg-3", c]).toContain(STATUS[k].text);
+			expect(["text-muted-foreground", c]).toContain(STATUS[k].text);
 		}
 	});
 
 	it("每种状态一个标记形状；只有 running 能脉冲", () => {
 		expect(new Set(kinds.map((k) => STATUS[k].mark)).size).toBe(kinds.length);
 		expect(kinds.filter((k) => STATUS[k].pulse)).toEqual(["running"]);
-		// queued / skipped 静止，其余终态也不脉冲
 		expect(STATUS.queued.pulse).toBe(false);
 		expect(STATUS.skipped.pulse).toBe(false);
 		expect(STATUS.ok.pulse).toBe(false);
@@ -540,17 +516,21 @@ describe("改⑫ STATUS：6 token × 5 主题；每种状态一个标记形状�
 		);
 	});
 
-	it("状态文字与标记颜色在 5 套主题里 ≥ 4.5 / ≥ 3（数值矩阵见 design-rules-themes.test.ts 加③）", () => {
-		// 状态组件用到的 token 一定在 6 个状态色 + fg-3 里（不会出现未定义的颜色工具类）
+	it("状态文字与标记颜色在 tokens.css 里 ≥ 4.5 / ≥ 3（数值矩阵见 design-rules-themes.test.ts）", () => {
 		const used = new Set(kinds.flatMap((k) => [STATUS[k].tone, STATUS[k].text]));
 		for (const cls of used)
-			expect(cls).toMatch(/^text-(?:ok|warn|danger|running|queued|skipped|fg-3)$/);
-		// 抽样自检：zinc 的 ok / danger / running 在 bg 上 ≥ 4.5，标记 ≥ 3
-		const m = models[DEFAULT_THEME] as ThemeModel;
-		for (const s of ["ok", "danger", "running", "warn"]) {
-			expect(contrast(m.color(s), m.color("bg")), `${s} on bg`).toBeGreaterThanOrEqual(3);
+			expect(cls).toMatch(/^text-(?:ok|warn|danger|running|queued|skipped|muted-foreground)$/);
+		for (const s of STATUS_TOKENS) {
+			expect(
+				contrast(tokenColor(s), tokenColor("background")),
+				`${s} on background`,
+			).toBeGreaterThanOrEqual(3);
+			expect(
+				contrast(tokenColor(s), tokenColor(`${s}-bg`)),
+				`${s} on ${s}-bg`,
+			).toBeGreaterThanOrEqual(4.5);
 		}
-		expect(contrast(m.color("ok"), m.color("bg"))).toBeGreaterThanOrEqual(4.5);
+		expect(contrast(tokenColor("ok"), tokenColor("background"))).toBeGreaterThanOrEqual(4.5);
 	});
 
 	it("面积色只用 -bg 胶囊底（不再有 -fill / -soft / -line）", () => {
@@ -564,35 +544,10 @@ describe("改⑫ STATUS：6 token × 5 主题；每种状态一个标记形状�
 
 // ───────────────────────── D-07：注释框（改⑬） ─────────────────────────
 
-describe("改⑬ 注释框的六种颜色（ADR 0025；D-07 待设计补，暂保留旧断言并标注）", () => {
-	const irisThemesCss = read(join(stylesDir, "iris-themes.css"));
+describe("改⑬ 注释框的六种颜色（ADR 0025；公式保留在 tokens.css）", () => {
 	/** 注释框颜色的公式写在 `[data-annotation-color], [data-ground]` 上：节点卡片的 data-ground 也要算出所在底板的颜色。 */
 	const ANNOTATION_RULE = "[data-annotation-color],\n[data-ground] {";
-	const rootBlock =
-		irisThemesCss.slice(
-			irisThemesCss.indexOf(":root{"),
-			irisThemesCss.indexOf('\n[data-theme="iris"]{'),
-		) + tokensCss.slice(tokensCss.indexOf(":root {"), tokensCss.indexOf(ANNOTATION_RULE));
 	const annotationBlock = tokensCss.slice(tokensCss.indexOf(ANNOTATION_RULE));
-	const tokens = new Map(
-		[...rootBlock.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [
-			m[1] as string,
-			(m[2] as string)
-				.replace(/\/\*.*$/, "")
-				.replace(/\s+/g, " ")
-				.replace(/\( | \)/g, (p) => p.trim())
-				.trim(),
-		]),
-	);
-
-	function resolve(name: string): Rgba {
-		const value = tokens.get(name) ?? "";
-		const ref = /^var\((--[\w-]+)\)$/.exec(value);
-		if (ref) return resolve(ref[1] as string);
-		const mix = /^color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, transparent\)$/.exec(value);
-		if (mix) return { ...resolve(mix[1] as string), alpha: Number(mix[2]) / 100 };
-		return parseColor(value);
-	}
 
 	/** 注释框各部分的颜色（tokens.css 的 [data-annotation-color]）：oklch(L calc(C * var(--annotation-chroma)) var(--annotation-hue))。 */
 	function annotationRgb(color: string, role: string): Rgba {
@@ -622,47 +577,53 @@ describe("改⑬ 注释框的六种颜色（ADR 0025；D-07 待设计补，暂�
 		};
 		return { rgb: lin.map(encode) as Rgba["rgb"], alpha: 1 };
 	}
-	const rgbOf = (name: string) => over(resolve(name), resolve("--surface"));
 
-	it("注释框六色与公式仍在（D-07：Iris 没有独立批注色，公式保留在 tokens.css）", () => {
+	it("注释框六色与公式仍在（公式保留在 tokens.css）", () => {
 		expect([...ANNOTATION_COLORS]).toEqual(["gray", "blue", "green", "yellow", "orange", "pink"]);
 		expect(annotationBlock).toContain("--canvas-annotation-panel");
 	});
 
-	it("胶囊和注释框的备注上的文字 ≥ 4.5:1，色块 ≥ 3:1；框里三层明暗是注释框的备注 > 底板 > 节点卡片", () => {
+	it("胶囊和注释框的备注上的文字 ≥ 4.5:1，色块 ≥ 3:1；框里三层明暗是注释框的备注 > 底板 > 节点卡片（--muted）", () => {
+		const panel0 = annotationRgb("gray", "panel");
+		expect(panel0.alpha).toBe(1);
 		const problems = ANNOTATION_COLORS.flatMap((color) => {
 			const c = (role: string) => annotationRgb(color, role);
-			const card = rgbOf("--raised-2");
 			const panel = c("panel");
 			const note = c("note");
 			const checks: [string, number, number][] = [
 				["chip-fg on chip", contrast(c("chip-fg"), c("chip")), 4.5],
 				["chip-fg on chip-hover", contrast(c("chip-fg"), c("chip-hover")), 4.5],
 				["note-fg on note", contrast(c("note-fg"), note), 4.5],
-				["swatch on surface", contrast(c("swatch"), rgbOf("--surface")), 3],
-				["swatch on raised", contrast(c("swatch"), rgbOf("--raised")), 3],
+				["swatch on card", contrast(c("swatch"), tokenColor("card")), 3],
+				["swatch on secondary", contrast(c("swatch"), tokenColor("secondary")), 3],
+				["swatch on background", contrast(c("swatch"), tokenColor("background")), 3],
 				[
 					"note brighter than panel",
 					luminance(note) > luminance(panel) ? contrast(note, panel) : 0,
 					1.15,
 				],
 				[
-					"panel brighter than card",
-					luminance(panel) > luminance(card) ? contrast(panel, card) : 0,
+					"panel brighter than card (muted)",
+					luminance(panel) > luminance(tokenColor("muted"))
+						? contrast(panel, tokenColor("muted"))
+						: 0,
 					1.15,
 				],
-				["card brighter than canvas", contrast(card, rgbOf("--sunk")), 1.1],
-				["fg-2 on panel", contrast(c("fg-2"), panel), 4.5],
+				[
+					"card (muted) brighter than canvas (surface-inset)",
+					contrast(tokenColor("muted"), tokenColor("surface-inset")),
+					1.1,
+				],
+				["annotation fg-2 on panel", contrast(c("fg-2"), panel), 4.5],
+				["annotation fg-2 on card (muted)", contrast(c("fg-2"), tokenColor("muted")), 4.5],
 			];
 			return checks.flatMap(([what, got, min]) =>
 				got < min ? [`${color} ${what}: ${got.toFixed(2)} < ${min}`] : [],
 			);
 		});
 		expect(problems).toEqual([]);
-	});
-
-	// TODO(D-07)：批注未入 Iris 主题包，D-07 拍板后改用主题 token 的多主题断言；这里保留旧断言作回归。
-	it.skip("D-07：批注 6 色 × 5 套主题对比度（等设计把批注色并入 iris-themes.json）", () => {
-		expect(THEME_NAMES).toHaveLength(5);
+		// 注释框底板叠在卡片（bg-card #0e1116）上仍是它自己的颜色
+		const overCard = over(annotationRgb("blue", "panel"), tokenColor("card"));
+		expect(contrast(overCard, tokenColor("card"))).toBeGreaterThan(1.4);
 	});
 });

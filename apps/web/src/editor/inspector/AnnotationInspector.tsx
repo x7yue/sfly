@@ -83,7 +83,7 @@ export function AnnotationInspector({
 				row={
 					<>
 						<span>{TERM.annotation}</span>
-						<span className="font-mono text-fg-2">{id}</span>
+						<span className="font-mono text-ink-subtle">{id}</span>
 					</>
 				}
 				actions={
@@ -99,7 +99,7 @@ export function AnnotationInspector({
 					</Button>
 				}
 			/>
-			<FieldList data-focus-start="" className="flex-none border-b border-border px-3.5 pt-3">
+			<FieldList data-focus-start="" className="flex-none border-b border-border px-4 pt-3">
 				<Field
 					label="标题"
 					required
@@ -141,14 +141,14 @@ export function AnnotationInspector({
 					)}
 				</Field>
 			</FieldList>
-			<div className="min-h-0 flex-1 overflow-auto px-3.5 py-3">
+			<div className="min-h-0 flex-1 overflow-auto px-4 py-3">
 				<SectionTitle>成员</SectionTitle>
 				<ul aria-label="成员" className="m-0 flex list-none flex-col gap-1 p-0">
 					{members.map((m, i) => (
 						<li
 							// biome-ignore lint/suspicious/noArrayIndexKey: 同一个成员可能写了两次（来自命令行），只能按位置区分
 							key={i}
-							className="flex items-center gap-1 rounded-md bg-raised py-0.5 pr-0.5 pl-2.5 text-body"
+							className="flex items-center gap-1 rounded-md bg-secondary py-0.5 pr-0.5 pl-2.5 text-body"
 						>
 							<Truncate untrusted className="flex-1">
 								{m.label}
@@ -176,9 +176,9 @@ export function AnnotationInspector({
 					))}
 				</ul>
 				{members.length === 0 && (
-					<p className="m-0 text-body text-fg-2">没有成员，画布上不显示这个框。</p>
+					<p className="m-0 text-body text-ink-subtle">没有成员，画布上不显示这个框。</p>
 				)}
-				<p className="m-0 mt-2 text-meta text-fg-3">
+				<p className="m-0 mt-2 text-meta text-muted-foreground">
 					把节点拖进框里就加入，按住 Alt
 					拖出框就移出，也可以用节点的右键菜单。移出最后一个成员后注释框还在，不要了就用上方的删除按钮；删除注释框时，里面的节点不动。
 				</p>

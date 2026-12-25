@@ -69,7 +69,7 @@ export function TokensPage({
 			<PageHeader
 				title={title}
 				count={liveCount}
-				countClassName="text-fg-2"
+				countClassName="text-ink-subtle"
 				description={description}
 				actions={blocked ? blockedAction : list && list.length > 0 && issueButton}
 			/>
@@ -129,7 +129,7 @@ const NAME_COLUMN = "min-w-44";
  * 取最小内容宽度。**只允许在日期和时间之间的空格处断开**：日期（`2026-01-01`）和时间（`08:00`）各包一个不换行的元素（{@link DateTime}）；
  * 不包的话浏览器在连字符后面也能断行，三列被收到 72px，一格折成「2026-」「01-01」「08:00」三行，年份后面就断开了。
  */
-const DATE_CELL = "font-mono text-mono-sm text-fg-3 @max-[1060px]:whitespace-normal";
+const DATE_CELL = "font-mono text-mono-sm text-muted-foreground @max-[1060px]:whitespace-normal";
 
 /** 「2026-01-01 08:00」：日期和时间各不换行，中间是普通的空格（窄的时候只在这里折成两行，见 {@link DATE_CELL}）。 */
 function DateTime({ value }: { value: string }) {
@@ -178,7 +178,7 @@ function TokenList({
 					label={personal ? "个人令牌列表" : "项目令牌列表"}
 				/>
 			) : (
-				<p className="m-0 px-4 py-6 text-center text-body text-fg-3">
+				<p className="m-0 px-4 py-6 text-center text-body text-muted-foreground">
 					{personal ? "没有有效的个人令牌。" : "没有有效的项目令牌。"}
 				</p>
 			)}
@@ -193,7 +193,9 @@ function TokenList({
 						{showPast ? "收起已吊销或过期的令牌" : `已吊销或过期的 ${past.length} 个`}
 					</Button>
 					{showPast && (
-						<span className="pr-2 text-caption text-fg-3">已展开 · 只读，不能再使用</span>
+						<span className="pr-2 text-caption text-muted-foreground">
+							已展开 · 只读，不能再使用
+						</span>
 					)}
 				</div>
 			)}
@@ -257,7 +259,7 @@ function ScopeTags({
 	scopes: string[];
 	live: boolean;
 }) {
-	const tone = !live && "text-fg-3";
+	const tone = !live && "text-muted-foreground";
 	if (hasAllScopes(owner.kind, scopes)) {
 		const note = `${scopeLabels(scopes).join(SCOPE_SEPARATOR)}；${ALL_SCOPES_NOTE[owner.kind]}`;
 		return (
@@ -294,25 +296,32 @@ function TokenRow({
 	const live = state === "active";
 	return (
 		<TableRow data-token={token.name} data-state={state}>
-			<TableCell width="grow" className={cn(NAME_COLUMN, "font-semibold", !live && "text-fg-3")}>
+			<TableCell
+				width="grow"
+				className={cn(NAME_COLUMN, "font-semibold", !live && "text-muted-foreground")}
+			>
 				{/* 项目令牌按项目列出，别的管理员也看得到：名称经字段表。 */}
 				<Truncate untrusted>{token.name}</Truncate>
 			</TableCell>
-			<TableCell width="fit" data-slot="token-prefix" className="font-mono text-mono-sm text-fg-2">
+			<TableCell
+				width="fit"
+				data-slot="token-prefix"
+				className="font-mono text-mono-sm text-ink-subtle"
+			>
 				{token.prefix}…
 			</TableCell>
 			<TableCell width="fit" className="text-caption">
 				<ScopeTags owner={owner} scopes={token.scopes} live={live} />
 			</TableCell>
 			{owner.kind === "personal" && (
-				<TableCell width="fit" className="font-mono text-mono text-fg-2">
-					{token.project ?? <span className="font-sans text-fg-3">不限定</span>}
+				<TableCell width="fit" className="font-mono text-mono text-ink-subtle">
+					{token.project ?? <span className="font-sans text-muted-foreground">不限定</span>}
 				</TableCell>
 			)}
 			{owner.kind === "project" && (
 				// 项目令牌属于项目，不随签发人失效（他被停用、移出项目之后照样有效）：这一列记着是谁签发的。
-				<TableCell width="fit" data-slot="token-issuer" className="text-meta text-fg-2">
-					{token.issued_by ?? <span className="text-fg-3">未记录</span>}
+				<TableCell width="fit" data-slot="token-issuer" className="text-meta text-ink-subtle">
+					{token.issued_by ?? <span className="text-muted-foreground">未记录</span>}
 				</TableCell>
 			)}
 			<TableCell width="fit" className={DATE_CELL}>

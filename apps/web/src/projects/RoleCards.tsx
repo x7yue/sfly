@@ -27,14 +27,14 @@ export function ProjectRoleCards({
 			className="mt-3 grid grid-cols-1 gap-4.5 md:grid-cols-3"
 		>
 			{PROJECT_ROLE_CARD_LIST.map(({ role, description }) => (
-				<div key={role} data-role={role} className="rounded-xl border border-border bg-surface p-4">
+				<div key={role} data-role={role} className="rounded-lg border border-border bg-card p-4">
 					<div className="flex items-center gap-2">
 						<span className={cn(ROLE_PILL_BASE, PROJECT_ROLE_PILL[role])}>
 							{PROJECTS.role[role]}
 						</span>
-						<span className="font-mono text-caption text-fg-3">{counts[role]} 人</span>
+						<span className="font-mono text-caption text-muted-foreground">{counts[role]} 人</span>
 					</div>
-					<p className="mt-2 mb-0 text-caption text-fg-3">{description}</p>
+					<p className="mt-2 mb-0 text-caption text-muted-foreground">{description}</p>
 					<ul className="mt-2.5 mb-0 flex list-none flex-col gap-0.75 p-0">
 						{PROJECT_SCOPE_ROWS.map((row: ScopeRow) => (
 							<ScopeLine key={row.scope} role={role} row={row} />
@@ -52,16 +52,21 @@ function ScopeLine({ role, row }: { role: ProjectRoleName; row: ScopeRow }) {
 	return (
 		<li className="flex items-start gap-1.5" data-scope={scope} data-allowed={allowed}>
 			{allowed ? (
-				<CheckIcon aria-hidden="true" className="mt-0.5 size-3.25 flex-none text-(--ok)" />
+				<CheckIcon aria-hidden="true" className="mt-0.5 size-3 flex-none text-(--ok)" />
 			) : (
-				<XIcon aria-hidden="true" className="mt-0.5 size-3.25 flex-none text-fg-3" />
+				<XIcon aria-hidden="true" className="mt-0.5 size-3 flex-none text-muted-foreground" />
 			)}
 			<span
-				className={cn("w-7.5 flex-none text-meta font-medium", allowed ? "text-fg-1" : "text-fg-3")}
+				className={cn(
+					"w-7.5 flex-none text-meta font-medium",
+					allowed ? "text-foreground" : "text-muted-foreground",
+				)}
 			>
 				{label}
 			</span>
-			<span className={cn("text-meta", allowed ? "text-fg-2" : "text-fg-3")}>{description}</span>
+			<span className={cn("text-meta", allowed ? "text-ink-subtle" : "text-muted-foreground")}>
+				{description}
+			</span>
 		</li>
 	);
 }

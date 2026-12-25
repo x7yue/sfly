@@ -137,7 +137,7 @@ export function AddNodeMenu({
 											type="button"
 											ref={trigger}
 											aria-label="添加节点"
-											className="grid size-8 cursor-pointer place-items-center rounded-full border border-border-strong bg-raised-2 text-fg-1 hover:bg-raised [&_svg]:size-4"
+											className="grid size-8 cursor-pointer place-items-center rounded-full border border-border-strong bg-muted text-foreground hover:bg-secondary [&_svg]:size-4"
 										/>
 									}
 								/>
@@ -266,7 +266,7 @@ function BuiltinRow({ item }: { item: BuiltinItem }) {
 		<>
 			<KindChip kind={item.kind} />
 			<span>{KIND_META[item.kind].label}</span>
-			<span className="ml-auto text-meta text-fg-3">{item.hint}</span>
+			<span className="ml-auto text-meta text-muted-foreground">{item.hint}</span>
 		</>
 	);
 }
@@ -282,7 +282,7 @@ function PackageRow({ item, detail }: { item: PackageItem; detail: string }) {
 					<span className="truncate">
 						<UntrustedText text={item.title} />
 					</span>
-					<span className="line-clamp-2 text-meta text-fg-3">
+					<span className="line-clamp-2 text-meta text-muted-foreground">
 						<UntrustedText text={summary} />
 					</span>
 				</span>
@@ -293,7 +293,7 @@ function PackageRow({ item, detail }: { item: PackageItem; detail: string }) {
 			)}
 			<span
 				className={cn(
-					"ml-auto truncate font-mono text-mono-sm text-fg-3",
+					"ml-auto truncate font-mono text-mono-sm text-muted-foreground",
 					summary && "max-w-[40%] shrink-0",
 				)}
 			>
@@ -307,12 +307,12 @@ function PackageRow({ item, detail }: { item: PackageItem; detail: string }) {
 function AddFooter({ after, before }: { after: string | undefined; before: string | undefined }) {
 	return after && before ? (
 		<>
-			新节点插在 <span className="font-mono text-fg-2">{after}</span> 和{" "}
-			<span className="font-mono text-fg-2">{before}</span> 之间
+			新节点插在 <span className="font-mono text-ink-subtle">{after}</span> 和{" "}
+			<span className="font-mono text-ink-subtle">{before}</span> 之间
 		</>
 	) : after ? (
 		<>
-			新节点接在 <span className="font-mono text-fg-2">{after}</span> 之后
+			新节点接在 <span className="font-mono text-ink-subtle">{after}</span> 之后
 		</>
 	) : (
 		"新节点不连线"

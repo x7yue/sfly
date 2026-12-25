@@ -22,7 +22,7 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 			<PopoverTrigger
 				openOnHover
 				delay={150}
-				className="h-6.5 min-w-28 shrink-[2] cursor-pointer truncate rounded-md px-1.5 text-meta text-fg-2 hover:bg-raised hover:text-fg-1"
+				className="h-6.5 min-w-28 shrink-[2] cursor-pointer truncate rounded-md px-1.5 text-meta text-ink-subtle hover:bg-secondary hover:text-foreground"
 			>
 				<UntrustedParts parts={triggerParts} />
 			</PopoverTrigger>
@@ -33,7 +33,7 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 			>
 				{kept.length > 0 && (
 					<div className="flex flex-col gap-1.5">
-						<p className="m-0 text-meta text-fg-2 wrap-anywhere">
+						<p className="m-0 text-meta text-ink-subtle wrap-anywhere">
 							以下参数沿用了预设「
 							<MemberText field="preset.name" text={preset.name} />
 							」的值：
@@ -54,7 +54,7 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 				)}
 				{hasOverridden && (
 					<div className="flex flex-col gap-1.5">
-						<p className="m-0 text-meta text-fg-2 wrap-anywhere">
+						<p className="m-0 text-meta text-ink-subtle wrap-anywhere">
 							{kept.length > 0 ? (
 								"以下预设参数在本次运行时已临时修改（仅本次生效）："
 							) : (

@@ -67,7 +67,7 @@ function AdminSystem() {
 					</span>
 				)}
 			</div>
-			<p className="m-0 mb-4 text-body text-fg-2">
+			<p className="m-0 mb-4 text-body text-ink-subtle">
 				把历史上以明文落库的 secret
 				值就地替换为掩码。可以随时离开，进度会自动保存。升级之前的运行在库里和日志文件里留着 secret
 				参数的原值，读取时才打码。控制面在后台把它们逐个改成写入时打码：已结束、每次尝试都离开了
@@ -76,13 +76,13 @@ function AdminSystem() {
 			<Panel>
 				<QueryView
 					query={progress}
-					loading={<p className="m-0 p-5 text-body text-fg-3">正在读取进度…</p>}
+					loading={<p className="m-0 p-5 text-body text-muted-foreground">正在读取进度…</p>}
 					errorTitle="无法加载迁移进度"
 				>
 					{(data) => <MigrationProgress data={data} />}
 				</QueryView>
 			</Panel>
-			<p className="m-0 mt-3 text-caption text-fg-3">每 10 秒自动刷新最近一次读数。</p>
+			<p className="m-0 mt-3 text-caption text-muted-foreground">每 10 秒自动刷新最近一次读数。</p>
 		</Page>
 	);
 }

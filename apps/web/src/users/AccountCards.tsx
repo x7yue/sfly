@@ -17,13 +17,13 @@ export function AccountCards({ counts }: { counts: PlatformAccountCounts }) {
 				<div
 					key={key}
 					data-account-role={key}
-					className="rounded-xl border border-border bg-surface p-4"
+					className="rounded-lg border border-border bg-card p-4"
 				>
 					<div className="flex items-baseline gap-2">
-						<h2 className="m-0 text-body font-semibold text-fg-1">{title}</h2>
-						<span className="font-mono text-caption text-fg-3">{counts[key]} 人</span>
+						<h2 className="m-0 text-body font-semibold text-foreground">{title}</h2>
+						<span className="font-mono text-caption text-muted-foreground">{counts[key]} 人</span>
 					</div>
-					<p className="mt-2 mb-0 text-caption text-fg-3">{description}</p>
+					<p className="mt-2 mb-0 text-caption text-muted-foreground">{description}</p>
 					<ul className="mt-2.5 mb-0 flex list-none flex-col gap-1 p-0">
 						{bullets.map((bullet) => (
 							<li
@@ -32,14 +32,19 @@ export function AccountCards({ counts }: { counts: PlatformAccountCounts }) {
 								data-allowed={bullet.allowed}
 							>
 								{bullet.allowed ? (
-									<CheckIcon
-										aria-hidden="true"
-										className="mt-0.5 size-3.25 flex-none text-(--ok)"
-									/>
+									<CheckIcon aria-hidden="true" className="mt-0.5 size-3 flex-none text-(--ok)" />
 								) : (
-									<XIcon aria-hidden="true" className="mt-0.5 size-3.25 flex-none text-fg-3" />
+									<XIcon
+										aria-hidden="true"
+										className="mt-0.5 size-3 flex-none text-muted-foreground"
+									/>
 								)}
-								<span className={cn("text-meta", bullet.allowed ? "text-fg-2" : "text-fg-3")}>
+								<span
+									className={cn(
+										"text-meta",
+										bullet.allowed ? "text-ink-subtle" : "text-muted-foreground",
+									)}
+								>
 									{bullet.text}
 								</span>
 							</li>

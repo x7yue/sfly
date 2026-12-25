@@ -94,7 +94,9 @@ function FeishuBotsPage() {
 					{(data) => <BotTable bots={data.bots} manage={manage} />}
 				</QueryView>
 			</Panel>
-			{!manage && <p className="m-0 mt-3 text-caption text-fg-3">{FEISHU_BOT_SETUP.manageOnly}</p>}
+			{!manage && (
+				<p className="m-0 mt-3 text-caption text-muted-foreground">{FEISHU_BOT_SETUP.manageOnly}</p>
+			)}
 			<RegisterBotDialog
 				open={registering}
 				onOpenChange={setRegistering}
@@ -150,7 +152,7 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 			<TableCell className="min-w-20 max-w-56 font-mono font-semibold whitespace-normal">
 				<MemberText field="feishu_bot.name" text={bot.name} />
 			</TableCell>
-			<TableCell width="fit" className="font-mono text-mono text-fg-2">
+			<TableCell width="fit" className="font-mono text-mono text-ink-subtle">
 				{/* 地址很长（打码后仍是整条 URL）：给定上限，超出的省略，完整地址在替换弹窗里看；不再把操作列挤出面板。 */}
 				<span className="block max-w-56 truncate" title={bot.webhook_url}>
 					{bot.webhook_url}
@@ -165,7 +167,7 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 			<TableCell width="fit">
 				<Backlog count={bot.backlog} />
 			</TableCell>
-			<TableCell width="fit" className="font-mono text-mono text-fg-3">
+			<TableCell width="fit" className="font-mono text-mono text-muted-foreground">
 				{formatDateTime(bot.created_at)}
 			</TableCell>
 			{manage && (
@@ -177,7 +179,7 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 							) : test.data ? (
 								<TestResult result={test.data} />
 							) : (
-								<span className="text-fg-3">未测试</span>
+								<span className="text-muted-foreground">未测试</span>
 							)}
 						</div>
 					</TableCell>
@@ -226,17 +228,19 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
  * 失败写着中文原因和下一步。
  */
 function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
-	if (!delivery) return <span className="text-fg-3">尚无投递</span>;
+	if (!delivery) return <span className="text-muted-foreground">尚无投递</span>;
 	return (
 		<div className="flex flex-col gap-0.5">
 			<div className="flex items-center gap-2">
 				<StatusPill kind={delivery.ok ? "ok" : "danger"}>
 					{delivery.ok ? DELIVERY.delivered : DELIVERY.failed}
 				</StatusPill>
-				<span className="font-mono text-mono-sm text-fg-3">{formatDateTime(delivery.at)}</span>
+				<span className="font-mono text-mono-sm text-muted-foreground">
+					{formatDateTime(delivery.at)}
+				</span>
 			</div>
 			{delivery.message && (
-				<div className="text-fg-1">
+				<div className="text-foreground">
 					<UntrustedText text={delivery.message} />
 				</div>
 			)}
@@ -250,15 +254,15 @@ function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
  */
 function SignatureState({ configured }: { configured: boolean }) {
 	return configured ? (
-		<span className="text-fg-2">已设置</span>
+		<span className="text-ink-subtle">已设置</span>
 	) : (
-		<span className="text-fg-3">未设置</span>
+		<span className="text-muted-foreground">未设置</span>
 	);
 }
 
 /** 积压：还在排队、没有结果的消息条数（包括等着重试的）；有积压时用警告色。 */
 function Backlog({ count }: { count: number }) {
-	if (count === 0) return <span className="font-mono text-mono text-fg-3">0</span>;
+	if (count === 0) return <span className="font-mono text-mono text-muted-foreground">0</span>;
 	return <StatusPill kind="warn">{count} 条</StatusPill>;
 }
 
@@ -275,17 +279,17 @@ function TestResult({ result }: { result: FeishuTestResult }) {
 	return (
 		<div className="flex flex-col gap-0.5">
 			<StatusPill kind="danger">测试失败</StatusPill>
-			<div className="text-fg-1">
+			<div className="text-foreground">
 				<UntrustedText text={result.message} />
 			</div>
 			{result.next_step && (
-				<div className="text-fg-2">
+				<div className="text-ink-subtle">
 					下一步：
 					<UntrustedText text={result.next_step} />
 				</div>
 			)}
 			{codes.length > 0 && (
-				<div className="font-mono text-mono-sm text-fg-3">{codes.join(" · ")}</div>
+				<div className="font-mono text-mono-sm text-muted-foreground">{codes.join(" · ")}</div>
 			)}
 		</div>
 	);

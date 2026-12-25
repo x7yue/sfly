@@ -41,8 +41,8 @@ function MonitorRoute() {
 					aria-label={MESSAGE.loading}
 					className={
 						legacy
-							? "fixed inset-0 grid place-items-center bg-bg text-body text-fg-3"
-							: "absolute inset-0 grid place-items-center bg-sunk text-body text-fg-3"
+							? "fixed inset-0 grid place-items-center bg-background text-body text-muted-foreground"
+							: "absolute inset-0 grid place-items-center bg-surface-inset text-body text-muted-foreground"
 					}
 				>
 					{MESSAGE.loading}
@@ -52,8 +52,8 @@ function MonitorRoute() {
 				<div
 					className={
 						legacy
-							? "fixed inset-0 overflow-auto bg-bg p-6"
-							: "absolute inset-0 overflow-auto bg-bg p-6"
+							? "fixed inset-0 overflow-auto bg-background p-6"
+							: "absolute inset-0 overflow-auto bg-background p-6"
 					}
 				>
 					{node}

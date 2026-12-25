@@ -1,9 +1,4 @@
-import {
-	INSPECTOR_MIN_WIDTH,
-	maxPanelWidth,
-	setPanelWidth,
-	usePanelWidth,
-} from "#/lib/panel-width";
+import { maxPanelWidth, setPanelWidth, usePanelWidth } from "#/lib/panel-width";
 import { ResizeHandle } from "./ResizeHandle";
 
 /**
@@ -12,7 +7,7 @@ import { ResizeHandle } from "./ResizeHandle";
  */
 export function PanelWidthHandle({
 	label,
-	min = INSPECTOR_MIN_WIDTH,
+	min = 360,
 	reserve = 0,
 	availableWidth,
 	defaultWidth = min,

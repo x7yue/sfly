@@ -55,8 +55,8 @@ describe("字段级并排 diff", () => {
 		const ins = /<ins[^>]*>([\s\S]*?)<\/ins>/.exec(html)?.[1] ?? "";
 		expect(text(del)).toBe("https://example.test/v1");
 		expect(text(ins)).toBe("https://example.test/v2");
-		expect(html).toContain("border-accent bg-selection");
-		expect(html).toContain("border-border bg-raised");
+		expect(html).toContain("border-primary bg-selection");
+		expect(html).toContain("border-border bg-secondary");
 		expect(text(html)).toContain("拉取快照（fetch） · 参数 url");
 		expect(html.indexOf("<del")).toBeLessThan(html.indexOf("<ins"));
 	});

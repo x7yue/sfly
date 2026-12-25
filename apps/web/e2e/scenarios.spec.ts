@@ -492,8 +492,8 @@ test("列表页的键盘：/ 聚焦并选中搜索框，↓ 进入第一张卡�
 	await expectFocusVisible(link(1));
 	await page.keyboard.press("k");
 	await expectFocusVisible(link(0));
-	await expect(cards.nth(0)).toHaveCSS("border-color", "rgb(63, 63, 70)");
-	await expect(cards.nth(1)).not.toHaveCSS("border-color", "rgb(63, 63, 70)");
+	await expect(cards.nth(0)).toHaveCSS("border-color", "rgb(58, 61, 69)");
+	await expect(cards.nth(1)).not.toHaveCSS("border-color", "rgb(58, 61, 69)");
 
 	const href = await link(1).getAttribute("href");
 	await page.keyboard.press("j");
@@ -758,12 +758,12 @@ test("04-A 筛选 chips：全部/草稿/已发布/收藏的计数与开关两态
 	await expect(chip("全部")).toHaveAttribute("aria-pressed", "true");
 	await expect(chip("草稿")).toHaveAttribute("aria-pressed", "false");
 	await expect(chip("全部")).toHaveClass(/bg-selection/);
-	await expect(chip("草稿")).toHaveClass(/bg-raised/);
+	await expect(chip("草稿")).toHaveClass(/bg-secondary/);
 
 	// 点草稿：它变成开（selection + accent 边），全部变成关
 	await chip("草稿").click();
 	await expect(chip("草稿")).toHaveAttribute("aria-pressed", "true");
-	await expect(chip("草稿")).toHaveClass(/border-accent/);
+	await expect(chip("草稿")).toHaveClass(/border-primary/);
 	await expect(chip("全部")).toHaveAttribute("aria-pressed", "false");
 	await expect(page).toHaveURL(/filter=draft/);
 	await expect(page.getByRole("article")).toHaveCount(2);

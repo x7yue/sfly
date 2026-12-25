@@ -144,12 +144,12 @@ export function MetricChart({
 			aria-label={untrustedPlain(title)}
 			data-chart={title}
 			className={cn(
-				"relative m-0 min-w-0 rounded-lg border border-border bg-bg px-2.5 pt-2 pb-1.5",
+				"relative m-0 min-w-0 rounded-lg border border-border bg-background px-2.5 pt-2 pb-1.5",
 				className,
 			)}
 		>
 			<figcaption className="flex items-baseline gap-2 text-meta whitespace-nowrap">
-				<span className="min-w-0 truncate text-fg-2">
+				<span className="min-w-0 truncate text-ink-subtle">
 					<UntrustedText text={title} />
 				</span>
 				{truncated && (
@@ -172,9 +172,9 @@ export function MetricChart({
 							{"\u200b"}
 						</span>
 					) : (
-						<span className="ml-auto font-mono text-body-strong text-fg-1" data-latest>
+						<span className="ml-auto font-mono text-body-strong text-foreground" data-latest>
 							{latest === undefined ? "—" : formatMetric(latest)}
-							<small className="ml-0.5 text-meta font-normal text-fg-3">
+							<small className="ml-0.5 text-meta font-normal text-muted-foreground">
 								<UntrustedText text={unit} />
 							</small>
 						</span>
@@ -183,7 +183,7 @@ export function MetricChart({
 			{!shown ? (
 				<div
 					className={cn(
-						"mt-1 grid place-items-center rounded-md border border-dashed border-border text-meta text-fg-3",
+						"mt-1 grid place-items-center rounded-md border border-dashed border-border text-meta text-muted-foreground",
 						dense ? "h-14" : "h-24",
 					)}
 				>
@@ -193,7 +193,7 @@ export function MetricChart({
 				<>
 					<div className="mt-1.5 mb-0.5 font-mono text-section" data-latest>
 						{latest === undefined ? "—" : formatMetric(latest)}
-						<small className="ml-1 text-meta font-normal text-fg-3">
+						<small className="ml-1 text-meta font-normal text-muted-foreground">
 							<UntrustedText text={unit} />
 						</small>
 					</div>
@@ -216,7 +216,7 @@ export function MetricChart({
 						height={dense ? 56 : 96}
 						latestText={latest === undefined ? undefined : formatMetric(latest)}
 					/>
-					<div className="mt-0.5 flex items-start gap-x-2.5 text-caption text-fg-3">
+					<div className="mt-0.5 flex items-start gap-x-2.5 text-caption text-muted-foreground">
 						{inWindow.length > 1 && (
 							// 序列很多时图例最多 4 行，其余滚动查看。
 							<div className="flex max-h-16 min-w-0 flex-1 flex-wrap gap-x-2.5 overflow-y-auto">
@@ -228,9 +228,12 @@ export function MetricChart({
 										aria-pressed={isShown(l.key)}
 										title={isShown(l.key) ? "点击隐藏这条曲线" : "点击显示这条曲线"}
 										onClick={() => toggle(l.key)}
-										className="inline-flex items-center gap-1 rounded-sm hover:text-fg-1 aria-[pressed=false]:opacity-45"
+										className="inline-flex items-center gap-1 rounded-md hover:text-foreground aria-[pressed=false]:opacity-45"
 									>
-										<SeriesSwatch color={isShown(l.key) ? l.color : "var(--fg-3)"} dash={l.dash} />
+										<SeriesSwatch
+											color={isShown(l.key) ? l.color : "var(--muted-foreground)"}
+											dash={l.dash}
+										/>
 										<UntrustedText text={l.name} />
 									</button>
 								))}
@@ -265,7 +268,7 @@ function HoverReading({
 	const bucket =
 		lines.length === 1 ? bucketAt(lines[0]?.buckets ?? [], hoverAt, bucketSeconds) : null;
 	return (
-		<span className="font-mono text-mono-sm text-fg-3" data-hover-reading>
+		<span className="font-mono text-mono-sm text-muted-foreground" data-hover-reading>
 			{formatClock(hoverAt)}
 			{bucket === null ? "" : `  ${formatReading(bucket)}`}
 		</span>
@@ -328,7 +331,7 @@ function Plot(props: PlotProps) {
 			{!mini && maxText !== latestText && (
 				<span
 					data-axis-max
-					className="pointer-events-none absolute top-0.5 right-0.5 rounded-sm bg-bg px-0.5 font-mono text-mono-sm text-fg-3"
+					className="pointer-events-none absolute top-0.5 right-0.5 rounded-md bg-background px-0.5 font-mono text-mono-sm text-muted-foreground"
 				>
 					{maxText}
 				</span>
@@ -482,11 +485,11 @@ function HoverValues({
 	return (
 		<span
 			data-hover-values
-			className="pointer-events-none absolute top-1 z-3 flex max-w-60 flex-col rounded-md border border-border-strong bg-raised px-2 py-1 text-caption whitespace-nowrap shadow-menu"
+			className="pointer-events-none absolute top-1 z-3 flex max-w-60 flex-col rounded-md border border-border-strong bg-secondary px-2 py-1 text-caption whitespace-nowrap shadow-menu"
 			style={side}
 		>
 			{times && (
-				<span className="flex flex-col font-mono text-fg-3">
+				<span className="flex flex-col font-mono text-muted-foreground">
 					<span data-hover-time>控制面时间 {times.controlPlane}</span>
 					<span data-hover-agent-time>Agent 时间 {times.agent}</span>
 				</span>
@@ -494,10 +497,10 @@ function HoverValues({
 			{values.map(({ line, bucket }) => (
 				<span key={line.key} data-hover-value className="flex items-center gap-1.5">
 					<SeriesSwatch color={line.color} dash={line.dash} />
-					<span className="min-w-0 truncate text-fg-2">
+					<span className="min-w-0 truncate text-ink-subtle">
 						<UntrustedText text={line.name} />
 					</span>
-					<span className="ml-auto pl-2 font-mono text-fg-1">{formatReading(bucket)}</span>
+					<span className="ml-auto pl-2 font-mono text-foreground">{formatReading(bucket)}</span>
 				</span>
 			))}
 		</span>
@@ -520,7 +523,7 @@ function Cursor({ window, height }: { window: TimeRange; height: number }) {
 					x2={x(marker)}
 					y1={0}
 					y2={height}
-					stroke="var(--fg-1)"
+					stroke="var(--foreground)"
 					strokeDasharray="3 3"
 					vectorEffect="non-scaling-stroke"
 				/>
@@ -532,7 +535,7 @@ function Cursor({ window, height }: { window: TimeRange; height: number }) {
 					x2={x(hoverAt)}
 					y1={0}
 					y2={height}
-					stroke="var(--fg-1)"
+					stroke="var(--foreground)"
 					strokeOpacity={0.6}
 					vectorEffect="non-scaling-stroke"
 				/>

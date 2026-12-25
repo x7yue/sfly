@@ -268,7 +268,7 @@ export function ReferenceEditor({
 					} as CSSProperties
 				}
 				className={cn(
-					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-border-field bg-sunk font-mono text-mono text-fg-1 transition-colors focus-within:border-focus focus-within:focus-glow data-invalid:border-danger",
+					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-input bg-surface-inset font-mono text-mono text-foreground transition-colors focus-within:border-ring focus-within:focus-glow data-invalid:border-danger",
 					className,
 				)}
 			/>
@@ -337,7 +337,7 @@ export function InsertReferenceGlyph() {
 		<BracesIcon
 			role="img"
 			aria-label={ACTION.insertReference}
-			className="inline size-3.5 align-[-0.2em]"
+			className="inline size-4 align-[-0.2em]"
 		/>
 	);
 }
@@ -399,13 +399,13 @@ const theme = EditorView.theme(
 			boxSizing: "border-box",
 			minHeight: `calc(var(--reference-editor-min-lines) * 1lh + ${PADDING_Y})`,
 			padding: "5px 0",
-			caretColor: "var(--fg-1)",
+			caretColor: "var(--foreground)",
 		},
 		".cm-line": { padding: "0 9px" },
-		".cm-placeholder": { color: "var(--fg-3)" },
+		".cm-placeholder": { color: "var(--muted-foreground)" },
 		".cm-reference": {
-			borderRadius: "var(--r-xs)",
-			backgroundColor: "var(--raised-2)",
+			borderRadius: "var(--radius-sm)",
+			backgroundColor: "var(--muted)",
 			boxShadow: "0 0 0 1px var(--border-strong)",
 		},
 	},

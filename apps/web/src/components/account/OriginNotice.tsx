@@ -25,7 +25,7 @@ export function OriginNotice({ className }: { className?: string }) {
 			role="alert"
 			data-slot="origin-notice"
 			className={cn(
-				"flex items-start gap-2 rounded-lg border border-border bg-sunk px-3 py-2 text-body text-fg-1",
+				"flex items-start gap-2 rounded-lg border border-border bg-surface-inset px-3 py-2 text-body text-foreground",
 				className,
 			)}
 		>

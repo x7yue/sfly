@@ -18,9 +18,9 @@ export function ReadOnlyBanner() {
 	return (
 		<div
 			data-slot="readonly-banner"
-			className="mt-2 flex h-9 flex-none items-center gap-1.5 rounded-md border border-border bg-raised px-2.5 text-[13px] leading-[18px] text-fg-2"
+			className="mt-2 flex h-9 flex-none items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 text-[13px] leading-[18px] text-ink-subtle"
 		>
-			<EyeIcon className="size-3.5 flex-none text-fg-3" />
+			<EyeIcon className="size-4 flex-none text-muted-foreground" />
 			<span>只读模式 — 切换到「编辑」后可修改运行配置</span>
 		</div>
 	);

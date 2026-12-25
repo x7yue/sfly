@@ -38,7 +38,7 @@ function ProjectSettingsRoute() {
 								<MemberText field="project.display_name" text={current.display_name} />{" "}
 							</>
 						)}
-						<span className="font-mono text-fg-1">
+						<span className="font-mono text-foreground">
 							<MemberText field="project.id" text={project} />
 						</span>
 					</>

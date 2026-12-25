@@ -22,7 +22,7 @@ import { Trash2Icon } from "lucide-react";
 import { forwardRef, useEffect, useMemo, useState } from "react";
 import type { CanvasInfo } from "#/components/canvas/context";
 import { type DocNode, isRemovedDocNode } from "#/components/canvas/flow";
-import { INSPECTOR_MARGIN, INSPECTOR_SIZE } from "#/components/canvas/geometry";
+import { INSPECTOR_MARGIN } from "#/components/canvas/geometry";
 import { KIND_META } from "#/components/canvas/node-display";
 import {
 	type CanvasSelection,
@@ -159,8 +159,8 @@ export const Inspector = forwardRef<
 	ref,
 ) {
 	const width = useInspectorWidth();
-	// 固定 400×780；凹槽不够高时高度回退为凹槽高减上下边距（12+12）。
-	const height = `min(${INSPECTOR_SIZE.height}px, calc(100% - ${2 * INSPECTOR_MARGIN}px))`;
+	// 宽 400（--inspector-w），高度适应凹槽（凹槽高减上下边距 12+12）。
+	const height = `calc(100% - ${2 * INSPECTOR_MARGIN}px)`;
 	const id = soleNode(selection);
 	const node = id === null ? undefined : nodeOf(id);
 	const group = multipleNodes(selection);
@@ -183,7 +183,7 @@ export const Inspector = forwardRef<
 							onEscape();
 						}
 					}}
-					className="glass-surface absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-2xl"
+					className="border border-border bg-popover absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl"
 					style={{ width, height }}
 				>
 					{annotation ? (
@@ -332,7 +332,7 @@ function NodeInspector({
 				title={<UntrustedText text={nodeDefaultTitle(node, info)} />}
 				row={
 					<>
-						<span className="min-w-0 truncate font-mono text-fg-2">
+						<span className="min-w-0 truncate font-mono text-ink-subtle">
 							<MemberText field="node.id" text={id} />
 						</span>
 						<span className="flex-none">· {meta.label}</span>
@@ -360,7 +360,7 @@ function NodeInspector({
 				}
 			/>
 			{!isRemovedDocNode(node) && (
-				<FieldList className="flex-none border-b border-border px-3.5 pt-3">
+				<FieldList className="flex-none border-b border-border px-4 pt-3">
 					{isNamedNode(node) && (
 						<DisplayNameField
 							id={id}
@@ -395,7 +395,7 @@ function NodeInspector({
 						{node.kind === "package" ? INSPECTOR_PAGE.docWithMetrics : INSPECTOR_PAGE.doc}
 					</TabsTrigger>
 				</TabsList>
-				<TabsContent value="params" className={cn(FIELD_LIST_CLASS, "overflow-auto px-3.5 py-3")}>
+				<TabsContent value="params" className={cn(FIELD_LIST_CLASS, "overflow-auto px-4 py-3")}>
 					{general.length > 0 && <WarningList warnings={general} />}
 					{(node.kind === "entry" || node.kind === "subflow_entry") && (
 						<>
@@ -478,7 +478,7 @@ function NodeInspector({
 						))}
 				</TabsContent>
 				{hasExec && (
-					<TabsContent value="exec" className={cn(FIELD_LIST_CLASS, "overflow-auto px-3.5 py-3")}>
+					<TabsContent value="exec" className={cn(FIELD_LIST_CLASS, "overflow-auto px-4 py-3")}>
 						<ExecutionSettings
 							id={id}
 							node={node}
@@ -488,7 +488,7 @@ function NodeInspector({
 						/>
 					</TabsContent>
 				)}
-				<TabsContent value="doc" className="overflow-auto px-3.5 py-3">
+				<TabsContent value="doc" className="overflow-auto px-4 py-3">
 					<NodeDoc id={id} node={node} context={context} />
 				</TabsContent>
 			</Tabs>
@@ -520,7 +520,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 	return (
 		<>
 			{/* 节点类型的说明是节点函数的文档字符串，按纯文本显示全文，分段规则和「添加节点」菜单一致；没有说明时是通用的那句。 */}
-			<div className="mb-3 flex flex-col gap-2 text-meta text-fg-2">
+			<div className="mb-3 flex flex-col gap-2 text-meta text-ink-subtle">
 				{descriptionParagraphs(
 					(node.kind === "package" && type?.description) || KIND_DOC[node.kind],
 				).map((paragraph, i) => (
@@ -531,17 +531,17 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 				))}
 			</div>
 			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.75 text-body">
-				<dt className="text-fg-3">节点 ID</dt>
+				<dt className="text-muted-foreground">节点 ID</dt>
 				<dd className="m-0 min-w-0 truncate font-mono">
 					<MemberText field="node.id" text={id} />
 				</dd>
 				{node.kind === "package" && (
 					<>
-						<dt className="text-fg-3">节点类型</dt>
+						<dt className="text-muted-foreground">节点类型</dt>
 						<dd className="m-0 min-w-0 truncate font-mono">
 							<UntrustedParts parts={packageNodeParts(node.package, node.node)} />
 						</dd>
-						<dt className="pt-1.5 text-fg-3">版本</dt>
+						<dt className="pt-1.5 text-muted-foreground">版本</dt>
 						<dd className="m-0 min-w-0">
 							<PackageVersionField
 								name={node.package}
@@ -553,7 +553,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 						</dd>
 						{!outputs && (
 							<>
-								<dt className="text-fg-3">输出</dt>
+								<dt className="text-muted-foreground">输出</dt>
 								<dd className="m-0 min-w-0 font-mono text-mono">{type ? "没有输出" : "—"}</dd>
 							</>
 						)}
@@ -607,7 +607,7 @@ function GroupInspector({
 			<Header onCollapse={onCollapse} title={`已选 ${ids.length} 个节点`} row={<span>多选</span>} />
 			<div
 				data-focus-start=""
-				className={cn(FIELD_LIST_CLASS, "min-h-0 flex-1 overflow-auto px-3.5 py-3")}
+				className={cn(FIELD_LIST_CLASS, "min-h-0 flex-1 overflow-auto px-4 py-3")}
 			>
 				<div className="flex flex-wrap gap-2">
 					<Button
@@ -620,7 +620,7 @@ function GroupInspector({
 						删除选中的节点
 					</Button>
 				</div>
-				<p className="m-0 text-meta text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					拖动其中任意一个节点，整组一起移动；用这组节点新建注释框在画布上这组节点上方的工具条里。
 				</p>
 			</div>
@@ -660,10 +660,10 @@ function ScenarioInspector({
 					<TabsTrigger value="overview">{INSPECTOR_PAGE.overview}</TabsTrigger>
 					<TabsTrigger value="focus">{INSPECTOR_PAGE.focus}</TabsTrigger>
 				</TabsList>
-				<TabsContent value="overview" className={cn(FIELD_LIST_CLASS, "overflow-auto px-3.5 py-3")}>
+				<TabsContent value="overview" className={cn(FIELD_LIST_CLASS, "overflow-auto px-4 py-3")}>
 					<ScenarioOverview context={context} />
 				</TabsContent>
-				<TabsContent value="focus" className="overflow-auto px-3.5 py-3">
+				<TabsContent value="focus" className="overflow-auto px-4 py-3">
 					<FocusListPage orchestrationId={context.orchestrationId} saved={context.saved} />
 				</TabsContent>
 			</Tabs>
@@ -696,7 +696,9 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				)}
 			</Field>
 			<SectionTitle>节点包版本</SectionTitle>
-			{used.length === 0 && <p className="m-0 text-meta text-fg-3">还没有使用任何节点包。</p>}
+			{used.length === 0 && (
+				<p className="m-0 text-meta text-muted-foreground">还没有使用任何节点包。</p>
+			)}
 			{used.map((name) => (
 				<Field key={name} label={name} mono>
 					<PackageVersionField
@@ -773,7 +775,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				/>
 			)}
 			{problems && (
-				<p className="m-0 text-meta text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					警告不阻止保存，触发运行时必须全部通过
 					{warnings.some(isAnnotationWarning) && "（注释框的警告除外，它不影响运行）"}
 					；字段错误（红色）改正后才能保存。

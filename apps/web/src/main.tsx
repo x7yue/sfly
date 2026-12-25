@@ -6,8 +6,6 @@ import { createRoot } from "react-dom/client";
 import { alignPulses } from "#/components/status";
 import { getIdentity, refreshIdentity, setSessionExpiredHandler } from "#/lib/identity";
 import { initMotionPause } from "#/lib/motion-pause";
-import { initTheme, initThemeSync } from "#/lib/theme";
-import { initThemeAccountSync } from "#/lib/theme-account";
 import { createRouter } from "./router";
 import "./styles/app.css";
 
@@ -17,11 +15,6 @@ const root = document.getElementById("app");
 if (!root) throw new Error("missing #app");
 alignPulses(document);
 initMotionPause();
-initTheme();
-initThemeSync();
-// 登录用户的主题偏好存在账号上（#1424，D-02）：挂上后再问身份，首次 refreshIdentity() 变成 user 时就会拉一次账号偏好，
-// 并接管之后 setTheme 的写回；未登录只走 localStorage。
-initThemeAccountSync();
 // #494 删掉了浏览器昵称：以前存的 `sfly.nickname` 没有人再读，顺手清掉，不迁移（写操作的身份是登录的用户）。
 // 留着也无害；这一行可以在大家都打开过新版控制台之后删掉。
 try {

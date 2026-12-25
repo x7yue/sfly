@@ -150,7 +150,7 @@ export function NodeCharts({
 			</SectionHeading>
 			<FocusQuota focus={focus} saved />
 			{enabled === false && (
-				<p className="m-0 mb-2 text-meta text-fg-3">
+				<p className="m-0 mb-2 text-meta text-muted-foreground">
 					{`最新版本里这个节点已删除，或者换了节点类型、节点包版本，不能把它的${TERM.chart}设为${TERM.focusItem}。`}
 				</p>
 			)}
@@ -173,7 +173,7 @@ export function NodeCharts({
 							<article
 								aria-labelledby={titleId}
 								data-node-chart={row.title}
-								className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-bg px-2.5 pt-2 pb-1.5"
+								className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-background px-2.5 pt-2 pb-1.5"
 							>
 								{row.declared ? (
 									<DeclaredChart
@@ -209,7 +209,7 @@ export function NodeCharts({
 												enabled={enabled === true}
 											/>
 										</header>
-										<p className="m-0 text-meta text-fg-3">
+										<p className="m-0 text-meta text-muted-foreground">
 											<UntrustedParts parts={chartMissingParts(row.title)} />
 										</p>
 									</>
@@ -219,7 +219,7 @@ export function NodeCharts({
 					);
 				})}
 			</ul>
-			<p className="m-0 mt-2.5 text-meta text-fg-3">
+			<p className="m-0 mt-2.5 text-meta text-muted-foreground">
 				{`${TERM.focusItem}排在前面，再是其他${TERM.chart}。图表显示最新一次${TERM.attempt}的全程，${ZOOM_IN_DETAIL_LABEL}。${FOCUS.notVersioned}`}
 			</p>
 		</section>
@@ -228,7 +228,10 @@ export function NodeCharts({
 
 function ChartTitle({ id, children }: { id: string; children: string }) {
 	return (
-		<h4 id={id} className="m-0 line-clamp-2 min-w-0 text-meta font-normal wrap-anywhere text-fg-2">
+		<h4
+			id={id}
+			className="m-0 line-clamp-2 min-w-0 text-meta font-normal wrap-anywhere text-ink-subtle"
+		>
 			<UntrustedText text={children} />
 		</h4>
 	);
@@ -285,7 +288,9 @@ function DeclaredChart({
 				{toggle}
 			</header>
 			{chart.type === "stat" ? (
-				failed && <p className="m-0 text-meta text-fg-3">{MESSAGE.loadFailed(TERM.metric)}</p>
+				failed && (
+					<p className="m-0 text-meta text-muted-foreground">{MESSAGE.loadFailed(TERM.metric)}</p>
+				)
 			) : result?.isPending ? (
 				<Skeleton style={{ height: PLOT_HEIGHT }} />
 			) : (

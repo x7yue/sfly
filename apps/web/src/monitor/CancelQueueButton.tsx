@@ -54,7 +54,7 @@ export function CancelQueueButton({ run }: { run: RunView }) {
 						<DialogDescription>{description}</DialogDescription>
 					</DialogHeader>
 					<DialogBody>
-						<p className="m-0 text-body text-fg-2">
+						<p className="m-0 text-body text-ink-subtle">
 							取消后这次运行不会开始，也不会占用 Agent 槽位；之后可以重新运行。
 						</p>
 					</DialogBody>

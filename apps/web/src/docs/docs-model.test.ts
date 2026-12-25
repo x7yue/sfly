@@ -39,8 +39,8 @@ const PAGES: DocPageView[] = [
 	page("api-client", "用 API 客户端做自己的页面"),
 ];
 
-describe("#1412 04-L 布局规格：左侧目录 240 + 正文 836 + 间距 16", () => {
-	it("目录 240、正文 836、间距 16，网格类用这三个值", () => {
+describe("#1412 04-L 布局规格：左侧目录 240 + 正文列 836 + 间距 16", () => {
+	it("目录 240、正文列 836、间距 16，网格类用这三个值", () => {
 		expect(DOCS_TOC_WIDTH).toBe(240);
 		expect(DOCS_ARTICLE_WIDTH).toBe(836);
 		expect(DOCS_GAP_PX).toBe(16);

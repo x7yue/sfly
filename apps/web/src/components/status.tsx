@@ -130,7 +130,7 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 	// 排队是「轮到了，在等 Agent 的槽位」，不是要人处理的等待，所以是中性灰；静止时钟环（缩略图里是描边）与待执行的空槽区分。
 	queued: {
 		tone: "text-queued",
-		text: "text-fg-3",
+		text: "text-muted-foreground",
 		mark: "ring",
 		area: {
 			tall: false,
@@ -143,7 +143,7 @@ export const STATUS: Record<StatusKind, StatusLook> = {
 	// 已跳过 / 已取消 / 已停止：斜杠环，多边形一律静止。
 	skipped: {
 		tone: "text-skipped",
-		text: "text-fg-3",
+		text: "text-muted-foreground",
 		mark: "slashed",
 		area: {
 			tall: false,
@@ -304,23 +304,23 @@ export function StatusPill({
 
 /** 胶囊的前导形状（SPEC 5.5）：✓ / ⚠ / ✕ / 6px 圆点带光晕 / 时钟 / 斜杠环，都是 11px。 */
 const CAPSULE_LEAD: Record<StatusKind, { surface: string; text: string; icon: React.ReactNode }> = {
-	ok: { surface: "bg-ok-bg", text: "text-ok", icon: <CheckIcon className="size-2.75" /> },
+	ok: { surface: "bg-ok-bg", text: "text-ok", icon: <CheckIcon className="size-3" /> },
 	warn: {
 		surface: "bg-warn-bg",
 		text: "text-warn",
-		icon: <TriangleAlertIcon className="size-2.75" />,
+		icon: <TriangleAlertIcon className="size-3" />,
 	},
-	danger: { surface: "bg-danger-bg", text: "text-danger", icon: <XIcon className="size-2.75" /> },
+	danger: { surface: "bg-danger-bg", text: "text-danger", icon: <XIcon className="size-3" /> },
 	running: { surface: "bg-running-bg", text: "text-running", icon: null },
 	queued: {
 		surface: "bg-queued-bg",
 		text: "text-queued",
-		icon: <ClockIcon className="size-2.75" />,
+		icon: <ClockIcon className="size-3" />,
 	},
 	skipped: {
 		surface: "bg-skipped-bg",
 		text: "text-skipped",
-		icon: <BanIcon className="size-2.75" />,
+		icon: <BanIcon className="size-3" />,
 	},
 };
 
@@ -347,7 +347,7 @@ export function StatusCapsule({
 			data-status={resolved}
 			data-slot="status-capsule"
 			className={cn(
-				"inline-flex h-6 flex-none items-center gap-1.5 rounded-pill pr-2.5 pl-2 text-caption font-medium whitespace-nowrap",
+				"inline-flex h-6 flex-none items-center gap-1.5 rounded-full pr-2.5 pl-2 text-caption font-medium whitespace-nowrap",
 				look.surface,
 				look.text,
 				className,

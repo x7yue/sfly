@@ -22,7 +22,7 @@ export function ViewTabs({
 		<div
 			role="tablist"
 			aria-label={`${PAGE.monitor}视图`}
-			className="inline-flex h-7.5 flex-none items-stretch gap-px rounded-md border border-border-field bg-sunk p-0.5"
+			className="inline-flex h-7.5 flex-none items-stretch gap-px rounded-md border border-input bg-surface-inset p-0.5"
 		>
 			{MONITOR_VIEWS.map((value) => (
 				<button
@@ -45,7 +45,7 @@ export function ViewTabs({
 						onChange(next);
 						tabs.current.get(next)?.focus();
 					}}
-					className="inline-flex cursor-pointer items-center rounded-sm px-3 text-caption text-fg-2 transition-colors hover:text-fg-1 aria-selected:bg-raised-2 aria-selected:font-medium aria-selected:text-fg-1 aria-selected:shadow-[inset_0_0_0_1px_var(--border-strong)]"
+					className="inline-flex cursor-pointer items-center rounded-md px-3 text-caption text-ink-subtle transition-colors hover:text-foreground aria-selected:bg-muted aria-selected:font-medium aria-selected:text-foreground aria-selected:shadow-[inset_0_0_0_1px_var(--border-strong)]"
 				>
 					{MONITOR_VIEW_LABEL[value]}
 				</button>

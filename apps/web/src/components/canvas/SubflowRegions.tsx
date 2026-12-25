@@ -92,17 +92,17 @@ export function SubflowRegions({
 						key={r.entry}
 						aria-label={`子流程 ${untrustedPlain(r.name)}`}
 						data-annotation-color={framed}
-						className="pointer-events-none absolute -z-10 rounded-3xl border border-border bg-surface shadow-card"
+						className="pointer-events-none absolute -z-10 rounded-2xl border border-border bg-card shadow-card"
 						style={{ left: r.box.x, top: r.box.y, width: r.box.w, height: r.box.h }}
 					>
 						{/* 内高光（docs/design/iris/M4-spec/pages-core.md 的第 2.1 节「阴影 shadow-card + 内高光」）：阴影档位只许用 6 档工具类，内高光单独画一条 hairline。 */}
 						<span
 							aria-hidden="true"
-							className="pointer-events-none absolute inset-px rounded-[var(--r-3xl)] border-t border-hairline"
+							className="pointer-events-none absolute inset-px rounded-2xl border-t border-border"
 						/>
 						<div
 							className={cn(
-								"absolute top-0 right-3 left-3 flex h-11 items-center gap-2 whitespace-nowrap text-fg-1",
+								"absolute top-0 right-3 left-3 flex h-12 items-center gap-2 whitespace-nowrap text-foreground",
 								ZOOM_TEXT_12,
 								"leading-none",
 							)}
@@ -126,7 +126,7 @@ export function SubflowRegions({
 								<span
 									className={cn(
 										"pointer-events-auto ml-auto flex min-w-0 shrink-100 items-center truncate",
-										framed ? "text-canvas-annotation-fg-2" : "text-fg-3",
+										framed ? "text-canvas-annotation-fg-2" : "text-muted-foreground",
 										// 看全图时，区域里要盯的站自己挂着站外一行（标题加数字或原因），标题行右侧的运行状态和它重复：
 										// 藏起来，给上面一个区域伸下来的站外一行让出位置（invisible 保留位置，名字不重新排）。
 										custom !== undefined && watched(r) && "in-data-[lod-far=true]:invisible",
@@ -147,7 +147,7 @@ function RegionTitle({ name }: { name: string }) {
 	return (
 		<>
 			<span className="flex-none">子流程</span>
-			<span className="min-w-0 truncate font-medium text-fg-1">
+			<span className="min-w-0 truncate font-medium text-foreground">
 				<UntrustedText text={name} />
 			</span>
 		</>

@@ -16,7 +16,7 @@ export function SecretUses({ uses }: { uses: readonly SecretUse[] }) {
 					// biome-ignore lint/suspicious/noArrayIndexKey: 列表只读，不会重排
 					key={i}
 					data-secret-use={use.kind}
-					className="inline-flex max-w-full min-w-0 items-center rounded-sm border border-border bg-raised px-2.5 py-0.5 text-caption wrap-anywhere"
+					className="inline-flex max-w-full min-w-0 items-center rounded-md border border-border bg-secondary px-2.5 py-0.5 text-caption wrap-anywhere"
 				>
 					<SecretUseText use={use} />
 				</li>
@@ -34,13 +34,13 @@ function SecretUseText({ use }: { use: SecretUse }) {
 					<Link
 						to="/p/$project/orchestrations/$id"
 						params={{ project, id: use.scenario_id }}
-						className="text-fg-1 hover:underline"
+						className="text-foreground hover:underline"
 					>
 						<MemberText field="scenario.name" text={use.scenario} />
 					</Link>
-					<span className="text-fg-3"> · </span>
+					<span className="text-muted-foreground"> · </span>
 					<MemberText field="preset.name" text={use.preset} />
-					<span className="text-fg-3"> · </span>
+					<span className="text-muted-foreground"> · </span>
 					<span className="font-mono text-mono">
 						<MemberText field="param.name" text={use.param} />
 					</span>
@@ -48,6 +48,6 @@ function SecretUseText({ use }: { use: SecretUse }) {
 			);
 		default:
 			// 比这个控制台新的引用种类：只写种类。
-			return <span className="text-fg-3">{(use as { kind: string }).kind}</span>;
+			return <span className="text-muted-foreground">{(use as { kind: string }).kind}</span>;
 	}
 }

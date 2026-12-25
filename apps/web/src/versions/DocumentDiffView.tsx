@@ -29,12 +29,12 @@ export function DocumentDiffView({
 	afterLabel: string;
 }) {
 	if (isEmptyDiff(diff)) {
-		return <p className="m-0 text-body text-fg-3">两边内容相同。</p>;
+		return <p className="m-0 text-body text-muted-foreground">两边内容相同。</p>;
 	}
 	const { nodes, annotations } = diff;
 	return (
 		<div className="flex flex-col gap-3 text-body">
-			<p className="m-0 text-meta text-fg-3">
+			<p className="m-0 text-meta text-muted-foreground">
 				<span className="text-danger">− {beforeLabel}</span> →{" "}
 				<span className="text-ok">+ {afterLabel}</span>
 			</p>
@@ -64,10 +64,10 @@ export function DocumentDiffView({
 					{nodes.changed.map((n) => (
 						<div key={`~${n.id}`}>
 							<Row>
-								<span className="text-fg-1">
+								<span className="text-foreground">
 									<NodeNameInline node={nodeName(n)} />
 								</span>
-								<span className="text-fg-3">
+								<span className="text-muted-foreground">
 									（<KindLabel kind={n.kind} />）
 								</span>
 							</Row>
@@ -117,10 +117,10 @@ export function DocumentDiffView({
 					{annotations.changed.map((a) => (
 						<div key={`~${a.id}`}>
 							<Row>
-								<span className="text-fg-1">
+								<span className="text-foreground">
 									<UntrustedText text={a.title} />
 								</span>
-								<span className="font-mono text-fg-3">
+								<span className="font-mono text-muted-foreground">
 									（<UntrustedText text={a.id} />）
 								</span>
 							</Row>
@@ -134,7 +134,7 @@ export function DocumentDiffView({
 			{diff.moved.length > 0 && (
 				<DiffSection title="布局">
 					<Row>
-						<span className="text-fg-2">移动了：</span>
+						<span className="text-ink-subtle">移动了：</span>
 						<span className="font-mono">
 							<UntrustedParts parts={joinUntrusted(diff.moved, fixed`, `)} />
 						</span>
@@ -148,7 +148,7 @@ export function DocumentDiffView({
 function DiffSection({ title, children }: { title: string; children: React.ReactNode }) {
 	return (
 		<section aria-label={title}>
-			<h4 className="m-0 mb-1 text-caption font-medium text-fg-3">{title}</h4>
+			<h4 className="m-0 mb-1 text-caption font-medium text-muted-foreground">{title}</h4>
 			{children}
 		</section>
 	);
@@ -195,7 +195,7 @@ function ChangeRow({
 			: change;
 	return (
 		<Row indent={indent}>
-			<span className="text-fg-2">
+			<span className="text-ink-subtle">
 				<FieldLabel change={change} scope={scope} />
 			</span>{" "}
 			{before !== undefined && (
@@ -209,8 +209,8 @@ function ChangeRow({
 					<FieldValue change={change} value={after} />
 				</Ins>
 			)}
-			{after === undefined && <span className="text-fg-3">（删除）</span>}
-			{before === undefined && <span className="text-fg-3">（新增）</span>}
+			{after === undefined && <span className="text-muted-foreground">（删除）</span>}
+			{before === undefined && <span className="text-muted-foreground">（新增）</span>}
 		</Row>
 	);
 }

@@ -116,7 +116,7 @@ describe("状态胶囊（SPEC 4.5 / 5.5，M-03）：6 token × 7 标签词表", 
 			expect(html, kind).toContain(`data-status="${kind}"`);
 			expect(html, kind).toContain(`bg-${kind}-bg`);
 			expect(html, kind).toContain(`text-${kind}`);
-			expect(html, kind).toContain("rounded-pill");
+			expect(html, kind).toContain("rounded-full");
 			expect(html, kind).toContain("h-6");
 			// 文字是规范标签（aria-label 与可见文字一致）
 			expect(html, kind).toContain(STATUS_LABEL[kind]);
@@ -126,7 +126,7 @@ describe("状态胶囊（SPEC 4.5 / 5.5，M-03）：6 token × 7 标签词表", 
 		// 状态表里的颜色也只有六个状态 token 或辅助文字色，不出现 accent
 		for (const kind of STATUS_KINDS) {
 			expect(STATUS[kind].tone, kind).toBe(`text-${kind}`);
-			expect(["text-fg-3", `text-${kind}`], kind).toContain(STATUS[kind].text);
+			expect(["text-muted-foreground", `text-${kind}`], kind).toContain(STATUS[kind].text);
 		}
 	});
 

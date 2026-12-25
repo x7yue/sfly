@@ -1,12 +1,10 @@
 import { cn } from "#/lib/cn";
 
 /**
- * 分段选择（SPEC 5.4）：一组互斥的按钮（fieldset，role=group），当前项为中性高亮，用 aria-pressed 表示。
- * 高 30 · r-sm 8 · 底 raised · 边 border · 激活块 selection（内缩 2，高 24，r-xs 6）字 fg-1 500；未激活字 fg-3 400。
+ * 分段选择（shadcn base-nova 风格，docs/DESIGN-SYSTEM.md §5 + vibedesign 028）：一组互斥的按钮（fieldset，role=group），当前项用 aria-pressed 表示。
+ * 高 32（h-8）· r-md 8 · 底 --secondary · 边 --border · 内缩 4（p-1）；激活块 h-6（24）· r-sm 4 · --selection 底 · 字 --foreground 400。
+ * 选中只换底色与文字色，不改字重——切换时选项不跳宽（028）。激活项 1px 内描边用 --border-strong，不加阴影。
  * 用于筛选（全部 / 运行中 / 失败…）和视图切换；只有图标的选项必须给 label 作为 aria-label。
- *
- *   <Segmented label="最近运行" value={status} onChange={setStatus}
- *     options={[{ value: "all", label: "全部" }, { value: "running", label: "运行中" }]} />
  */
 export interface SegmentedOption<V extends string> {
 	value: V;
@@ -34,7 +32,7 @@ export function Segmented<V extends string>({
 			data-slot="segmented"
 			aria-label={label}
 			className={cn(
-				"inline-flex h-7.5 items-center gap-0.5 rounded-sm border border-border bg-raised p-0.5",
+				"inline-flex h-8 items-center gap-1 rounded-md border border-border bg-secondary p-1",
 				className,
 			)}
 		>
@@ -46,7 +44,7 @@ export function Segmented<V extends string>({
 					aria-label={o.icon ? o.label : undefined}
 					title={o.icon ? o.label : undefined}
 					onClick={() => onChange(o.value)}
-					className="inline-flex h-6 min-w-13.5 cursor-pointer items-center justify-center gap-1 rounded-xs px-2.5 text-meta text-fg-3 transition-colors hover:text-fg-1 disabled:cursor-not-allowed disabled:text-disabled-fg aria-pressed:bg-selection aria-pressed:font-medium aria-pressed:text-fg-1 aria-pressed:hover:text-fg-1 [&_svg]:size-3.5"
+					className="inline-flex h-6 min-w-14 cursor-pointer items-center justify-center gap-1 rounded-sm px-3 text-meta text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:text-disabled-fg aria-pressed:bg-selection aria-pressed:text-foreground aria-pressed:hover:text-foreground [&_svg]:size-4"
 				>
 					{o.icon ?? o.label}
 				</button>

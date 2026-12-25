@@ -35,7 +35,7 @@ describe("顶栏右侧（01-A）", () => {
 		expect(right.indexOf("<ModeSegmented")).toBeLessThan(right.indexOf("校验"));
 		expect(right.indexOf("校验")).toBeLessThan(right.indexOf("运行\n"));
 		expect(right).toContain("ShieldCheckIcon");
-		expect(right).toMatch(/size-3\.75/);
+		expect(right).toMatch(/size-4/);
 	});
 
 	it("Segmented 是「编辑 / 只读」两段，92×30，激活块 selection 44×24", () => {
@@ -45,8 +45,8 @@ describe("顶栏右侧（01-A）", () => {
 		expect(chrome).toMatch(
 			/aria-label="模式"[\s\S]{0,400}w-\[92px\][\s\S]{0,100}h-\[30px\]|aria-label="模式"[\s\S]{0,400}h-\[30px\][\s\S]{0,100}w-\[92px\]/,
 		);
-		expect(chrome).toMatch(/rounded-sm[^"]*bg-raised/);
-		expect(chrome).toMatch(/bg-selection[^"]*text-fg-1/);
+		expect(chrome).toMatch(/rounded-md[^"]*border-border[^"]*bg-secondary/);
+		expect(chrome).toMatch(/bg-selection[^"]*text-foreground/);
 	});
 
 	it("D-05：运行按钮的变体由 runButtonVariant 决定（检查器打开时降为次按钮）", () => {

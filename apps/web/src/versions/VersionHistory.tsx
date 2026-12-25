@@ -216,7 +216,9 @@ export function VersionHistory({
 					<Undo2Icon />
 					{rollbackLabel(target)}
 				</Button>
-				<span className="text-caption text-fg-3">{rollbackHint(target, next, latest)}</span>
+				<span className="text-caption text-muted-foreground">
+					{rollbackHint(target, next, latest)}
+				</span>
 			</div>
 		) : undefined;
 	const panes = [
@@ -265,22 +267,22 @@ export function VersionHistory({
 					{diffError ? (
 						<ErrorState title="无法加载版本差异" error={diffError} onRetry={retryDiff} />
 					) : message !== undefined ? (
-						<p className="m-0 text-meta text-fg-3">{message}</p>
+						<p className="m-0 text-meta text-muted-foreground">{message}</p>
 					) : diff && selection.comparing ? (
 						<FieldDiffView diff={diff} />
 					) : (
-						<p className="m-0 text-meta text-fg-3">{MESSAGE.loading}</p>
+						<p className="m-0 text-meta text-muted-foreground">{MESSAGE.loading}</p>
 					)}
 				</DiffPanel>
 			</div>
 			<VersionCanvases comparing={selection.comparing}>
 				{panes.map((pane) => (
 					<Panel key={pane.side} className="flex flex-col">
-						<div className="flex h-10 items-center gap-2 border-b border-border px-3 text-meta text-fg-2">
+						<div className="flex h-10 items-center gap-2 border-b border-border px-3 text-meta text-ink-subtle">
 							{selection.comparing && (
-								<span className="font-mono text-fg-3">{pane.side.toUpperCase()}</span>
+								<span className="font-mono text-muted-foreground">{pane.side.toUpperCase()}</span>
 							)}
-							<span className="font-mono text-mono text-fg-1">v{pane.number}</span>
+							<span className="font-mono text-mono text-foreground">v{pane.number}</span>
 							{pane.query.data && (
 								<span className="truncate">
 									<UntrustedText text={pane.query.data.author} />
@@ -288,7 +290,7 @@ export function VersionHistory({
 									<span className="font-mono">{formatDateTime(pane.query.data.created_at)}</span>
 								</span>
 							)}
-							<span className="ml-auto text-fg-3">只读</span>
+							<span className="ml-auto text-muted-foreground">只读</span>
 						</div>
 						<div className="relative flex-1">
 							{pane.query.data ? (
@@ -430,8 +432,8 @@ function TimelineRow({
 			<span
 				aria-hidden="true"
 				className={cn(
-					"absolute top-4.5 -left-5 size-2.25 rounded-pill",
-					selected ? "bg-accent" : "bg-border-strong",
+					"absolute top-4.5 -left-5 size-2.25 rounded-full",
+					selected ? "bg-primary" : "bg-border-strong",
 				)}
 			/>
 			<button
@@ -443,15 +445,15 @@ function TimelineRow({
 				className={cn(
 					"relative flex w-full cursor-pointer flex-col overflow-hidden rounded-lg border px-4 pt-3 pb-1 text-left transition-colors",
 					selected
-						? "border-accent bg-selection before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-accent"
-						: "border-border bg-surface hover:bg-raised",
+						? "border-primary bg-selection before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary"
+						: "border-border bg-card hover:bg-secondary",
 				)}
 			>
 				<span className="flex items-center justify-between gap-2">
-					<span className="font-mono text-body font-medium text-fg-1">v{version.number}</span>
+					<span className="font-mono text-body font-medium text-foreground">v{version.number}</span>
 					<VersionTag state={state} />
 				</span>
-				<span className="mt-1 flex min-w-0 items-center gap-1 font-mono text-mono-sm text-fg-3">
+				<span className="mt-1 flex min-w-0 items-center gap-1 font-mono text-mono-sm text-muted-foreground">
 					<span className="shrink-0">{formatDateTime(version.created_at)}</span>
 					<span aria-hidden="true">·</span>
 					<span className="truncate">
@@ -460,7 +462,7 @@ function TimelineRow({
 					<ViaTag via={version.author_via} />
 				</span>
 				{/* 摘要固定占一行高：差异还没取到时也不让卡片高度跳一下。 */}
-				<span className="block h-4 truncate text-caption text-fg-2">{summary ?? ""}</span>
+				<span className="block h-4 truncate text-caption text-ink-subtle">{summary ?? ""}</span>
 			</button>
 		</li>
 	);
@@ -482,18 +484,18 @@ function DiffPanel({
 }) {
 	return (
 		<Panel aria-label="差异" className="flex h-[522px] min-w-0 flex-col px-6 pt-5 pb-7">
-			<h2 className="m-0 text-lead text-fg-1">{title}</h2>
+			<h2 className="m-0 text-lead text-foreground">{title}</h2>
 			{meta && (
-				<p className="m-0 mt-1 text-caption text-fg-3">
+				<p className="m-0 mt-1 text-caption text-muted-foreground">
 					<UntrustedParts parts={meta} />
 				</p>
 			)}
 			<div className="mt-3 border-t border-border" />
 			{columns && (
 				<div className="mt-2 grid grid-cols-1 gap-1.5 text-caption font-medium lg:grid-cols-[minmax(0,312fr)_44px_minmax(0,292fr)]">
-					<span className="text-fg-3">{columns.left}</span>
+					<span className="text-muted-foreground">{columns.left}</span>
 					<span aria-hidden="true" className="hidden lg:block" />
-					<span className="text-(--accent-hover)">{columns.right}</span>
+					<span className="text-(--primary)">{columns.right}</span>
 				</div>
 			)}
 			<div className="mt-2.5 min-h-0 flex-1 overflow-y-auto">{children}</div>
@@ -523,7 +525,7 @@ function VersionCanvases({ comparing, children }: { comparing: boolean; children
 					onClick={() => setOpen((v) => !v)}
 				>
 					<ChevronRightIcon
-						className="transition-[rotate] duration-(--dur-base) ease-out motion-reduce:transition-none"
+						className="transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
 						style={{ rotate: open ? "90deg" : "0deg" }}
 					/>
 					{comparing ? "对照画布" : "查看画布"}
@@ -564,7 +566,7 @@ function PublishDialog({
 					<DialogDescription>{PUBLISH_NOTICE.description}</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
-					<p className="m-0 text-body text-fg-2">{PUBLISH_NOTICE.detail(latest)}</p>
+					<p className="m-0 text-body text-ink-subtle">{PUBLISH_NOTICE.detail(latest)}</p>
 				</DialogBody>
 				<DialogFooter>
 					<Button onClick={onClose}>{PUBLISH_NOTICE.close}</Button>

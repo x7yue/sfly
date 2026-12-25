@@ -33,8 +33,8 @@ import {
  */
 export type ContextMenuAnchor = { x: number; y: number } | Element;
 
-/** Base UI 默认的碰撞边距（px）：给了 `avoidBottom` 时其余三边仍用它。 */
-const COLLISION_PADDING = 5;
+/** 浮层避让的安全边（px，vibedesign 026）：给了 `avoidBottom` 时其余三边仍用 16。 */
+const COLLISION_PADDING = 16;
 
 /** 选了某一项：把焦点交还给打开前的元素，再执行这一项的操作。 */
 const PickContext = createContext<(action: () => void) => void>((action) => action());
@@ -90,15 +90,15 @@ function ContextMenu({
 		<MenuPrimitive.Root open={open} onOpenChange={onOpenChange} modal={false}>
 			<MenuPrimitive.Portal>
 				<MenuPrimitive.Positioner
-					className="isolate z-50 outline-none"
+					className="isolate z-(--z-overlay) outline-none"
 					anchor={positionAnchor}
 					side="bottom"
 					align="start"
-					sideOffset={anchor instanceof Element ? 4 : 2}
+					sideOffset={anchor instanceof Element ? 8 : 4}
 					alignOffset={anchor instanceof Element ? 0 : 2}
 					collisionPadding={
 						avoidBottom === undefined
-							? undefined
+							? COLLISION_PADDING
 							: {
 									top: COLLISION_PADDING,
 									left: COLLISION_PADDING,
@@ -127,7 +127,7 @@ function ContextMenu({
 /** 菜单项右侧的快捷键（来自注册表）。 */
 function ShortcutKeys({ id }: { id: ShortcutId }) {
 	return (
-		<span className="ml-auto inline-flex items-center gap-0.75 pl-4">
+		<span className="ml-auto inline-flex items-center gap-1 pl-4">
 			{shortcutKeys(id)
 				.flat()
 				.map((key, i) => (
@@ -180,7 +180,7 @@ function ContextMenuSeparator({ className, ...props }: MenuPrimitive.Separator.P
 	return (
 		<MenuPrimitive.Separator
 			data-slot="context-menu-separator"
-			className={cn("-mx-1.5 my-1 h-px bg-glass-line", className)}
+			className={cn("-mx-2 my-1 h-px bg-border", className)}
 			{...props}
 		/>
 	);
@@ -196,6 +196,8 @@ function ContextMenuSubTrigger({
 	disabled,
 	className,
 	children,
+	delay = 220,
+	closeDelay = 360,
 	...props
 }: MenuPrimitive.SubmenuTrigger.Props & { disabledReason?: string | null | undefined }) {
 	const reason = disabledReason || undefined;
@@ -203,11 +205,13 @@ function ContextMenuSubTrigger({
 		<MenuPrimitive.SubmenuTrigger
 			data-slot="context-menu-sub-trigger"
 			disabled={disabled || reason !== undefined}
+			delay={delay}
+			closeDelay={closeDelay}
 			className={menuItemClass("default", className)}
 			{...props}
 		>
 			<MenuItemText reason={reason}>{children}</MenuItemText>
-			<ChevronRightIcon className="ml-auto text-fg-3" />
+			<ChevronRightIcon className="ml-auto text-muted-foreground" />
 		</MenuPrimitive.SubmenuTrigger>
 	);
 }
@@ -216,10 +220,12 @@ function ContextMenuSubContent({ className, ...props }: MenuPrimitive.Popup.Prop
 	return (
 		<MenuPrimitive.Portal>
 			<MenuPrimitive.Positioner
-				className="isolate z-50 outline-none"
+				className="isolate z-(--z-overlay) outline-none"
 				side="right"
 				align="start"
-				alignOffset={-5}
+				alignOffset={-8}
+				sideOffset={-8}
+				collisionPadding={16}
 			>
 				<MenuPrimitive.Popup
 					data-slot="context-menu-sub-content"

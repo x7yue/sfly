@@ -22,15 +22,19 @@ export function LogDrawerFrame({
 	return (
 		<section
 			aria-label={typeof title === "string" ? title : undefined}
-			className="glass-surface relative flex flex-col overflow-hidden rounded-xl"
+			className="border border-border bg-popover relative flex flex-col overflow-hidden rounded-lg"
 			style={{ width: LOG_DRAWER_SIZE.width, height: LOG_DRAWER_SIZE.height }}
 		>
-			<header className="flex h-10 flex-none items-center gap-2 border-b border-glass-line px-4">
-				<span className="text-[13px] leading-[18px] text-fg-1">{title}</span>
-				{subtitle && <span className="text-[12px] leading-[16px] text-fg-3">{subtitle}</span>}
-				{status && <span className="ml-auto text-[12px] leading-[16px] text-fg-3">{status}</span>}
+			<header className="flex h-10 flex-none items-center gap-2 border-b border-border px-4">
+				<span className="text-[13px] leading-[18px] text-foreground">{title}</span>
+				{subtitle && (
+					<span className="text-[12px] leading-[16px] text-muted-foreground">{subtitle}</span>
+				)}
+				{status && (
+					<span className="ml-auto text-[12px] leading-[16px] text-muted-foreground">{status}</span>
+				)}
 			</header>
-			<div className="min-h-0 flex-1 overflow-auto bg-sunk px-4 py-2 font-mono text-[13px] leading-[21px]">
+			<div className="min-h-0 flex-1 overflow-auto bg-surface-inset px-4 py-2 font-mono text-[13px] leading-[21px]">
 				{children}
 			</div>
 		</section>

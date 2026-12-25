@@ -138,8 +138,8 @@ function InitialAvatar({ name, disabled }: { name: string; disabled: boolean }) 
 			title={memberPlain("account.name", name)}
 			aria-hidden="true"
 			className={cn(
-				"inline-grid size-6.5 flex-none place-items-center rounded-pill border-2 border-raised text-caption font-semibold select-none",
-				disabled ? "bg-disabled-bg text-disabled-fg" : "bg-selection text-(--accent-hover)",
+				"inline-grid size-6.5 flex-none place-items-center rounded-full border-2 border-muted text-caption font-semibold select-none",
+				disabled ? "bg-disabled-bg text-disabled-fg" : "bg-selection text-(--primary)",
 			)}
 		>
 			{initial}
@@ -183,10 +183,10 @@ function MemberRow({
 				<span className="flex min-w-0 items-center gap-2.5">
 					<InitialAvatar name={member.display_name} disabled={member.disabled} />
 					<span className="flex min-w-0 items-baseline gap-2">
-						<span className="truncate text-body font-medium text-fg-1">
+						<span className="truncate text-body font-medium text-foreground">
 							<MemberText field="account.name" text={member.display_name} />
 						</span>
-						<span className="truncate font-mono text-mono-sm text-fg-3">
+						<span className="truncate font-mono text-mono-sm text-muted-foreground">
 							<MemberText field="account.name" text={member.login_name} />
 						</span>
 						{member.disabled && <Badge variant="warn">{PROJECTS.disabled}</Badge>}
@@ -197,7 +197,7 @@ function MemberRow({
 				{manage ? (
 					<span
 						className={cn(
-							"relative inline-flex h-7 items-center rounded-pill",
+							"relative inline-flex h-7 items-center rounded-full",
 							PROJECT_ROLE_PILL[member.role],
 						)}
 					>
@@ -206,7 +206,7 @@ function MemberRow({
 							value={member.role}
 							disabled={change.isPending}
 							onChange={(e) => change.mutate(e.target.value as ProjectRoleName)}
-							className="h-7 cursor-pointer appearance-none rounded-pill bg-transparent pr-7 pl-3 text-caption font-medium outline-0 focus-visible:focus-glow disabled:cursor-not-allowed disabled:border disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg"
+							className="h-7 cursor-pointer appearance-none rounded-full bg-transparent pr-7 pl-3 text-caption font-medium outline-0 focus-visible:focus-glow disabled:cursor-not-allowed disabled:border disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg"
 						>
 							{ROLE_OPTIONS.map((option) => (
 								<NativeSelectOption key={option.value} value={option.value}>
@@ -217,7 +217,7 @@ function MemberRow({
 						<ChevronDownIcon
 							aria-hidden="true"
 							className={cn(
-								"pointer-events-none absolute right-2 size-3.25",
+								"pointer-events-none absolute right-2 size-3",
 								PROJECT_ROLE_CHEVRON[member.role],
 							)}
 						/>
@@ -228,14 +228,14 @@ function MemberRow({
 					</span>
 				)}
 			</TableCell>
-			<TableCell className="font-mono whitespace-nowrap text-mono text-fg-2">
+			<TableCell className="font-mono whitespace-nowrap text-mono text-ink-subtle">
 				{formatDateTime(member.joined_at)}
 			</TableCell>
 			{manage && (
 				<TableCell>
 					<div className="flex justify-end">
 						{isSelf ? (
-							<span className="inline-flex h-6 items-center rounded-pill border border-border bg-raised px-2.5 text-caption font-medium whitespace-nowrap text-fg-2">
+							<span className="inline-flex h-6 items-center rounded-full border border-border bg-secondary px-2.5 text-caption font-medium whitespace-nowrap text-ink-subtle">
 								当前账号
 							</span>
 						) : (

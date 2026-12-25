@@ -150,11 +150,11 @@ export function Timeline({
 	return (
 		<section
 			aria-label="链路时间线"
-			className="relative flex-none border-b border-border bg-bg [--label-w:clamp(260px,22cqi,440px)] [container-type:inline-size]"
+			className="relative flex-none border-b border-border bg-background [--label-w:clamp(260px,22cqi,440px)] [container-type:inline-size]"
 		>
 			<div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-1.5">
 				<h2 className="m-0 flex-none text-lead">链路时间线</h2>
-				<span className="flex-none text-meta whitespace-nowrap text-fg-3">
+				<span className="flex-none text-meta whitespace-nowrap text-muted-foreground">
 					{chainCountLabel(run.chains.length, nodeCount)}
 				</span>
 				<fieldset
@@ -175,7 +175,7 @@ export function Timeline({
 								setMode(value);
 								setCollapsed(new Set());
 							}}
-							className="h-5.5 rounded-sm px-2 text-caption text-fg-2 aria-pressed:bg-raised-2 aria-pressed:font-medium aria-pressed:text-fg-1"
+							className="h-5.5 rounded-md px-2 text-caption text-ink-subtle aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground"
 						>
 							{label}
 						</button>
@@ -185,7 +185,7 @@ export function Timeline({
 				<ul
 					aria-label={LIST_LABEL.legend}
 					data-viz
-					className="m-0 flex list-none items-center gap-3 p-0 text-caption whitespace-nowrap text-fg-3 max-xl:hidden"
+					className="m-0 flex list-none items-center gap-3 p-0 text-caption whitespace-nowrap text-muted-foreground max-xl:hidden"
 				>
 					{legend.map((kind) => {
 						const area = segmentArea(kind);
@@ -201,7 +201,7 @@ export function Timeline({
 								<b
 									aria-hidden
 									className={cn(
-										"inline-block w-3.5 rounded-[2px]",
+										"inline-block w-3.5 rounded-sm",
 										area.tall ? "h-2.5" : "h-1.5",
 										area.box,
 									)}
@@ -215,7 +215,7 @@ export function Timeline({
 				<span aria-hidden className="mx-1 h-4.5 w-px bg-border max-xl:hidden" />
 				{zoom && (
 					<>
-						<span className="font-mono text-mono-sm text-fg-3" data-testid="zoom-range">
+						<span className="font-mono text-mono-sm text-muted-foreground" data-testid="zoom-range">
 							{formatClock(zoom.start)} – {formatClock(zoom.end)}
 						</span>
 						{!live && (
@@ -452,17 +452,17 @@ function Axis({
 	const items = ticks(range, { origin });
 	return (
 		<div
-			className="sticky top-0 z-3 grid border-b border-border bg-bg"
+			className="sticky top-0 z-3 grid border-b border-border bg-background"
 			style={{ height: AXIS_HEIGHT, gridTemplateColumns: `${LABEL_W} 1fr` }}
 		>
-			<div className="px-3 pt-0.75 text-caption text-fg-3">
+			<div className="px-3 pt-0.75 text-caption text-muted-foreground">
 				<span className="font-mono">{formatClock(range.start)}</span> 起
 			</div>
 			<div ref={trackRef} className="relative mr-3.5" data-axis-track>
 				{items.map((t) => (
 					<span
 						key={t.at}
-						className="absolute top-0.75 -translate-x-1/2 font-mono text-mono-sm whitespace-nowrap text-fg-3"
+						className="absolute top-0.75 -translate-x-1/2 font-mono text-mono-sm whitespace-nowrap text-muted-foreground"
 						style={{ left: `${fractionOf(t.at, range) * 100}%` }}
 					>
 						{t.label}
@@ -588,7 +588,7 @@ function Rows({
 				{items.map((t) => (
 					<i
 						key={t.at}
-						className="absolute top-0 bottom-0 w-px bg-fg-1/4"
+						className="absolute top-0 bottom-0 w-px bg-foreground/4"
 						style={{ left: at(t.at) }}
 					/>
 				))}
@@ -602,21 +602,21 @@ function Rows({
 				{marker !== null && show(marker) && (
 					<div
 						data-marker-line
-						className="absolute top-0 bottom-0 z-4 ml-px border-l-[1.5px] border-dashed border-fg-1"
+						className="absolute top-0 bottom-0 z-4 ml-px border-l-[1.5px] border-dashed border-foreground"
 						style={{ left: at(marker) }}
 					/>
 				)}
 				{hoverAt !== null && show(hoverAt) && (
 					<div
 						data-hover-line
-						className="absolute top-0 bottom-0 z-4 w-px bg-fg-1/55"
+						className="absolute top-0 bottom-0 z-4 w-px bg-foreground/55"
 						style={{ left: at(hoverAt) }}
 					/>
 				)}
 				{brush?.moved && (
 					<div
 						data-brush
-						className="absolute top-0 bottom-0 z-3 border-x border-fg-1/40 bg-fg-1/7"
+						className="absolute top-0 bottom-0 z-3 border-x border-foreground/40 bg-foreground/7"
 						style={{
 							left: `${Math.min(brush.from, brush.to) * 100}%`,
 							width: `${Math.abs(brush.to - brush.from) * 100}%`,

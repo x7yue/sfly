@@ -131,7 +131,7 @@ function SecretTable({ project, secrets }: { project: string; secrets: SecretVie
 					))}
 				</TableBody>
 			</Table>
-			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-2.5 text-caption text-fg-3">
+			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-2.5 text-caption text-muted-foreground">
 				<span>共 {secrets.length} 个密钥 · 列表不含值</span>
 				<span>值加密存放 · 页面、接口与命令行都读不回原值</span>
 			</div>
@@ -144,20 +144,20 @@ function SecretRow({ project, secret }: { project: string; secret: SecretView })
 	const [deleting, setDeleting] = useState(false);
 	return (
 		<TableRow data-secret={secret.name}>
-			<TableCell className="font-mono whitespace-nowrap text-fg-1">
+			<TableCell className="font-mono whitespace-nowrap text-foreground">
 				<MemberText field="secret.name" text={secret.name} />
 			</TableCell>
-			<TableCell className="text-fg-2">
+			<TableCell className="text-ink-subtle">
 				{secret.used_by.length === 0 ? (
-					<span className="text-fg-3">没有引用</span>
+					<span className="text-muted-foreground">没有引用</span>
 				) : (
 					<SecretUses uses={secret.used_by} />
 				)}
 			</TableCell>
-			<TableCell className="font-mono whitespace-nowrap text-fg-2">
+			<TableCell className="font-mono whitespace-nowrap text-ink-subtle">
 				{formatDateTime(secret.updated_at)}
 			</TableCell>
-			<TableCell className="whitespace-nowrap text-fg-2">
+			<TableCell className="whitespace-nowrap text-ink-subtle">
 				<MemberText field="account.name" text={secret.updated_by} />
 			</TableCell>
 			<TableCell>

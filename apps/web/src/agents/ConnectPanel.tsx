@@ -1,5 +1,6 @@
 import { CONNECT_PANEL, type ConnectStep, connectSteps } from "#/agents/agents-model";
-import { CodeBlock, Panel } from "#/components/page";
+import { Panel } from "#/components/page";
+import { CodeBlock } from "@/components/ui/code-block";
 
 /**
  * 接入步骤（接入面板与「接入一个新的 Agent」弹窗共用）：三步说明，第 1 步带真实注册命令与复制按钮。
@@ -33,13 +34,13 @@ function ConnectStepItem({ step, first }: { step: ConnectStep; first: boolean })
 			<div className="flex items-center gap-2.5">
 				<span
 					aria-hidden="true"
-					className="grid size-6 flex-none place-items-center rounded-xs border border-border bg-raised-2 font-mono text-caption font-medium text-fg-2"
+					className="grid size-6 flex-none place-items-center rounded-sm border border-border bg-muted font-mono text-caption font-medium text-ink-subtle"
 				>
 					{step.no}
 				</span>
-				<span className="text-body-strong text-fg-1">{step.title}</span>
+				<span className="text-body-strong text-foreground">{step.title}</span>
 			</div>
-			<p className="m-0 text-caption text-fg-3">{step.description}</p>
+			<p className="m-0 text-caption text-muted-foreground">{step.description}</p>
 			{step.command !== undefined && <CodeBlock code={step.command} wrap="mono" className="mt-1" />}
 		</li>
 	);
@@ -51,10 +52,10 @@ export function ConnectPanel({ command }: { command: string }) {
 		<Panel data-slot="connect-panel" aria-labelledby="connect-panel-title">
 			<div className="flex flex-col gap-4 px-5 py-4.5">
 				<div className="flex flex-col gap-1">
-					<h2 id="connect-panel-title" className="m-0 text-lead text-fg-1">
+					<h2 id="connect-panel-title" className="m-0 text-lead text-foreground">
 						{CONNECT_PANEL.title}
 					</h2>
-					<p className="m-0 text-meta text-fg-3">{CONNECT_PANEL.description}</p>
+					<p className="m-0 text-meta text-muted-foreground">{CONNECT_PANEL.description}</p>
 				</div>
 				<ConnectSteps command={command} />
 			</div>

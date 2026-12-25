@@ -182,7 +182,7 @@ function ScenariosPage() {
 						<div className="relative w-65">
 							<SearchIcon
 								aria-hidden
-								className="pointer-events-none absolute top-1/2 left-2.25 size-3.5 -translate-y-1/2 text-fg-3"
+								className="pointer-events-none absolute top-1/2 left-2.25 size-4 -translate-y-1/2 text-muted-foreground"
 							/>
 							<Input
 								type="search"
@@ -251,25 +251,29 @@ function ScenariosPage() {
 							variant="ghost"
 							size="sm"
 							aria-pressed={Boolean(search.archived)}
-							className="aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
+							className="aria-pressed:bg-muted aria-pressed:text-foreground"
 							onClick={() => setSearch({ archived: search.archived ? undefined : true })}
 						>
 							<ArchiveIcon />
 							已归档
-							<span className="font-mono text-fg-3">{scenarios.data?.archived_count ?? ""}</span>
+							<span className="font-mono text-muted-foreground">
+								{scenarios.data?.archived_count ?? ""}
+							</span>
 						</Button>
 					</div>
 				</>
 			)}
 			{!showEmpty && view === "card" && visible.length > 0 && (
 				<div className="mb-2.5 flex items-center gap-2">
-					<LayersIcon aria-hidden="true" className="size-4 flex-none text-(--accent-hover)" />
-					<h2 className="m-0 text-body-strong text-fg-1">
+					<LayersIcon aria-hidden="true" className="size-4 flex-none text-(--primary)" />
+					<h2 className="m-0 text-body-strong text-foreground">
 						<UntrustedText text={projectName} />
 					</h2>
-					<span className="font-mono text-mono-sm text-fg-3">{visible.length} 个场景</span>
+					<span className="font-mono text-mono-sm text-muted-foreground">
+						{visible.length} 个场景
+					</span>
 					{latestUpdated && (
-						<span className="ml-auto font-mono text-mono-sm text-fg-3">
+						<span className="ml-auto font-mono text-mono-sm text-muted-foreground">
 							最近更新 {formatDateTime(latestUpdated)}
 						</span>
 					)}
@@ -342,7 +346,7 @@ function ScenariosPage() {
 									docs: (
 										<Link
 											to="/docs"
-											className="underline decoration-1 underline-offset-4 hover:text-fg-2"
+											className="underline decoration-1 underline-offset-4 hover:text-ink-subtle"
 										>
 											开发文档
 										</Link>
@@ -351,7 +355,7 @@ function ScenariosPage() {
 										<Link
 											to="/docs/$page"
 											params={{ page: "quickstart" }}
-											className="underline decoration-1 underline-offset-4 hover:text-fg-2"
+											className="underline decoration-1 underline-offset-4 hover:text-ink-subtle"
 										>
 											快速开始
 										</Link>

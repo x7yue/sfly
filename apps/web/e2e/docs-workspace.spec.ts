@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures";
 
 // 04-L 开发文档：#1412 的壳层（目录 240 + 间距 16 + 正文 836、四组目录）、页头 OpenAPI 下载入口、
-// 代码块（#1399：不自动换行、高 = 行数 × 21 + 24、语法着色）与窄屏目录下拉。
+// 代码块（#1399：不自动换行、高 = 行数 × 20 + 16（4px 栅格：mono 13/20 × 2 行 + 上下各 8 py-2）、语法着色）与窄屏目录下拉。
 
 test("页头副标题、目录 240 四组、正文 836、间距 16；OpenAPI 下载入口指向控制面真实文件", async ({
 	page,
@@ -54,7 +54,7 @@ test.describe("固定文档", () => {
 		},
 	});
 
-	test("长代码行不换行、横向滚动，高 = 行数 × 21 + 24，语法着色和复制按钮都在", async ({
+	test("长代码行不换行、横向滚动，高 = 行数 × 20 + 16（4px 栅格），语法着色和复制按钮都在", async ({
 		page,
 	}) => {
 		await page.goto("/docs/quickstart");
@@ -63,11 +63,13 @@ test.describe("固定文档", () => {
 		const pre = block.locator("pre");
 		await expect(pre).toHaveCSS("white-space", "pre");
 		await expect(pre).toHaveCSS("overflow-x", "auto");
-		await expect(pre).toHaveCSS("height", "66px");
+		// 4px 栅格：mono 13/20（text-mono）两行 40 + 上下各 8（py-2）= 56；不裁切，两行都完整露出。
+		await expect(pre).toHaveCSS("height", "56px");
 		await expect(pre).toHaveCSS("font-size", "13px");
-		await expect(pre).toHaveCSS("line-height", "21px");
+		await expect(pre).toHaveCSS("line-height", "20px");
 		const scrolls = await pre.evaluate((el) => el.scrollWidth > el.clientWidth);
 		expect(scrolls).toBe(true);
+		expect(await pre.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
 		await expect(block.locator('[data-token="number"]').first()).toBeVisible();
 		await expect(block.getByRole("button", { name: "复制" })).toBeVisible();
 	});

@@ -186,15 +186,15 @@ export function FocusListPage({
 
 	return (
 		<div ref={page} className="flex flex-col gap-2.5">
-			<div className="flex flex-col gap-1 text-meta text-fg-3">
+			<div className="flex flex-col gap-1 text-meta text-muted-foreground">
 				<p className="m-0">
 					<QuotaCount focus={focus} />
 					{focus.invalid > 0 && FOCUS.invalidNote(focus.invalid)}
 				</p>
 				{edit && (
-					<p className="m-0 text-fg-2">
+					<p className="m-0 text-ink-subtle">
 						{LAST_EDITED_LABEL}{" "}
-						<b className="font-medium text-fg-1">
+						<b className="font-medium text-foreground">
 							<MemberText field="account.name" text={edit.updated_by} />
 						</b>{" "}
 						· {formatDateTime(edit.updated_at)}，
@@ -204,7 +204,7 @@ export function FocusListPage({
 				)}
 			</div>
 			{undoable && (
-				<div className="flex items-center gap-2 rounded-md border border-border bg-raised px-2.5 py-2 text-meta text-fg-2">
+				<div className="flex items-center gap-2 rounded-md border border-border bg-secondary px-2.5 py-2 text-meta text-ink-subtle">
 					<span className="min-w-0 flex-1">
 						已移除「
 						<MemberText field="focus_item.title" text={removed.name} />
@@ -217,7 +217,7 @@ export function FocusListPage({
 			)}
 			{items.length > 0 ? (
 				<>
-					<p className="m-0 text-meta text-fg-2">
+					<p className="m-0 text-meta text-ink-subtle">
 						运行时按这个顺序显示；{FOCUS.anomalyFirst}，但不改这里的顺序。拖动左侧手柄，或用
 						{ACTION.moveUp}、{ACTION.moveDown}调整顺序。
 					</p>
@@ -255,7 +255,7 @@ export function FocusListPage({
 										<span
 											aria-hidden="true"
 											className={cn(
-												"pointer-events-none absolute inset-x-0 h-0.5 bg-accent",
+												"pointer-events-none absolute inset-x-0 h-0.5 bg-primary",
 												line === "top" ? "-top-px" : "-bottom-px",
 											)}
 										/>
@@ -266,9 +266,9 @@ export function FocusListPage({
 										aria-hidden="true"
 										onDragStart={(e) => dragStart(e, index)}
 										onDragEnd={() => setDrag(null)}
-										className="flex h-7.5 flex-none cursor-grab items-center text-fg-3 hover:text-fg-1 active:cursor-grabbing"
+										className="flex h-7.5 flex-none cursor-grab items-center text-muted-foreground hover:text-foreground active:cursor-grabbing"
 									>
-										<GripVerticalIcon className="size-3.5" />
+										<GripVerticalIcon className="size-4" />
 									</span>
 									<div className="min-w-0 flex-1">
 										<NameField
@@ -277,13 +277,13 @@ export function FocusListPage({
 											focusId={`${key}/name`}
 											onRename={(typed) => rename(index, typed)}
 										/>
-										<div className="flex px-2.25 text-meta text-fg-3">
+										<div className="flex px-2.25 text-meta text-muted-foreground">
 											<NodeName node={node} className="min-w-0" />
 											<span className="flex-none whitespace-pre"> · </span>
 											<Truncate untrusted>{`${TERM.chart} ${item.chart}`}</Truncate>
 										</div>
 										{reason && (
-											<div className="px-2.25 text-meta text-fg-3">
+											<div className="px-2.25 text-meta text-muted-foreground">
 												<UntrustedParts parts={reason} />
 											</div>
 										)}
@@ -323,9 +323,9 @@ export function FocusListPage({
 					</ul>
 				</>
 			) : (
-				<p className="m-0 text-meta text-fg-3">还没有{TERM.focusItem}。</p>
+				<p className="m-0 text-meta text-muted-foreground">还没有{TERM.focusItem}。</p>
 			)}
-			<p className="m-0 text-meta text-fg-3">
+			<p className="m-0 text-meta text-muted-foreground">
 				{FOCUS.notVersioned}正在跑的运行也会跟着变。要添加：选中节点，在「
 				{INSPECTOR_PAGE.docWithMetrics}」里对
 				{TERM.chart}点「{ACTION.focus}」。
