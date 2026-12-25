@@ -34,6 +34,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { Truncate } from "@/components/ui/truncate";
 
 export const Route = createFileRoute("/p/$project/_shell/feishu-bots")({
 	staticData: { crumb: PAGE.feishuBots },
@@ -116,7 +117,7 @@ function BotTable({ bots, manage }: { bots: FeishuBotView[]; manage: boolean }) 
 					<TableHead width="fit">名称</TableHead>
 					<TableHead width="fit">Webhook 地址</TableHead>
 					<TableHead width="fit">签名</TableHead>
-					<TableHead>最近投递</TableHead>
+					<TableHead width="grow">最近投递</TableHead>
 					<TableHead width="fit">积压</TableHead>
 					<TableHead width="fit">登记时间</TableHead>
 					{manage && <TableHead>测试结果</TableHead>}
@@ -153,21 +154,19 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 				<MemberText field="feishu_bot.name" text={bot.name} />
 			</TableCell>
 			<TableCell width="fit" className="font-mono text-mono text-ink-subtle">
-				{/* 地址很长（打码后仍是整条 URL）：给定上限，超出的省略，完整地址在替换弹窗里看；不再把操作列挤出面板。 */}
-				<span className="block max-w-56 truncate" title={bot.webhook_url}>
-					{bot.webhook_url}
-				</span>
+				{/* 地址很长（打码后仍是整条 URL）：单行截断，真被截断时悬停或聚焦弹出全文（Tip 029）；不把操作列挤出面板。 */}
+				<Truncate className="max-w-80">{bot.webhook_url}</Truncate>
 			</TableCell>
 			<TableCell width="fit" className="text-meta">
 				<SignatureState configured={bot.signature} />
 			</TableCell>
-			<TableCell className="text-meta">
+			<TableCell width="grow" className="text-meta">
 				<LastDelivery delivery={bot.last_delivery} />
 			</TableCell>
 			<TableCell width="fit">
 				<Backlog count={bot.backlog} />
 			</TableCell>
-			<TableCell width="fit" className="font-mono text-mono text-muted-foreground">
+			<TableCell width="fit" className="font-mono text-mono text-muted-foreground tabular-nums">
 				{formatDateTime(bot.created_at)}
 			</TableCell>
 			{manage && (
@@ -184,7 +183,7 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 						</div>
 					</TableCell>
 					<TableCell width="fit" className="text-right">
-						<div className="flex justify-end gap-1.5">
+						<div className="flex justify-end gap-2">
 							<Button
 								size="sm"
 								data-list-primary
@@ -230,12 +229,12 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
 	if (!delivery) return <span className="text-muted-foreground">尚无投递</span>;
 	return (
-		<div className="flex flex-col gap-0.5">
+		<div className="flex flex-col gap-1">
 			<div className="flex items-center gap-2">
 				<StatusPill kind={delivery.ok ? "ok" : "danger"}>
 					{delivery.ok ? DELIVERY.delivered : DELIVERY.failed}
 				</StatusPill>
-				<span className="font-mono text-mono-sm text-muted-foreground">
+				<span className="font-mono text-mono-sm text-muted-foreground tabular-nums">
 					{formatDateTime(delivery.at)}
 				</span>
 			</div>
@@ -262,8 +261,14 @@ function SignatureState({ configured }: { configured: boolean }) {
 
 /** 积压：还在排队、没有结果的消息条数（包括等着重试的）；有积压时用警告色。 */
 function Backlog({ count }: { count: number }) {
-	if (count === 0) return <span className="font-mono text-mono text-muted-foreground">0</span>;
-	return <StatusPill kind="warn">{count} 条</StatusPill>;
+	if (count === 0) {
+		return <span className="font-mono text-mono text-muted-foreground tabular-nums">0</span>;
+	}
+	return (
+		<StatusPill kind="warn" className="tabular-nums">
+			{count} 条
+		</StatusPill>
+	);
 }
 
 /** 测试消息的结果：成功，或失败的中文原因、下一步和飞书的错误码。 */
@@ -277,7 +282,7 @@ function TestResult({ result }: { result: FeishuTestResult }) {
 	}
 	const codes = testResultCodes(result);
 	return (
-		<div className="flex flex-col gap-0.5">
+		<div className="flex flex-col gap-1">
 			<StatusPill kind="danger">测试失败</StatusPill>
 			<div className="text-foreground">
 				<UntrustedText text={result.message} />

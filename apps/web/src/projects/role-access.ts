@@ -65,21 +65,14 @@ export const roleScopesMatchSchema = (): boolean =>
 		PROJECT_ROLE_SCOPES[role].every((scope) => (SCOPES as readonly string[]).includes(scope)),
 	);
 
-/** 角色胶囊（h24 r-pill 12/16 500 padding 10）：项目管理员 = selection + accent-hover，编辑者 = raised-2 + fg-1，只读 = raised + border + fg-2。 */
+/** 角色胶囊（h24 r-pill 12/16 500 padding 12）：项目管理员 = selection + accent-hover，编辑者 = raised-2 + fg-1，只读 = raised + border + fg-2。 */
 export const ROLE_PILL_BASE =
-	"inline-flex h-6 flex-none items-center rounded-full px-2.5 text-caption font-medium whitespace-nowrap";
+	"inline-flex h-6 flex-none items-center rounded-full px-3 text-caption font-medium whitespace-nowrap";
 
 export const PROJECT_ROLE_PILL: Readonly<Record<ProjectRoleName, string>> = {
 	project_admin: "bg-selection text-(--primary)",
 	editor: "bg-muted text-foreground",
 	read_only: "border border-border bg-secondary text-ink-subtle",
-};
-
-/** 行内角色下拉里箭头按角色配色（10-A1 的 select-role）。 */
-export const PROJECT_ROLE_CHEVRON: Readonly<Record<ProjectRoleName, string>> = {
-	project_admin: "text-(--primary)",
-	editor: "text-ink-subtle",
-	read_only: "text-muted-foreground",
 };
 
 /** 平台账号的两档角色胶囊（10-A2）：平台管理员 = selection + accent-hover，普通用户 = raised-2 + fg-1。 */

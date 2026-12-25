@@ -237,7 +237,7 @@ export function DeleteSecretDialog({
 				</DialogHeader>
 				<DialogBody>
 					{inUse && (
-						<div role="note" className="flex flex-col gap-1.5 text-body text-ink-subtle">
+						<div role="note" className="flex flex-col gap-2 text-body text-ink-subtle">
 							<p className="m-0 text-warn">还被下面这些预设引用，先改掉这些引用再删除：</p>
 							<SecretUses uses={secret.used_by} />
 						</div>
@@ -270,7 +270,7 @@ export function DeleteSecretDialog({
 function DeleteError({ error }: { error: Error }) {
 	if (error instanceof ApiError && error.code === "secret_in_use" && Array.isArray(error.details)) {
 		return (
-			<div role="alert" className="flex flex-col gap-1.5 text-body text-danger">
+			<div role="alert" className="flex flex-col gap-2 text-body text-danger">
 				<p className="m-0">删除失败：还被这些地方引用，先改掉这些引用再删除：</p>
 				<SecretUses uses={error.details as SecretUse[]} />
 			</div>

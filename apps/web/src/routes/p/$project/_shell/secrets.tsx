@@ -2,6 +2,7 @@ import { type SecretView, secretsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { Banner } from "#/components/feedback/banner";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { MemberText } from "#/components/untrusted-text";
@@ -13,7 +14,6 @@ import { DeleteSecretDialog, SetSecretDialog } from "#/secrets/dialogs";
 import { SecretUses } from "#/secrets/SecretUses";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { KeyRoundIcon, LockIcon, TrashIcon } from "@/components/ui/icon";
-import { Notice } from "@/components/ui/small-parts";
 import {
 	Table,
 	TableBody,
@@ -72,9 +72,9 @@ function ProjectSecretsRoute() {
 				}
 			/>
 			{access !== "denied" && (
-				<Notice icon={<LockIcon />} className="mb-3">
+				<Banner tone="info" title="项目密钥说明" className="mb-3">
 					{intro}
-				</Notice>
+				</Banner>
 			)}
 			{access === "denied" ? (
 				<ManageRequired project={project} what={PAGE.projectSecrets} />
@@ -117,7 +117,7 @@ function SecretTable({ project, secrets }: { project: string; secrets: SecretVie
 				<TableHeader>
 					<TableRow>
 						<TableHead width="fit">名字</TableHead>
-						<TableHead>引用</TableHead>
+						<TableHead width="grow">引用</TableHead>
 						<TableHead width="fit">最后设置</TableHead>
 						<TableHead width="fit">设置的人</TableHead>
 						<TableHead width="fit">
@@ -131,8 +131,8 @@ function SecretTable({ project, secrets }: { project: string; secrets: SecretVie
 					))}
 				</TableBody>
 			</Table>
-			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-2.5 text-caption text-muted-foreground">
-				<span>共 {secrets.length} 个密钥 · 列表不含值</span>
+			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-caption text-muted-foreground">
+				<span className="tabular-nums">共 {secrets.length} 个密钥 · 列表不含值</span>
 				<span>值加密存放 · 页面、接口与命令行都读不回原值</span>
 			</div>
 		</>
@@ -147,14 +147,14 @@ function SecretRow({ project, secret }: { project: string; secret: SecretView })
 			<TableCell className="font-mono whitespace-nowrap text-foreground">
 				<MemberText field="secret.name" text={secret.name} />
 			</TableCell>
-			<TableCell className="text-ink-subtle">
+			<TableCell width="grow" className="text-ink-subtle">
 				{secret.used_by.length === 0 ? (
 					<span className="text-muted-foreground">没有引用</span>
 				) : (
 					<SecretUses uses={secret.used_by} />
 				)}
 			</TableCell>
-			<TableCell className="font-mono whitespace-nowrap text-ink-subtle">
+			<TableCell className="font-mono whitespace-nowrap text-ink-subtle tabular-nums">
 				{formatDateTime(secret.updated_at)}
 			</TableCell>
 			<TableCell className="whitespace-nowrap text-ink-subtle">

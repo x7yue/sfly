@@ -4,7 +4,13 @@ import type { SecretMigrationView } from "@sfly/schema";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { HeldBy, MigrationProgress, MigrationStatusPill, migrationDone } from "./-system-view";
+import {
+	HeldBy,
+	MigrationProgress,
+	MigrationStatusPill,
+	migrationDone,
+	migrationEmpty,
+} from "./-system-view";
 
 const base: SecretMigrationView = {
 	migrated: 12,
@@ -50,8 +56,12 @@ describe("系统信息页的迁移进度（#1413 13-D）", () => {
 			expect(calm).toContain(`>${label}</dt>`);
 		}
 		expect(calm.match(/<dt /g)).toHaveLength(5);
-		expect(calm).toContain('class="m-0 font-mono text-hero text-foreground">12</dd>');
+		expect(calm).toContain('class="m-0 font-mono text-hero tabular-nums text-foreground">12</dd>');
 		expect(calm).toContain("升级之后的新运行和已经处理完的");
+		// 0 的那几格写空态说明，而不是一串 0 没有下文
+		expect(calm).toContain("没有等着处理的历史运行");
+		expect(calm).toContain("没有在等 Agent 交还的运行");
+		expect(calm).toContain("控制面这次启动以来没有处理失败的运行");
 		// 没有等待、没有失败：数字不染色。
 		expect(calm).not.toContain("text-warn");
 		expect(calm).not.toContain("text-danger");
@@ -59,9 +69,29 @@ describe("系统信息页的迁移进度（#1413 13-D）", () => {
 		const alerting = render(MigrationProgress as never, {
 			data: { ...base, held: 3, failed_runs: 2, failures: 5 },
 		});
-		expect(alerting).toMatch(/font-mono text-hero text-warn">3<\/dd>/);
-		expect(alerting).toMatch(/font-mono text-hero text-danger">2<\/dd>/);
+		expect(alerting).toMatch(/font-mono text-hero tabular-nums text-warn">3<\/dd>/);
+		expect(alerting).toMatch(/font-mono text-hero tabular-nums text-danger">2<\/dd>/);
 		expect(alerting).toContain("合计 5 次");
+	});
+
+	it("五格全是 0：写明这个部署还没有需要打码的历史运行（空态说明），五格仍保留；非全 0 时不出现", () => {
+		const empty: SecretMigrationView = {
+			...base,
+			migrated: 0,
+			pending: 0,
+			running: 0,
+			held: 0,
+			failed_runs: 0,
+		};
+		expect(migrationEmpty(empty)).toBe(true);
+		const html = render(MigrationProgress as never, { data: empty });
+		expect(html).toContain('data-migration-empty=""');
+		expect(html).toContain("这个部署还没有需要改成写入时打码的历史运行");
+		expect(html.match(/<dt /g)).toHaveLength(5);
+		expect(html).toContain("没有升级之前写入的历史运行需要打码");
+		expect(migrationEmpty(base)).toBe(false);
+		const normal = render(MigrationProgress as never, { data: base });
+		expect(normal).not.toContain('data-migration-empty=""');
 	});
 
 	it("在等哪些 Agent 交还：在线列用胶囊（在线 ok / 不在线 skipped），保留表格可访问名与各列", () => {

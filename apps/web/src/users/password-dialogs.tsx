@@ -198,7 +198,7 @@ export function CreateUserDialog({
 						>
 							<Checkbox
 								id="create-user-platform-admin"
-								className="mt-0.5"
+								className="relative top-0.5"
 								checked={platformAdmin}
 								onChange={(e) => setPlatformAdmin(e.target.checked)}
 							/>

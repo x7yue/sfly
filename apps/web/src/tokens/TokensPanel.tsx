@@ -1,6 +1,7 @@
 import type { TokenView } from "@sfly/schema";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { Banner } from "#/components/feedback/banner";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { StatusPill } from "#/components/status";
@@ -9,8 +10,8 @@ import { SCOPE_SEPARATOR, scopeLabels, TOKEN_STATE_LABEL } from "#/lib/copy";
 import { formatDateTimeWithYear } from "#/lib/format";
 import { useNow } from "#/lib/use-now";
 import { Button } from "@/components/ui/button";
-import { KeyRoundIcon, LockIcon } from "@/components/ui/icon";
-import { KindChip, Notice } from "@/components/ui/small-parts";
+import { KeyRoundIcon } from "@/components/ui/icon";
+import { KindChip } from "@/components/ui/small-parts";
 import {
 	Table,
 	TableBody,
@@ -74,9 +75,9 @@ export function TokensPage({
 				actions={blocked ? blockedAction : list && list.length > 0 && issueButton}
 			/>
 			{!blocked && (
-				<Notice icon={<LockIcon />} className="mb-3">
+				<Banner tone="info" title="令牌说明" className="mb-3">
 					{intro}
-				</Notice>
+				</Banner>
 			)}
 			{blocked || (
 				<Panel className="@container">
@@ -129,7 +130,8 @@ const NAME_COLUMN = "min-w-44";
  * 取最小内容宽度。**只允许在日期和时间之间的空格处断开**：日期（`2026-01-01`）和时间（`08:00`）各包一个不换行的元素（{@link DateTime}）；
  * 不包的话浏览器在连字符后面也能断行，三列被收到 72px，一格折成「2026-」「01-01」「08:00」三行，年份后面就断开了。
  */
-const DATE_CELL = "font-mono text-mono-sm text-muted-foreground @max-[1060px]:whitespace-normal";
+const DATE_CELL =
+	"font-mono text-mono-sm text-muted-foreground tabular-nums @max-[1060px]:whitespace-normal";
 
 /** 「2026-01-01 08:00」：日期和时间各不换行，中间是普通的空格（窄的时候只在这里折成两行，见 {@link DATE_CELL}）。 */
 function DateTime({ value }: { value: string }) {
@@ -183,14 +185,16 @@ function TokenList({
 				</p>
 			)}
 			{past.length > 0 && (
-				<div className="flex items-center justify-between gap-2 border-t border-border px-2 py-1.5">
+				<div className="flex items-center justify-between gap-2 border-t border-border px-2 py-2">
 					<Button
 						size="sm"
 						variant="ghost"
 						aria-expanded={showPast}
 						onClick={() => setShowPast((shown) => !shown)}
 					>
-						{showPast ? "收起已吊销或过期的令牌" : `已吊销或过期的 ${past.length} 个`}
+						<span className="tabular-nums">
+							{showPast ? "收起已吊销或过期的令牌" : `已吊销或过期的 ${past.length} 个`}
+						</span>
 					</Button>
 					{showPast && (
 						<span className="pr-2 text-caption text-muted-foreground">
@@ -219,9 +223,10 @@ function TokenTable({
 }) {
 	const personal = owner.kind === "personal";
 	return (
-		// SPEC 5.6 单元左右 16 在这个宽度下放不下：这一张表 9 列 + 三个时间（mono 12/16 各 16 个字符），单元格收窄到左右 10。
-		// 左右 12 时名称列到了下限 11rem 还差 2px（Geist Mono 加载后三个时间列各 139px，表格 1077 > 面板 1075），「吊销」被推出面板（#1399）。
-		<Table aria-label={label} className="[&_:is(th,td)]:px-2.5">
+		// SPEC 5.6 单元左右 16 在这个宽度下放不下：这一张表 9 列 + 三个时间（mono 12/16 各 16 个字符），单元格收窄到左右 8
+		// （4px 网格上比 10 还紧一档）：左右 12 时名称列到了下限 11rem 还差 2px（Geist Mono 加载后三个时间列各 139px，
+		// 表格 1077 > 面板 1075），「吊销」被推出面板（#1399）。1920 下名称列按 grow 把多出来的宽度吃掉。
+		<Table aria-label={label} className="[&_:is(th,td)]:px-2">
 			<TableHeader>
 				<TableRow>
 					<TableHead width="grow" className={NAME_COLUMN}>
@@ -271,7 +276,7 @@ function ScopeTags({
 	}
 	const labels = scopeLabels(scopes);
 	return (
-		<span className="flex w-max flex-wrap gap-0.5">
+		<span className="flex w-max flex-wrap gap-1">
 			{labels.map((label, i) => (
 				<KindChip key={label} className={cn("px-1", tone)}>
 					{label}
@@ -308,7 +313,7 @@ function TokenRow({
 				data-slot="token-prefix"
 				className="font-mono text-mono-sm text-ink-subtle"
 			>
-				{token.prefix}…
+				<Truncate className="max-w-32">{`${token.prefix}…`}</Truncate>
 			</TableCell>
 			<TableCell width="fit" className="text-caption">
 				<ScopeTags owner={owner} scopes={token.scopes} live={live} />

@@ -6,8 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { contrast, cssBlock, parseColor } from "#/styles/design-rules-support";
 import { CodeBlock } from "@/components/ui/code-block";
-import { DocsLayout, DocsToc, OpenApiDownload } from "./DocsPage";
-import { groupDocs } from "./docs-model";
+import { DocsLayout, DocsOutline, DocsToc, OpenApiDownload } from "./DocsPage";
+import { docOutline, groupDocs } from "./docs-model";
 import { Markdown } from "./Markdown";
 
 // SSR 渲染不挂路由器：Link 换成只拼 href 的 <a>（真实导航由 e2e 覆盖）。
@@ -51,8 +51,8 @@ function tags(markup: string, name: string): string[] {
 	return markup.match(new RegExp(`<${name}\\b[^>]*>`, "g")) ?? [];
 }
 
-describe("#1412 04-L 壳层：目录 240 + 间距 16 + 正文 836", () => {
-	it("布局网格用 240 / 836 / gap-4（16），窄屏目录换成顶部下拉", () => {
+describe("#1412 / Wave 3 三栏 Wiki 壳层：目录 240 + 正文 920 + 本页目录 220 + 间距 16", () => {
+	it("布局网格用 240 / 920 / 220 / gap-4（16），窄屏目录换成顶部下拉", () => {
 		const markup = html(
 			createElement(
 				DocsLayout,
@@ -60,9 +60,12 @@ describe("#1412 04-L 壳层：目录 240 + 间距 16 + 正文 836", () => {
 				createElement("p", null, "正文"),
 			),
 		);
-		expect(markup).toContain("xl:grid-cols-[240px_minmax(0,836px)]");
+		expect(markup).toContain("xl:grid-cols-[240px_minmax(0,920px)]");
+		expect(markup).toContain("2xl:grid-cols-[240px_minmax(0,1fr)_220px]");
 		expect(markup).toContain("xl:gap-4");
 		expect(markup).toContain("xl:items-start");
+		expect(markup).toContain("max-w-[920px]");
+		expect(markup).toContain("2xl:mx-auto");
 		expect(markup).toContain("正文");
 		// 左侧目录卡片：240 宽（w-60）、sticky、surface + border + r-xl
 		const nav = tags(markup, "nav")[0] ?? "";
@@ -78,6 +81,41 @@ describe("#1412 04-L 壳层：目录 240 + 间距 16 + 正文 836", () => {
 		expect(markup).toContain("xl:hidden");
 		const select = tags(markup, "select")[0] ?? "";
 		expect(select).toContain('aria-label="选择文档"');
+		// 目录卡片顶部的搜索框（按 / 聚焦）
+		expect(markup).toContain('aria-label="搜索文档"');
+		expect(markup).toContain('placeholder="搜索文档"');
+	});
+
+	it("右侧本页目录：只有给了标题才列；220 宽、2xl 才显示，链接指向标题 id", () => {
+		const outline = docOutline("# 快速开始\n\n## 步骤\n\n### 更多\n\n## 读取原文\n");
+		const markup = html(
+			createElement(
+				DocsLayout,
+				{ pages: PAGES, current: "quickstart", outline },
+				createElement("p", null, "正文"),
+			),
+		);
+		const nav = tags(markup, "nav").find((n) => n.includes('aria-label="本页目录"')) ?? "";
+		expect(nav).toContain("hidden");
+		expect(nav).toContain("2xl:sticky");
+		expect(nav).toContain("2xl:block");
+		expect(nav).toContain("w-[220px]");
+		expect(markup).toContain('href="#步骤"');
+		expect(markup).toContain('href="#更多"');
+		expect(markup).toContain('href="#读取原文"');
+		expect(markup).not.toContain('href="#快速开始"');
+	});
+});
+
+describe("Wave 3 本页目录：高亮当前节", () => {
+	it("第一项默认 aria-current=location，其余项没有", () => {
+		const headings = docOutline("## 步骤\n\n### 更多\n");
+		const markup = html(createElement(DocsOutline, { headings }));
+		const links = tags(markup, "a");
+		expect(links).toHaveLength(2);
+		expect(links[0]).toContain('aria-current="location"');
+		expect(links[1]).not.toContain("aria-current");
+		expect(markup).toContain("本页目录");
 	});
 });
 

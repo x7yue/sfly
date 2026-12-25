@@ -30,7 +30,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
-import { ChevronDownIcon, UsersIcon } from "@/components/ui/icon";
+import { UsersIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
@@ -42,12 +42,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { ProjectRoleCards } from "./RoleCards";
-import {
-	countProjectRoles,
-	PROJECT_ROLE_CHEVRON,
-	PROJECT_ROLE_PILL,
-	ROLE_PILL_BASE,
-} from "./role-access";
+import { countProjectRoles, PROJECT_ROLE_PILL, ROLE_PILL_BASE } from "./role-access";
 
 /**
  * 项目设置页的成员（#499）：项目里的人都能看同事和角色（「读」）；有「管理」范围的人加人、改角色、移除。最后一位项目管理员不能
@@ -112,7 +107,7 @@ function MemberTable({
 		<Table aria-label={PROJECTS.members}>
 			<TableHeader>
 				<TableRow>
-					<TableHead>成员</TableHead>
+					<TableHead width="grow">成员</TableHead>
 					<TableHead width="fit">角色</TableHead>
 					<TableHead width="fit">加入时间</TableHead>
 					{manage && (
@@ -138,7 +133,7 @@ function InitialAvatar({ name, disabled }: { name: string; disabled: boolean }) 
 			title={memberPlain("account.name", name)}
 			aria-hidden="true"
 			className={cn(
-				"inline-grid size-6.5 flex-none place-items-center rounded-full border-2 border-muted text-caption font-semibold select-none",
+				"inline-grid size-7 flex-none place-items-center rounded-full border-2 border-muted text-caption font-semibold select-none",
 				disabled ? "bg-disabled-bg text-disabled-fg" : "bg-selection text-(--primary)",
 			)}
 		>
@@ -179,8 +174,8 @@ function MemberRow({
 	});
 	return (
 		<TableRow data-member={member.login_name}>
-			<TableCell>
-				<span className="flex min-w-0 items-center gap-2.5">
+			<TableCell width="grow">
+				<span className="flex min-w-0 items-center gap-2">
 					<InitialAvatar name={member.display_name} disabled={member.disabled} />
 					<span className="flex min-w-0 items-baseline gap-2">
 						<span className="truncate text-body font-medium text-foreground">
@@ -195,47 +190,33 @@ function MemberRow({
 			</TableCell>
 			<TableCell className="whitespace-nowrap">
 				{manage ? (
-					<span
-						className={cn(
-							"relative inline-flex h-7 items-center rounded-full",
-							PROJECT_ROLE_PILL[member.role],
-						)}
+					<NativeSelect
+						aria-label={`${memberPlain("account.name", member.display_name)} 的角色`}
+						className="w-28"
+						value={member.role}
+						disabled={change.isPending}
+						onChange={(e) => change.mutate(e.target.value as ProjectRoleName)}
 					>
-						<select
-							aria-label={`${memberPlain("account.name", member.display_name)} 的角色`}
-							value={member.role}
-							disabled={change.isPending}
-							onChange={(e) => change.mutate(e.target.value as ProjectRoleName)}
-							className="h-7 cursor-pointer appearance-none rounded-full bg-transparent pr-7 pl-3 text-caption font-medium outline-0 focus-visible:focus-glow disabled:cursor-not-allowed disabled:border disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg"
-						>
-							{ROLE_OPTIONS.map((option) => (
-								<NativeSelectOption key={option.value} value={option.value}>
-									{option.label}
-								</NativeSelectOption>
-							))}
-						</select>
-						<ChevronDownIcon
-							aria-hidden="true"
-							className={cn(
-								"pointer-events-none absolute right-2 size-4",
-								PROJECT_ROLE_CHEVRON[member.role],
-							)}
-						/>
-					</span>
+						{ROLE_OPTIONS.map((option) => (
+							<NativeSelectOption key={option.value} value={option.value}>
+								{option.label}
+							</NativeSelectOption>
+						))}
+					</NativeSelect>
 				) : (
 					<span className={cn(ROLE_PILL_BASE, PROJECT_ROLE_PILL[member.role])}>
 						{PROJECTS.role[member.role]}
 					</span>
 				)}
 			</TableCell>
-			<TableCell className="font-mono whitespace-nowrap text-mono text-ink-subtle">
+			<TableCell className="font-mono whitespace-nowrap text-mono text-ink-subtle tabular-nums">
 				{formatDateTime(member.joined_at)}
 			</TableCell>
 			{manage && (
 				<TableCell>
 					<div className="flex justify-end">
 						{isSelf ? (
-							<span className="inline-flex h-6 items-center rounded-full border border-border bg-secondary px-2.5 text-caption font-medium whitespace-nowrap text-ink-subtle">
+							<span className="inline-flex h-6 items-center rounded-full border border-border bg-secondary px-2 text-caption font-medium whitespace-nowrap text-ink-subtle">
 								当前账号
 							</span>
 						) : (
