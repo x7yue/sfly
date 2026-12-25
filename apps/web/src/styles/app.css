@@ -346,6 +346,8 @@
 	.react-flow {
 		/* biome-ignore lint/complexity/noImportantStyles: 要压过 xyflow 的行内样式 overflow: hidden */
 		overflow: clip !important;
+		/* 隔离 main 的圆角 SkAAClip，避免软件合成器在分块/局部重绘间切换抗锯齿路径造成 17 像素漂移。 */
+		transform: translateZ(0);
 	}
 }
 

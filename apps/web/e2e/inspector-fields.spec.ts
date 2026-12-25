@@ -287,9 +287,10 @@ test("执行页的排队超时：超过上限字段报错；库里已有的超�
 	await panel.getByRole("tab", { name: "执行" }).click();
 	await expect(queueTimeout).toHaveValue("9000000000000");
 	await expect(queueTimeout).toHaveAttribute("aria-invalid", "true");
-	await expect(
-		panel.getByText(
-			"节点 upload：queue_timeout 必须是 1 到 4294967295 之间的正整数（秒），实际是 9000000000000",
-		),
-	).toBeVisible();
+	const executionPanel = panel.getByRole("tabpanel", { name: "执行" });
+	const errorId = (await queueTimeout.getAttribute("aria-describedby"))?.split(" ")[0];
+	expect(errorId).toBeTruthy();
+	await expect(executionPanel.locator(`#${errorId}`)).toHaveText(
+		"节点 upload：queue_timeout 必须是 1 到 4294967295 之间的正整数（秒），实际是 9000000000000",
+	);
 });

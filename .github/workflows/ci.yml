@@ -204,7 +204,7 @@ jobs:
       - name: Generated code is up to date
         run: pnpm gen:check
       - name: Lint
-        run: pnpm lint:ts && pnpm lint:proto && pnpm lint:versions && pnpm lint:docs && pnpm lint:migrations && pnpm lint:actions && pnpm lint:shell && pnpm lint:knip && pnpm lint:lines
+        run: node scripts/lint-all.mjs lint:ts lint:proto lint:versions lint:docs lint:migrations lint:actions lint:shell lint:knip lint:lines
         env:
           # PR 和它的目标分支比：两个都合向 dev 的 PR 各拿了同一个 ADR 编号，和 main 比看不出来。
           ADR_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
@@ -573,17 +573,17 @@ jobs:
   # PR 上完整的一遍之后，再把这个 PR 新增或改动的 spec 重复运行几次（scripts/e2e-changed.sh）：
   # 不稳定的用例在合入前暴露，而不是之后在 CI 或 main 上随机失败。改动超过 5 个 spec 时跳过重复跑（#1452）。
   #
-  # 分 4 片并行（Playwright --shard，两步都按同一个分片）：每个用例都启动自己的控制面、数据库和浏览器页面，
+  # 分 8 片并行（Playwright --shard，两步都按同一个分片）：每个用例都启动自己的控制面、数据库和浏览器页面，
   # 一台 runner 上 2 个 worker 是 CPU 的上限，墙钟时间约等于用例耗时之和的一半；不分片时完整一遍约 9 分钟，
-  # 改动多的 PR 再加十几分钟的重复运行。分片后每片的准备（拉镜像、安装、构建）约 1 分钟。
+  # 改动多的 PR 再加十几分钟的重复运行。分片后每片的准备（拉镜像、安装、构建）约 1 分钟；全量最坏并发为 19 个 job（≤ 20）。
   e2e-shard:
-    name: e2e (${{ matrix.shard }}/4)
+    name: e2e (${{ matrix.shard }}/8)
     needs: [changes]
     if: ${{ needs.changes.outputs.run_e2e == 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -642,9 +642,11 @@ jobs:
             });
           EOF
       - name: End-to-end tests
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/4
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/8
       - name: Repeat changed specs
         if: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        # 容器 job 默认使用 /bin/sh（Ubuntu 镜像内为 dash），下面用到了 bash 算术表达式 ((...))，必须显式声明 shell: bash。
         # checkout 把 safe.directory 写在临时的 HOME 里；容器里的 HOME 是 /root，不再声明一次，git 会因为目录属主不同而不认这个仓库。
         # 本次 PR 改动的 spec 超过 5 个时跳过重复运行，避免大型视觉/e2e 批次 PR 拖慢 e2e 墙钟（#1452）。
         run: |
@@ -655,7 +657,7 @@ jobs:
           elif ((changed_count > 5)); then
             echo "e2e-changed：本次 PR 改动了 ${changed_count} 个 e2e spec（超过 5 个），跳过重复运行。"
           else
-            pnpm test:e2e:changed "origin/${BASE_REF}" --shard=${{ matrix.shard }}/4
+            pnpm test:e2e:changed "origin/${BASE_REF}" --shard=${{ matrix.shard }}/8
           fi
         env:
           BASE_REF: ${{ github.base_ref }}

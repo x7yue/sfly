@@ -5,12 +5,29 @@
 //     biome-plugins/fixtures/<规则名>/miss/  不应命中：同样的写法落在规则的范围之外，或者用了规则允许的写法。
 //     样例文件按规则看的路径存放（例如 hit/apps/web/e2e/xxx.ts）：规则按文件路径划范围。
 //     fixtures/ 在 biome.json 的 files.includes 里被排除，`pnpm lint:ts` 不检查它们，否则「应该命中」的样例会让它失败。
-//     每个规则单独跑一遍（只加载这一个规则），报出的诊断才对得上这个规则。
-//   - biome.json 的 overrides（文末）：导入范围的 noRestrictedImports 按目录配了几条，规则本身写错（别名写错、某个目录的
-//     override 整条替换掉了别名规则忘记重复）同样静默失效。用真实的 biome.json 在临时目录里跑几行探针导入。
+//     每个规则单独跑一遍（只加载这一个规则），报出的诊断才对得上这个规则；另外再基于仓库真实的 biome.json（含全部 overrides）
+//     跑一遍全部 hit/miss 样例与重叠目录探针，防止 overrides 路径写错、漏配或互相覆盖导致规则静默失效。
+//   - Biome 2.4.5 overrides 语义（实测结论，由本文件末尾的重叠目录与跨目录探针守卫）：
+//     1. 顶层 `plugins` 与 `overrides[].plugins` 对同一文件均为「累加合并」而非后条覆盖前条；省略 `plugins` 或写
+//        `plugins: []` 的后续 override（如 components/ui/**、components/feedback/**、**/*.test.ts）不会清空前面启用的插件；
+//        需要排除子目录时必须在对应 override 的 `includes` 里写否定模式（如 `!apps/web/src/components/ui/**`）。
+//     2. `overrides[].linter.rules.style.noRestrictedImports` 对同一文件是「整条替换」不合并，所以 components/ui/**、
+//        components/feedback/** 重复写全了别名规则；而只有 `plugins` 字段的 override 不会影响前面设置的 linter 规则。
+//     3. 4 条在 `.grit` 内无正向 `$filename` 约束的规则保持等价全仓作用域：`e2e-fixed-wait`、`run-view-cache`、`single-entry`
+//        留在顶层 `plugins`，`no-raw-table`（仅匹配 JSX 元素；Biome 默认 jsxEverywhere: true，.js/.mjs/.cjs 同样解析 JSX）
+//        按 `["**/*.tsx", "**/*.jsx", "**/*.js", "**/*.mjs", "**/*.cjs", "!apps/web/src/components/ui/**"]` 生效。
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import {
+	copyFileSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { repoRoot } from "./support/agent-binary.js";
 import { retryOnWorkspaceRace } from "./support/biome-lint.js";
@@ -114,16 +131,73 @@ function placesOf(diagnostics: Diagnostic[], dir: string): string[] {
 		.sort();
 }
 
-describe("自定义 lint 规则（biome-plugins/）", () => {
-	it("每个规则文件都登记在 biome.json 的 plugins 里", () => {
-		const config = JSON.parse(readFileSync(join(repoRoot, "biome.json"), "utf8")) as {
-			plugins?: string[];
+type BiomeConfig = {
+	plugins?: string[];
+	overrides?: { includes?: string[]; plugins?: string[]; linter?: unknown }[];
+	[key: string]: unknown;
+};
+
+const realBiomeConfig = JSON.parse(
+	readFileSync(join(repoRoot, "biome.json"), "utf8"),
+) as BiomeConfig;
+
+/**
+ * 在临时目录里用仓库真实的 `biome.json`（只关掉 vcs，保留全部 files / linter / overrides / plugins）
+ * 跑 `biome lint`，用于验证真实配置下 `overrides[].plugins` 与 `linter.rules` 是否真正生效。
+ */
+function lintWithRealConfig(
+	workDir: string,
+	targets: string[],
+): { diagnostics: Diagnostic[]; files: number } {
+	writeFileSync(
+		join(workDir, "biome.json"),
+		JSON.stringify({
+			...realBiomeConfig,
+			vcs: { enabled: false },
+		}),
+	);
+	return retryOnWorkspaceRace(() => {
+		// 不用 --config-path：让 Biome 从 workDir 根加载 biome.json，overrides[].includes 才能按相对路径精确匹配。
+		const result = spawnSync(biomeBin, ["lint", "--reporter=json", ...targets], {
+			cwd: workDir,
+			encoding: "utf8",
+		});
+		let report: { summary: { changed: number; unchanged: number }; diagnostics: Diagnostic[] };
+		try {
+			report = JSON.parse(result.stdout);
+		} catch {
+			throw new Error(
+				`biome lint 没有给出 JSON 报告（退出码 ${result.status}）：\n${result.stderr}`,
+			);
+		}
+		return {
+			diagnostics: report.diagnostics,
+			files: report.summary.changed + report.summary.unchanged,
 		};
-		const registered = (config.plugins ?? []).map((p) => p.replace(/^\.\//, "")).sort();
+	});
+}
+
+/** 把诊断里的路径规范成相对 workDir 的 POSIX 路径，兼容相对路径与 realpath 绝对路径。 */
+function relPathIn(workDir: string, diagPath: string | undefined): string {
+	const base = realpathSync(workDir);
+	return relative(base, resolve(base, diagPath ?? "?")).replaceAll("\\", "/");
+}
+
+describe("自定义 lint 规则（biome-plugins/）", () => {
+	it("每个规则文件都登记在 biome.json 里（顶层 plugins 或 overrides[].plugins），无遗漏、无孤立引用、无重复", () => {
+		const rawRegistered = [
+			...(realBiomeConfig.plugins ?? []),
+			...(realBiomeConfig.overrides ?? []).flatMap((override) => override.plugins ?? []),
+		].map((p) => p.replace(/^\.\//, ""));
+		expect(
+			new Set(rawRegistered).size,
+			"biome.json 里同一个规则文件被登记了多次（顶层 plugins 或多条 overrides[].plugins 重复引用）：每条规则只登记一次，避免重复执行。",
+		).toBe(rawRegistered.length);
+		const registered = [...rawRegistered].sort();
 		const expected = plugins.map((name) => `biome-plugins/${name}.grit`);
 		expect(
 			registered,
-			'biome-plugins/ 里的规则文件和 biome.json 的 plugins 不一致：新规则要在 plugins 里加一行 "./biome-plugins/<名字>.grit"，不然它不会生效；删掉规则文件时同时删掉这一行。',
+			'biome-plugins/ 里的规则文件和 biome.json（顶层 plugins 与 overrides[].plugins）不一致：新规则要登记到对应作用域的 overrides[].plugins（写 "./biome-plugins/<名字>.grit"），不然它不会生效；删掉规则文件时同时删掉这一行。',
 		).toEqual(expected);
 	});
 
@@ -329,11 +403,378 @@ const IMPORT_CASES: {
 	},
 ];
 
+// 现有 fixtures 为单插件极简代码，在开启 recommended 的真实 biome.json 下会触发下面 5 条预期内置规则：
+// - no-direct-output/hit 刻意测试不带 `node:` 的导入与 `process!` 非空断言解构；
+// - tx-callback-pool/{hit,miss} 刻意省略回调参数/变量使用以聚焦事务写法。
+// 真实配置测试只忽略这 5 条，其余任何语法错误、内部错误、无效 biome-ignore 或意外内置 lint 诊断都会直接失败。
+const EXPECTED_FIXTURE_BUILTIN_RULES = new Set([
+	"lint/style/useNodejsImportProtocol",
+	"lint/style/noNonNullAssertion",
+	"lint/correctness/noUnusedFunctionParameters",
+	"lint/correctness/noUnusedVariables",
+	"lint/correctness/noInvalidUseBeforeDeclaration",
+]);
+
+describe("真实 biome.json 配置回归（overrides[].plugins 作用域与叠加语义）", () => {
+	describe.each(plugins)("%s 在真实 biome.json 下", (plugin) => {
+		const hitDir = join(fixturesDir, plugin, "hit");
+		const missDir = join(fixturesDir, plugin, "miss");
+		const hitFiles = filesUnder(hitDir);
+		const missFiles = filesUnder(missDir);
+
+		function prepareRealWorkDir(kind: "hit" | "miss", srcDir: string, files: string[]): string {
+			const workDir = join(scratch, `real-${plugin}-${kind}`);
+			rmSync(workDir, { recursive: true, force: true });
+			mkdirSync(workDir, { recursive: true });
+			symlinkSync(pluginsDir, join(workDir, "biome-plugins"));
+			for (const file of files) {
+				const dst = join(workDir, file);
+				mkdirSync(dirname(dst), { recursive: true });
+				copyFileSync(join(srcDir, file), dst);
+			}
+			return workDir;
+		}
+
+		it("所有 hit 样例均命中，位置与 @hit 完全一致", () => {
+			const workDir = prepareRealWorkDir("hit", hitDir, hitFiles);
+			const expected = hitFiles
+				.flatMap((file) => expectedHitLines(join(hitDir, file)).map((line) => `${file}:${line}`))
+				.sort();
+			const { diagnostics, files } = lintWithRealConfig(workDir, hitFiles);
+			expect(
+				diagnostics
+					.filter((d) => d.category !== "plugin" && !EXPECTED_FIXTURE_BUILTIN_RULES.has(d.category))
+					.map((d) => `${d.category}: ${d.message}`),
+				"真实 biome.json 检查 hit 样例时出现非预期诊断（语法错误、无效 biome-ignore 或意外内置规则异常）。",
+			).toEqual([]);
+			expect(
+				files,
+				"真实 biome.json 没有检查全部 hit 样例文件（可能被 files.includes 或路径配置误排除）。",
+			).toBe(hitFiles.length);
+			const pluginDiags = diagnostics.filter((d) => d.category === "plugin");
+			const got = pluginDiags
+				.map((d) => `${relPathIn(workDir, d.location?.path)}:${d.location?.start.line}`)
+				.sort();
+			expect(
+				got,
+				`在真实 biome.json（overrides[].plugins）下，${plugin}.grit 报出的位置与 hit 样例 @hit 不一致：请检查该插件在 biome.json 中的 overrides[].includes 是否覆盖了全部真实路径或被其他规则影响。`,
+			).toEqual(expected);
+
+			const grit = readFileSync(join(pluginsDir, `${plugin}.grit`), "utf8");
+			const declared = [
+				...new Set([...grit.matchAll(/\$form = "([\w-]+)"/g)].map((m) => m[1])),
+			].sort();
+			if (declared.length > 0) {
+				const reported = [
+					...new Set(
+						pluginDiags.map(
+							(d) => /^\[([\w-]+)\]/.exec(d.message)?.[1] ?? `（没有名字）${d.message}`,
+						),
+					),
+				].sort();
+				expect(reported).toEqual(declared);
+			}
+		});
+
+		it("所有 miss 样例均不误报插件诊断", () => {
+			const workDir = prepareRealWorkDir("miss", missDir, missFiles);
+			const { diagnostics, files } = lintWithRealConfig(workDir, missFiles);
+			expect(
+				diagnostics
+					.filter((d) => d.category !== "plugin" && !EXPECTED_FIXTURE_BUILTIN_RULES.has(d.category))
+					.map((d) => `${d.category}: ${d.message}`),
+				"真实 biome.json 检查 miss 样例时出现非预期诊断（语法错误、无效 biome-ignore 或意外内置规则异常）。",
+			).toEqual([]);
+			expect(
+				files,
+				"真实 biome.json 没有检查全部 miss 样例文件（可能被 files.includes 误排除）。",
+			).toBe(missFiles.length);
+			const pluginDiags = diagnostics
+				.filter((d) => d.category === "plugin")
+				.map(
+					(d) => `${relPathIn(workDir, d.location?.path)}:${d.location?.start.line}: ${d.message}`,
+				)
+				.sort();
+			expect(pluginDiags, `在真实 biome.json 下，${plugin} 的 miss 样例出现意外插件诊断。`).toEqual(
+				[],
+			);
+		});
+	});
+
+	it("无正向 $filename 约束的 4 条插件在 apps/web 之外目录仍然命中（防静默收窄）", () => {
+		const crossDir = join(scratch, "real-cross-dir");
+		rmSync(crossDir, { recursive: true, force: true });
+		mkdirSync(crossDir, { recursive: true });
+		symlinkSync(pluginsDir, join(crossDir, "biome-plugins"));
+
+		const probes: Record<string, string> = {
+			// packages/ 下：e2e-fixed-wait、run-view-cache、single-entry 均须命中
+			"packages/probe/foo.ts": [
+				"export async function probe(page: { waitForTimeout(ms: number): Promise<void> }) {",
+				"\tawait page.waitForTimeout(100);",
+				'\tconst a = apiQuery(runsApi.get, { id: "1" });',
+				'\tconst b = queryKey(runsApi.get, { id: "1" });',
+				'\tconst c = apiQuery(runFocusApi.focus, { id: "1" });',
+				'\tconst d = apiQuery(actionsApi.summary, { id: "1" });',
+				"\treturn [a, b, c, d];",
+				"}",
+			].join("\n"),
+			// apps/server/src/ 下：同样须命中这 3 条全仓规则（不因 server/src overrides 被覆盖）
+			"apps/server/src/probe.ts": [
+				"export async function probe(page: { waitForTimeout(ms: number): Promise<void> }) {",
+				"\tawait page.waitForTimeout(100);",
+				'\tconst a = apiQuery(runsApi.get, { id: "1" });',
+				'\tconst b = apiQuery(runFocusApi.focus, { id: "1" });',
+				"\treturn [a, b];",
+				"}",
+			].join("\n"),
+			// packages/ 下的 .tsx：no-raw-table 须命中 <table> 与 <table />
+			"packages/probe/foo.tsx": [
+				"export const TableA = () => <table><tbody><tr /></tbody></table>;",
+				"export const TableB = () => <table />;",
+			].join("\n"),
+			// packages/ 下的 .jsx / .js / .mjs / .cjs（Biome 默认 jsxEverywhere: true）：no-raw-table 同样须命中
+			"packages/probe/bar.jsx": ["export const TableJsx = () => <table />;"].join("\n"),
+			"packages/probe/foo.js": ["export const TableJs = () => <table />;"].join("\n"),
+			"packages/probe/foo.mjs": ["export const TableMjs = () => <table />;"].join("\n"),
+			"packages/probe/foo.cjs": ["module.exports = () => <table />;"].join("\n"),
+			// apps/web/src/components/ui/ 下仍保持排除，不误报 no-raw-table（含 .tsx 与 .js）
+			"apps/web/src/components/ui/table-probe.tsx": [
+				"export const UiTable = () => <table />;",
+			].join("\n"),
+			"apps/web/src/components/ui/probe.js": ["export const UiTableJs = () => <table />;"].join(
+				"\n",
+			),
+		};
+
+		const probeFiles = Object.keys(probes).sort();
+		for (const [rel, content] of Object.entries(probes)) {
+			const full = join(crossDir, rel);
+			mkdirSync(dirname(full), { recursive: true });
+			writeFileSync(full, `${content}\n`);
+		}
+
+		const { diagnostics, files } = lintWithRealConfig(crossDir, probeFiles);
+		expect(files).toBe(probeFiles.length);
+		expect(
+			diagnostics
+				.filter((d) => d.category !== "plugin")
+				.map(
+					(d) =>
+						`${relPathIn(crossDir, d.location?.path)}:${d.location?.start.line} ${d.category}: ${d.message}`,
+				),
+			"跨目录探针出现非插件诊断（语法或内置规则异常）。",
+		).toEqual([]);
+
+		const expectPluginHits = (file: string, expected: [line: number, keyword: string][]) => {
+			const actual = diagnostics
+				.filter((d) => d.category === "plugin" && relPathIn(crossDir, d.location?.path) === file)
+				.sort((a, b) => (a.location?.start.line ?? 0) - (b.location?.start.line ?? 0));
+			expect(
+				actual.map((d) => d.location?.start.line),
+				`${file} 的跨目录插件命中行号不符合预期：若此处漏报，说明无正向 $filename 约束的插件在 biome.json 中被意外收窄了作用域。`,
+			).toEqual(expected.map(([line]) => line));
+			for (const [line, keyword] of expected) {
+				const msg = actual.find((d) => d.location?.start.line === line)?.message ?? "";
+				expect(msg, `${file}:${line} 命中的插件诊断应包含「${keyword}」`).toContain(keyword);
+			}
+		};
+
+		expectPluginHits("packages/probe/foo.ts", [
+			[2, "端到端测试不先 sleep 固定时长再断言"],
+			[3, "运行视图的缓存只能经 monitor/live-run.ts 读写"],
+			[4, "运行视图的缓存只能经 monitor/live-run.ts 读写"],
+			[5, "关注项读数只用 focus/use-run-focus.ts 的 useRunFocus"],
+			[6, "动作摘要只用 actions/use-task-actions.ts 的 useActionSummary"],
+		]);
+		expectPluginHits("apps/server/src/probe.ts", [
+			[2, "端到端测试不先 sleep 固定时长再断言"],
+			[3, "运行视图的缓存只能经 monitor/live-run.ts 读写"],
+			[4, "关注项读数只用 focus/use-run-focus.ts 的 useRunFocus"],
+		]);
+		expectPluginHits("packages/probe/foo.tsx", [
+			[1, "控制台里不手写 <table>"],
+			[2, "控制台里不手写 <table>"],
+		]);
+		expectPluginHits("packages/probe/bar.jsx", [[1, "控制台里不手写 <table>"]]);
+		expectPluginHits("packages/probe/foo.js", [[1, "控制台里不手写 <table>"]]);
+		expectPluginHits("packages/probe/foo.mjs", [[1, "控制台里不手写 <table>"]]);
+		expectPluginHits("packages/probe/foo.cjs", [[1, "控制台里不手写 <table>"]]);
+		expectPluginHits("apps/web/src/components/ui/table-probe.tsx", []);
+		expectPluginHits("apps/web/src/components/ui/probe.js", []);
+	});
+
+	it("重叠目录下 plugins 累加生效，且不顶掉 noRestrictedImports 与 noTemplateCurlyInString", () => {
+		const overlapDir = join(scratch, "real-overlap");
+		rmSync(overlapDir, { recursive: true, force: true });
+		mkdirSync(overlapDir, { recursive: true });
+		symlinkSync(pluginsDir, join(overlapDir, "biome-plugins"));
+
+		const probes: Record<string, string> = {
+			// 重叠：apps/web/src/** + apps/web/src/components/ui/**（排除 no-raw-table，保留 run-view-cache 与 single-entry，保留别名限制，放行浮层原语与 sonner）
+			"apps/web/src/components/ui/probe.tsx": [
+				'import { Thing } from "@/lib/utils";',
+				'import { Dialog } from "@base-ui/react/dialog";',
+				'import { toast } from "sonner";',
+				"const q1 = apiQuery(runsApi.get, { id: '1' });",
+				"const q2 = apiQuery(runFocusApi.focus, { id: '1' });",
+				"export const View = () => <table>{String(Thing)}{String(Dialog)}{String(toast)}{String(q1)}{String(q2)}</table>;",
+			].join("\n"),
+			// 重叠：apps/web/src/** + apps/web/src/components/feedback/** + no-raw-table（三插件全命中，别名与浮层原语照拦，sonner 放行）
+			"apps/web/src/components/feedback/probe.tsx": [
+				'import { Dialog } from "@base-ui/react/dialog";',
+				'import { toast } from "sonner";',
+				"const q1 = apiQuery(runsApi.get, { id: '1' });",
+				"const q2 = apiQuery(actionsApi.summary, { id: '1' });",
+				"export const View = () => <table>{String(Dialog)}{String(toast)}{String(q1)}{String(q2)}</table>;",
+			].join("\n"),
+			// 重叠：**/*.test.ts（关 noTemplateCurlyInString）+ apps/web/src/**（noRestrictedImports + 插件）
+			"apps/web/src/focus/probe.test.ts": [
+				'import { Thing } from "@/monitor/Thing";',
+				'import { toast } from "sonner";',
+				'const ref = "${{ params.x }}";',
+				"const q = apiQuery(runsApi.get, { id: '1' });",
+				"export { Thing, toast, ref, q };",
+			].join("\n"),
+			// 重叠：apps/server/src/**（3 插件）+ apps/server/src/http/**（1 插件）+ [src, test]（db-construction）= 5 插件全部叠加
+			"apps/server/src/http/probe.ts": [
+				"const now = Date.now();",
+				'console.log("x");',
+				"const pool = new Pool();",
+				"const t = orchestrationVersions;",
+				"db.transaction(async () => deps.db);",
+				"export { now, pool, t };",
+			].join("\n"),
+			// 重叠：**/test/**（关 noTemplateCurlyInString）+ [src, test]（db-construction）+ apps/server/test/**（test-temp-dir），且不泄漏 src 插件
+			"apps/server/test/probe.test.ts": [
+				'const ref = "${{ steps.a.outputs.b }}";',
+				"const now = Date.now();",
+				'console.log("ok in test");',
+				"const pool = new Pool();",
+				'const dir = mkdtempSync("p-");',
+				"export { ref, now, pool, dir };",
+			].join("\n"),
+			// 重叠：apps/web/e2e/**（关 noTemplateCurlyInString）+ apps/web/e2e/**（2 插件）
+			"apps/web/e2e/probe.spec.ts": [
+				'const ref = "${{ steps.a.outputs.b }}";',
+				"await page.waitForTimeout(100);",
+				'await page.keyboard.press("Control+a");',
+				"export { ref };",
+			].join("\n"),
+		};
+
+		const probeFiles = Object.keys(probes).sort();
+		for (const [rel, content] of Object.entries(probes)) {
+			const full = join(overlapDir, rel);
+			mkdirSync(dirname(full), { recursive: true });
+			writeFileSync(full, `${content}\n`);
+		}
+
+		const { diagnostics, files } = lintWithRealConfig(overlapDir, probeFiles);
+		expect(files).toBe(probeFiles.length);
+		expect(
+			diagnostics
+				.filter(
+					(d) =>
+						d.category !== "plugin" &&
+						!d.category.endsWith("noRestrictedImports") &&
+						!d.category.endsWith("noTemplateCurlyInString"),
+				)
+				.map(
+					(d) =>
+						`${relPathIn(overlapDir, d.location?.path)}:${d.location?.start.line} ${d.category}: ${d.message}`,
+				),
+			"重叠目录探针出现非预期诊断（语法或意外内置规则异常）。",
+		).toEqual([]);
+
+		const diagsAt = (file: string) =>
+			diagnostics.filter((d) => relPathIn(overlapDir, d.location?.path) === file);
+		const expectPluginHits = (file: string, expected: [line: number, keyword: string][]) => {
+			const actual = diagsAt(file)
+				.filter((d) => d.category === "plugin")
+				.sort((a, b) => (a.location?.start.line ?? 0) - (b.location?.start.line ?? 0));
+			expect(
+				actual.map((d) => d.location?.start.line),
+				`${file} 的插件命中行号不符合预期`,
+			).toEqual(expected.map(([line]) => line));
+			for (const [line, keyword] of expected) {
+				const msg = actual.find((d) => d.location?.start.line === line)?.message ?? "";
+				expect(msg, `${file}:${line} 命中的插件诊断应包含「${keyword}」`).toContain(keyword);
+			}
+		};
+
+		// 1. components/ui/probe.tsx
+		expect(
+			diagsAt("apps/web/src/components/ui/probe.tsx")
+				.filter((d) => d.category.endsWith("noRestrictedImports"))
+				.map((d) => d.location?.start.line),
+		).toEqual([1]);
+		expectPluginHits("apps/web/src/components/ui/probe.tsx", [
+			[4, "运行视图的缓存只能经 monitor/live-run.ts 读写"],
+			[5, "关注项读数只用 focus/use-run-focus.ts 的 useRunFocus"],
+		]);
+
+		// 2. components/feedback/probe.tsx
+		expect(
+			diagsAt("apps/web/src/components/feedback/probe.tsx")
+				.filter((d) => d.category.endsWith("noRestrictedImports"))
+				.map((d) => d.location?.start.line),
+		).toEqual([1]);
+		expectPluginHits("apps/web/src/components/feedback/probe.tsx", [
+			[3, "运行视图的缓存只能经 monitor/live-run.ts 读写"],
+			[4, "动作摘要只用 actions/use-task-actions.ts 的 useActionSummary"],
+			[5, "控制台里不手写 <table>"],
+		]);
+
+		// 3. apps/web/src/focus/probe.test.ts
+		const webTestDiags = diagsAt("apps/web/src/focus/probe.test.ts");
+		expect(webTestDiags.filter((d) => d.category.endsWith("noTemplateCurlyInString"))).toEqual([]);
+		expect(
+			webTestDiags
+				.filter((d) => d.category.endsWith("noRestrictedImports"))
+				.map((d) => d.location?.start.line)
+				.sort((a, b) => (a ?? 0) - (b ?? 0)),
+		).toEqual([1, 2]);
+		expectPluginHits("apps/web/src/focus/probe.test.ts", [
+			[4, "运行视图的缓存只能经 monitor/live-run.ts 读写"],
+		]);
+
+		// 4. apps/server/src/http/probe.ts（3 条不同 override 的 5 个插件全部叠加命中）
+		expectPluginHits("apps/server/src/http/probe.ts", [
+			[1, "[date-now]"],
+			[2, "[console]"],
+			[3, "[new-pool]"],
+			[4, "HTTP 路由不直接读 orchestration_versions"],
+			[5, "事务回调里只用事务对象"],
+		]);
+
+		// 5. apps/server/test/probe.test.ts（2 个测试适用插件命中，不报模板字符串，且不触发 server/src 插件）
+		const serverTestDiags = diagsAt("apps/server/test/probe.test.ts");
+		expect(serverTestDiags.filter((d) => d.category.endsWith("noTemplateCurlyInString"))).toEqual(
+			[],
+		);
+		expectPluginHits("apps/server/test/probe.test.ts", [
+			[4, "[new-pool]"],
+			[5, "控制面的测试不直接调 mkdtemp"],
+		]);
+
+		// 6. apps/web/e2e/probe.spec.ts（2 个 e2e 插件命中，不报模板字符串）
+		const e2eDiags = diagsAt("apps/web/e2e/probe.spec.ts");
+		expect(e2eDiags.filter((d) => d.category.endsWith("noTemplateCurlyInString"))).toEqual([]);
+		expectPluginHits("apps/web/e2e/probe.spec.ts", [
+			[2, "端到端测试不先 sleep 固定时长再断言"],
+			[3, "文本编辑快捷键写成 ControlOrMeta"],
+		]);
+	});
+});
+
 describe("导入范围（biome.json 的 noRestrictedImports）", () => {
 	const webDir = join(scratch, "web-imports");
 	mkdirSync(webDir, { recursive: true });
 	// biome 报的路径是 realpath：macOS 的 /var 是 /private/var 的符号链接，两边要对齐。
 	const webDirReal = realpathSync(webDir);
+	// overrides 里通过相对路径引用 ./biome-plugins/*.grit，把插件目录软链进来让真实 overrides 原样生效。
+	symlinkSync(pluginsDir, join(webDir, "biome-plugins"));
 	writeFileSync(
 		join(webDir, "biome.json"),
 		JSON.stringify({
@@ -341,11 +782,7 @@ describe("导入范围（biome.json 的 noRestrictedImports）", () => {
 			files: { includes: ["**"] },
 			linter: { rules: { recommended: false } },
 			// 照抄仓库的 overrides：这里要测的就是这几条本身的写法。
-			overrides: (
-				JSON.parse(readFileSync(join(repoRoot, "biome.json"), "utf8")) as {
-					overrides: unknown[];
-				}
-			).overrides,
+			overrides: realBiomeConfig.overrides,
 		}),
 	);
 	for (const { path, lines } of IMPORT_CASES) {
@@ -356,11 +793,10 @@ describe("导入范围（biome.json 的 noRestrictedImports）", () => {
 	/** 只报 noRestrictedImports：`path:行` 和它给出的改法。 */
 	function lintImports(): { place: string; message: string }[] {
 		const { diagnostics } = retryOnWorkspaceRace(() => {
-			const result = spawnSync(
-				biomeBin,
-				["lint", `--config-path=${webDir}`, "--reporter=json", join(webDir, "apps")],
-				{ encoding: "utf8" },
-			);
+			const result = spawnSync(biomeBin, ["lint", "--reporter=json", "apps"], {
+				cwd: webDir,
+				encoding: "utf8",
+			});
 			let report: { diagnostics: Diagnostic[] };
 			try {
 				report = JSON.parse(result.stdout);

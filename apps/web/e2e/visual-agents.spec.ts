@@ -301,10 +301,8 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 		mask: [page.getByText(run.slice(0, 8))],
 	});
 
-	// 320：侧栏在这个宽度会自动收起成 68 轨道；若仍展开就点按钮收起。读数条要能换行、不横向溢出。
+	// 320：侧栏在这个宽度由 AppShell 自动收起成 68 轨道。读数条要能换行、不横向溢出。
 	await page.setViewportSize({ width: 320, height: 900 });
-	const toggle = page.getByRole("button", { name: /^(折叠|展开)侧边栏$/ });
-	if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
 	await expect(page.getByRole("button", { name: "展开侧边栏" })).toHaveAttribute(
 		"aria-expanded",
 		"false",
@@ -313,6 +311,10 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 	await expect(bar).toBeVisible();
 	const overflow = await bar.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
 	expect(overflow, "读数条撑出了横向滚动").toBe(false);
+	await page.mouse.move(0, 0);
+	await page.evaluate(() => {
+		(document.activeElement as HTMLElement | null)?.blur();
+	});
 	await expect(page).toHaveScreenshot("agents-host-320.png", {
 		mask: [page.getByText(run.slice(0, 8))],
 	});
