@@ -66,7 +66,7 @@ function NameAndFields({
 }) {
 	const text = fieldsText(fields);
 	return (
-		<span data-testid="action-name" className="flex min-w-0 items-baseline gap-1.5">
+		<span data-testid="action-name" className="flex min-w-0 items-baseline gap-2">
 			{prefix && <span className="sr-only">{prefix}</span>}
 			<Truncate untrusted className="max-w-[65%] flex-none text-foreground">
 				{name}
@@ -94,12 +94,12 @@ export function CurrentActions({
 	return (
 		<section aria-label={NODE_ACTIONS.doing}>
 			<SectionHeading>{NODE_ACTIONS.doing}</SectionHeading>
-			<ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+			<ul className="m-0 flex list-none flex-col gap-1 p-0">
 				{runningRows(running).map(({ action, level }) => (
 					<li
 						key={action.id}
 						style={{ paddingInlineStart: level * INDENT_PX }}
-						className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-1.5 text-meta"
+						className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-2 text-meta"
 					>
 						<StatusDot kind="running" />
 						<NameAndFields
@@ -113,7 +113,7 @@ export function CurrentActions({
 				))}
 			</ul>
 			{!complete && (
-				<p className="m-0 mt-1.5 text-meta text-muted-foreground">
+				<p className="m-0 mt-2 text-meta text-muted-foreground">
 					{NODE_ACTIONS.runningIncomplete(running.length)}
 				</p>
 			)}
@@ -156,8 +156,8 @@ export function ActionArea({
 				<TableHeader>
 					<TableRow>
 						<TableHead className="px-0 py-1">名称</TableHead>
-						<TableHead className="py-1 pr-0 pl-3.5 text-right">总数</TableHead>
-						<TableHead className="py-1 pr-0 pl-3.5 text-right">失败</TableHead>
+						<TableHead className="py-1 pr-0 pl-4 text-right">总数</TableHead>
+						<TableHead className="py-1 pr-0 pl-4 text-right">失败</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -165,23 +165,20 @@ export function ActionArea({
 						<TableRow key={n.name}>
 							<th
 								scope="row"
-								className={cn(
-									COLUMN_WIDTH.grow,
-									"px-0 py-0.5 text-left font-normal text-foreground",
-								)}
+								className={cn(COLUMN_WIDTH.grow, "px-0 py-1 text-left font-normal text-foreground")}
 							>
 								<Truncate untrusted>{n.name}</Truncate>
 							</th>
 							<TableCell
 								width="fit"
-								className="py-0.5 pr-0 pl-3.5 text-right font-mono text-foreground"
+								className="py-1 pr-0 pl-4 text-right font-mono text-foreground"
 							>
 								{formatInteger(n.total)}
 							</TableCell>
 							<TableCell
 								width="fit"
 								className={cn(
-									"py-0.5 pr-0 pl-3.5 text-right font-mono",
+									"py-1 pr-0 pl-4 text-right font-mono",
 									n.failed > 0 ? "text-danger" : "text-muted-foreground",
 								)}
 							>
@@ -230,8 +227,8 @@ export function ActionArea({
 function Failure({ failure, otherDay }: { failure: EndedActionView; otherDay: boolean }) {
 	const reason = failure.reason?.trim() || NODE_STATUS.failed.label;
 	return (
-		<li className="border-t border-border py-1.25 text-meta first:border-t-0">
-			<div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-1.5">
+		<li className="border-t border-border py-1 text-meta first:border-t-0">
+			<div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2">
 				<span className="font-mono text-muted-foreground">
 					{otherDay ? formatFullDateTimeMs(failure.started_at) : formatClockMs(failure.started_at)}
 				</span>
@@ -242,9 +239,9 @@ function Failure({ failure, otherDay }: { failure: EndedActionView; otherDay: bo
 			</div>
 			<p
 				data-testid="action-reason"
-				className="m-0 mt-0.5 flex min-w-0 items-start gap-1.5 text-danger"
+				className="m-0 mt-1 flex min-w-0 items-start gap-2 text-danger"
 			>
-				<StatusDot kind="danger" className="mt-1.25" />
+				<StatusDot kind="danger" className="mt-1" />
 				<span className="min-w-0 whitespace-pre-wrap wrap-anywhere">
 					<UntrustedText text={reason} mode="text" />
 				</span>
@@ -277,7 +274,7 @@ function CapNote({
 	const hasNameLimit = countOnly.some((c) => c.reason === "name_limit");
 	const hasTotalLimit = countOnly.some((c) => c.reason === "total_limit");
 	return (
-		<div data-testid="action-cap-note" className="mt-1.5 text-meta text-ink-subtle">
+		<div data-testid="action-cap-note" className="mt-2 text-meta text-ink-subtle">
 			{countOnly.length > 0 && (
 				<>
 					<p className="m-0">

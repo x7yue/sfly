@@ -23,7 +23,7 @@ const VIEWPORTS = [
 /** 图表工作区预留的高度（`CHARTS_RESERVED_HEIGHT`）：1280×800 带失败横幅时图表区至少有这么高。 */
 const CHARTS_RESERVED = 300;
 /** 底部面板上限的下限（`PANEL_FLOOR`）：内容多时面板停在上限，上限不低于它。 */
-const PANEL_CAP_MIN = 190;
+const PANEL_CAP_MIN = 202;
 /** 面板按内容定高度时，日志最后一行下面允许的空隙（px）：列表的内边距、取整和边框。 */
 const PANEL_SLACK = 12;
 /** 能看清曲线的图表高度：一张图表的绘图区（136px）至少露出这么多。 */
@@ -56,7 +56,7 @@ for (const viewport of VIEWPORTS) {
 			const figure = workspace(page).getByRole("figure").first();
 			await expect(figure).toBeVisible();
 			const log = panel(page).getByRole("log", { name: "日志" });
-			// 失败节点的日志只有两行：面板按内容定高度，比上限（190px 起）矮得多。
+			// 失败节点的日志只有两行：面板按内容定高度，比上限（202px 起）矮得多。
 			await expect(log.getByRole("button")).toHaveCount(2);
 			await expect.poll(async () => (await rectOf(panel(page))).height).toBeLessThan(PANEL_CAP_MIN);
 

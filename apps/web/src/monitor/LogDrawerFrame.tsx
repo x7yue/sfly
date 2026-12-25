@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "#/lib/cn";
 
 /**
  * 日志抽屉的外框（#1400 切片 5，pages-core 02-A）：720×280 的玻璃面板 r-xl，头部 40 高
@@ -12,18 +13,30 @@ export function LogDrawerFrame({
 	subtitle,
 	status,
 	children,
+	docked = false,
 }: {
 	title: ReactNode;
 	subtitle?: ReactNode;
 	/** 右侧的状态（如「已停读 · 新增 24 行」）。 */
 	status?: ReactNode;
 	children: ReactNode;
+	/** 停靠在画布下方、占满整宽（运行监控页的日志台）；默认是 720×280 的浮层。 */
+	docked?: boolean;
 }) {
 	return (
 		<section
 			aria-label={typeof title === "string" ? title : undefined}
-			className="border border-border bg-popover relative flex flex-col overflow-hidden rounded-lg"
-			style={{ width: LOG_DRAWER_SIZE.width, height: LOG_DRAWER_SIZE.height }}
+			className={cn(
+				"bg-popover relative flex flex-col overflow-hidden",
+				docked
+					? "w-full flex-none border-0 border-t border-border"
+					: "rounded-lg border border-border",
+			)}
+			style={
+				docked
+					? { height: LOG_DRAWER_SIZE.height }
+					: { width: LOG_DRAWER_SIZE.width, height: LOG_DRAWER_SIZE.height }
+			}
 		>
 			<header className="flex h-10 flex-none items-center gap-2 border-b border-border px-4">
 				<span className="text-[13px] leading-[18px] text-foreground">{title}</span>

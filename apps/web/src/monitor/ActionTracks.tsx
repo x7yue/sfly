@@ -110,7 +110,7 @@ export function ActionTracks({
 					style={{ height: NODE_ROW_HEIGHT, gridTemplateColumns: "var(--label-w) 1fr" }}
 				>
 					<span
-						className="truncate pr-2.5 text-meta whitespace-nowrap text-muted-foreground"
+						className="truncate pr-2 text-meta whitespace-nowrap text-muted-foreground"
 						style={{ paddingLeft: (id === "top" ? 44 : 52) + indent }}
 					>
 						{id === "child" && "└ "}
@@ -121,7 +121,7 @@ export function ActionTracks({
 						data-segment="action"
 						data-chain={node.chainInstanceId}
 						data-node={node.nodeId}
-						className="relative mr-3.5 h-full cursor-pointer"
+						className="relative mr-4 h-full cursor-pointer"
 					>
 						<Track layout={layout[id]} width={view.width} />
 					</div>
@@ -145,7 +145,7 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 				<i
 					key={`c${s.from}`}
 					data-count-only
-					className={cn("absolute top-2 h-2.5 rounded-sm", HATCH)}
+					className={cn("absolute top-2 h-2 rounded-sm", HATCH)}
 					style={place(s.from, s.to)}
 				/>
 			))}
@@ -156,7 +156,7 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 					data-unread={r.imputed === "none" ? undefined : r.imputed}
 					title={r.imputed === "all" ? UNREAD : r.imputed === "part" ? UNREAD_PART : undefined}
 					className={cn(
-						"absolute top-2 h-2.5 rounded-sm",
+						"absolute top-2 h-2 rounded-sm",
 						r.imputed === "all"
 							? BAND_UNREAD
 							: r.imputed === "part"
@@ -173,13 +173,13 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 					title={itemTitle(b.item)}
 					className={cn(
 						// 14px 高：执行中的描边里面还放得下 12px 的名称。
-						"absolute top-1.5 h-3.5 overflow-hidden rounded-sm",
+						"absolute top-1 h-4 overflow-hidden rounded-sm",
 						BAR_STATE[b.state],
 					)}
 					style={place(b.from, b.to)}
 				>
 					{(b.to - b.from) * width >= LABEL_PX && (
-						<span className="block truncate px-1.5 text-caption/3 text-foreground">
+						<span className="block truncate px-1 text-caption/3 text-foreground">
 							<UntrustedText text={b.item.name} />
 						</span>
 					)}
@@ -211,10 +211,10 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 
 /** 短线：单独的短动作按它的长度画（至少 1.5px），失败的、少见的是比密度带高的竖线。 */
 const TICK: Record<TrackTick["tone"], string> = {
-	plain: "top-2 h-2.5 min-w-[1.5px] bg-border-strong",
-	running: cn("top-2 h-2.5 min-w-[1.5px]", STATUS.running.area.box),
-	failed: cn("top-1.25 h-4 min-w-0.5 bg-current", STATUS.danger.tone),
-	rare: "top-1.5 h-3.5 min-w-0.75 bg-foreground",
+	plain: "top-2 h-2 min-w-[1.5px] bg-border-strong",
+	running: cn("top-2 h-2 min-w-[1.5px]", STATUS.running.area.box),
+	failed: cn("top-1 h-4 min-w-1 bg-current", STATUS.danger.tone),
+	rare: "top-2 h-3 min-w-1 bg-foreground",
 };
 
 /** 悬停提示：「下单 · 09:12:47.031 · 12ms · 失败」。`title` 和 SVG 的 `<title>` 都是纯文字：动作的名称先过 `untrustedPlain`。 */
@@ -267,27 +267,27 @@ export function ActionLegend({ tracks }: { tracks: readonly PreparedTracks[] }) 
 	const items: [string, React.ReactNode, boolean][] = [
 		[
 			TERM.action,
-			<b key="a" className="inline-block h-2 w-3.5 rounded-sm bg-border-strong" />,
+			<b key="a" className="inline-block h-2 w-4 rounded-sm bg-border-strong" />,
 			has((o) => o.actions > 0),
 		],
 		[
 			NODE_ACTIONS.countOnly,
-			<b key="c" className={cn("inline-block h-2.5 w-3.5 rounded-sm", HATCH)} />,
+			<b key="c" className={cn("inline-block h-2 w-4 rounded-sm", HATCH)} />,
 			has((o) => o.countOnly.length > 0),
 		],
 		[
 			UNREAD_SHORT,
-			<b key="u" className={cn("inline-block h-2.5 w-3.5 rounded-sm", BAND_UNREAD)} />,
+			<b key="u" className={cn("inline-block h-2 w-4 rounded-sm", BAND_UNREAD)} />,
 			has((o) => o.unread),
 		],
 		[
 			FAILED,
-			<b key="f" className={cn("inline-block h-3 w-0.5 bg-current", STATUS.danger.tone)} />,
+			<b key="f" className={cn("inline-block h-3 w-1 bg-current", STATUS.danger.tone)} />,
 			has((o) => o.failed > 0),
 		],
 		[
 			RARE,
-			<b key="r" className="inline-block h-3 w-0.75 bg-foreground" />,
+			<b key="r" className="inline-block h-3 w-1 bg-foreground" />,
 			has((o) => o.rare.length > 0),
 		],
 		[TERM.mark, <FlagIcon key="m" className="size-4 text-foreground" />, has((o) => o.marks > 0)],
@@ -297,7 +297,7 @@ export function ActionLegend({ tracks }: { tracks: readonly PreparedTracks[] }) 
 			{items
 				.filter(([, , shown]) => shown)
 				.map(([label, swatch]) => (
-					<li key={label} className="inline-flex items-center gap-1.25">
+					<li key={label} className="inline-flex items-center gap-1">
 						<span aria-hidden className="inline-flex">
 							{swatch}
 						</span>

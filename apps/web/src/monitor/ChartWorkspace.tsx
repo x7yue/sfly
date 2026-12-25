@@ -74,11 +74,10 @@ export const CHARTS_MIN_HEIGHT = 48;
  * 图表工作区预留的高度（px）：窗口变矮（1280×800 带失败横幅）、底部面板被拖高时，先压底部面板，图表工作区至少有这么高
  * （内容不够这么高时只留内容的高度，不留空白）。够放下工具栏、一个图表组的标题和节点摘要，加上一张 136px 高的图表
  * 的绝大部分，能看清曲线。依据和实测写在 docs/DESIGN-SYSTEM.md 的「运行监控详情的竖直分配」。
- * 308px（#1399，原 300px）：按 SPEC 5.2 / 5.4 改成 sm 按钮 30px、分段控件 30px 后，失败的节点那一组（状态 + 名称 + 用到的
- * Agent + 统计）的标题行变高，节点摘要带错误徽标也多一行：第一张图表（156px，含标题）的上沿从 144px 到 152px，
- * 152 + 156 = 308，300 只露出 94.9%（148/156）。预留跟着改成 308，1440×900 子树、执行中、重试的节点都整张露出。
+ * 312px（Wave 2A 4px 栅格后的实测，原 308px / #1399 前的 300px）：工具栏控件与内边距抬到 h-7 / py-2（工具栏 79→85px）、
+ * 节点摘要错误位置多 2px，第一张图表的上沿再加 4px；预留同步加 4 到 312，1280×800 下仍露出 120px 的绘图区。
  */
-const CHARTS_RESERVED_HEIGHT = 308;
+const CHARTS_RESERVED_HEIGHT = 312;
 
 /** 能看清曲线的图表高度（px）：一张图表（绘图区 136px 高）的绘图区至少露出这么多。 */
 const CHARTS_VISIBLE_FIGURE = 120;
@@ -319,7 +318,7 @@ export function ChartWorkspace({
 			className={cn(
 				"relative flex-initial overflow-auto px-3 [scrollbar-gutter:stable]",
 				// 高度按内容取：图表少的时候多出来的高度归底部面板（日志），图表多的时候这里滚动。
-				compact ? "pt-2 pb-2.5" : "pb-7",
+				compact ? "pt-2 pb-2" : "pb-7",
 			)}
 			style={compact ? undefined : { minHeight: CHARTS_MIN_HEIGHT }}
 		>
@@ -330,7 +329,7 @@ export function ChartWorkspace({
 						ref={toolbar}
 						role="toolbar"
 						aria-label="图表工具栏"
-						className="sticky top-0 z-4 -mx-3 mb-2.5 flex flex-wrap items-center gap-2 border-b border-border bg-background px-3 pt-2.5 pb-2"
+						className="sticky top-0 z-4 -mx-3 mb-1 flex flex-wrap items-center gap-2 border-b border-border bg-background px-3 pt-2 pb-2"
 					>
 						<NodeFilter
 							label={filterLabel}
@@ -367,7 +366,7 @@ export function ChartWorkspace({
 									setSearch(e.target.value);
 									setOpened({});
 								}}
-								className="h-6.5 pl-7 text-meta"
+								className="h-7 pl-7 text-meta"
 							/>
 						</div>
 						<span className="flex-1" />
@@ -385,7 +384,7 @@ export function ChartWorkspace({
 								{ value: "standard", label: "标准" },
 								{ value: "compact", label: "紧凑" },
 							]}
-							className="h-6.5"
+							className="h-7"
 						/>
 					</div>
 				)}
@@ -395,13 +394,13 @@ export function ChartWorkspace({
 						title="无法加载指标"
 						error={catalog.error}
 						onRetry={() => void catalog.refetch()}
-						className="mb-2.5"
+						className="mb-2"
 					/>
 				) : !catalog.data ? (
 					<output
 						aria-label={MESSAGE.loading}
 						aria-busy="true"
-						className="mb-2.5 flex flex-col gap-2.5"
+						className="mb-2 flex flex-col gap-2"
 					>
 						<Skeleton className="h-10 w-full" />
 						<Skeleton className="h-10 w-full" />
@@ -482,7 +481,7 @@ function Notice({ children, compact }: { children: React.ReactNode; compact?: bo
 		<div
 			className={cn(
 				"flex items-center gap-2 text-body text-muted-foreground",
-				compact ? "mb-2 px-1" : "mb-2.5 rounded-lg border border-border bg-card px-4 py-6",
+				compact ? "mb-2 px-1" : "mb-3 rounded-lg border border-border bg-card px-4 py-6",
 			)}
 		>
 			<ChartBarIcon aria-hidden className="size-4 flex-none" />
@@ -595,7 +594,7 @@ function NodeGroup({
 						title="切换查看这个节点的每次尝试"
 						// 紧凑下拉（13px 字）：右内边距收到 32（pr-8），16px 的箭头在 right-3（距离右边 12–28），
 						// 文字与箭头之间仍有 4px；右侧 168px 的固定列里「第 2 次尝试（最新）」不会被裁。
-						className="w-full [&_select]:h-6.5 [&_select]:pr-8 [&_select]:text-meta"
+						className="w-full [&_select]:h-7 [&_select]:pr-8 [&_select]:text-meta"
 						value={String(attempt.attempt)}
 						onChange={(e) => onAttempt(Number(e.target.value))}
 					>
@@ -622,7 +621,7 @@ function NodeGroup({
 			}
 		>
 			<div
-				className="grid gap-2 px-2.5 pb-2.5"
+				className="grid gap-2 px-2 pb-2"
 				style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
 			>
 				{selected && (
@@ -714,7 +713,7 @@ function LossNotes({ loss }: { loss: MetricDataLoss }) {
 	return (
 		<ul
 			aria-label="指标数据缺失说明"
-			className="col-span-full m-0 flex list-none flex-col gap-0.5 p-0 text-meta text-warn"
+			className="col-span-full m-0 flex list-none flex-col gap-1 p-0 text-meta text-warn"
 		>
 			{notes.map((note) => (
 				<li key={note}>{note}</li>

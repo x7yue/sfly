@@ -116,7 +116,7 @@ export function Attention({
 			aria-labelledby="overview-attention"
 			className="rounded-lg border border-border bg-card"
 		>
-			<div className="flex items-baseline gap-2.5 border-b border-border px-3.5 py-2.5">
+			<div className="flex items-baseline gap-2 border-b border-border px-4 py-2">
 				<h2 id="overview-attention" className="m-0 text-lead">
 					{FOCUS.attention}
 				</h2>
@@ -148,7 +148,7 @@ export function Attention({
 									</span>
 								)}
 							</p>
-							<p className="m-0 mt-0.5 wrap-anywhere text-ink-subtle">
+							<p className="m-0 mt-1 wrap-anywhere text-ink-subtle">
 								<UntrustedParts parts={line.why} />
 							</p>
 						</AttentionRow>
@@ -189,9 +189,9 @@ function AttentionRow({
 	return (
 		<li
 			aria-label={label}
-			className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-border px-3.5 py-2.5 first:border-t-0"
+			className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 border-t border-border px-4 py-2 first:border-t-0"
 		>
-			<AnomalyMark className="mt-1.5" />
+			<AnomalyMark className="mt-2" />
 			<div className="min-w-0 text-body">{children}</div>
 			<Button size="sm" onClick={() => onOpen(line.target)}>
 				<UntrustedParts parts={line.label} />
@@ -277,9 +277,9 @@ export function OtherWarnings({
 	return (
 		<section
 			aria-labelledby="overview-warnings"
-			className="rounded-lg border border-border bg-card px-4 py-3.5"
+			className="rounded-lg border border-border bg-card px-4 py-4"
 		>
-			<div className="mb-2 flex items-baseline gap-2.5">
+			<div className="mb-2 flex items-baseline gap-2">
 				<h2 id="overview-warnings" className="m-0 text-lead">
 					{FOCUS.otherAlerts}
 				</h2>
@@ -306,8 +306,8 @@ export function OtherWarnings({
 							key={`${line.task_id}:${line.seq}`}
 							className="col-span-full grid grid-cols-subgrid border-t border-border first:border-t-0"
 						>
-							<button
-								type="button"
+							<Button
+								variant="ghost"
 								onClick={() =>
 									onOpen({
 										chainInstanceId: line.chain_instance_id,
@@ -316,7 +316,7 @@ export function OtherWarnings({
 										at: line.time,
 									})
 								}
-								className="col-span-full grid w-full cursor-pointer grid-cols-subgrid py-1 text-left font-mono text-mono text-ink-subtle hover:bg-foreground/3"
+								className="col-span-full grid h-auto w-full grid-cols-subgrid justify-normal rounded-md px-0 py-1 text-left font-mono text-mono font-normal text-ink-subtle hover:bg-foreground/3"
 							>
 								<span>{formatClockMs(line.time)}</span>
 								<span className={LOG_LEVEL_STYLE[line.level]}>{LOG_LEVEL_LABEL[line.level]}</span>
@@ -326,7 +326,7 @@ export function OtherWarnings({
 								<span className="truncate">
 									<UntrustedText text={line.text} />
 								</span>
-							</button>
+							</Button>
 						</li>
 					))}
 				</ul>

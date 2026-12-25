@@ -20,7 +20,7 @@ export function FocusSettingsLink({
 			to="/p/$project/orchestrations/$id"
 			params={{ project, id: orchestrationId }}
 			search={{ settings: "focus" }}
-			className="inline-flex flex-none items-center gap-1.5 rounded-md text-meta text-ink-subtle hover:text-foreground"
+			className="inline-flex flex-none items-center gap-2 rounded-md text-meta text-ink-subtle hover:text-foreground"
 		>
 			<EyeIcon aria-hidden="true" className="size-4" />
 			{FOCUS.settingsLink(configured)}

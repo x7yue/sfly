@@ -380,10 +380,6 @@ describe("禁用态：不用 opacity 表达禁用，用 disabled-bg / disabled-f
 	const DISABLED_OPACITY = /disabled.*opacity-(?!0\b|100\b)\d+|opacity-(?!0\b|100\b)\d+.*disabled/;
 	const DISABLED_OPACITY_DEBT: Record<string, number> = {
 		"components/canvas/CanvasDock.tsx": 1,
-		"focus/FocusList.tsx": 1,
-		"monitor/AttemptTabs.tsx": 1,
-		"monitor/BottomPanel.tsx": 2,
-		"monitor/PanelTabTrigger.tsx": 1,
 		"scenarios/ScenarioList.tsx": 1,
 	};
 

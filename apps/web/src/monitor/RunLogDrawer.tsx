@@ -24,6 +24,7 @@ export function RunLogDrawer({
 	nodeId,
 	subtitle,
 	emptyText,
+	docked = false,
 }: {
 	run: RunView;
 	/** 选中节点的范围；不给时是整次运行全部节点的日志。 */
@@ -33,6 +34,8 @@ export function RunLogDrawer({
 	subtitle: string;
 	/** 没有任何日志时的说明（排队中是「尚无新日志」）。 */
 	emptyText?: string;
+	/** 停靠在画布下方占满整宽，不浮在画布上遮挡工具条和小地图。 */
+	docked?: boolean;
 }) {
 	const logs = useRunLogs(run.id, scope, NO_LEVELS);
 	const timeKind = useLogTimeKind();
@@ -45,6 +48,7 @@ export function RunLogDrawer({
 
 	return (
 		<LogDrawerFrame
+			docked={docked}
 			title="运行日志"
 			subtitle={subtitle}
 			status={

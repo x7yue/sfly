@@ -236,7 +236,7 @@ export function RunLines({
 					//    撑着，站名更长的列取站名的宽度），**最后一列取站名的宽度**：计数紧跟在末站的站名后面，多出来的宽度只留在计数之后
 					//    （最后一站也是 192px 的话，末站名后面先空一百多像素才是计数，看起来像少了一站）。
 					// 计数那一列是 `max-content`（不是 auto，不跟着拉伸），链名那一列也是。
-					"m-0 grid w-fit max-w-full min-w-[clamp(0px,calc((var(--line-room)-100cqw)*1000),100cqw)] list-none grid-cols-[var(--line-label,max-content)_repeat(var(--line-columns),minmax(0,auto))_max-content] gap-y-1.5 p-0",
+					"m-0 grid w-fit max-w-full min-w-[clamp(0px,calc((var(--line-room)-100cqw)*1000),100cqw)] list-none grid-cols-[var(--line-label,max-content)_repeat(var(--line-columns),minmax(0,auto))_max-content] gap-y-2 p-0",
 				)}
 			>
 				{rows.map((row, r) => (
@@ -329,10 +329,7 @@ function StationCell({
 					<span
 						aria-hidden
 						style={{ "--branch-up": branchUp } as CSSProperties}
-						className={cn(
-							"absolute left-[3.5px] border-l border-dashed border-running",
-							BRANCH_LINE,
-						)}
+						className={cn("absolute left-1 border-l border-dashed border-running", BRANCH_LINE)}
 					/>
 				)}
 				{/* 站点盖在线上：待执行的空心圈要有底色，线才不会从圈里穿过。 */}
@@ -341,7 +338,7 @@ function StationCell({
 			<span
 				// 站名最宽 18rem（列取站名的宽度，不被一个很长的节点 ID 撑开）；列被拉伸之后站点的格子比站名宽，连着下一站的线画满整格。
 				className={cn(
-					"flex min-w-0 max-w-72 pr-1 pl-2.5 text-caption",
+					"flex min-w-0 max-w-72 pr-1 pl-2 text-caption",
 					station.kind === "fold"
 						? "text-muted-foreground"
 						: kind === "running"

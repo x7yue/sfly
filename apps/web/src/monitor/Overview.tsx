@@ -35,6 +35,7 @@ import {
 	RUNNING_PRIMARY_LABEL,
 	TERM,
 } from "#/lib/copy";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Truncate } from "@/components/ui/truncate";
 import { Attention, NoOtherWarnings, OtherWarnings, useOtherWarnings } from "./Attention";
@@ -203,9 +204,9 @@ function ChainSection({ run }: { run: RunView }) {
 	return (
 		<section
 			aria-labelledby="overview-chains"
-			className="rounded-lg border border-border bg-card px-4 py-3.5"
+			className="rounded-lg border border-border bg-card px-4 py-4"
 		>
-			<div className="mb-3 flex items-baseline gap-2.5">
+			<div className="mb-3 flex items-baseline gap-2">
 				<h2 id="overview-chains" className="m-0 text-lead">
 					链路
 				</h2>
@@ -226,11 +227,11 @@ function ChainSection({ run }: { run: RunView }) {
 				}))}
 			/>
 			{active.length > 0 && (
-				<div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 border-t border-border pt-3 text-meta text-ink-subtle">
+				<div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-2 border-t border-border pt-3 text-meta text-ink-subtle">
 					<span className="text-muted-foreground">{ACTIVE_LABEL}</span>
 					<ul
 						aria-label={LIST_LABEL.activeNodes}
-						className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1.5 p-0"
+						className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0"
 					>
 						{active.map(({ chain, node, attempt }) => {
 							const waiting = node.status === "queued" ? attempt.queue_wait : null;
@@ -239,7 +240,7 @@ function ChainSection({ run }: { run: RunView }) {
 									key={`${chain.id}/${node.node_id}`}
 									// 排队中的节点写着在等谁，一句话比较长：单独占一行。
 									className={
-										waiting ? "flex basis-full items-baseline gap-1.5" : "flex items-center gap-1.5"
+										waiting ? "flex basis-full items-baseline gap-2" : "flex items-center gap-2"
 									}
 								>
 									<StatusDot kind={nodeStatusView(node.status).kind} className="self-center" />
@@ -274,7 +275,7 @@ function ChainSection({ run }: { run: RunView }) {
 function ExecutingActivity({ activity }: { activity: CurrentActivity | null }) {
 	if (!activity) return null;
 	return (
-		<span className="flex max-w-80 min-w-0 items-baseline gap-1.5 text-muted-foreground">
+		<span className="flex max-w-80 min-w-0 items-baseline gap-2 text-muted-foreground">
 			<span aria-hidden>·</span>
 			{activity.kind === "action" ? (
 				<span className="flex min-w-0 items-baseline gap-1">
@@ -314,7 +315,7 @@ function FocusSection({
 		onOpenNode({ chainInstanceId: item.source.chain_instance_id, nodeId: item.node_id });
 	return (
 		<section aria-labelledby="overview-focus" className="flex flex-col gap-3">
-			<div className="flex items-baseline gap-2.5">
+			<div className="flex items-baseline gap-2">
 				<h2 id="overview-focus" className="m-0 text-lead">
 					{primary && !emptyEnded ? RUNNING_PRIMARY_LABEL : TERM.focusItem}
 				</h2>
@@ -398,8 +399,8 @@ function FocusBody({
 					runEnded={runEnded}
 					className="rounded-lg border border-border bg-card"
 					renderItem={(item) => (
-						<button
-							type="button"
+						<Button
+							variant="ghost"
 							onClick={() => onOpen(item)}
 							aria-current={item.node_id === located ? "location" : undefined}
 							className={item.node_id === located ? "selected-row" : undefined}

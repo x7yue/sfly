@@ -109,7 +109,7 @@ export function FailureArea({
 		<section
 			aria-labelledby={headingId}
 			data-testid="failure-area"
-			className="flex flex-col gap-2.5 rounded-lg border border-danger bg-danger-bg px-4 py-3.5"
+			className="flex flex-col gap-2 rounded-lg border border-danger bg-danger-bg px-4 py-4"
 		>
 			<div className="flex items-center gap-2 text-body-strong text-danger">
 				<OctagonXIcon aria-hidden className="size-4 flex-none" />
@@ -124,7 +124,7 @@ export function FailureArea({
 			</div>
 			<p
 				data-testid="failure-node"
-				className="m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-section text-foreground"
+				className="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-section text-foreground"
 			>
 				<span className="flex items-baseline gap-2">
 					<StatusDot kind="danger" className="self-center" />
@@ -228,7 +228,7 @@ function OtherFailures({
 }) {
 	const shown = failures.slice(0, MAX_OTHER_FAILURES);
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-danger pt-2.5 text-meta text-ink-subtle">
+		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-danger pt-3 text-meta text-ink-subtle">
 			<span>{FAILURE_AREA.others(failures.length)}</span>
 			<ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0">
 				{shown.map((failure) => (

@@ -33,9 +33,9 @@ export function AnomalyNote({
 	return (
 		<span
 			data-anomaly={item.anomaly?.kind}
-			className={cn("flex items-start gap-1.5 text-meta text-warn", className)}
+			className={cn("flex items-start gap-2 text-meta text-warn", className)}
 		>
-			<AnomalyMark className="mt-1.25" />
+			<AnomalyMark className="mt-1" />
 			<span className="min-w-0 wrap-anywhere">
 				{text}
 				<UntrustedParts parts={suffix} />

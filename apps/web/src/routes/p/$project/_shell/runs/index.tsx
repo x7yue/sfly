@@ -246,7 +246,8 @@ function RunsBody({
 			className={cn("flex flex-col gap-4", narrow && "xl:flex-row xl:items-start")}
 		>
 			<div className="min-w-0 flex-1">
-				<Panel>
+				{/* 面板打开时给表格区留出舒适密度的最小高度：切到紧凑密度页面总高不变，右侧面板不跳。 */}
+				<Panel style={narrow ? { minHeight: 38 + runs.length * 48 } : undefined}>
 					<RunRecordsTable
 						runs={runs}
 						now={now}
@@ -290,17 +291,17 @@ function Toolbar() {
 	const searchBox = useSearchInput(search.q, (q) => changeFilter({ q }));
 
 	return (
-		<div className="mb-3.5 flex flex-wrap items-center gap-2">
-			<span className="relative inline-flex w-62.5">
+		<div className="mb-4 flex flex-wrap items-center gap-2">
+			<span className="relative inline-flex w-64">
 				<SearchIcon
 					aria-hidden
-					className="pointer-events-none absolute top-1/2 left-2.25 size-4 -translate-y-1/2 text-muted-foreground"
+					className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
 				/>
 				<Input
 					type="search"
 					aria-label="搜索运行编号或触发人"
 					placeholder="搜索运行号或触发人"
-					className="pl-7.5"
+					className="pl-8"
 					ref={searchBox.ref}
 					value={searchBox.value}
 					onChange={(event) => searchBox.onChange(event.target.value)}

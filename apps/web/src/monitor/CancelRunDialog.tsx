@@ -234,7 +234,7 @@ function Impact({
 	warn?: boolean;
 }) {
 	return (
-		<li className="flex gap-2.5 rounded-md border border-border bg-background px-3 py-2">
+		<li className="flex gap-3 rounded-md border border-border bg-background px-3 py-2">
 			<span aria-hidden className={warn ? "text-warn" : "text-muted-foreground"}>
 				{warn ? "!" : "•"}
 			</span>

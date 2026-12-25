@@ -110,14 +110,21 @@ test("选中节点时，它那一组的第一张图表露出大半：选中靠�
 //   9 行全部露出时的时间线自然高 316→318（四个组合都是）；
 // - 动作页签在这个场景里是空态：EmptyState 的图标框 52→48（size-12，4px 栅格），面板 213→209，1440×900 让出的 4px 给图表区 319→321；
 // - 1280×800 动作页签：时间线主体让到 204px（748 − 46 − 308 − 190），加标题 46px 仍是 250；图表区 308、面板 190（PANEL_FLOOR）不变。
+// Wave 3C 4px 栅格清零后再量一遍：
+// - 时间线标题行 py-1.5→py-2（上下 12→16，标题行 46→50），9 行全部露出时时间线 318→322（四个组合都是），
+//   1440×900 的图表区各让 4（441→437、321→317），1280×800 日志页签 341→337；
+// - 1280×800 动作页签：图表区预留 308→312（工具栏 h-7 / py-2 后第一张图表上沿 +4），面板仍停在 PANEL_FLOOR 190，
+//   时间线跟着让 4（主体 204→196、标题 50 → 246）；工具栏底距收紧到 mb-1，1280×800 第一张图表仍露出 120px；
+// - 动作页签的工具栏（py-2）、计数行（py-1）、表头（py-2）、分组行（pt-3）按 4px 栅格清零后合计高 12px：PANEL_FLOOR 190→202，
+//   1280×800 动作页签面板 190→202、时间线 246→234（主体 196→184），图表区仍是预留的 312，表头与第一行仍露在面板里。
 const HEIGHTS = {
 	"1440×900": {
-		logs: { panel: 89, workspace: 441, timeline: 318 },
-		actions: { panel: 209, workspace: 321, timeline: 318 },
+		logs: { panel: 89, workspace: 437, timeline: 322 },
+		actions: { panel: 209, workspace: 317, timeline: 322 },
 	},
 	"1280×800": {
-		logs: { panel: 89, workspace: 341, timeline: 318 },
-		actions: { panel: 190, workspace: 308, timeline: 250 },
+		logs: { panel: 89, workspace: 337, timeline: 322 },
+		actions: { panel: 202, workspace: 312, timeline: 234 },
 	},
 } as const;
 
@@ -260,7 +267,9 @@ async function topBarState(page: Page) {
 			const full =
 				range.getBoundingClientRect().width +
 				Number.parseFloat(style.paddingLeft) +
-				Number.parseFloat(style.paddingRight);
+				Number.parseFloat(style.paddingRight) +
+				Number.parseFloat(style.borderLeftWidth) +
+				Number.parseFloat(style.borderRightWidth);
 			const last = chains.lastElementChild as HTMLElement;
 			return {
 				cut: Math.max(0, full - summary.getBoundingClientRect().width),

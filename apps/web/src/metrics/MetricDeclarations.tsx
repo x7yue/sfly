@@ -158,10 +158,10 @@ export function MetricDeclarations({
 	}
 	return (
 		<>
-			<ul aria-label="声明的指标" className="m-0 flex list-none flex-col gap-1.5 p-0">
+			<ul aria-label="声明的指标" className="m-0 flex list-none flex-col gap-2 p-0">
 				{metrics.map((m) => (
 					<li key={m.name} className="text-meta">
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-2">
 							<span className="font-mono text-mono">
 								<UntrustedText text={m.name} />
 							</span>
@@ -181,13 +181,13 @@ export function MetricDeclarations({
 					</li>
 				))}
 			</ul>
-			<h4 className="mt-3 mb-1.5 text-caption font-medium text-ink-subtle">
+			<h4 className="mt-3 mb-2 text-caption font-medium text-ink-subtle">
 				图表 {charts.length} 张
 			</h4>
 			{focus && <FocusQuota focus={focus.focus} saved={focus.saved} />}
 			<ul aria-label={TERM.chart} className="m-0 flex list-none flex-col gap-1 p-0">
 				{charts.map((c) => (
-					<li key={c.title} className="flex items-center gap-1.5 text-meta">
+					<li key={c.title} className="flex items-center gap-2 text-meta">
 						<span className="min-w-0 truncate">
 							<UntrustedText text={c.title} />
 						</span>
@@ -195,7 +195,7 @@ export function MetricDeclarations({
 						<span className="min-w-0 truncate font-mono text-muted-foreground">
 							<UntrustedText text={c.metrics.join(" · ")} />
 						</span>
-						<span className="ml-auto flex flex-none items-center gap-1.5">
+						<span className="ml-auto flex flex-none items-center gap-2">
 							{c.default && <Badge title="没被任何图表引用的指标，由平台生成默认图表">默认</Badge>}
 							{focus && (
 								<FocusToggle
@@ -210,7 +210,7 @@ export function MetricDeclarations({
 					</li>
 				))}
 			</ul>
-			<p className="m-0 mt-2.5 text-meta text-muted-foreground">
+			<p className="m-0 mt-3 text-meta text-muted-foreground">
 				图表定义来自节点包元信息，随锁定的版本走；场景里不需要配置。
 				{focus && FOCUS.notVersioned}
 			</p>

@@ -143,14 +143,14 @@ describe("状态胶囊（SPEC 4.5 / 5.5，M-03）：6 token × 7 标签词表", 
 		}
 	});
 
-	it("状态点 8px（默认）/ 6px（sm），带 aria-label 时可读", () => {
+	it("状态点 8px（默认）/ 4px（sm），带 aria-label 时可读", () => {
 		const dot = el(StatusDot, { kind: "danger", label: "失败" });
 		expect(dot).toContain('role="img"');
 		expect(dot).toContain('aria-label="失败"');
 		expect(dot).toContain('data-status-dot="danger"');
 		expect(dot).toContain("size-2");
 		const small = el(StatusDot, { kind: "running", size: "sm", pulse: true });
-		expect(small).toContain("size-1.5");
+		expect(small).toContain("size-1");
 		expect(small).toContain("pulse-ring");
 		expect(small).toContain('aria-hidden="true"');
 	});

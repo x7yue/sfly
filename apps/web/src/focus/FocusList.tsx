@@ -185,7 +185,7 @@ export function FocusListPage({
 	};
 
 	return (
-		<div ref={page} className="flex flex-col gap-2.5">
+		<div ref={page} className="flex flex-col gap-2">
 			<div className="flex flex-col gap-1 text-meta text-muted-foreground">
 				<p className="m-0">
 					<QuotaCount focus={focus} />
@@ -204,7 +204,7 @@ export function FocusListPage({
 				)}
 			</div>
 			{undoable && (
-				<div className="flex items-center gap-2 rounded-md border border-border bg-secondary px-2.5 py-2 text-meta text-ink-subtle">
+				<div className="flex items-center gap-2 rounded-md border border-border bg-secondary px-2 py-2 text-meta text-ink-subtle">
 					<span className="min-w-0 flex-1">
 						已移除「
 						<MemberText field="focus_item.title" text={removed.name} />
@@ -247,7 +247,7 @@ export function FocusListPage({
 									onDragOver={(e) => dragOver(e, index)}
 									onDrop={drop}
 									className={cn(
-										"relative flex items-start gap-1.5 border-t border-border py-2 first:border-t-0",
+										"relative flex items-start gap-2 border-t border-border py-2 first:border-t-0",
 										drag?.from === index && "opacity-50",
 									)}
 								>
@@ -255,7 +255,7 @@ export function FocusListPage({
 										<span
 											aria-hidden="true"
 											className={cn(
-												"pointer-events-none absolute inset-x-0 h-0.5 bg-primary",
+												"pointer-events-none absolute inset-x-0 h-1 bg-primary",
 												line === "top" ? "-top-px" : "-bottom-px",
 											)}
 										/>
@@ -266,7 +266,7 @@ export function FocusListPage({
 										aria-hidden="true"
 										onDragStart={(e) => dragStart(e, index)}
 										onDragEnd={() => setDrag(null)}
-										className="flex h-7.5 flex-none cursor-grab items-center text-muted-foreground hover:text-foreground active:cursor-grabbing"
+										className="flex h-8 flex-none cursor-grab items-center text-muted-foreground hover:text-foreground active:cursor-grabbing"
 									>
 										<GripVerticalIcon className="size-4" />
 									</span>
@@ -277,18 +277,18 @@ export function FocusListPage({
 											focusId={`${key}/name`}
 											onRename={(typed) => rename(index, typed)}
 										/>
-										<div className="flex px-2.25 text-meta text-muted-foreground">
+										<div className="flex px-2 text-meta text-muted-foreground">
 											<NodeName node={node} className="min-w-0" />
 											<span className="flex-none whitespace-pre"> · </span>
 											<Truncate untrusted>{`${TERM.chart} ${item.chart}`}</Truncate>
 										</div>
 										{reason && (
-											<div className="px-2.25 text-meta text-muted-foreground">
+											<div className="px-2 text-meta text-muted-foreground">
 												<UntrustedParts parts={reason} />
 											</div>
 										)}
 									</div>
-									<div className="flex h-7.5 flex-none items-center gap-0.5">
+									<div className="flex h-8 flex-none items-center gap-1">
 										<span className="mr-1 flex w-12 flex-none justify-end">
 											{item.status === "ok" && <Badge>{CHART_TYPE_LABEL[item.chart_type]}</Badge>}
 										</span>
@@ -403,7 +403,7 @@ function MoveButton({
 			onClick={() => {
 				if (!disabled) onMove();
 			}}
-			className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+			className="aria-disabled:cursor-not-allowed aria-disabled:text-disabled-fg"
 		>
 			{children}
 		</Button>

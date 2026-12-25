@@ -46,7 +46,7 @@ export function ActionToolbar({
 		<div className="flex-none border-b border-border">
 			<fieldset
 				aria-label={ACTION_PAGE.toolbar}
-				className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 px-3 py-1.5"
+				className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 px-3 py-2"
 			>
 				<NativeSelect
 					ref={nameSelect}
@@ -80,8 +80,8 @@ export function ActionToolbar({
 					className="ml-auto"
 				/>
 			</fieldset>
-			<div className="flex items-start gap-x-3 px-3 pb-1.5 text-meta text-ink-subtle">
-				<p className="m-0 flex-none py-0.75">
+			<div className="flex items-start gap-x-3 px-3 pb-2 text-meta text-ink-subtle">
+				<p className="m-0 flex-none py-1">
 					{ACTION_PAGE.total(
 						formatInteger(actionCount(summary)),
 						summary.marks > 0 ? formatInteger(summary.marks) : null,
@@ -89,7 +89,7 @@ export function ActionToolbar({
 				</p>
 				<fieldset
 					aria-label={ACTION_PAGE.nameCounts}
-					className="m-0 flex max-h-14 min-w-0 flex-1 flex-wrap gap-x-1 gap-y-0.5 overflow-y-auto border-0 p-0"
+					className="m-0 flex max-h-14 min-w-0 flex-1 flex-wrap gap-x-1 gap-y-1 overflow-y-auto border-0 p-0"
 				>
 					{summary.names.map((n) => (
 						<CountButton
@@ -108,7 +108,7 @@ export function ActionToolbar({
 					/>
 				</fieldset>
 				{!summary.names_complete && summary.unlisted && (
-					<p data-testid="unlisted-names" className="m-0 flex-none py-0.75 text-muted-foreground">
+					<p data-testid="unlisted-names" className="m-0 flex-none py-1 text-muted-foreground">
 						{ACTION_PAGE.unlistedNames(
 							formatInteger(summary.unlisted.total),
 							formatInteger(summary.unlisted.failed),
@@ -140,13 +140,15 @@ function CountButton({
 		<Truncate
 			label={full}
 			render={
-				<button
+				<Button
 					type="button"
+					variant="ghost"
+					size="sm"
 					aria-pressed={pressed}
 					aria-label={count === undefined ? undefined : full}
 					onClick={onClick}
 					className={cn(
-						"inline-flex h-6 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-meta whitespace-nowrap transition-colors hover:bg-secondary aria-pressed:border-border-strong aria-pressed:bg-muted",
+						"h-6 max-w-full min-w-0 gap-2 rounded-md border-transparent px-2 text-meta hover:bg-secondary aria-pressed:border-border-strong aria-pressed:bg-muted aria-pressed:text-foreground",
 						danger ? "text-danger" : "text-ink-subtle",
 					)}
 				/>

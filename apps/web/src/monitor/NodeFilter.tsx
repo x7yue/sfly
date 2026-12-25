@@ -67,7 +67,7 @@ export function NodeFilter({
 		<Popover>
 			<PopoverTrigger
 				data-active={filter ? true : undefined}
-				className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 text-meta text-foreground hover:bg-muted data-active:border-primary [&_svg]:size-4 [&_svg]:text-muted-foreground"
+				className="inline-flex h-7 cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary px-3 text-meta text-foreground hover:bg-muted data-active:border-primary [&_svg]:size-4 [&_svg]:text-muted-foreground"
 			>
 				<FilterIcon aria-hidden />
 				<span>
@@ -81,7 +81,7 @@ export function NodeFilter({
 			<PopoverContent
 				aria-label="按节点筛选图表"
 				align="start"
-				className="flex w-90 flex-col gap-2 p-2.5"
+				className="flex w-90 flex-col gap-2 p-3"
 			>
 				<Input
 					aria-label="搜索节点 ID 或名称"
@@ -116,7 +116,7 @@ export function NodeFilter({
 							<fieldset
 								key={chain.id}
 								aria-label={untrustedPartsPlain(label)}
-								className="m-0 min-w-0 border-0 p-0 py-0.5"
+								className="m-0 min-w-0 border-0 p-0 py-1"
 							>
 								<Row name={label} checked={keys.every(checked)} onChange={(on) => toggle(keys, on)}>
 									<b className="font-semibold">
@@ -154,7 +154,7 @@ export function NodeFilter({
 						);
 					})}
 					{chains.length === 0 && q && (
-						<p className="m-0 px-1.5 py-2 text-meta text-muted-foreground">没有匹配的节点。</p>
+						<p className="m-0 px-2 py-2 text-meta text-muted-foreground">没有匹配的节点。</p>
 					)}
 					<Row
 						name={[fixed`平台自带图表`]}
@@ -199,7 +199,7 @@ function Row({
 				// biome-ignore lint/a11y/noLabelWithoutControl: 控件是 Truncate 的 children 里的 Checkbox（htmlFor 连着），biome 认不出
 				<label
 					htmlFor={id}
-					className="flex cursor-pointer items-center gap-2 rounded-md py-1.25 pr-1.5 text-meta hover:bg-muted"
+					className="flex cursor-pointer items-center gap-2 rounded-md py-1 pr-2 text-meta hover:bg-muted"
 					style={{ paddingLeft: indent ? 22 : 6 }}
 				/>
 			}
@@ -239,7 +239,7 @@ export function SelectedNodeChip({
 		<span
 			data-testid="chart-selected-node"
 			aria-describedby={hintId}
-			className="inline-flex h-6.5 max-w-80 min-w-0 items-center gap-1 rounded-md border border-border bg-secondary pl-2.5 text-meta text-foreground"
+			className="inline-flex h-7 max-w-80 min-w-0 items-center gap-1 rounded-md border border-border bg-secondary pl-3 text-meta text-foreground"
 		>
 			<span
 				data-testid="chart-selected-hint"
@@ -254,14 +254,15 @@ export function SelectedNodeChip({
 			<span className="flex min-w-0">
 				<Truncate parts={nodeNameParts(node)} />
 			</span>
-			<button
-				type="button"
+			<Button
+				variant="ghost"
+				size="icon-sm"
 				aria-label={untrustedPartsPlain([fixed`取消选中 `, ...nodeNameParts(node)])}
 				onClick={onClear}
-				className="grid size-6 flex-none place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+				className="size-6 flex-none text-muted-foreground hover:text-foreground"
 			>
 				<XIcon aria-hidden className="size-4" />
-			</button>
+			</Button>
 		</span>
 	);
 }

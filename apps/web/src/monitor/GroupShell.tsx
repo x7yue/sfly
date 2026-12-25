@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { ChevronRightIcon } from "@/components/ui/icon";
 import { Truncate } from "@/components/ui/truncate";
 
@@ -40,21 +41,22 @@ export function GroupShell({
 			aria-label={label}
 			data-group={groupKey}
 			data-selected={selected || undefined}
-			className="mb-2.5 rounded-lg border border-border bg-card data-selected:border-primary"
+			className="mb-2 rounded-lg border border-border bg-card data-selected:border-primary"
 		>
 			<div className="flex items-center gap-2 py-1 pr-2">
 				<Truncate
 					label={titleText}
 					render={
-						<button
-							type="button"
+						<Button
+							variant="ghost"
+							size="sm"
 							aria-expanded={open}
 							onClick={() => onToggle(!open)}
-							className="flex h-8 min-w-0 items-center gap-2 pl-3 text-left text-body whitespace-nowrap"
+							className="flex h-8 min-w-0 items-center justify-start gap-2 rounded-md px-3 text-left text-body font-normal whitespace-nowrap"
 						/>
 					}
 				>
-					<span className="grid w-3.5 flex-none place-items-center text-muted-foreground">
+					<span className="grid w-4 flex-none place-items-center text-muted-foreground">
 						<ChevronRightIcon
 							className="size-4 transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
 							style={{ rotate: open ? "90deg" : "0deg" }}

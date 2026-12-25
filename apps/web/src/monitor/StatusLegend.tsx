@@ -15,7 +15,7 @@ export function StatusLegend({ entries }: { entries: LegendEntry[] }) {
 			className="m-0 ml-auto flex h-5 min-w-0 self-center list-none items-center justify-end gap-3 overflow-hidden p-0 text-caption whitespace-nowrap text-muted-foreground"
 		>
 			{entries.map(({ kind, label }) => (
-				<li key={kind} className="inline-flex items-center gap-1.25">
+				<li key={kind} className="inline-flex items-center gap-1">
 					<StatusDot kind={kind} />
 					{label}
 				</li>

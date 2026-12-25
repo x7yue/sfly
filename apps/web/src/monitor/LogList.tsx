@@ -12,6 +12,7 @@ import {
 	TIME_NOT_RECORDED,
 } from "#/lib/format";
 import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { Button } from "@/components/ui/button";
 import { ContextMenu, type ContextMenuAnchor, ContextMenuItem } from "@/components/ui/context-menu";
 import {
 	atBottom,
@@ -356,14 +357,16 @@ export function LogList<L extends LogLineView>({
 			>
 				{hasOlder && (
 					<div className="px-3 pt-1">
-						<button
+						<Button
 							type="button"
+							variant="link"
+							size="sm"
 							disabled={loadingOlder}
 							onClick={loadOlder}
-							className="text-meta text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+							className="h-auto text-meta text-muted-foreground hover:text-foreground"
 						>
 							{loadingOlder ? MESSAGE.loading : "向上滚动或点击加载更早的日志"}
-						</button>
+						</Button>
 					</div>
 				)}
 				<div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
@@ -506,15 +509,17 @@ export function LogList<L extends LogLineView>({
 					})}
 				</div>
 				{hasNewer && (
-					<div className="px-3 pt-1 pb-1.5">
-						<button
+					<div className="px-3 pt-1 pb-2">
+						<Button
 							type="button"
+							variant="link"
+							size="sm"
 							disabled={loadingNewer}
 							onClick={loadNewer}
-							className="text-meta text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+							className="h-auto text-meta text-muted-foreground hover:text-foreground"
 						>
 							{loadingNewer ? MESSAGE.loading : "向下滚动或点击加载更新的日志"}
-						</button>
+						</Button>
 					</div>
 				)}
 				{/* 菜单渲染在 body 里（Portal），放在这里只是和列表一起挂载 */}
@@ -534,14 +539,14 @@ export function LogList<L extends LogLineView>({
 				)}
 			</div>
 			{view.capsule && (
-				<button
+				<Button
 					type="button"
 					data-testid="log-back-to-latest"
 					onClick={resume}
-					className="absolute bottom-2 left-1/2 inline-flex h-[34px] -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-popover px-3.5 text-caption font-medium whitespace-nowrap text-foreground shadow-menu"
+					className="absolute bottom-2 left-1/2 h-9 -translate-x-1/2 gap-2 rounded-full px-4 text-caption font-medium shadow-menu"
 				>
 					{view.capsule.text}
-				</button>
+				</Button>
 			)}
 		</div>
 	);

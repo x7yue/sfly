@@ -233,9 +233,6 @@ describe("S1 非 4px 间距类：ui / app-shell 零容忍，其余文件 ratchet
 
 /** S1 首版 ratchet：Wave 2A 时业务页面的非 4px 间距类（Wave 3 各域清零后删表）。 */
 const SPACING_DEBT: Record<string, number> = {
-	"actions/ActionTable.tsx": 13,
-	"actions/ActionToolbar.tsx": 6,
-	"actions/InspectorActions.tsx": 14,
 	"agents/AgentRack.tsx": 8,
 	"agents/AgentsView.tsx": 7,
 	"agents/ConnectPanel.tsx": 4,
@@ -247,50 +244,12 @@ const SPACING_DEBT: Record<string, number> = {
 	"components/account/AccountMenu.tsx": 3,
 	"components/account/AuthPage.tsx": 1,
 	"components/account/OriginNotice.tsx": 1,
-	"components/chain-progress.tsx": 2,
 	"components/projects/NoProject.tsx": 1,
 	"components/projects/ProjectSwitcher.tsx": 1,
-	"components/run-lines.tsx": 3,
 	"components/slot-cell.tsx": 5,
-	"components/status.tsx": 3,
 	"dashboard/WorkspaceView.tsx": 3,
-	"focus/AnomalyNote.tsx": 2,
-	"focus/FocusChart.tsx": 1,
-	"focus/FocusList.tsx": 8,
-	"focus/FocusPlot.tsx": 1,
-	"focus/FocusReadout.tsx": 2,
-	"focus/FocusSettingsLink.tsx": 1,
-	"focus/FocusValue.tsx": 1,
-	"metrics/MetricDeclarations.tsx": 6,
-	"metrics/PrimaryMetric.tsx": 2,
-	"monitor/ActionTracks.tsx": 16,
-	"monitor/AttemptTabs.tsx": 13,
-	"monitor/Attention.tsx": 6,
-	"monitor/BottomPanel.tsx": 7,
-	"monitor/CancelRunDialog.tsx": 1,
-	"monitor/ChartWorkspace.tsx": 10,
-	"monitor/FailureArea.tsx": 3,
-	"monitor/GroupShell.tsx": 2,
-	"monitor/LogList.tsx": 2,
-	"monitor/MetricChart.tsx": 7,
-	"monitor/MonitorTopBar.tsx": 8,
-	"monitor/NodeFilter.tsx": 6,
-	"monitor/NodeSummary.tsx": 2,
-	"monitor/Overview.tsx": 7,
-	"monitor/PanelTabTrigger.tsx": 1,
-	"monitor/PlatformGroup.tsx": 9,
-	"monitor/RunMonitorPage.tsx": 1,
-	"monitor/RunMonitorTopBar.tsx": 1,
-	"monitor/RunPresetInfo.tsx": 6,
-	"monitor/StatusLegend.tsx": 1,
-	"monitor/Timeline.tsx": 14,
-	"monitor/TimelineRows.tsx": 8,
-	"monitor/ViewTabs.tsx": 1,
 	"packages/PackagesView.tsx": 6,
 	"routes/p/$project/_shell/orchestrations/index.tsx": 5,
-	"routes/p/$project/_shell/runs/index.tsx": 4,
-	"run-records/RunDetailPanel.tsx": 1,
-	"run-records/RunRecordsTable.tsx": 1,
 	"scenarios/ScenarioEmpty.tsx": 2,
 	"scenarios/ScenarioList.tsx": 13,
 	"versions/ConflictDialog.tsx": 1,
@@ -328,9 +287,7 @@ describe("S2 控件高度白名单（24/28/32/36/40/48/56/64 与 20 及以下图
 });
 
 /** S2 首版 ratchet：不在控件高度白名单、且落在 24–64px 的 h-* / min-h-* / size-*（Wave 3 各域清零后删表）。 */
-const CONTROL_HEIGHT_DEBT: Record<string, number> = {
-	"monitor/LogList.tsx": 1,
-};
+const CONTROL_HEIGHT_DEBT: Record<string, number> = {};
 
 // ───────────────────────── C1 ─────────────────────────
 
@@ -363,23 +320,8 @@ describe("C1 裸控件：components/ui/** 与 components/app-shell/** 之外不�
 
 /** C1 首版 ratchet：业务页面里的裸控件（Wave 3 各域改用 Button / Input / NativeSelect / RowButton / RowButton render 后清零）。 */
 const RAW_CONTROL_DEBT: Record<string, number> = {
-	"actions/ActionTable.tsx": 2,
-	"actions/ActionToolbar.tsx": 1,
 	"components/account/PasswordInput.tsx": 1,
 	"dashboard/WorkspaceView.tsx": 2,
-	"monitor/Attention.tsx": 1,
-	"monitor/BottomPanel.tsx": 5,
-	"monitor/GroupShell.tsx": 1,
-	"monitor/LogList.tsx": 3,
-	"monitor/MetricChart.tsx": 1,
-	"monitor/MonitorTopBar.tsx": 1,
-	"monitor/NodeFilter.tsx": 1,
-	"monitor/Overview.tsx": 1,
-	"monitor/RunMonitorPage.tsx": 2,
-	"monitor/Timeline.tsx": 1,
-	"monitor/TimelineRows.tsx": 2,
-	"monitor/ViewTabs.tsx": 1,
-	"run-records/RunDetailPanel.tsx": 2,
 	"scenarios/ScenarioList.tsx": 1,
 	"versions/VersionHistory.tsx": 1,
 };
