@@ -4,8 +4,8 @@ import type * as React from "react";
 import { cn } from "#/lib/cn";
 
 /**
- * 单行输入的统一外观（SPEC 5.3）：高 36 · r-md 10 · 边 1px border-field · 内边距 12 · 14/22 fg-1。
- * 默认 raised 底，悬浮 raised-2；聚焦时边 focus + 3px focus-halo 柔光环；禁用用 disabled-bg / disabled-border / disabled-fg 三 token，
+ * 单行输入的统一外观（shadcn base-nova 风格，MASTER-PLAN §0.4）：高 36（h-9）· r-md 8 · 边 1px --input · 内边距 12（px-3）· 14/20 前景字。
+ * 默认 --secondary 底，悬浮 --muted；聚焦时边 --ring + 3px focus-halo 柔光环；禁用用 disabled-bg / disabled-fg（边框回退到默认 border），
  * 不降整块不透明度。多行输入（Textarea）、等宽输入（MonoInput）、搜索（SearchInput）、原生下拉（NativeSelect）共用这一串。
  */
 export const inputClass =
@@ -22,7 +22,7 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
 	);
 }
 
-/** 等宽输入（URL / 数字 / 表达式）：Geist Mono 13/21，字色 fg-1（SPEC 5.3）。 */
+/** 等宽输入（URL / 数字 / 表达式）：Geist Mono 13/20。 */
 function MonoInput({ className, type = "text", ...props }: React.ComponentProps<"input">) {
 	return (
 		<InputPrimitive
@@ -34,18 +34,18 @@ function MonoInput({ className, type = "text", ...props }: React.ComponentProps<
 	);
 }
 
-/** 搜索框：左侧 search 图标 15 fg-3 + 间距 8（SPEC 5.3）。 */
+/** 搜索框：左侧 search 图标 16 + 输入框左内边距 40（pl-10，原 38 对齐 4px 网格）。 */
 function SearchInput({ className, ...props }: React.ComponentProps<"input">) {
 	return (
 		<div data-slot="search-input" className="relative w-full min-w-0">
 			<SearchIcon
 				aria-hidden="true"
-				className="pointer-events-none absolute top-1/2 left-3 size-3.75 -translate-y-1/2 text-muted-foreground"
+				className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
 			/>
 			<InputPrimitive
 				type="search"
 				data-slot="input-search"
-				className={cn(inputClass, "pl-9.5", className)}
+				className={cn(inputClass, "pl-10", className)}
 				{...props}
 			/>
 		</div>

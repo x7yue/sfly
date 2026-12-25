@@ -14,7 +14,7 @@ import {
 import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
-import { CodeBlock } from "#/components/page";
+import { CodeBlock } from "@/components/ui/code-block";
 import { StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";

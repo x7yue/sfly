@@ -192,7 +192,7 @@ function Loaded({
 									className="border border-border bg-popover absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl"
 									style={{
 										width: INSPECTOR_SIZE.width,
-										height: `min(${INSPECTOR_SIZE.height}px, calc(100% - ${2 * INSPECTOR_MARGIN}px))`,
+										height: `calc(100% - ${2 * INSPECTOR_MARGIN}px)`,
 									}}
 								>
 									<div className="flex flex-none items-center gap-2 border-b border-border px-5 py-3">

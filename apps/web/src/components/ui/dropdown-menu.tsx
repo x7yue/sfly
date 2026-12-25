@@ -12,6 +12,8 @@ import {
 /**
  * 下拉菜单（Base UI Menu，有 Trigger）。外观与右键菜单（ContextMenu）同一套（`menu-item.tsx`）。
  * 默认不是模态：打开时页面照常滚动，点菜单外面一下就作用到点到的地方，与右键菜单一致。
+ * 浮层避让（vibedesign 026）：sideOffset 8、collisionPadding 16、max-h 走 --available-height；
+ * 子菜单安全区（vibedesign 002）：SubmenuTrigger 开 220ms / 关 360ms，Base UI 自带安全三角。
  */
 function DropdownMenu({ modal = false, ...props }: MenuPrimitive.Root.Props) {
 	return <MenuPrimitive.Root data-slot="dropdown-menu" modal={modal} {...props} />;
@@ -29,7 +31,7 @@ function DropdownMenuContent({
 	align = "start",
 	alignOffset = 0,
 	side = "bottom",
-	sideOffset = 4,
+	sideOffset = 8,
 	className,
 	...props
 }: MenuPrimitive.Popup.Props &
@@ -37,11 +39,12 @@ function DropdownMenuContent({
 	return (
 		<MenuPrimitive.Portal>
 			<MenuPrimitive.Positioner
-				className="isolate z-50 outline-none"
+				className="isolate z-(--z-overlay) outline-none"
 				align={align}
 				alignOffset={alignOffset}
 				side={side}
 				sideOffset={sideOffset}
+				collisionPadding={16}
 			>
 				<MenuPrimitive.Popup
 					data-slot="dropdown-menu-content"
@@ -61,7 +64,7 @@ function DropdownMenuLabel({ className, ...props }: MenuPrimitive.GroupLabel.Pro
 	return (
 		<MenuPrimitive.GroupLabel
 			data-slot="dropdown-menu-label"
-			className={cn("px-2.5 py-1.5 text-caption text-muted-foreground", className)}
+			className={cn("px-3 py-2 text-caption text-muted-foreground", className)}
 			{...props}
 		/>
 	);
@@ -103,11 +106,15 @@ function DropdownMenuSub({ ...props }: MenuPrimitive.SubmenuRoot.Props) {
 function DropdownMenuSubTrigger({
 	className,
 	children,
+	delay = 220,
+	closeDelay = 360,
 	...props
 }: MenuPrimitive.SubmenuTrigger.Props) {
 	return (
 		<MenuPrimitive.SubmenuTrigger
 			data-slot="dropdown-menu-sub-trigger"
+			delay={delay}
+			closeDelay={closeDelay}
 			className={menuItemClass("default", className)}
 			{...props}
 		>
@@ -119,9 +126,9 @@ function DropdownMenuSubTrigger({
 
 function DropdownMenuSubContent({
 	align = "start",
-	alignOffset = -5,
+	alignOffset = -8,
 	side = "right",
-	sideOffset = 0,
+	sideOffset = -8,
 	className,
 	...props
 }: React.ComponentProps<typeof DropdownMenuContent>) {
@@ -149,7 +156,7 @@ function DropdownMenuCheckboxItem({
 			className={menuItemClass("default", cn("relative pr-8", className))}
 			{...props}
 		>
-			<span className="pointer-events-none absolute right-2.5 flex items-center justify-center text-(--primary)">
+			<span className="pointer-events-none absolute right-3 flex items-center justify-center text-(--primary)">
 				<MenuPrimitive.CheckboxItemIndicator>
 					<CheckIcon className="text-(--primary)" />
 				</MenuPrimitive.CheckboxItemIndicator>
@@ -170,7 +177,7 @@ function DropdownMenuRadioItem({ className, children, ...props }: MenuPrimitive.
 			className={menuItemClass("default", cn("relative pr-8", className))}
 			{...props}
 		>
-			<span className="pointer-events-none absolute right-2.5 flex items-center justify-center text-(--primary)">
+			<span className="pointer-events-none absolute right-3 flex items-center justify-center text-(--primary)">
 				<MenuPrimitive.RadioItemIndicator>
 					<CheckIcon className="text-(--primary)" />
 				</MenuPrimitive.RadioItemIndicator>
@@ -184,7 +191,7 @@ function DropdownMenuSeparator({ className, ...props }: MenuPrimitive.Separator.
 	return (
 		<MenuPrimitive.Separator
 			data-slot="dropdown-menu-separator"
-			className={cn("-mx-1.5 my-1 h-px bg-border", className)}
+			className={cn("-mx-2 my-1 h-px bg-border", className)}
 			{...props}
 		/>
 	);

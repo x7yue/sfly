@@ -9,8 +9,8 @@ import { DIALOG_FOOTER_BUTTONS, pickDialogInitialFocus } from "@/components/ui/d
 import { BACKDROP_MOTION, DIALOG_MOTION } from "@/components/ui/overlay";
 
 /**
- * 模态弹窗（Base UI Dialog，SPEC 5.8）：遮罩 scrim（58%）；玻璃 glass-72 + blur 20 + glass-border，r-2xl 16，--shadow-modal；
- * 内边距 20 / 24。锁定焦点、Esc 关闭、关闭后焦点回到打开前的元素。结构：
+ * 模态弹窗（Base UI Dialog，MASTER-PLAN §0.4 / §5.2）：遮罩 --scrim；实体浮层底 --popover + 1px --border，r-xl 20，--shadow-modal；
+ * 宽 --dialog-w 560，top 96，max-h calc(100dvh - 96px)，内边距 24（p-6）。锁定焦点、Esc 关闭、关闭后焦点回到打开前的元素。结构：
  *
  *   <Dialog open={open} onOpenChange={setOpen}>
  *     <DialogContent>
@@ -79,7 +79,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
 	return (
 		<DialogPrimitive.Backdrop
 			data-slot="dialog-overlay"
-			className={cn("fixed inset-0 isolate z-50 bg-scrim", BACKDROP_MOTION, className)}
+			className={cn("fixed inset-0 isolate z-(--z-overlay) bg-scrim", BACKDROP_MOTION, className)}
 			{...props}
 		/>
 	);
@@ -120,7 +120,7 @@ function DialogContent({
 				// 只包一行字段的 form 照常排版。
 				// 水平居中用 inset-x-0 + mx-auto 而不是 translate：减少动效时进出场的 translate 会被清掉。
 				className={cn(
-					"border border-border bg-popover fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl p-5 text-body text-foreground shadow-modal outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
+					"fixed inset-x-0 top-24 z-(--z-overlay) mx-auto flex max-h-[calc(100dvh-96px)] w-(--dialog-w) max-w-[calc(100vw-64px)] flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-6 text-body text-popover-foreground shadow-modal outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
 					DIALOG_MOTION,
 					className,
 				)}
@@ -152,7 +152,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 	return (
 		<div
 			data-slot="dialog-header"
-			className={cn("flex shrink-0 flex-col gap-1.5", className)}
+			className={cn("flex shrink-0 flex-col gap-2", className)}
 			{...props}
 		/>
 	);
@@ -166,11 +166,11 @@ function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
 		<div
 			data-slot="dialog-body"
 			// 阴影画在主体自己的 ::before / ::after 上（sticky 贴在滚动区两端），按滚动状态显隐。
-			// 它们也是 flex 项：-mb-6 / -mt-6 抵掉自身 12px 高度和 12px 间距，不占版面。
+			// 它们也是 flex 项：-mb-4 / -mt-4 抵掉自身 16px 高度和 16px 间距，不占版面。
 			className={cn(
-				"-mx-5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 [container-type:scroll-state]",
-				"before:pointer-events-none before:sticky before:top-0 before:z-1 before:-mx-5 before:-mb-6 before:h-3 before:shrink-0 before:bg-linear-to-b before:from-scrim before:to-transparent before:opacity-0 before:transition-opacity",
-				"after:pointer-events-none after:sticky after:bottom-0 after:z-1 after:-mx-5 after:-mt-6 after:h-3 after:shrink-0 after:bg-linear-to-t after:from-scrim after:to-transparent after:opacity-0 after:transition-opacity",
+				"-mx-6 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-6 [container-type:scroll-state]",
+				"before:pointer-events-none before:sticky before:top-0 before:z-1 before:-mx-6 before:-mb-4 before:h-4 before:shrink-0 before:bg-linear-to-b before:from-scrim before:to-transparent before:opacity-0 before:transition-opacity",
+				"after:pointer-events-none after:sticky after:bottom-0 after:z-1 after:-mx-6 after:-mt-4 after:h-4 after:shrink-0 after:bg-linear-to-t after:from-scrim after:to-transparent after:opacity-0 after:transition-opacity",
 				"[@container_scroll-state(scrollable:top)]:before:opacity-100 [@container_scroll-state(scrollable:bottom)]:after:opacity-100",
 				className,
 			)}
@@ -190,9 +190,9 @@ function DialogFooter({
 	return (
 		<div
 			data-slot="dialog-footer"
-			// 铺到弹窗的左右与下边缘（负外边距抵掉弹窗内边距），sticky 贴的是弹窗的内边缘，所以 bottom 也要抵掉内边距。
+			// 铺到弹窗的左右与下边缘（负外边距抵掉弹窗内边距 p-6），sticky 贴的是弹窗的内边缘，所以 bottom 也要抵掉内边距。
 			className={cn(
-				"sticky -bottom-5 -mx-5 -mb-5 flex shrink-0 items-center justify-end gap-2 px-5 pt-1 pb-5",
+				"sticky -bottom-6 -mx-6 -mb-6 flex shrink-0 items-center justify-end gap-2 px-6 pt-1 pb-6",
 				className,
 			)}
 			{...props}

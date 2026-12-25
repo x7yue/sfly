@@ -22,7 +22,7 @@ import { Trash2Icon } from "lucide-react";
 import { forwardRef, useEffect, useMemo, useState } from "react";
 import type { CanvasInfo } from "#/components/canvas/context";
 import { type DocNode, isRemovedDocNode } from "#/components/canvas/flow";
-import { INSPECTOR_MARGIN, INSPECTOR_SIZE } from "#/components/canvas/geometry";
+import { INSPECTOR_MARGIN } from "#/components/canvas/geometry";
 import { KIND_META } from "#/components/canvas/node-display";
 import {
 	type CanvasSelection,
@@ -159,8 +159,8 @@ export const Inspector = forwardRef<
 	ref,
 ) {
 	const width = useInspectorWidth();
-	// 固定 400×780；凹槽不够高时高度回退为凹槽高减上下边距（12+12）。
-	const height = `min(${INSPECTOR_SIZE.height}px, calc(100% - ${2 * INSPECTOR_MARGIN}px))`;
+	// 宽 400（--inspector-w），高度适应凹槽（凹槽高减上下边距 12+12）。
+	const height = `calc(100% - ${2 * INSPECTOR_MARGIN}px)`;
 	const id = soleNode(selection);
 	const node = id === null ? undefined : nodeOf(id);
 	const group = multipleNodes(selection);

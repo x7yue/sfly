@@ -29,7 +29,7 @@ export function BaseNodeHeader({ className, ...props }: ComponentProps<"header">
 	return (
 		<header
 			data-slot="base-node-header"
-			className={cn("flex items-center gap-1.75 whitespace-nowrap", className)}
+			className={cn("flex items-center gap-2 whitespace-nowrap", className)}
 			{...props}
 		/>
 	);

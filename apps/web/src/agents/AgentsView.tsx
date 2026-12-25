@@ -15,7 +15,8 @@ import {
 } from "#/agents/agents-model";
 import { ConnectPanel } from "#/agents/ConnectPanel";
 import { EmptyState, ErrorState, RackSkeleton } from "#/components/feedback/states";
-import { CodeBlock, Page, PageHeader, Panel } from "#/components/page";
+import {Page, PageHeader, Panel } from "#/components/page";
+import { CodeBlock } from "@/components/ui/code-block";
 import { StatusCapsule, StatusDot } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { MESSAGE, TERM } from "#/lib/copy";

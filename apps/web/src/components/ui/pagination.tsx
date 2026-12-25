@@ -1,10 +1,10 @@
 import { cn } from "#/lib/cn";
 
 /**
- * 分页（SPEC 5.6）：独立底卡 56 高（surface + border + r-xl），与表格间距 16（调用方 mt-4）；
- * 左「共 128 条运行 · 每页 20 条」或「每页 10 条 · 第 1–10 条」meta fg-3（13/18）；
- * 右按钮 30 高 r-sm 8：上一页 / 下一页 72×30（raised + border，字 fg-2 12）；页码 34×30（mono 12 fg-2）；
- * 当前页 accent 实底 + accent-fg 500；省略号 fg-3；禁用页 disabled-bg / disabled-border / disabled-fg。
+ * 分页（MASTER-PLAN §4.3）：独立底卡 56 高（card + border + r-lg 16），与表格间距 16（调用方 mt-4）；
+ * 左「共 128 条运行 · 每页 20 条」或「每页 10 条 · 第 1–10 条」meta muted-foreground（13/20）；
+ * 右按钮 32 高（h-8）r-md 8：上一页 / 下一页 72×32（h-8 w-18，secondary + border，字 ink-subtle 12）；页码 32×32（w-8，mono 12）；
+ * 当前页 --primary 实底 + --primary-foreground 500；省略号 muted-foreground；禁用页 disabled-bg / disabled-fg。
  */
 export interface PaginationProps {
 	page: number;
@@ -66,7 +66,7 @@ export function paginationSummary(
 }
 
 const BTN =
-	"inline-flex h-7.5 cursor-pointer items-center justify-center rounded-md border border-border bg-secondary font-mono text-mono-sm text-ink-subtle transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:hover:bg-disabled-bg";
+	"inline-flex h-8 cursor-pointer items-center justify-center rounded-md border border-border bg-secondary font-mono text-mono-sm text-ink-subtle transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:hover:bg-disabled-bg";
 
 export function Pagination({
 	page,
@@ -112,7 +112,7 @@ export function Pagination({
 							aria-current={it === page ? "page" : undefined}
 							className={cn(
 								BTN,
-								"w-8.5",
+								"w-8",
 								it === page &&
 									"border-primary bg-primary font-medium text-primary-foreground hover:bg-primary/85 hover:text-primary-foreground",
 							)}

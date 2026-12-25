@@ -7,12 +7,15 @@ import { MESSAGE } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
 
 /**
- * 代码块（SPEC 5.7）：底 sunk · r-md 10 · 边 border · 内边距 12 · mono 13/21 · 不自动换行横向裁切（高 = 行数×21 + 24）。
- * 语法着色复用状态 token（≥ 4.5 on sunk）：键 running · 字符串 ok · 数字 warn · 注释 fg-3 · 标点 fg-2。
+ * 代码块（全仓唯一实现，MASTER-PLAN §4.3 合并了 page.tsx 的重复实现）：底 --surface-inset · r-md 8 · 边 --border · 内边距 12/8（px-3 py-2）·
+ * mono 13/20 · 不自动换行横向裁切（高 = 行数 × 20 + 16）。语法着色用状态 token（≥ 4.5 on surface-inset）：
+ * 键 running · 字符串 ok · 数字 warn · 注释 muted-foreground · 标点 ink-subtle。
  * 颜色写在 `text-(--running)` 这种 CSS 变量写法里：状态色文字类只允许出现在 components/status.tsx。
  *
- * 右上角复制按钮复制原始 code（不含末尾换行）。`wrap` 只给给人读的提示词用（```prompt）：自动换行、
- * 正文字体、不按代码着色、高度随内容；命令和代码一律不换行、按行数定高、横向滚动。
+ * 右上角复制按钮复制原始 code（不含末尾换行）。`wrap` 只给给人读的文字用：
+ * - `true`（```prompt 提示词）：自动换行、正文字体、不按代码着色、高度随内容；
+ * - `"mono"`（一整行的安装命令）：保持等宽，放不下时按任意位置折行，不着色、不按行数定高；
+ * 命令和代码保持不换行、按行数定高、横向滚动。
  */
 export type CodeTokenKind = "plain" | "key" | "string" | "number" | "comment" | "punct";
 export interface CodeToken {
@@ -20,8 +23,8 @@ export interface CodeToken {
 	text: string;
 }
 
-export const CODE_LINE_HEIGHT_PX = 21;
-export const CODE_PADDING_PX = 12;
+export const CODE_LINE_HEIGHT_PX = 20;
+export const CODE_PADDING_PX = 8;
 
 export function codeBlockHeight(lines: number): number {
 	return Math.max(1, lines) * CODE_LINE_HEIGHT_PX + CODE_PADDING_PX * 2;
@@ -107,8 +110,8 @@ export function CodeBlock({
 }: {
 	code: string;
 	className?: string;
-	/** 给人读的提示词：自动换行、正文字体、不按代码着色、高度随内容。命令与代码保持不换行。 */
-	wrap?: boolean;
+	/** `true` = 提示词（正文字体、按词折行）；`"mono"` = 一整行命令（等宽、任意处折行）。命与代码保持不换行。 */
+	wrap?: boolean | "mono";
 }) {
 	const [copied, setCopied] = useState(false);
 	const lines = code.replace(/\n$/, "").split("\n");
@@ -119,14 +122,18 @@ export function CodeBlock({
 		>
 			<pre
 				className={cn(
-					"m-0 overflow-x-auto p-3 text-left",
-					wrap
-						? "pr-11 font-sans text-body break-words whitespace-pre-wrap text-foreground"
-						: "font-mono text-mono whitespace-pre text-foreground",
+					"m-0 overflow-x-auto px-3 py-2 pr-12 text-left",
+					wrap === "mono"
+						? "font-mono text-mono whitespace-pre-wrap text-ink-subtle wrap-anywhere"
+						: wrap
+							? "font-sans text-body break-words whitespace-pre-wrap text-foreground"
+							: "font-mono text-mono whitespace-pre text-foreground",
 				)}
 				style={wrap ? undefined : { height: `${codeBlockHeight(lines.length)}px` }}
 			>
-				{wrap ? (
+				{wrap === "mono" ? (
+					<code className="block whitespace-pre-wrap wrap-anywhere">{lines.join("\n")}</code>
+				) : wrap ? (
 					<code className="block whitespace-pre-wrap">{lines.join("\n")}</code>
 				) : (
 					<code className="block whitespace-pre">
@@ -153,7 +160,7 @@ export function CodeBlock({
 				variant="ghost"
 				size="icon-sm"
 				aria-label="复制"
-				className="absolute top-1.5 right-1.5"
+				className="absolute top-2 right-2"
 				onClick={() =>
 					writeClipboard(code, () => {
 						setCopied(true);

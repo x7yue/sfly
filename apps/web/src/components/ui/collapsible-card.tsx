@@ -4,8 +4,8 @@ import { StatusCapsule, type StatusKind } from "#/components/status";
 import { cn } from "#/lib/cn";
 
 /**
- * 折叠卡（SPEC 5.7）：收起 44 高 r-lg 12 · raised + border · 头 14/22 500 fg-1 · 左 chev 14（旋转 150ms）· 右侧计数胶囊 24；
- * 展开：头 44 + body（行距 8，底部内边距 12），切换只切 body 不重排面板。
+ * 折叠卡（MASTER-PLAN §4.3）：收起 48 高（h-12）r-lg 16 · secondary + border · 头 14/20 500 foreground · 左 chev 16（旋转 160ms）· 右侧计数胶囊 24；
+ * 展开：头 48 + body（行距 8，底部内边距 12），切换只切 body 不重排面板。
  * 用原生 button + aria-expanded 控制，body 用 grid-rows 0fr→1fr 过渡 200ms（减少动效时 degrade.css 压到 0ms）。
  */
 export function CollapsibleCard({
@@ -38,12 +38,12 @@ export function CollapsibleCard({
 				aria-expanded={open}
 				aria-controls={id}
 				onClick={() => setOpen((o) => !o)}
-				className="flex h-11 w-full cursor-pointer items-center gap-2 px-3 text-left text-body font-medium text-foreground"
+				className="flex h-12 w-full cursor-pointer items-center gap-2 px-3 text-left text-body font-medium text-foreground"
 			>
 				<ChevronDownIcon
 					aria-hidden="true"
 					className={cn(
-						"size-3.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-1)",
+						"size-4 shrink-0 text-muted-foreground transition-transform duration-(--dur-2)",
 						!open && "-rotate-90",
 					)}
 				/>
@@ -54,7 +54,7 @@ export function CollapsibleCard({
 					) : (
 						<span
 							data-slot="count-capsule"
-							className="inline-flex h-6 flex-none items-center rounded-full border border-border bg-secondary px-2.5 text-caption font-medium text-ink-subtle"
+							className="inline-flex h-6 flex-none items-center rounded-full border border-border bg-secondary px-2 text-caption font-medium text-ink-subtle"
 						>
 							{count}
 						</span>

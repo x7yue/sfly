@@ -3,8 +3,8 @@ import { cn } from "#/lib/cn";
 
 /**
  * 表格（SPEC 5.6）。表头吸在最近的滚动区顶端（列表页是外壳的主区域），往下翻也看得到列名。
- * 行高 46 舒适（默认）/ 38 紧凑（`density="compact"`），行线 1px border，末行不画；悬浮行 `hover`，选中行 `selection` + 左侧 2px accent 竖条（`selected-row`）。
- * 容器是 `surface` · r-xl 14 · 1px border · clip（见 `Panel` / `TableCard`）。
+ * 行高 48 舒适（默认）/ 40 紧凑（`density="compact"`），行线 1px border，末行不画；悬浮行 `accent`，选中行 `selection` + 左侧 2px accent 竖条（`selected-row`）。
+ * 容器是 `card` · r-lg 16 · 1px border · clip（见 `Panel`）。
  *
  * - `scroll`：默认 "none"，表格不包滚动容器（包了的话表头只会吸在这个容器里，等于不吸）；
  *   可能比容器宽的内容表格（文档里的表）传 "x"，横向滚动，表头不吸顶。
@@ -15,7 +15,7 @@ import { cn } from "#/lib/cn";
  */
 type TableScroll = "none" | "x";
 
-/** 行密度（SPEC 5.6）：舒适 46 / 紧凑 38；`auto` 不定行高、按内容撑开（虚拟化列表这类每行高度由自己算的表格用，行高写死会和虚拟化的估算对不上）。 */
+/** 行密度（SPEC 5.6）：舒适 48 / 40；`auto` 不定行高、按内容撑开（虚拟化列表这类每行高度由自己算的表格用，行高写死会和虚拟化的估算对不上）。 */
 type TableDensity = "comfortable" | "compact" | "auto";
 
 function Table({
@@ -50,8 +50,8 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
 	return (
 		<thead
 			data-slot="table-header"
-			// 表头行不受 TableRow 的行高（舒适 46 / 紧凑 38）约束：表头高 36（SPEC 5.6）由 TableHead 自己的 h-9 定。
-			// 选择器 `.x tr` 比 TableRow 的 `h-11.5` 多一个元素，优先级高，和类名的先后无关。
+			// 表头行不受 TableRow 的行高（舒适 48 / 40）约束：表头高 36 由 TableHead 自己的 h-9 定。
+			// 选择器 `.x tr` 比 TableRow 的 `h-12` 多一个元素，优先级高，和类名的先后无关。
 			className={cn("[&_tr]:h-auto [&_tr]:border-0 [&_tr]:hover:bg-transparent", className)}
 			{...props}
 		/>
@@ -91,7 +91,7 @@ function TableRow({
 			data-density={density}
 			className={cn(
 				"border-b border-border transition-colors hover:bg-accent data-[state=selected]:selected-row",
-				density === "auto" ? undefined : density === "compact" ? "h-9.5" : "h-11.5",
+				density === "auto" ? undefined : density === "compact" ? "h-10" : "h-12",
 				className,
 			)}
 			{...props}
@@ -113,7 +113,7 @@ function TableHead({
 		<th
 			data-slot="table-head"
 			className={cn(
-				"sticky top-0 z-1 h-9 bg-card px-4 py-0 text-left align-middle text-meta font-normal whitespace-nowrap text-ink-subtle shadow-[inset_0_-1px_0_var(--border)] forced-colors:border-b",
+				"sticky top-0 z-(--z-sticky) h-9 bg-card px-4 py-0 text-left align-middle text-meta font-normal whitespace-nowrap text-ink-subtle shadow-[inset_0_-1px_0_var(--border)] forced-colors:border-b",
 				width && COLUMN_WIDTH[width],
 				className,
 			)}
@@ -122,7 +122,7 @@ function TableHead({
 	);
 }
 
-/** 数据单元格：左右 16；行高由所在的 TableRow 的 density 决定（舒适 46 / 紧凑 38）。 */
+/** 数据单元格：左右 16；行高由所在的 TableRow 的 density 决定（舒适 48 / 40）。 */
 function TableCell({
 	className,
 	width,

@@ -1,5 +1,6 @@
 import { CONNECT_PANEL, type ConnectStep, connectSteps } from "#/agents/agents-model";
-import { CodeBlock, Panel } from "#/components/page";
+import {Panel } from "#/components/page";
+import { CodeBlock } from "@/components/ui/code-block";
 
 /**
  * 接入步骤（接入面板与「接入一个新的 Agent」弹窗共用）：三步说明，第 1 步带真实注册命令与复制按钮。

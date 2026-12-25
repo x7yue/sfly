@@ -31,8 +31,8 @@ export function MutedAvatarStack({ project }: { project: string }) {
 					key={member.user_id}
 					title={memberPlain("account.name", member.display_name)}
 					className={cn(
-						"grid size-6.5 flex-none place-items-center rounded-full text-caption font-semibold ring-2 ring-raised",
-						i > 0 && "-ml-1.5",
+						"grid size-7 flex-none place-items-center rounded-full text-caption font-semibold ring-2 ring-secondary",
+						i > 0 && "-ml-1",
 						TONES[i % TONES.length],
 					)}
 				>
@@ -42,7 +42,7 @@ export function MutedAvatarStack({ project }: { project: string }) {
 			{overflow > 0 && (
 				<span
 					title={`另有 ${overflow} 位成员`}
-					className="-ml-1.5 grid size-6.5 flex-none place-items-center rounded-full bg-muted text-caption font-medium text-ink-subtle ring-2 ring-raised"
+					className="-ml-1 grid size-7 flex-none place-items-center rounded-full bg-muted text-caption font-medium text-ink-subtle ring-2 ring-secondary"
 				>
 					+{overflow}
 				</span>
