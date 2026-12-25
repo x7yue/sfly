@@ -35,6 +35,23 @@ const noteIcon = (page: Page, id: string) => nodeCard(page, id).locator('[data-s
 const noteBox = (page: Page) => inspector(page).getByRole("textbox", { name: "备注" });
 const tooltip = (page: Page) => page.getByRole("tooltip");
 
+async function waitForTooltipSettled(page: Page, tip: Locator, minX = 0) {
+	const viewport = page.viewportSize();
+	await expect
+		.poll(async () => {
+			const b = await tip.boundingBox();
+			if (!b) return false;
+			const inViewport =
+				b.x >= 0 &&
+				b.y >= 0 &&
+				b.x + b.width <= (viewport?.width ?? 0) &&
+				b.y + b.height <= (viewport?.height ?? 0);
+			// Base UI 的长提示可以贴着视口上边缘，关键是禁止未定位的 (0, 0) 首帧。
+			return inViewport && (b.x > minX || b.y > 0);
+		})
+		.toBe(true);
+}
+
 /**
  * 缩放按钮的视口动画由 JS 逐帧驱动（150 毫秒）。放大之后马上悬停的话，悬停可能落在动画中途：鼠标移到图标上之后画布接着放大，
  * 图标从鼠标底下移开，提示就不出现（#623、#832：CI 的截图里悬停那一刻缩放是 82%，之后到了 93%，现场是「图标没被悬停到」）。
@@ -206,18 +223,8 @@ test("长备注：提示放得进视口，超出的部分滚动着看全，不�
 	await noteIcon(page, "fetch").hover();
 	const tip = tooltip(page);
 	await expect(tip).toHaveText(LONG_NOTE);
-	const viewport = page.viewportSize();
-	// 浮层定位是异步算的：先等它落进视口（Base UI 按视口留 5px 碰撞边距），再量最终的框。
-	await expect
-		.poll(async () => {
-			const b = await box(tip);
-			return (
-				b.y >= 0 &&
-				b.y + b.height <= (viewport?.height ?? 0) &&
-				b.x + b.width <= (viewport?.width ?? 0)
-			);
-		})
-		.toBe(true);
+	// 浮层定位是异步算的：先等它落进视口并离开原点首帧，再量最终的框。
+	await waitForTooltipSettled(page, tip, 5);
 	const shown = await box(tip);
 
 	// 鼠标移进提示里滚动：提示一直开着，滚到底能看到最后一行。
