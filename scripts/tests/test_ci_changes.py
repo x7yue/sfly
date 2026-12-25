@@ -954,3 +954,26 @@ def test_regen_workflow_allows_feature_branch(tmp_path: Path) -> None:
     )
     assert res.returncode == 0, res.stderr
     assert gh_out.read_text(encoding="utf-8").strip() == "branch=impl/iris-visual-batch1"
+
+
+def test_regen_container_job_declares_bash_shell_for_bash_steps() -> None:
+    regen_job = extract_job_block(REGEN_YML, "regen")
+    has_job_default_bash = bool(
+        re.search(
+            r"^\s+defaults:\n\s+run:\n\s+shell:\s*bash\s*$",
+            regen_job,
+            re.M,
+        )
+    )
+    for step_name in ("Update visual snapshots", "Commit and push updated PNG baselines"):
+        step = extract_step_block(REGEN_YML, "regen", step_name)
+        has_step_bash = bool(re.search(r"^\s+shell:\s*bash\s*$", step, re.M))
+        assert has_job_default_bash or has_step_bash, (
+            f"regen/{step_name} 运行在 Playwright 容器中，使用了 bash 语法，"
+            "必须显式声明 shell: bash"
+        )
+        script = extract_step_run(REGEN_YML, "regen", step_name)
+        syntax = subprocess.run(
+            ["bash", "-n"], input=script, capture_output=True, text=True, check=False
+        )
+        assert syntax.returncode == 0, f"regen/{step_name} bash 语法错误：{syntax.stderr}"

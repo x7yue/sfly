@@ -48,7 +48,13 @@ branch_name_allowed() {
 zero=0000000000000000000000000000000000000000
 branches=0
 bad=()
+pushed_branches=()
 while read -r _local_ref local_sha remote_ref _remote_sha; do
+	# 先记录所有 refs/heads/* 目标分支（含同批删除的远端分支），避免待删的 origin/spec/*
+	# 被误选作同批其他分支的 diff 基准。
+	if [[ $remote_ref == refs/heads/* ]]; then
+		pushed_branches+=("${remote_ref#refs/heads/}")
+	fi
 	[[ $local_sha == "$zero" || $remote_ref == refs/tags/* ]] && continue
 	branches=1
 	if [[ $remote_ref == refs/heads/* ]]; then
@@ -63,7 +69,8 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
 			echo "pre-push：读不出 ${branch_doc}「分支命名」表里的前缀，没法检查分支名：先把这张表改回「每行第一列是 \`前缀/…\`」的格式（跳过：git push --no-verify）" >&2
 			exit 1
 		fi
-		branch_name_allowed "${remote_ref#refs/heads/}" || bad+=("${remote_ref#refs/heads/}")
+		remote_branch=${remote_ref#refs/heads/}
+		branch_name_allowed "$remote_branch" || bad+=("$remote_branch")
 	fi
 done
 if ((${#bad[@]})); then
@@ -204,6 +211,15 @@ if ! uv sync --check --offline --all-packages >/dev/null 2>&1; then
 	exit 1
 fi
 
+is_pushed_remote_ref() {
+	local ref=$1 b
+	((${#pushed_branches[@]})) || return 1
+	for b in "${pushed_branches[@]}"; do
+		[[ $ref == "origin/${b}" ]] && return 0
+	done
+	return 1
+}
+
 detect_diff_base() {
 	if [[ -n ${SFLY_PRE_PUSH_BASE:-} ]]; then
 		printf '%s\n' "$SFLY_PRE_PUSH_BASE"
@@ -219,6 +235,22 @@ detect_diff_base() {
 			nearest=$count
 		fi
 	done
+	# 也扫描远端集成分支 origin/spec/*：从长期集成分支切出的子分支（如 impl/*、fix/*）推入时，
+	# 可避免因 origin/spec/* 相对 origin/dev 改过其他包而每次重跑无关包单测；
+	# 严格排除本次推送的目标分支自身，确保直接推 spec/* 时仍相对 origin/dev 检查。
+	while IFS= read -r candidate; do
+		[[ -n $candidate ]] || continue
+		is_pushed_remote_ref "$candidate" && continue
+		git rev-parse -q --verify "${candidate}^{commit}" >/dev/null 2>&1 || continue
+		# 每个 origin/spec/* 候选必须无条件是 HEAD 的真实祖先，非祖先一律跳过。
+		git merge-base --is-ancestor "$candidate" HEAD 2>/dev/null || continue
+		count=$(git rev-list --count "${candidate}..HEAD" 2>/dev/null || echo "")
+		[[ -n $count ]] || continue
+		if [[ -z $nearest ]] || ((count < nearest)); then
+			best=$candidate
+			nearest=$count
+		fi
+	done < <(git for-each-ref --format='%(refname:short)' refs/remotes/origin/spec 2>/dev/null || true)
 	if [[ -n $best ]]; then
 		printf '%s\n' "$best"
 		return 0

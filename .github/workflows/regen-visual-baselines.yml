@@ -55,6 +55,9 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host
