@@ -22,17 +22,17 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 			<PopoverTrigger
 				openOnHover
 				delay={150}
-				className="h-6.5 min-w-28 shrink-[2] cursor-pointer truncate rounded-md px-1.5 text-meta text-ink-subtle hover:bg-secondary hover:text-foreground"
+				className="h-7 min-w-28 shrink-[2] cursor-pointer truncate rounded-md px-2 text-meta text-ink-subtle hover:bg-secondary hover:text-foreground"
 			>
 				<UntrustedParts parts={triggerParts} />
 			</PopoverTrigger>
 			<PopoverContent
 				aria-label={untrustedPartsPlain(presetLabelParts(preset.name))}
 				align="start"
-				className="flex w-76 flex-col gap-2.5 p-3"
+				className="flex w-76 flex-col gap-2 p-3"
 			>
 				{kept.length > 0 && (
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-2">
 						<p className="m-0 text-meta text-ink-subtle wrap-anywhere">
 							以下参数沿用了预设「
 							<MemberText field="preset.name" text={preset.name} />
@@ -40,7 +40,7 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 						</p>
 						<ul
 							aria-label={hasOverridden ? "沿用预设的参数" : "预设参数"}
-							className="m-0 flex list-none flex-wrap gap-1.5 p-0"
+							className="m-0 flex list-none flex-wrap gap-2 p-0"
 						>
 							{kept.map((name) => (
 								<li key={name}>
@@ -53,7 +53,7 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 					</div>
 				)}
 				{hasOverridden && (
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-2">
 						<p className="m-0 text-meta text-ink-subtle wrap-anywhere">
 							{kept.length > 0 ? (
 								"以下预设参数在本次运行时已临时修改（仅本次生效）："
@@ -65,7 +65,7 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 								</>
 							)}
 						</p>
-						<ul aria-label="已临时修改的参数" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+						<ul aria-label="已临时修改的参数" className="m-0 flex list-none flex-wrap gap-2 p-0">
 							{overridden.map((name) => (
 								<li key={name}>
 									<Badge variant="warn" className="font-mono">

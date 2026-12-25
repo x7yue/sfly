@@ -6,7 +6,7 @@ import { StatusPill } from "#/components/status";
 import { TriggeredAt } from "#/components/via-tag";
 import { shortId } from "#/lib/format";
 import { member } from "#/lib/member-fields";
-import { useProject } from "#/lib/project";
+import { useProject, useProjects } from "#/lib/project";
 import { runViewTransition } from "#/lib/view-transition";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +40,9 @@ export function RunMonitorTopBar({
 	now: number;
 }) {
 	const project = useProject();
+	const projects = useProjects();
+	const projectName =
+		projects.data?.projects.find((item) => item.id === project)?.display_name ?? project;
 	const navigate = useNavigate();
 	const [rerunOpen, setRerunOpen] = useState(false);
 	const model = runMonitorTopbar(phase);
@@ -52,14 +55,19 @@ export function RunMonitorTopBar({
 				params={{ project }}
 				aria-label="返回运行记录"
 				title="返回运行记录"
-				className={buttonVariants({ variant: "ghost", size: "icon" })}
+				className={buttonVariants({ variant: "ghost", size: "sm" })}
 			>
-				<ArrowLeftIcon />
+				<ArrowLeftIcon className="size-4" />
+				运行记录
 			</Link>
 			<nav
 				aria-label="面包屑"
-				className="flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground"
+				className="flex min-w-0 items-center gap-2 text-[13px] leading-[18px] text-muted-foreground"
 			>
+				<span className="max-w-32 truncate">{projectName}</span>
+				<span aria-hidden>/</span>
+				<span className="flex-none">运行记录</span>
+				<span aria-hidden>/</span>
 				<span className="truncate">
 					{name === undefined ? "场景" : <Truncate parts={[member("scenario.name", name)]} />}
 				</span>

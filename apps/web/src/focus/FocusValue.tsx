@@ -36,7 +36,7 @@ export function FocusValue({
 			)}
 			{focusValueText(item)}
 			{item.unit && (
-				<small className="ml-0.75 text-meta font-normal text-muted-foreground">
+				<small className="ml-1 text-meta font-normal text-muted-foreground">
 					<UntrustedText text={item.unit} />
 				</small>
 			)}

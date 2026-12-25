@@ -24,7 +24,7 @@ const rowOf = (page: Page, id: string): Locator =>
 const panelOf = (page: Page, id: string): Locator =>
 	page.getByRole("region", { name: `运行 #${id.slice(0, 8)} 详情` });
 
-test("进行中的运行在单表里：场景、版本、状态胶囊、触发人、当前节点与进度；「详情」进入运行监控", async ({
+test("进行中的运行在单表里：场景、版本、状态胶囊、触发人、当前节点与进度；「监控」进入运行监控", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -58,7 +58,7 @@ test("进行中的运行在单表里：场景、版本、状态胶囊、触发�
 	await expect(current).toContainText("执行中");
 	await expect(current).toContainText("3 / 10");
 
-	await row.getByRole("link", { name: "详情" }).click();
+	await row.getByRole("link", { name: "监控" }).click();
 	await expect(page).toHaveURL(new RegExp(`/runs/${runId}(\\?|$)`));
 });
 
@@ -91,7 +91,7 @@ test("单表显示历史运行：运行号、场景、版本、状态胶囊、�
 		"tester",
 		"01-01 08:00",
 		/节点全部通过|已完成/,
-		"查看",
+		"监控",
 	]);
 	const failedRow = rowOf(page, failed);
 	await expect(failedRow.locator('[data-status="failed"]').first()).toHaveText("失败");
@@ -232,8 +232,8 @@ test("列表页的键盘：/ 聚焦搜索框，↓ 与 J / K 在行间移动焦�
 	await agent.nextAssign();
 
 	await page.goto("/runs");
-	const liveLink = rowOf(page, live).getByRole("link", { name: live.slice(0, 8) });
-	const doneLink = rowOf(page, done).getByRole("link", { name: done.slice(0, 8) });
+	const liveLink = rowOf(page, live).getByRole("button", { name: live.slice(0, 8) });
+	const doneLink = rowOf(page, done).getByRole("button", { name: done.slice(0, 8) });
 	await expect(liveLink).toBeVisible();
 	await expect(doneLink).toBeVisible();
 
@@ -248,6 +248,13 @@ test("列表页的键盘：/ 聚焦搜索框，↓ 与 J / K 在行间移动焦�
 	await page.keyboard.press("j");
 	await page.keyboard.press("j");
 	await expectFocusVisible(doneLink);
+	// Enter 选中所聚焦的运行（右侧诊断面板）；进入监控页走行尾的「监控」链接。
+	await page.keyboard.press("Enter");
+	await expect(panelOf(page, done)).toBeVisible();
+	await expect(page).toHaveURL(/\/runs\?.*selected=/);
+	await page.keyboard.press("Tab");
+	const monitorLink = rowOf(page, done).getByRole("link", { name: "监控" });
+	await expect(monitorLink).toBeFocused();
 	await page.keyboard.press("Enter");
 	await expect(page).toHaveURL(new RegExp(`/runs/${done}(\\?|$)`));
 });
@@ -461,7 +468,7 @@ test("04-D 详情面板：点行选中、键盘空格开关、Esc 与关闭按�
 	await page.goto("/runs");
 	const failedRow = rowOf(page, failed);
 	const okRow = rowOf(page, ok);
-	const failedLink = failedRow.getByRole("link", { name: failed.slice(0, 8) });
+	const failedLink = failedRow.getByRole("button", { name: failed.slice(0, 8) });
 
 	// 点行（非链接）选中并打开面板；选中行有 aria-selected 和左侧 2px accent 竖条。
 	await failedRow.getByRole("cell").nth(1).click();
@@ -477,8 +484,8 @@ test("04-D 详情面板：点行选中、键盘空格开关、Esc 与关闭按�
 		"href",
 		`/p/default/orchestrations/${scenario}`,
 	);
-	// 面板打开时左表收成 5 列（运行号、场景、状态、耗时、开始时间）。
-	await expect(table(page).getByRole("columnheader")).toHaveCount(5);
+	// 面板打开时左表收成 6 列（运行号、场景、状态、耗时、开始时间、监控），操作列不被挤掉。
+	await expect(table(page).getByRole("columnheader")).toHaveCount(6);
 
 	// Esc 关面板，焦点回到打开它的那一行。
 	await page.keyboard.press("Escape");
@@ -499,13 +506,13 @@ test("04-D 详情面板：点行选中、键盘空格开关、Esc 与关闭按�
 	await page.keyboard.press("ArrowDown");
 	await expect(panelOf(page, ok)).toBeVisible();
 	await expect(okRow).toHaveAttribute("aria-selected", "true");
-	await expect(okRow.getByRole("link", { name: ok.slice(0, 8) })).toBeFocused();
+	await expect(okRow.getByRole("button", { name: ok.slice(0, 8) })).toBeFocused();
 	await expect(panelOf(page, ok).getByRole("img", { name: "成功" })).toBeVisible();
 
 	// 关闭按钮关面板，焦点还回那一行。
 	await panelOf(page, ok).getByRole("button", { name: "关闭详情" }).click();
 	await expect(panelOf(page, ok)).toBeHidden();
-	await expect(okRow.getByRole("link", { name: ok.slice(0, 8) })).toBeFocused();
+	await expect(okRow.getByRole("button", { name: ok.slice(0, 8) })).toBeFocused();
 	await expect(table(page).getByRole("columnheader")).toHaveCount(9);
 });
 
@@ -541,4 +548,61 @@ test("04-D 面板：复制错误写入剪贴板并提示；成功运行不显示
 	await rowOf(page, ok).getByRole("cell").nth(1).click();
 	await expect(panelOf(page, ok)).toBeVisible();
 	await expect(panelOf(page, ok).getByRole("button", { name: "复制错误" })).toHaveCount(0);
+});
+
+test("1920×1080 打开详情面板：左表保留 6 列核心列（含监控入口），场景副行写触发人，切换密度右侧不跳", async ({
+	page,
+	controlPlane,
+	connectAgent,
+}) => {
+	await page.setViewportSize({ width: 1920, height: 1080 });
+	const agent = await connectAgent({ name: "agent", slots: 4 });
+	await publishPackage(controlPlane);
+	const scenario = await createScenario(controlPlane, "宽屏诊断", document());
+	const failed = await triggerRun(controlPlane, scenario);
+	await agent.fail(await agent.nextAssign());
+
+	await page.goto("/runs");
+	const row = rowOf(page, failed);
+	await row.getByRole("cell").nth(1).click();
+	const panel = panelOf(page, failed);
+	await expect(panel).toBeVisible();
+
+	// 面板打开时左表是 6 列核心列，全部留在表格可视区内（没有被 520px 面板挤掉操作列）。
+	const headers = table(page).getByRole("columnheader");
+	await expect(headers).toHaveText(["运行号", "场景", "状态", "耗时", "开始时间", "监控"]);
+	const tableBox = await table(page).boundingBox();
+	if (!tableBox) throw new Error("表格没有布局盒");
+	for (let i = 0; i < 6; i++) {
+		const cell = await row.getByRole("cell").nth(i).boundingBox();
+		expect(cell, `第 ${i + 1} 列`).not.toBeNull();
+		expect((cell?.x ?? 0) + (cell?.width ?? 0), `第 ${i + 1} 列越过表格右缘`).toBeLessThanOrEqual(
+			tableBox.x + tableBox.width + 1,
+		);
+	}
+	// 场景单元格的副行是触发人；行尾「监控」进入运行监控页。
+	await expect(row.getByRole("cell").nth(1)).toContainText("tester");
+	await expect(row.getByRole("link", { name: "监控" })).toBeVisible();
+
+	// 诊断面板：失败摘要、节点统计、节点执行顺序、错误详情与直达监控。
+	await expect(panel).toContainText("失败于 check");
+	await expect(panel.getByLabel("节点统计")).toContainText("失败");
+	await expect(panel.getByTestId("panel-error-detail")).toContainText("boom");
+	await expect(panel.getByTestId("panel-node-steps")).toContainText("check");
+
+	// 切「舒适 / 紧凑」：右侧面板与分页的位置和高度不跳（左表最小高度固定为舒适密度）。
+	const pagination = page.getByRole("navigation", { name: "分页" });
+	const panelBefore = await panel.boundingBox();
+	const pagerBefore = await pagination.boundingBox();
+	await page.getByRole("button", { name: "紧凑" }).click();
+	await expect(page.getByRole("button", { name: "紧凑" })).toHaveAttribute("aria-pressed", "true");
+	const panelAfter = await panel.boundingBox();
+	const pagerAfter = await pagination.boundingBox();
+	expect(Math.abs((panelAfter?.y ?? 0) - (panelBefore?.y ?? 0))).toBeLessThanOrEqual(1);
+	expect(Math.abs((panelAfter?.height ?? 0) - (panelBefore?.height ?? 0))).toBeLessThanOrEqual(1);
+	expect(Math.abs((pagerAfter?.y ?? 0) - (pagerBefore?.y ?? 0))).toBeLessThanOrEqual(1);
+
+	// 行尾「监控」链接进入运行监控页。
+	await row.getByRole("link", { name: "监控" }).click();
+	await expect(page).toHaveURL(new RegExp(`/runs/${failed}(\\?|$)`));
 });

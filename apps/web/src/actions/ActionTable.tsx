@@ -261,7 +261,7 @@ export function ActionTable({
 				</colgroup>
 				<TableHeader ref={head}>
 					<TableRow>
-						<TableHead className="py-1.5 whitespace-normal">
+						<TableHead className="py-2 whitespace-normal">
 							{agent ? (
 								<>
 									{ACTION_PAGE.startAgentTime}
@@ -273,10 +273,10 @@ export function ActionTable({
 								"开始"
 							)}
 						</TableHead>
-						<TableHead className="py-1.5">名称</TableHead>
-						<TableHead className="py-1.5">字段</TableHead>
-						<TableHead className="py-1.5 text-right">{DURATION_LABEL}</TableHead>
-						<TableHead className="py-1.5">结果</TableHead>
+						<TableHead className="py-2">名称</TableHead>
+						<TableHead className="py-2">字段</TableHead>
+						<TableHead className="py-2 text-right">{DURATION_LABEL}</TableHead>
+						<TableHead className="py-2">结果</TableHead>
 					</TableRow>
 				</TableHeader>
 				{segments.map((segment, i) => (
@@ -308,15 +308,17 @@ export function ActionTable({
 				))}
 			</Table>
 			{hasOlder && (
-				<div className="px-3 py-1.5">
-					<button
+				<div className="px-3 py-2">
+					<Button
 						type="button"
+						variant="link"
+						size="sm"
 						disabled={loadingOlder}
 						onClick={loadOlder}
-						className="text-meta text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+						className="h-auto text-meta text-muted-foreground hover:text-foreground"
 					>
 						{loadingOlder ? MESSAGE.loading : "向下滚动或点击加载更早的明细"}
-					</button>
+					</Button>
 				</div>
 			)}
 		</div>
@@ -396,7 +398,7 @@ function ItemRow({
 				<th
 					scope="rowgroup"
 					colSpan={COLUMNS}
-					className="px-3 pt-2.5 pb-1 text-left text-meta font-normal text-muted-foreground"
+					className="px-3 pt-3 pb-1 text-left text-meta font-normal text-muted-foreground"
 				>
 					<span className="mr-2 font-medium text-ink-subtle">
 						{groupLabel(item.group, failedOnly)}
@@ -412,7 +414,7 @@ function ItemRow({
 			<tr ref={measure} data-index={index} data-count-only={row.name}>
 				<td
 					colSpan={COLUMNS}
-					className="border-b border-border bg-[repeating-linear-gradient(135deg,var(--border)_0_6px,transparent_6px_12px)] px-3 py-1.5 text-muted-foreground"
+					className="border-b border-border bg-[repeating-linear-gradient(135deg,var(--border)_0_6px,transparent_6px_12px)] px-3 py-2 text-muted-foreground"
 				>
 					<UntrustedText text={countOnlyText(row, timeKind, format.periodTime)} />
 					{!row.failedGap && (
@@ -444,22 +446,24 @@ function ItemRow({
 			style={{ scrollMarginTop: headHeight }}
 		>
 			<td className="px-3 py-1 align-top font-mono whitespace-nowrap text-ink-subtle">
-				<button
+				<Button
 					type="button"
+					variant="link"
+					size="sm"
 					data-locate
 					tabIndex={tabStop ? 0 : -1}
 					aria-label={ACTION_PAGE.jumpToLog(shown)}
 					onClick={() => onLocate(Date.parse(row.startedAt))}
 					onFocus={onFocusRow}
 					onKeyDown={(event) => onRowKeyDown(event, index)}
-					className="cursor-pointer underline decoration-transparent underline-offset-3 hover:text-foreground hover:decoration-border-strong"
+					className="h-auto font-mono text-ink-subtle decoration-transparent underline-offset-3 hover:text-foreground hover:decoration-border-strong"
 				>
 					{shown}
-				</button>
+				</Button>
 			</td>
 			<td className="py-1 pr-3 align-top">
 				<span
-					className="flex min-w-0 items-center gap-1.5 text-foreground"
+					className="flex min-w-0 items-center gap-2 text-foreground"
 					style={{ paddingLeft: 12 + row.indent * INDENT_PX }}
 				>
 					{row.kind === "mark" && (
@@ -512,7 +516,7 @@ function countOnlyText(
 function Result({ row }: { row: Exclude<ActionRow, { kind: "count-only" }> }) {
 	if (row.kind === "mark") {
 		return (
-			<span className="flex items-center gap-1.5 text-muted-foreground">
+			<span className="flex items-center gap-2 text-muted-foreground">
 				<FlagIcon aria-hidden className="size-4 flex-none" />
 				{NODE_ACTIONS.results.mark}
 			</span>
@@ -522,15 +526,15 @@ function Result({ row }: { row: Exclude<ActionRow, { kind: "count-only" }> }) {
 	switch (outcome.status) {
 		case "running":
 			return (
-				<span className={cn("flex items-center gap-1.5", STATUS.running.text)}>
+				<span className={cn("flex items-center gap-2", STATUS.running.text)}>
 					<StatusDot kind="running" />
 					{NODE_ACTIONS.results.running}
 				</span>
 			);
 		case "failed":
 			return (
-				<span className={cn("flex items-start gap-1.5", STATUS.danger.text)}>
-					<StatusDot kind="danger" className="mt-1.25" />
+				<span className={cn("flex items-start gap-2", STATUS.danger.text)}>
+					<StatusDot kind="danger" className="mt-1" />
 					<span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
 						{outcome.reason === null ? (
 							NODE_ACTIONS.results.failed

@@ -1,6 +1,6 @@
 import type { RunListItem } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 import { DataTable, dataColumns } from "#/components/data-table";
 import { NodeName } from "#/components/node-name";
 import { nodeStatusView, runStatusView, StatusCapsule } from "#/components/status";
@@ -14,23 +14,34 @@ import { catalogEntry } from "#/metrics/use-primary-metric";
 import { useMetricCatalog } from "#/monitor/use-run-metrics";
 import { ScenarioWithPreset } from "#/presets/ScenarioWithPreset";
 import { currentNodeModel, rowKeyIntent } from "#/run-records/records-model";
+import { Button } from "@/components/ui/button";
+import { ChevronRightIcon } from "@/components/ui/icon";
 import { Truncate } from "@/components/ui/truncate";
 
 type Row = RunListItem & { now: number };
 
-/** 运行编号的链接（列定义在组件之外，项目在这里取页面所在的项目）。 */
-function RunIdLink({ id }: { id: string }) {
-	const project = useProject();
+/** 选中回调经 context 传给模块顶层的单元格组件（列定义保持不变，切换列时不重建单元格）。 */
+const SelectContext = createContext<(id: string) => void>(() => {});
+
+/**
+ * 运行号：列表里的**选中**入口（打开右侧诊断面板），不跳页。
+ * 进入运行监控页只走最后一列的「监控」链接，两个入口语义分开。
+ */
+function RunIdButton({ id }: { id: string }) {
+	const onSelect = useContext(SelectContext);
 	return (
-		<Link
-			to="/p/$project/runs/$id"
-			params={{ project, id }}
+		<Button
+			type="button"
+			variant="link"
+			size="sm"
 			data-slot="run-id"
 			data-list-primary
-			className="font-mono text-mono font-medium text-(--primary) hover:underline"
+			aria-label={shortId(id)}
+			onClick={() => onSelect(id)}
+			className="h-auto px-0 font-mono text-mono font-medium text-(--primary) no-underline hover:underline"
 		>
 			{shortId(id)}
-		</Link>
+		</Button>
 	);
 }
 
@@ -42,7 +53,7 @@ function ActiveNodeCell({ run }: { run: Row }) {
 	if (!node) return <span className="text-caption text-muted-foreground">等待节点</span>;
 	const status = nodeStatusView(node.status).label;
 	return (
-		<span className="flex min-w-0 items-center gap-1.5 text-caption text-ink-subtle">
+		<span className="flex min-w-0 items-center gap-2 text-caption text-ink-subtle">
 			<NodeName node={node} className="truncate" />
 			<span className="flex-none text-muted-foreground">{status}</span>
 			<NodePrimaryMetric
@@ -78,18 +89,32 @@ function CurrentNodeCell({ run }: { run: Row }) {
 
 /**
  * 单元格组件都定义在模块顶层：宽表与窄表共用同一批组件引用，切换列时 React 原地更新而不是重建单元格，
- * 正在聚焦的运行号链接不会被换掉（键盘空格开、关详情面板时焦点留在那一行）。
+ * 正在聚焦的运行号按钮不会被换掉（键盘空格开、关详情面板时焦点留在那一行）。
  */
 type CellProps = { row: { original: Row } };
 
 function IdCell({ row }: CellProps) {
-	return <RunIdLink id={row.original.id} />;
+	return <RunIdButton id={row.original.id} />;
 }
 
 function ScenarioCell({ row }: CellProps) {
 	return (
 		<div className="max-w-60">
 			<ScenarioWithPreset name={row.original.orchestration_name} preset={row.original.preset} />
+		</div>
+	);
+}
+
+/** 面板打开（窄表）时的场景列：场景名下面一行是触发人与来源，替代被收起的「触发人」列。 */
+function NarrowScenarioCell({ row }: CellProps) {
+	const run = row.original;
+	return (
+		<div className="flex min-w-0 max-w-60 flex-col gap-1">
+			<ScenarioWithPreset name={run.orchestration_name} preset={run.preset} />
+			<span className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
+				<span className="truncate">{run.triggered_by}</span>
+				<ViaTag via={run.triggered_via} className="text-muted-foreground" />
+			</span>
 		</div>
 	);
 }
@@ -131,18 +156,18 @@ function CurrentCell({ row }: CellProps) {
 }
 
 function ActionsCell({ row }: CellProps) {
-	return <ActionLink id={row.original.id} running={row.original.status === "running"} />;
+	return <MonitorLink id={row.original.id} />;
 }
 
-/** 列定义：宽表 9 列（04-C），选中打开详情面板时收成 5 列（04-D）。 */
+/** 列定义：宽表 9 列（04-C）；选中打开详情面板时收成 6 列（04-D），保留操作列。 */
 function buildColumns(narrow: boolean) {
 	return dataColumns<Row>((col) => {
 		const id = col.display({ id: "id", header: "运行号", meta: { width: "fit" }, cell: IdCell });
 		const scenario = col.display({
 			id: "scenario",
 			header: "场景",
-			meta: { width: "fit" },
-			cell: ScenarioCell,
+			meta: narrow ? { width: "grow" } : { width: "fit" },
+			cell: narrow ? NarrowScenarioCell : ScenarioCell,
 		});
 		const status = col.display({
 			id: "status",
@@ -162,7 +187,13 @@ function buildColumns(narrow: boolean) {
 			meta: { width: "fit", className: "font-mono text-mono text-muted-foreground" },
 			cell: StartedAtCell,
 		});
-		if (narrow) return [id, scenario, status, duration, startedAt];
+		const actions = col.display({
+			id: "actions",
+			header: narrow ? "监控" : "操作",
+			meta: { width: "fit" },
+			cell: ActionsCell,
+		});
+		if (narrow) return [id, scenario, status, duration, startedAt, actions];
 		const version = col.display({
 			id: "version",
 			header: "版本",
@@ -181,12 +212,6 @@ function buildColumns(narrow: boolean) {
 			meta: { width: "grow" },
 			cell: CurrentCell,
 		});
-		const actions = col.display({
-			id: "actions",
-			header: "操作",
-			meta: { width: "fit" },
-			cell: ActionsCell,
-		});
 		return [id, scenario, version, status, duration, triggeredBy, startedAt, current, actions];
 	});
 }
@@ -194,22 +219,24 @@ function buildColumns(narrow: boolean) {
 const WIDE_COLUMNS = buildColumns(false);
 const NARROW_COLUMNS = buildColumns(true);
 
-/** 操作列的链接需要项目名：表格里用 route 参数。 */
-function ActionLink({ id, running }: { id: string; running: boolean }) {
+/** 操作列的「监控」链接：进入运行监控页（整页跳转），和行选中看诊断面板分开。 */
+function MonitorLink({ id }: { id: string }) {
 	const project = useProject();
 	return (
 		<Link
 			to="/p/$project/runs/$id"
 			params={{ project, id }}
-			className="text-body text-(--primary) hover:underline"
+			title="进入运行监控"
+			className="inline-flex items-center gap-1 rounded-md text-body font-medium text-(--primary) no-underline hover:underline"
 			onClick={(event) => event.stopPropagation()}
 		>
-			{running ? "详情" : "查看"}
+			监控
+			<ChevronRightIcon className="size-4" />
 		</Link>
 	);
 }
 
-/** 04-C / 04-D 的单表：行可选中（右侧详情面板），运行号与「详情/查看」进入 02 运行监控。 */
+/** 04-C / 04-D 的单表：行与运行号是选中（右侧诊断面板），最后一列「监控」进入运行监控页。 */
 export function RunRecordsTable({
 	runs,
 	now,
@@ -232,41 +259,43 @@ export function RunRecordsTable({
 	const data = useMemo(() => runs.map((run) => ({ ...run, now })), [runs, now]);
 	const columns = narrow ? NARROW_COLUMNS : WIDE_COLUMNS;
 	return (
-		<DataTable
-			aria-label="历史运行"
-			columns={columns}
-			data={data}
-			rowKey={(run) => run.id}
-			rowProps={(row) => {
-				const run = row.original;
-				const selected = run.id === selectedId;
-				return {
-					"data-list-item": "",
-					"data-run-id": run.id,
-					"aria-selected": selected,
-					...(selected ? { "data-state": "selected" } : {}),
-					density: compact ? "compact" : "comfortable",
-					className: "cursor-pointer whitespace-nowrap",
-					onClick: (event) => {
-						if ((event.target as HTMLElement).closest("a, button")) return;
-						onSelect(run.id);
-					},
-					onKeyDown: (event) => {
-						const intent = rowKeyIntent(event.key, selected);
-						if (intent === null) return;
-						if (intent === "open-panel") {
-							event.preventDefault();
+		<SelectContext.Provider value={onSelect}>
+			<DataTable
+				aria-label="历史运行"
+				columns={columns}
+				data={data}
+				rowKey={(run) => run.id}
+				rowProps={(row) => {
+					const run = row.original;
+					const selected = run.id === selectedId;
+					return {
+						"data-list-item": "",
+						"data-run-id": run.id,
+						"aria-selected": selected,
+						...(selected ? { "data-state": "selected" } : {}),
+						density: compact ? "compact" : "comfortable",
+						className: "cursor-pointer whitespace-nowrap",
+						onClick: (event) => {
+							if ((event.target as HTMLElement).closest("a, button")) return;
 							onSelect(run.id);
-						} else if (intent === "close-panel") {
-							event.preventDefault();
-							onClose();
-						} else {
-							event.preventDefault();
-							onMove(run.id, intent === "next" ? 1 : -1);
-						}
-					},
-				};
-			}}
-		/>
+						},
+						onKeyDown: (event) => {
+							const intent = rowKeyIntent(event.key, selected);
+							if (intent === null) return;
+							if (intent === "open-panel") {
+								event.preventDefault();
+								onSelect(run.id);
+							} else if (intent === "close-panel") {
+								event.preventDefault();
+								onClose();
+							} else {
+								event.preventDefault();
+								onMove(run.id, intent === "next" ? 1 : -1);
+							}
+						},
+					};
+				}}
+			/>
+		</SelectContext.Provider>
 	);
 }

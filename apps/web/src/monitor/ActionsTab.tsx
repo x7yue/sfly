@@ -37,6 +37,7 @@ export function ActionsTab({
 	filter,
 	onFilter,
 	onLocate,
+	compactEmpty = false,
 }: {
 	node: NodeRunView;
 	attempt: AttemptView;
@@ -46,6 +47,8 @@ export function ActionsTab({
 	onFilter: (filter: ActionFilter) => void;
 	/** 点一行的开始时间：日志跳到那一刻（控制面时间，毫秒）。 */
 	onLocate: (at: number) => void;
+	/** 收在检查器里时用：没有动作只写一行说明，不占大块空白（旧版底部面板保持完整空态）。 */
+	compactEmpty?: boolean;
 }) {
 	const timeKind = useActionTimeKind();
 	const actions = useTaskActions(attempt.task_id, filter);
@@ -110,6 +113,17 @@ export function ActionsTab({
 	}
 	if (actions.expired) return <Hint>这次运行的动作明细已超过保留期，已被清理。</Hint>;
 	if (loaded && groups.length === 0 && !isFiltered(filter)) {
+		if (compactEmpty) {
+			return (
+				<p data-testid="actions-empty-note" className="m-0 text-meta text-muted-foreground">
+					{untrustedPartsPlain([
+						...nodeNameParts(node),
+						attempt.status === "running" ? fixed` 还没有记录动作` : fixed` 没有记录动作`,
+					])}
+					；标准节点不记录动作明细。
+				</p>
+			);
+		}
 		return (
 			<EmptyState
 				icon={<ListTreeIcon />}

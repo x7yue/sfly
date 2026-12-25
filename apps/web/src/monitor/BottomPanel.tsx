@@ -390,7 +390,7 @@ export function BottomPanel({
 				onValueChange={(value) => actions.report({ type: "tab", tab: value as PanelTab })}
 				className="contents"
 			>
-				<div className="flex h-9 flex-none items-center border-b border-border pl-1.5">
+				<div className="flex h-9 flex-none items-center border-b border-border pl-2">
 					<TabsList aria-label="底部面板" className="h-full gap-0 border-b-0 px-0">
 						{TABS.map(([value, label]) => (
 							<PanelTabTrigger
@@ -412,7 +412,7 @@ export function BottomPanel({
 							/>
 						))}
 					</TabsList>
-					<div className="ml-auto flex items-center gap-1.5 px-2">
+					<div className="ml-auto flex items-center gap-2 px-2">
 						<ScopeLabel
 							node={node}
 							suffix={
@@ -476,36 +476,39 @@ export function BottomPanel({
 												{countText}
 											</output>
 										)}
-										<button
-											type="button"
+										<Button
+											variant="ghost"
+											size="icon-sm"
 											aria-label="上一个匹配（Shift+回车）"
 											title="上一处匹配（Shift+回车或 ↑）"
 											disabled={current === null}
 											onClick={() => moveMatch(-1)}
-											className="grid size-5.5 place-items-center rounded-md text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-40"
+											className="size-6 text-muted-foreground enabled:hover:text-foreground"
 										>
 											<ChevronUpIcon aria-hidden className="size-4" />
-										</button>
-										<button
-											type="button"
+										</Button>
+										<Button
+											variant="ghost"
+											size="icon-sm"
 											aria-label="下一个匹配（回车）"
 											title="下一处匹配（回车或 ↓）"
 											disabled={current === null}
 											onClick={() => moveMatch(1)}
-											className="grid size-5.5 place-items-center rounded-md text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-40"
+											className="size-6 text-muted-foreground enabled:hover:text-foreground"
 										>
 											<ChevronDownIcon aria-hidden className="size-4" />
-										</button>
+										</Button>
 										{searching && (
-											<button
-												type="button"
+											<Button
+												variant="ghost"
+												size="icon-sm"
 												aria-label="清除搜索，回到开始搜索时的位置（Esc）"
 												title="清除搜索（Esc）"
 												onClick={clearSearch}
-												className="grid size-5.5 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+												className="size-6 text-muted-foreground hover:text-foreground"
 											>
 												<XIcon aria-hidden className="size-4" />
-											</button>
+											</Button>
 										)}
 									</search>
 								)}
@@ -648,15 +651,16 @@ function ScopeLabel({
 					{suffix}
 				</span>
 			</span>
-			<button
-				type="button"
+			<Button
+				variant="ghost"
+				size="icon-sm"
 				aria-label={untrustedPartsPlain([fixed`清除范围，不再只看 `, ...nodeNameParts(node)])}
 				title={`清除范围（${shortcutText("monitor-deselect")}）`}
 				onClick={onClear}
-				className="grid size-5.5 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+				className="size-6 text-muted-foreground hover:text-foreground"
 			>
 				<XIcon aria-hidden className="size-4" />
-			</button>
+			</Button>
 		</span>
 	);
 }
@@ -675,15 +679,16 @@ function Segmented({
 	return (
 		<fieldset aria-label={label} className="flex rounded-md border border-border p-px">
 			{options.map(([v, text]) => (
-				<button
+				<Button
 					key={v}
-					type="button"
+					variant="ghost"
+					size="sm"
 					aria-pressed={value === v}
 					onClick={() => onChange(v)}
-					className="h-5.5 rounded-md px-2 text-meta text-ink-subtle aria-pressed:bg-muted aria-pressed:text-foreground"
+					className="h-6 rounded-md px-2 text-meta text-ink-subtle aria-pressed:bg-muted aria-pressed:text-foreground"
 				>
 					{text}
-				</button>
+				</Button>
 			))}
 		</fieldset>
 	);

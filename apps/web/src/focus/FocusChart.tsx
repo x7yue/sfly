@@ -72,7 +72,7 @@ export function FocusChart({
 			data-focus-chart={item.chart}
 			aria-current={located ? "location" : undefined}
 			className={cn(
-				"flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-card px-3.5 pt-3 pb-2.5",
+				"flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-card px-4 pt-3 pb-2",
 				located && "border-primary",
 			)}
 		>

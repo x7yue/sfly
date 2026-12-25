@@ -94,7 +94,7 @@ export function PrimaryMetric({
 				title={`主指标：${untrustedPlain(name)}`}
 				data-primary-metric={name}
 				className={cn(
-					"ml-2 inline-flex h-5.5 flex-none items-center gap-1.5 rounded-md bg-surface-inset px-2 text-caption",
+					"ml-2 inline-flex h-6 flex-none items-center gap-2 rounded-md bg-surface-inset px-2 text-caption",
 					className,
 				)}
 			>
@@ -131,7 +131,7 @@ export function PrimaryMetric({
 						</span>
 					)}
 				</span>
-				{spark(14, "ml-auto w-13.5 flex-none")}
+				{spark(14, "ml-auto w-14 flex-none")}
 			</span>
 		);
 	}

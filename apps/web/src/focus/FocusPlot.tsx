@@ -166,7 +166,7 @@ export function FocusPlot({
 			{series.length > 1 && (
 				<ul
 					aria-label={LIST_LABEL.legend}
-					className="m-0 flex list-none flex-wrap gap-x-3 gap-y-0.5 p-0 text-meta text-muted-foreground"
+					className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-meta text-muted-foreground"
 				>
 					{series.map((s) => (
 						<li key={s.key} className="inline-flex items-center gap-1">

@@ -272,13 +272,9 @@ describe("改⑭ 反转（docs/DESIGN-SYSTEM.md §2.1）：shadcn 原生变量�
 
 describe("改⑲ 禁用态不用 opacity-*：用 disabled-bg / disabled-fg 两个 token（disabled-border 已删除）", () => {
 	const DISABLED_OPACITY = /disabled.*opacity-(?!0\b|100\b)\d+|opacity-(?!0\b|100\b)\d+.*disabled/;
-	/** 已知违例：disabled:opacity-40 / aria-disabled:opacity-40 等 7 行（6 文件）→ Wave 3 迁到 disabled-* token。 */
+	/** 已知违例：disabled:opacity-40 / aria-disabled:opacity-40 等 2 行（2 文件）→ Wave 3 迁到 disabled-* token。 */
 	const DISABLED_OPACITY_DEBT: Record<string, number> = {
 		"components/canvas/CanvasDock.tsx": 1,
-		"focus/FocusList.tsx": 1,
-		"monitor/AttemptTabs.tsx": 1,
-		"monitor/BottomPanel.tsx": 2,
-		"monitor/PanelTabTrigger.tsx": 1,
 		"scenarios/ScenarioList.tsx": 1,
 	};
 
@@ -296,7 +292,7 @@ describe("改⑲ 禁用态不用 opacity-*：用 disabled-bg / disabled-fg 两�
 		expect(contrast(color("disabled-fg"), color("disabled-bg"))).toBeGreaterThanOrEqual(4.5);
 	});
 
-	it("源码里不再新增 disabled + opacity-*（7 行已登记；新代码用 disabled-bg / disabled-fg）", () => {
+	it("源码里不再新增 disabled + opacity-*（2 行已登记；新代码用 disabled-bg / disabled-fg）", () => {
 		const hits = scan(DISABLED_OPACITY);
 		expectRatchet(hits, DISABLED_OPACITY_DEBT);
 		expect([...countByFile(hits).keys()].sort()).toEqual(Object.keys(DISABLED_OPACITY_DEBT).sort());

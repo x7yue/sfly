@@ -47,8 +47,8 @@ function FocusReadout({
 				),
 				children: (
 					<>
-						<span className="flex items-start gap-1.5 text-meta text-ink-subtle">
-							<StatusDot kind={nodeStatusView(item.source.status).kind} className="mt-1.25" />
+						<span className="flex items-start gap-2 text-meta text-ink-subtle">
+							<StatusDot kind={nodeStatusView(item.source.status).kind} className="mt-1" />
 							<span className="line-clamp-2 wrap-anywhere">
 								<MemberText field="focus_item.title" text={item.title} />
 							</span>

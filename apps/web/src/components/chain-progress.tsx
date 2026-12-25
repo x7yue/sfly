@@ -60,7 +60,7 @@ function chainProgressName(
 	];
 }
 
-const SHAPE = { tall: "h-3 w-1.5", short: "h-2 w-1.5" };
+const SHAPE = { tall: "h-3 w-2", short: "h-2 w-2" };
 
 /** 一条链的进度条；label 是链的名称（分段）。 */
 export function ChainBar({
@@ -78,7 +78,7 @@ export function ChainBar({
 			aria-label={text}
 			title={text}
 			data-viz
-			className="inline-flex flex-none items-center gap-0.5"
+			className="inline-flex flex-none items-center gap-1"
 		>
 			{nodes.map((node) => {
 				const { area } = STATUS[nodeStatusView(node.status).kind];

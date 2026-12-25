@@ -1,4 +1,4 @@
-import { runStatusView } from "#/components/status";
+import { nodeStatusView, runStatusView, type StatusKind } from "#/components/status";
 import { formatDateTime } from "#/lib/format";
 import { nodeStatusDisplay } from "#/lib/node-status";
 import { chainNameParts, nodeNameParts } from "#/lib/run-names";
@@ -332,6 +332,86 @@ export function runPanelMeta(run: RecordRun, now: number): string {
 			? `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
 			: `${(seconds / 10).toFixed(1)} 秒`;
 	return `触发人 ${run.triggered_by} · ${formatDateTime(run.started_at)} 开始 · 耗时 ${duration}`;
+}
+
+/** 04-D 详情面板的节点清单：按链分组，每个节点带状态色与中文标签。 */
+interface RunPanelNode {
+	/** 列表 key（同一链里可能有重复的节点 ID）。 */
+	key: string;
+	node_id: string;
+	status: string;
+	kind: StatusKind;
+	statusLabel: string;
+}
+
+export interface RunPanelChain {
+	id: string;
+	/** 子流程名；主链是 null。 */
+	subflowName: string | null;
+	nodes: RunPanelNode[];
+}
+
+export function runPanelChains(run: Pick<RecordRun, "chains">): RunPanelChain[] {
+	return run.chains.map((chain) => ({
+		id: chain.id,
+		subflowName: chain.subflow ? (chain.subflow_name ?? null) : null,
+		nodes: chain.nodes.map((node, index) => {
+			const view = nodeStatusView(node.status);
+			return {
+				key: `${chain.id}:${index}:${node.node_id}`,
+				node_id: node.node_id,
+				status: node.status,
+				kind: view.kind,
+				statusLabel: view.label,
+			};
+		}),
+	}));
+}
+
+/** 04-D 详情面板的四格计数：节点总数、通过（含已停止，按 lib/node-status 的 done）、失败、未执行。 */
+export interface RunPanelStats {
+	total: number;
+	passed: number;
+	failed: number;
+	notRun: number;
+}
+
+export function runPanelStats(run: Pick<RecordRun, "chains">): RunPanelStats {
+	let total = 0;
+	let passed = 0;
+	let failed = 0;
+	let notRun = 0;
+	for (const chain of run.chains) {
+		for (const node of chain.nodes) {
+			total += 1;
+			if (nodeStatusDisplay(node.status)?.done) passed += 1;
+			else if (node.status === "failed") failed += 1;
+			else notRun += 1;
+		}
+	}
+	return { total, passed, failed, notRun };
+}
+
+/** 失败运行的错误详情：完整的失败摘要与出错的位置（链、节点）；不是失败时是 null。 */
+export interface RunPanelErrorDetail {
+	headline: string | null;
+	chain: string;
+	nodeId: string | null;
+	nodeLabel: string | null;
+}
+
+export function runPanelErrorDetail(
+	run: Pick<RecordRun, "status" | "failures">,
+): RunPanelErrorDetail | null {
+	if (run.status !== "failed") return null;
+	const [failure] = run.failures;
+	if (!failure) return { headline: null, chain: "main", nodeId: null, nodeLabel: null };
+	return {
+		headline: failure.headline ?? null,
+		chain: failure.subflow ? (failure.subflow_name ?? "子流程") : "main",
+		nodeId: failure.node_id ?? null,
+		nodeLabel: failure.display_name ?? failure.node_id ?? null,
+	};
 }
 
 /** 空态 / 无结果（SPEC 5.7）：不写「暂无数据」。 */

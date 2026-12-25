@@ -58,7 +58,7 @@ export function NodeSummary({ group, now }: { group: ChartGroup; now: number }) 
 			{error && (
 				<div className="min-w-0">
 					<div className="text-caption text-muted-foreground">错误</div>
-					<div className="flex items-center gap-1.5 text-meta">
+					<div className="flex items-center gap-2 text-meta">
 						<Badge variant="danger">
 							<UntrustedText text={error.kind} />
 						</Badge>
@@ -70,7 +70,7 @@ export function NodeSummary({ group, now }: { group: ChartGroup; now: number }) 
 						<div
 							data-testid="node-error-location"
 							title={untrustedPlain(error.location)}
-							className="mt-0.5 truncate font-mono text-mono-sm text-ink-subtle"
+							className="mt-1 truncate font-mono text-mono-sm text-ink-subtle"
 						>
 							{ERROR_LOCATION_LABEL}：<UntrustedText text={error.location} />
 						</div>

@@ -5,6 +5,7 @@ import { cn } from "#/lib/cn";
 import { formatClock, formatMetric } from "#/lib/format";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
 	bucketAt,
 	bucketTimes,
@@ -144,7 +145,7 @@ export function MetricChart({
 			aria-label={untrustedPlain(title)}
 			data-chart={title}
 			className={cn(
-				"relative m-0 min-w-0 rounded-lg border border-border bg-background px-2.5 pt-2 pb-1.5",
+				"relative m-0 min-w-0 rounded-lg border border-border bg-background px-2 pt-2 pb-2",
 				className,
 			)}
 		>
@@ -174,7 +175,7 @@ export function MetricChart({
 					) : (
 						<span className="ml-auto font-mono text-body-strong text-foreground" data-latest>
 							{latest === undefined ? "—" : formatMetric(latest)}
-							<small className="ml-0.5 text-meta font-normal text-muted-foreground">
+							<small className="ml-1 text-meta font-normal text-muted-foreground">
 								<UntrustedText text={unit} />
 							</small>
 						</span>
@@ -191,7 +192,7 @@ export function MetricChart({
 				</div>
 			) : type === "stat" ? (
 				<>
-					<div className="mt-1.5 mb-0.5 font-mono text-section" data-latest>
+					<div className="mt-2 mb-1 font-mono text-section" data-latest>
 						{latest === undefined ? "—" : formatMetric(latest)}
 						<small className="ml-1 text-meta font-normal text-muted-foreground">
 							<UntrustedText text={unit} />
@@ -216,26 +217,27 @@ export function MetricChart({
 						height={dense ? 56 : 96}
 						latestText={latest === undefined ? undefined : formatMetric(latest)}
 					/>
-					<div className="mt-0.5 flex items-start gap-x-2.5 text-caption text-muted-foreground">
+					<div className="mt-1 flex items-start gap-x-2 text-caption text-muted-foreground">
 						{inWindow.length > 1 && (
 							// 序列很多时图例最多 4 行，其余滚动查看。
-							<div className="flex max-h-16 min-w-0 flex-1 flex-wrap gap-x-2.5 overflow-y-auto">
+							<div className="flex max-h-16 min-w-0 flex-1 flex-wrap gap-x-2 overflow-y-auto">
 								{inWindow.map((l) => (
-									<button
+									<Button
 										key={l.key}
-										type="button"
+										variant="ghost"
+										size="sm"
 										data-legend
 										aria-pressed={isShown(l.key)}
 										title={isShown(l.key) ? "点击隐藏这条曲线" : "点击显示这条曲线"}
 										onClick={() => toggle(l.key)}
-										className="inline-flex items-center gap-1 rounded-md hover:text-foreground aria-[pressed=false]:opacity-45"
+										className="h-auto gap-1 rounded-md px-1 py-0 text-caption text-muted-foreground hover:text-foreground aria-[pressed=false]:opacity-45"
 									>
 										<SeriesSwatch
 											color={isShown(l.key) ? l.color : "var(--muted-foreground)"}
 											dash={l.dash}
 										/>
 										<UntrustedText text={l.name} />
-									</button>
+									</Button>
 								))}
 							</div>
 						)}
@@ -331,7 +333,7 @@ function Plot(props: PlotProps) {
 			{!mini && maxText !== latestText && (
 				<span
 					data-axis-max
-					className="pointer-events-none absolute top-0.5 right-0.5 rounded-md bg-background px-0.5 font-mono text-mono-sm text-muted-foreground"
+					className="pointer-events-none absolute top-0.5 right-0.5 rounded-md bg-background px-1 font-mono text-mono-sm text-muted-foreground"
 				>
 					{maxText}
 				</span>
@@ -495,7 +497,7 @@ function HoverValues({
 				</span>
 			)}
 			{values.map(({ line, bucket }) => (
-				<span key={line.key} data-hover-value className="flex items-center gap-1.5">
+				<span key={line.key} data-hover-value className="flex items-center gap-2">
 					<SeriesSwatch color={line.color} dash={line.dash} />
 					<span className="min-w-0 truncate text-ink-subtle">
 						<UntrustedText text={line.name} />

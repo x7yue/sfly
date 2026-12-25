@@ -230,7 +230,7 @@ const MARK: Record<StatusMark, React.ReactNode> = {
 };
 
 /**
- * 状态点：8px（节点卡 / 表格行），6px（胶囊 / 侧栏 / 保存态）传 `size="sm"`。
+ * 状态点：8px（节点卡 / 表格行），4px（胶囊 / 侧栏 / 保存态）传 `size="sm"`。
  * 单独使用时自带状态色（例如时间线的行标签）；需要文字时用 StatusPill / StatusCapsule。
  * 默认静止；`pulse` 只对执行中生效，一屏里每个执行中的对象只在它的前沿打开一处。
  * `label` 给出可访问名称（`role="img" aria-label`）；不给时是装饰性的，读屏跳过。
@@ -255,7 +255,7 @@ export function StatusDot({
 			data-status-dot={kind}
 			className={cn(
 				"relative inline-grid flex-none place-items-center rounded-full",
-				size === "sm" ? "size-1.5" : "size-2",
+				size === "sm" ? "size-1" : "size-2",
 				look.tone,
 				pulse && look.pulse && "pulse-ring",
 				className,
@@ -291,7 +291,7 @@ export function StatusPill({
 		<span
 			data-status={kind}
 			className={cn(
-				"inline-flex items-center gap-1.5 text-caption font-medium whitespace-nowrap",
+				"inline-flex items-center gap-2 text-caption font-medium whitespace-nowrap",
 				STATUS[kind].text,
 				className,
 			)}
@@ -347,7 +347,7 @@ export function StatusCapsule({
 			data-status={resolved}
 			data-slot="status-capsule"
 			className={cn(
-				"inline-flex h-6 flex-none items-center gap-1.5 rounded-full pr-2.5 pl-2 text-caption font-medium whitespace-nowrap",
+				"inline-flex h-6 flex-none items-center gap-2 rounded-full pr-2 pl-2 text-caption font-medium whitespace-nowrap",
 				look.surface,
 				look.text,
 				className,

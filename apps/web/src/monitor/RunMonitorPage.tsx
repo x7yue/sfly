@@ -37,7 +37,7 @@ import {
 } from "#/monitor/run-monitor";
 import { attemptsSignature, useMetricCatalog } from "#/monitor/use-run-metrics";
 import { versionQuery } from "#/versions/queries";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { INSPECTOR_TABS, type InspectorTab } from "./inspector-tabs";
 import { RunLogDrawer } from "./RunLogDrawer";
@@ -161,229 +161,248 @@ function Loaded({
 		<>
 			{topbar &&
 				createPortal(<RunMonitorTopBar run={run} name={name} phase={phase} now={now} />, topbar)}
-			<div className="absolute inset-0 overflow-hidden bg-surface-inset">
-				{run.secrets_oversize && (
-					<div
-						data-testid="secrets-oversize"
-						className="absolute top-3 right-3 left-3 z-20 mx-auto max-w-xl"
-					>
-						<Banner tone="warn" title={MESSAGE.secretsOversize} />
-					</div>
-				)}
+			<div className="absolute inset-0 flex flex-col overflow-hidden bg-surface-inset">
 				{flow && doc ? (
 					<ReactFlowProvider>
-						<FlowCanvas
-							label={`运行监控画布：${name ?? "场景"}`}
-							editable={false}
-							nodes={flow.nodes as SfNode[]}
-							edges={flow.edges}
-							annotations={doc.annotations ?? []}
-							info={info}
-							selection={selection}
-							onSelect={setSelection}
-							{...decorations}
-							{...motion}
-							insets={{ top: 0, right: inspectorSpace, bottom: 0, left: 0 }}
-							inspector={{ open: inspectorOpen, onToggle: () => setInspectorOpen((o) => !o) }}
-						>
-							{inspectorOpen && (
-								<aside
-									aria-label="检查器"
-									className="border border-border bg-popover absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl"
-									style={{
-										width: INSPECTOR_SIZE.width,
-										height: `calc(100% - ${2 * INSPECTOR_MARGIN}px)`,
-									}}
+						{/* 画布区与日志台上下分区停靠：工具条和小地图留在画布区底部，日志台在分区下方，互不遮挡。 */}
+						<div className="relative min-h-0 flex-1 overflow-hidden">
+							{run.secrets_oversize && (
+								<div
+									data-testid="secrets-oversize"
+									className="absolute top-3 right-3 left-3 z-20 mx-auto max-w-xl"
 								>
-									<div className="flex flex-none items-center gap-2 border-b border-border px-5 py-3">
-										<span className="text-lead text-foreground">
-											{node ? (
-												<UntrustedText text={summary?.node.display_name ?? selectedId ?? ""} />
-											) : (
-												"运行概况"
-											)}
-										</span>
-										{summary && (
-											<span className="ml-auto" data-testid="node-summary">
-												<StatusPill kind={nodeStatusVisual(summary.state).kind}>
-													{nodeStatusVisual(summary.state).label}
-												</StatusPill>
-											</span>
-										)}
-									</div>
-									<Tabs
-										value={tab}
-										onValueChange={(v) => setTab(v as InspectorTab)}
-										className="min-h-0 flex-1"
+									<Banner tone="warn" title={MESSAGE.secretsOversize} />
+								</div>
+							)}
+							<FlowCanvas
+								label={`运行监控画布：${name ?? "场景"}`}
+								editable={false}
+								nodes={flow.nodes as SfNode[]}
+								edges={flow.edges}
+								annotations={doc.annotations ?? []}
+								info={info}
+								selection={selection}
+								onSelect={setSelection}
+								{...decorations}
+								{...motion}
+								insets={{ top: 0, right: inspectorSpace, bottom: 0, left: 0 }}
+								inspector={{ open: inspectorOpen, onToggle: () => setInspectorOpen((o) => !o) }}
+							>
+								{inspectorOpen && (
+									<aside
+										aria-label="检查器"
+										className="border border-border bg-popover absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl"
+										style={{
+											width: INSPECTOR_SIZE.width,
+											height: `calc(100% - ${2 * INSPECTOR_MARGIN}px)`,
+										}}
 									>
-										<TabsList aria-label="检查器页签" className="gap-0 border-b-0 px-5">
-											{INSPECTOR_TABS.map((t) => (
-												<TabsTrigger key={t.id} value={t.id}>
-													{t.label}
-												</TabsTrigger>
-											))}
-										</TabsList>
-										<TabsContent
-											value="run"
-											className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-ink-subtle"
-										>
-											{summary && failed && error && (
-												<div
-													data-testid="failure-area"
-													className="mb-3 rounded-lg border border-danger/40 p-3"
-												>
-													<StatusPill kind="danger">
-														<UntrustedText text={errorKind} />
+										<div className="flex flex-none items-center gap-2 border-b border-border px-5 py-3">
+											<span className="text-lead text-foreground">
+												{node ? (
+													<UntrustedText text={summary?.node.display_name ?? selectedId ?? ""} />
+												) : (
+													"运行概况"
+												)}
+											</span>
+											{summary && (
+												<span className="ml-auto" data-testid="node-summary">
+													<StatusPill kind={nodeStatusVisual(summary.state).kind}>
+														{nodeStatusVisual(summary.state).label}
 													</StatusPill>
-													<div className="mt-1 whitespace-pre-wrap break-words text-meta">
-														<UntrustedText text={errorMessage} />
-													</div>
-												</div>
+												</span>
 											)}
-											{summary ? (
-												<>
-													<p className="m-0 text-meta text-muted-foreground">
-														Agent：{summary.node.agent ?? "—"} · 尝试 {summary.node.attempts.length}{" "}
-														次
-													</p>
+										</div>
+										<Tabs
+											value={tab}
+											onValueChange={(v) => setTab(v as InspectorTab)}
+											className="min-h-0 flex-1"
+										>
+											<TabsList aria-label="检查器页签" className="gap-0 border-b-0 px-5">
+												{INSPECTOR_TABS.map((t) => (
+													<TabsTrigger key={t.id} value={t.id}>
+														{t.label}
+													</TabsTrigger>
+												))}
+											</TabsList>
+											<TabsContent
+												value="run"
+												className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-ink-subtle"
+											>
+												{summary && failed && error && (
 													<div
-														data-testid="inspector-attempts"
-														className="mt-3 flex flex-col gap-1.5"
+														data-testid="failure-area"
+														className="mb-3 flex flex-col gap-2 rounded-lg border border-danger/40 bg-danger-bg/30 p-3"
 													>
-														{summary.node.attempts.length === 0 ? (
-															<p className="m-0 text-meta text-muted-foreground">
-																{noAttempt(summary.node)}
-															</p>
-														) : (
-															summary.node.attempts.map((a) => {
-																const status = nodeStatusView(a.status);
-																const attemptError = a.error?.message ?? "";
-																return (
-																	<div
-																		key={a.task_id}
-																		className="rounded-lg border border-border p-2 text-meta"
-																	>
-																		<span className="font-semibold">{attemptLabel(a.attempt)}</span>
-																		<span className="ml-2">
-																			<StatusPill kind={status.kind}>{status.label}</StatusPill>
-																		</span>
-																		{attemptError && (
-																			<div className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">
-																				<UntrustedText text={attemptError} />
-																			</div>
-																		)}
-																	</div>
-																);
-															})
-														)}
-													</div>
-													{lastAttempt && (
-														<div className="mt-3" data-testid="inspector-actions">
-															<ActionsTab
-																key={summary.node.attempts.at(-1)?.task_id}
-																node={summary.node}
-																attempt={lastAttempt}
-																day={run.started_at}
-																filter={actionFilter}
-																onFilter={setActionFilter}
-																onLocate={(at) =>
-																	navigate(
-																		runMonitorLink(run.id, {
-																			view: "detail",
-																			node: selectedId ?? undefined,
-																			tab: "logs",
-																			at: new Date(at).toISOString(),
-																		}),
-																	)
-																}
-															/>
+														<div className="flex flex-wrap items-center gap-2">
+															<StatusPill kind="danger">失败</StatusPill>
+															<span className="min-w-0 text-meta font-medium text-foreground">
+																失败于{" "}
+																<UntrustedText
+																	text={summary.node.display_name ?? summary.node.node_id}
+																/>
+															</span>
+															{summary.node.attempts.length > 0 && (
+																<span className="text-caption text-muted-foreground">
+																	共尝试 {summary.node.attempts.length} 次
+																</span>
+															)}
 														</div>
-													)}
+														<div className="flex flex-wrap items-center gap-2">
+															<StatusPill kind="danger">
+																<UntrustedText text={errorKind} />
+															</StatusPill>
+														</div>
+														<div className="whitespace-pre-wrap break-words text-meta text-foreground">
+															<UntrustedText text={errorMessage} />
+														</div>
+													</div>
+												)}
+												{summary ? (
+													<>
+														<p className="m-0 text-meta text-muted-foreground">
+															Agent：{summary.node.agent ?? "—"} · 尝试{" "}
+															{summary.node.attempts.length} 次
+														</p>
+														<div
+															data-testid="inspector-attempts"
+															className="mt-3 flex flex-col gap-2"
+														>
+															{summary.node.attempts.length === 0 ? (
+																<p className="m-0 text-meta text-muted-foreground">
+																	{noAttempt(summary.node)}
+																</p>
+															) : (
+																summary.node.attempts.map((a) => {
+																	const status = nodeStatusView(a.status);
+																	const attemptError = a.error?.message ?? "";
+																	return (
+																		<div
+																			key={a.task_id}
+																			className="rounded-lg border border-border p-2 text-meta"
+																		>
+																			<span className="font-semibold">
+																				{attemptLabel(a.attempt)}
+																			</span>
+																			<span className="ml-2">
+																				<StatusPill kind={status.kind}>{status.label}</StatusPill>
+																			</span>
+																			{attemptError && (
+																				<div className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">
+																					<UntrustedText text={attemptError} />
+																				</div>
+																			)}
+																		</div>
+																	);
+																})
+															)}
+														</div>
+														{lastAttempt && (
+															<div className="mt-3" data-testid="inspector-actions">
+																<ActionsTab
+																	key={summary.node.attempts.at(-1)?.task_id}
+																	node={summary.node}
+																	attempt={lastAttempt}
+																	day={run.started_at}
+																	filter={actionFilter}
+																	onFilter={setActionFilter}
+																	compactEmpty
+																	onLocate={(at) =>
+																		navigate(
+																			runMonitorLink(run.id, {
+																				view: "detail",
+																				node: selectedId ?? undefined,
+																				tab: "logs",
+																				at: new Date(at).toISOString(),
+																			}),
+																		)
+																	}
+																/>
+															</div>
+														)}
+													</>
+												) : (
+													<p className="m-0 text-meta text-muted-foreground">
+														运行 #{shortId(run.id)} · {model.capsule.label}
+													</p>
+												)}
+											</TabsContent>
+											<TabsContent
+												value="io"
+												className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-ink-subtle"
+											>
+												<IoTab
+													node={summary?.node}
+													attempt={summary?.node.attempts.at(-1)}
+													doc={doc}
+												/>
+												{lastAttempt ? (
+													<div className="mt-4" data-testid="inspector-artifacts">
+														<h3 className="m-0 mb-2 text-meta font-medium text-foreground">产物</h3>
+														<ArtifactsTab attempt={lastAttempt} />
+													</div>
+												) : null}
+											</TabsContent>
+										</Tabs>
+										<div className="flex flex-none gap-2 border-t border-border px-5 py-3">
+											{failed && summary && error ? (
+												<>
+													<Button
+														type="button"
+														variant="default"
+														className="h-9 flex-1"
+														onClick={() => void navigator.clipboard?.writeText(errorDetail)}
+													>
+														{ACTION.copyErrorDetails}
+													</Button>
+													<Link
+														to="/p/$project/orchestrations/$id"
+														params={{ project, id: run.orchestration_id }}
+														search={{ run: run.id }}
+														className={buttonVariants({
+															variant: "primary",
+															className: "h-9 flex-1",
+														})}
+													>
+														重试此节点
+													</Link>
 												</>
 											) : (
-												<p className="m-0 text-meta text-muted-foreground">
-													运行 #{shortId(run.id)} · {model.capsule.label}
-												</p>
+												<>
+													<Button
+														type="button"
+														variant="default"
+														className="h-9 flex-1"
+														onClick={() => focusDrawer()}
+													>
+														查看节点日志
+													</Button>
+													{run.status === "running" && (
+														<CancelRunButton
+															runId={run.id}
+															orchestrationId={run.orchestration_id}
+															orchestrationVersion={run.orchestration_version}
+															cancelling={run.cancel !== null}
+															variant="danger"
+														/>
+													)}
+												</>
 											)}
-										</TabsContent>
-										<TabsContent
-											value="io"
-											className="min-h-0 flex-1 overflow-auto px-5 py-3 text-body text-ink-subtle"
-										>
-											<IoTab
-												node={summary?.node}
-												attempt={summary?.node.attempts.at(-1)}
-												doc={doc}
-											/>
-											{lastAttempt ? (
-												<div className="mt-4" data-testid="inspector-artifacts">
-													<h3 className="m-0 mb-2 text-meta font-medium text-foreground">产物</h3>
-													<ArtifactsTab attempt={lastAttempt} />
-												</div>
-											) : null}
-										</TabsContent>
-									</Tabs>
-									<div className="flex flex-none gap-2 border-t border-border px-5 py-3">
-										{failed && summary && error ? (
-											<>
-												<button
-													type="button"
-													className={buttonVariants({
-														variant: "default",
-														className: "h-9 flex-1",
-													})}
-													onClick={() => void navigator.clipboard?.writeText(errorDetail)}
-												>
-													{ACTION.copyErrorDetails}
-												</button>
-												<Link
-													to="/p/$project/orchestrations/$id"
-													params={{ project, id: run.orchestration_id }}
-													search={{ run: run.id }}
-													className={buttonVariants({
-														variant: "primary",
-														className: "h-9 flex-1",
-													})}
-												>
-													重试此节点
-												</Link>
-											</>
-										) : (
-											<>
-												<button
-													type="button"
-													onClick={() => focusDrawer()}
-													className={buttonVariants({
-														variant: "default",
-														className: "h-9 flex-1",
-													})}
-												>
-													查看节点日志
-												</button>
-												{run.status === "running" && (
-													<CancelRunButton
-														runId={run.id}
-														orchestrationId={run.orchestration_id}
-														orchestrationVersion={run.orchestration_version}
-														cancelling={run.cancel !== null}
-														variant="danger"
-													/>
-												)}
-											</>
-										)}
-									</div>
-								</aside>
-							)}
-							<div ref={drawer} className="absolute bottom-3 left-3 z-10">
-								<RunLogDrawer
-									run={run}
-									scope={logScope}
-									nodeId={selectedId ?? undefined}
-									subtitle={drawerSubtitle}
-									emptyText={phase === "queued" ? "尚无新日志" : undefined}
-								/>
-							</div>
-						</FlowCanvas>
+										</div>
+									</aside>
+								)}
+							</FlowCanvas>
+						</div>
+						<div ref={drawer} className="flex-none bg-popover">
+							<RunLogDrawer
+								run={run}
+								scope={logScope}
+								nodeId={selectedId ?? undefined}
+								subtitle={drawerSubtitle}
+								emptyText={phase === "queued" ? "尚无新日志" : undefined}
+								docked
+							/>
+						</div>
 					</ReactFlowProvider>
 				) : (
 					<output

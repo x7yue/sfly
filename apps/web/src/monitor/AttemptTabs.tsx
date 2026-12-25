@@ -122,7 +122,7 @@ export function AttemptsTab({
 							untrusted(attemptLabel(a.attempt)),
 						])}
 						className={cn(
-							"rounded-lg border bg-background p-2.5 text-meta",
+							"rounded-lg border bg-background p-2 text-meta",
 							a.error ? "border-danger" : "border-border",
 						)}
 					>
@@ -138,13 +138,13 @@ export function AttemptsTab({
 							</span>
 						</header>
 						{a.queue_wait && (
-							<p className="m-0 mt-1.5 text-meta text-ink-subtle">
+							<p className="m-0 mt-2 text-meta text-ink-subtle">
 								<QueueWaitNote wait={a.queue_wait} queuedAt={a.queued_at} now={now} />
 							</p>
 						)}
 						{agentTimes && (
 							// 每一头的说明不在中间断开：换行只落在标点后面，不会剩下一个「天」字。
-							<p className="m-0 mt-1.5 text-meta text-warn">
+							<p className="m-0 mt-2 text-meta text-warn">
 								这个任务执行期间 Agent 时间与控制面不一致：
 								{agentTimes.details.map((part, i) => (
 									<span key={part} className="whitespace-nowrap">
@@ -154,7 +154,7 @@ export function AttemptsTab({
 								))}
 							</p>
 						)}
-						<dl className="m-0 mt-1.5 grid grid-cols-[48px_1fr] gap-x-2 font-mono text-mono text-ink-subtle [&_dt]:font-sans [&_dt]:text-muted-foreground">
+						<dl className="m-0 mt-2 grid grid-cols-[48px_1fr] gap-x-2 font-mono text-mono text-ink-subtle [&_dt]:font-sans [&_dt]:text-muted-foreground">
 							<dt>排队</dt>
 							<dd className="m-0">{formatClock(a.queued_at)}</dd>
 							<dt>开始</dt>
@@ -204,7 +204,7 @@ export function AttemptsTab({
 									</p>
 								)}
 								{error.stack && (
-									<pre className="m-0 mt-1.5 max-h-80 overflow-auto rounded-md bg-surface-inset p-2 font-mono text-mono wrap-anywhere whitespace-pre-wrap text-ink-subtle">
+									<pre className="m-0 mt-2 max-h-80 overflow-auto rounded-md bg-surface-inset p-2 font-mono text-mono wrap-anywhere whitespace-pre-wrap text-ink-subtle">
 										<UntrustedText mode="text" text={error.stack} />
 									</pre>
 								)}
@@ -253,7 +253,7 @@ function JsonBlock({ value }: { value: unknown }) {
 	}
 	parts.push(text.slice(last));
 	return (
-		<pre className="m-0 overflow-auto rounded-md border border-border bg-surface-inset p-2.5 font-mono text-mono whitespace-pre text-foreground">
+		<pre className="m-0 overflow-auto rounded-md border border-border bg-surface-inset p-2 font-mono text-mono whitespace-pre text-foreground">
 			{parts}
 		</pre>
 	);
@@ -291,7 +291,7 @@ function OmittedValue({
 			<Button
 				size="sm"
 				aria-disabled={loading || undefined}
-				className="aria-disabled:cursor-wait aria-disabled:opacity-40"
+				className="aria-disabled:cursor-wait aria-disabled:bg-disabled-bg aria-disabled:text-disabled-fg"
 				onClick={loading ? undefined : onLoad}
 			>
 				{loading ? "加载中…" : error ? "重试" : "加载"}
@@ -370,9 +370,9 @@ export function IoTab({
 			Object.entries(rawInputs).map(([k, v]) => [k, secretKeys.has(k) ? MASK : v]),
 		);
 	return (
-		<div className="grid h-full grid-cols-2 gap-2.5 overflow-auto p-3">
+		<div className="grid h-full grid-cols-2 gap-2 overflow-auto p-3">
 			<div ref={inputsBox} tabIndex={-1} className="min-w-0">
-				<h3 className="m-0 mb-1.5 text-caption font-medium text-muted-foreground">
+				<h3 className="m-0 mb-2 text-caption font-medium text-muted-foreground">
 					输入（已解析，secret 值已打码）
 				</h3>
 				{inputsMissing ? (
@@ -384,7 +384,7 @@ export function IoTab({
 				)}
 			</div>
 			<div ref={outputsBox} tabIndex={-1} className="min-w-0">
-				<h3 className="m-0 mb-1.5 text-caption font-medium text-muted-foreground">输出</h3>
+				<h3 className="m-0 mb-2 text-caption font-medium text-muted-foreground">输出</h3>
 				{outputsMissing ? (
 					placeholder(attempt.outputs_omitted_bytes as number, "outputs")
 				) : outputs ? (
@@ -495,7 +495,7 @@ export function ArtifactsTab({ attempt }: { attempt: AttemptView }) {
 				{query.data.artifacts.map((a) => (
 					<li
 						key={a.name}
-						className="mb-1.5 flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2"
+						className="mb-2 flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2"
 					>
 						<div className="min-w-0 flex-1">
 							<div className="truncate text-body">
@@ -586,11 +586,11 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 			{view.kind === "unavailable" && <Hint>{view.message}</Hint>}
 			{view.kind === "text" && (
 				<div>
-					<pre className="m-0 max-h-72 overflow-auto rounded-md border border-border bg-background p-2.5 font-mono text-mono whitespace-pre-wrap wrap-anywhere text-foreground">
+					<pre className="m-0 max-h-72 overflow-auto rounded-md border border-border bg-background p-2 font-mono text-mono whitespace-pre-wrap wrap-anywhere text-foreground">
 						<UntrustedText text={view.text} mode="text" />
 					</pre>
 					{view.truncated && (
-						<p className="m-0 mt-1.5 text-meta text-muted-foreground">
+						<p className="m-0 mt-2 text-meta text-muted-foreground">
 							只显示了前面一部分（共 {formatBytes(view.size)}），完整内容请下载。
 						</p>
 					)}
@@ -611,7 +611,7 @@ function ArtifactPreview({ view, onClose }: { view: PreviewView; onClose: () => 
 						title={`${untrustedPlain(view.name)} 的预览`}
 						className="h-72 w-full rounded-md border border-border bg-white"
 					/>
-					<p className="m-0 mt-1.5 text-meta text-muted-foreground">
+					<p className="m-0 mt-2 text-meta text-muted-foreground">
 						页面在隔离的沙箱里打开：读不到平台的登录信息，也不能调用平台接口。
 					</p>
 				</div>

@@ -14,7 +14,10 @@ import {
 	recordsSubtitleParts,
 	rowKeyIntent,
 	runErrorCopyText,
+	runPanelChains,
+	runPanelErrorDetail,
 	runPanelMeta,
+	runPanelStats,
 	runPanelSummary,
 	toggleSelected,
 } from "./records-model";
@@ -332,5 +335,92 @@ describe("04-C 空态 / 无结果与副标题", () => {
 		expect(untrustedPartsPlain(selected)).toBe(
 			"交易系统测试 · 选中 #4819aaaa 混合压测 · 失败于 12-20 11:26",
 		);
+	});
+});
+
+describe("04-D 诊断面板：节点执行顺序、计数与错误详情", () => {
+	it("按链分组给出每个节点的状态色与标签，节点带稳定且互不相同的 key", () => {
+		const chains = runPanelChains({
+			...base,
+			chains: [
+				base.chains[0]!,
+				{
+					id: "c2",
+					chain_id: "sub",
+					subflow: true,
+					subflow_name: "校验子流程",
+					status: "failed",
+					nodes: [
+						{ node_id: "check", status: "success" },
+						{ node_id: "check", status: "failed" },
+						{ node_id: "tail", status: "skipped" },
+					],
+				},
+			],
+		});
+		expect(chains).toHaveLength(2);
+		expect(chains[0]!.subflowName).toBeNull();
+		expect(chains[1]!.subflowName).toBe("校验子流程");
+		expect(chains[0]!.nodes.map((n) => [n.node_id, n.statusLabel, n.kind])).toEqual([
+			["entry", "成功", "ok"],
+			["report", "失败", "danger"],
+		]);
+		const keys = chains.flatMap((chain) => chain.nodes.map((node) => node.key));
+		expect(new Set(keys).size).toBe(keys.length);
+	});
+
+	it("统计四格：节点总数、通过（含已停止）、失败、未执行", () => {
+		expect(runPanelStats(base)).toEqual({ total: 2, passed: 1, failed: 1, notRun: 0 });
+		const stats = runPanelStats({
+			chains: [
+				{
+					id: "c1",
+					chain_id: "main",
+					subflow: false,
+					status: "failed",
+					nodes: [
+						{ node_id: "a", status: "success" },
+						{ node_id: "b", status: "stopped" },
+						{ node_id: "c", status: "failed" },
+						{ node_id: "d", status: "pending" },
+						{ node_id: "e", status: "queued" },
+						{ node_id: "f", status: "skipped" },
+					],
+				},
+			],
+		});
+		expect(stats).toEqual({ total: 6, passed: 2, failed: 1, notRun: 3 });
+		expect(runPanelStats({ chains: [] })).toEqual({ total: 0, passed: 0, failed: 0, notRun: 0 });
+	});
+
+	it("错误详情只在失败时给出：完整摘要与出错位置；成功运行为 null", () => {
+		expect(runPanelErrorDetail(ok)).toBeNull();
+		expect(runPanelErrorDetail(base)).toEqual({
+			headline: "PUSH_TIMEOUT: 写入报告超时",
+			chain: "main",
+			nodeId: "report",
+			nodeLabel: "写入报告",
+		});
+		expect(
+			runPanelErrorDetail({
+				status: "failed",
+				failures: [
+					{
+						chain_instance_id: "c1",
+						chain_id: "sub",
+						subflow: true,
+						subflow_name: "子流程 A",
+						node_id: null,
+						headline: null,
+					},
+				],
+			}),
+		).toEqual({ headline: null, chain: "子流程 A", nodeId: null, nodeLabel: null });
+		expect(runPanelErrorDetail({ status: "failed", failures: [] })).toEqual({
+			headline: null,
+			chain: "main",
+			nodeId: null,
+			nodeLabel: null,
+		});
 	});
 });

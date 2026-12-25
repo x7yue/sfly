@@ -93,7 +93,7 @@ export function PlatformGroup({
 			}
 		>
 			<div
-				className="grid gap-2 px-2.5 pb-2.5"
+				className="grid gap-2 px-2 pb-2"
 				style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
 			>
 				<div className="col-span-full">
@@ -124,10 +124,10 @@ export function PlatformGroup({
 				/>
 				<figure
 					aria-label="重试次数"
-					className="relative m-0 min-w-0 rounded-lg border border-border bg-background px-2.5 pt-2 pb-1.5"
+					className="relative m-0 min-w-0 rounded-lg border border-border bg-background px-2 pt-2 pb-2"
 				>
 					<figcaption className="text-meta text-ink-subtle">重试次数</figcaption>
-					<div className="mt-1.5 mb-0.5 font-mono text-section" data-latest>
+					<div className="mt-2 mb-1 font-mono text-section" data-latest>
 						{data ? data.retries : "—"}
 						<small className="ml-1 text-meta font-normal text-muted-foreground">次</small>
 					</div>
@@ -174,7 +174,7 @@ function NodeDurations({ run, data }: { run: RunView; data: PlatformMetrics | un
 	return (
 		<figure
 			aria-label="节点耗时 Top 10"
-			className="m-0 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2"
+			className="m-0 rounded-lg border border-border bg-background px-2 pt-2 pb-2"
 		>
 			<figcaption className="flex items-baseline gap-2 text-meta">
 				<span className="text-ink-subtle">节点耗时 Top 10</span>
@@ -183,13 +183,13 @@ function NodeDurations({ run, data }: { run: RunView; data: PlatformMetrics | un
 				</span>
 			</figcaption>
 			{nodes.length === 0 ? (
-				<p className="m-0 mt-1.5 text-meta text-muted-foreground">
+				<p className="m-0 mt-2 text-meta text-muted-foreground">
 					{data ? "还没有节点开始执行。" : MESSAGE.loading}
 				</p>
 			) : (
 				<ol
 					data-viz
-					className="m-0 mt-1.5 grid list-none grid-cols-[140px_1fr_64px] items-center gap-x-2.5 gap-y-1 p-0 text-meta"
+					className="m-0 mt-2 grid list-none grid-cols-[140px_1fr_64px] items-center gap-x-2 gap-y-1 p-0 text-meta"
 				>
 					{nodes.map((n) => {
 						const status = statusOf.get(`${n.chain_instance_id}:${n.node_id}`) ?? "";
@@ -200,18 +200,18 @@ function NodeDurations({ run, data }: { run: RunView; data: PlatformMetrics | un
 						return (
 							<li key={`${n.chain_instance_id}:${n.node_id}`} className="contents">
 								<NodeName node={platformNode(run, n)} className="truncate text-ink-subtle" />
-								<span className="relative h-2.5 overflow-hidden rounded-sm bg-border-strong">
+								<span className="relative h-2 overflow-hidden rounded-sm bg-border-strong">
 									<i
 										className={cn(
 											"absolute left-0 rounded-sm",
-											bar.tall ? "inset-y-0" : "inset-y-0.75",
+											bar.tall ? "inset-y-0" : "inset-y-1",
 											bar.box,
 										)}
 										style={{ width: `${(n.duration_ms / max) * 100}%` }}
 									/>
 									{n.queue_ms > 0 && (
 										<i
-											className={cn("absolute inset-y-0.75 left-0 rounded-sm", queued.box)}
+											className={cn("absolute inset-y-1 left-0 rounded-sm", queued.box)}
 											style={{ width: `${(n.queue_ms / max) * 100}%` }}
 										/>
 									)}
