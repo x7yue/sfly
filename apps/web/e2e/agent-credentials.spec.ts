@@ -728,12 +728,11 @@ test.describe("没有「管理」范围的人看到的文字", () => {
 		await connectAgent({ name: "agent-a", agentVersion: "1.2.3" });
 		await signInAs(context, controlPlane, { login: "ed", role: "editor" });
 		await page.goto("/agents");
+		// 有 Agent 时页内不再常驻接入说明：没有页头按钮就没有接入入口，也看不到三步。
 		await expect(page.getByRole("button", { name: "接入 Agent" })).toHaveCount(0);
 		await expect(page.getByRole("button", { name: "为新 Agent 签发凭据" })).toHaveCount(0);
-		const panel = page.getByRole("region", { name: "接入一个新的 Agent" });
-		await expect(panel).toBeVisible();
-		await expect(panel.locator('[data-slot="connect-step"]')).toHaveCount(3);
-		await expect(panel).not.toContainText("点下面的「为新 Agent 签发凭据」");
+		await expect(page.locator('[data-slot="connect-panel"]')).toHaveCount(0);
+		await expect(page.locator('[data-slot="connect-step"]')).toHaveCount(0);
 
 		await signInAsAdmin(context, controlPlane);
 		await page.reload();
@@ -776,6 +775,22 @@ test("机架头部：凭据提示排在名称、版本后面（不把名称推�
 		(notice?.y ?? 0) < (credentials?.y ?? 0) + (credentials?.height ?? 0) &&
 		(credentials?.y ?? 0) < (notice?.y ?? 0) + (notice?.height ?? 0);
 	expect(overlaps).toBe(false);
+});
+
+test("凭据弹窗宽 720px（不是旧的 760px），列表与签发步骤在里面排得下", async ({
+	page,
+	context,
+	controlPlane,
+	connectAgent,
+}) => {
+	await signInAsAdmin(context, controlPlane);
+	await connectAgent({ name: "agent-a", agentVersion: "1.2.3" });
+	await page.goto("/agents");
+	await page.getByRole("button", { name: "agent-a 的凭据" }).click();
+	const modal = page.locator("[data-credential-dialog]");
+	await expect(modal).toBeVisible();
+	const box = await modal.boundingBox();
+	expect(Math.round(box?.width ?? 0)).toBe(720);
 });
 
 test("「接入 Agent」弹窗：写的是按台签发，命令用 read -rs 传凭据；不再说「配置了共享令牌时加上 --token」", async ({

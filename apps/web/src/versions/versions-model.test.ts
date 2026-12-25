@@ -7,11 +7,13 @@ import {
 	adjacentVersion,
 	canPublish,
 	columnLabels,
+	diffFilters,
 	diffMeta,
 	diffStats,
 	diffTitle,
 	emptyDiffMessage,
 	fieldDiffRows,
+	filterFieldDiffRows,
 	PUBLISH_NOTICE,
 	pickVersion,
 	previousVersion,
@@ -486,5 +488,92 @@ describe("「旧能力 → 新入口」对照表", () => {
 		expect(byId.canvases?.now).toContain("data-mark");
 		expect(byId["pick-ab"]?.now).toContain("?a=&b=");
 		expect(byId.publish?.now).toContain("保存即生效");
+	});
+});
+
+describe("Diff 顶部按节点筛选 / 摘要 chip", () => {
+	const doc = (
+		nodes: { id: string; display_name?: string; url?: string }[],
+		edges: { from: string; to: string }[],
+	) => ({
+		default_agent: "a",
+		nodes: nodes.map((n) => ({
+			id: n.id,
+			kind: "package",
+			package: "p",
+			node: "x",
+			...(n.display_name ? { display_name: n.display_name } : {}),
+			inputs: n.url ? { url: n.url } : {},
+			position: { x: 0, y: 0 },
+		})),
+		edges: edges.map((e) => ({ ...e, kind: "chain" })),
+	});
+	const before = doc(
+		[{ id: "fetch", display_name: "拉取快照", url: "https://v1" }, { id: "ping" }, { id: "gone" }],
+		[{ from: "fetch", to: "ping" }],
+	);
+	const after = doc(
+		[
+			{ id: "fetch", display_name: "拉取快照 v2", url: "https://v2" },
+			{ id: "ping", display_name: "探测" },
+			{ id: "report" },
+		],
+		[{ from: "fetch", to: "report" }],
+	);
+	const diff = diffDocuments(before, after);
+
+	it("「全部」排第一带总行数；每个涉及的节点按差异顺序列出并带行数；设置、连线、注释、布局归「其他变更」", () => {
+		const filters = diffFilters(diff);
+		expect(filters[0]).toMatchObject({
+			id: "all",
+			label: "全部",
+			count: fieldDiffRows(diff).length,
+		});
+		// 顺序跟字段差异的行一致：新增的节点、删除的节点、改动的节点，最后是别的变更。
+		expect(filters.map((f) => f.id)).toEqual([
+			"all",
+			"node:report",
+			"node:gone",
+			"node:fetch",
+			"node:ping",
+			"other",
+		]);
+		expect(filters.find((f) => f.id === "node:fetch")).toMatchObject({
+			node: { id: "fetch", display_name: "拉取快照 v2" },
+			count: 2,
+		});
+		expect(filters.find((f) => f.id === "node:ping")?.count).toBe(1);
+		expect(filters.find((f) => f.id === "node:gone")?.count).toBe(1);
+		expect(filters.find((f) => f.id === "node:report")?.count).toBe(1);
+		const other = filters.find((f) => f.id === "other");
+		expect(other).toMatchObject({ label: "其他变更", count: 2 });
+		expect(filters.reduce((n, f) => n + (f.id === "all" ? 0 : f.count), 0)).toBe(filters[0]?.count);
+	});
+
+	it("没有变更时只有「全部 0」；没有别的变更时不出现「其他变更」", () => {
+		expect(diffFilters({ ...EMPTY })).toEqual([{ id: "all", label: "全部", count: 0 }]);
+		const onlyNode = diffDocuments(
+			doc([{ id: "a" }], []),
+			doc([{ id: "a", display_name: "甲" }], []),
+		);
+		expect(diffFilters(onlyNode).map((f) => f.id)).toEqual(["all", "node:a"]);
+	});
+
+	it("filterFieldDiffRows：按节点只留该节点的行（新增 / 删除 / 字段 / 移动）， другими не задевает；其他只留非节点行", () => {
+		const rows = fieldDiffRows(diff);
+		expect(filterFieldDiffRows(rows, "all")).toHaveLength(rows.length);
+		expect(
+			filterFieldDiffRows(rows, "node:fetch").every(
+				(r) => filterFieldDiffRows([r], "node:fetch").length === 1,
+			),
+		).toBe(true);
+		expect(filterFieldDiffRows(rows, "node:fetch")).toHaveLength(2);
+		expect(filterFieldDiffRows(rows, "node:gone")).toHaveLength(1);
+		expect(
+			filterFieldDiffRows(rows, "other").every(
+				(r) =>
+					r.kind === "edge" || r.kind === "moved" || (r.kind === "field" && r.scope !== "node"),
+			),
+		).toBe(true);
 	});
 });

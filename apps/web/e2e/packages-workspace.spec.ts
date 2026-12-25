@@ -101,8 +101,8 @@ test("选中包：点表格行选中，行带 data-state=selected 与左侧 2px 
 	// tab 保留在版本，旧包的 version 参数被清掉。
 	await expect(page.getByRole("tab", { name: /版本/ })).toHaveAttribute("data-active", "");
 
-	// 操作列的「查看」链接也选中这一行。
-	await demo.getByRole("link", { name: "查看" }).click();
+	// 点包名链接（主链接）也选中这一行，并联动右侧详情。
+	await demo.getByRole("link", { name: /demo-checks/ }).click();
 	await expect(page).toHaveURL(/\/packages\?name=demo-checks&tab=versions$/);
 	await expect(demo).toHaveAttribute("data-state", "selected");
 	await expect(page.getByRole("region", { name: "demo-checks 详情" })).toBeVisible();

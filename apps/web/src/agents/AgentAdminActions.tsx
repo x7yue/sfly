@@ -48,6 +48,7 @@ export function AgentAdminActions({ agent }: { agent: AgentView }) {
 	const disabled = agent.disabled_at !== null;
 	return (
 		<>
+			{/* 主次层级：凭据最常用，用默认（secondary）描边按钮；停用 / 恢复是次要动作，用 ghost；注销是危险动作，用 danger 描边。 */}
 			<Button
 				ref={credentialsButton}
 				size="sm"
@@ -59,6 +60,7 @@ export function AgentAdminActions({ agent }: { agent: AgentView }) {
 			</Button>
 			<Button
 				ref={toggleButton}
+				variant="ghost"
 				size="sm"
 				aria-label={`${disabled ? "恢复" : "停用"} ${untrustedPlain(agent.name)}`}
 				onClick={() => setConfirming(true)}
@@ -67,6 +69,7 @@ export function AgentAdminActions({ agent }: { agent: AgentView }) {
 			</Button>
 			<Button
 				ref={deregisterButton}
+				variant="danger"
 				size="sm"
 				aria-label={`${AGENT_DEREGISTER.title} ${untrustedPlain(agent.name)}`}
 				onClick={() => setDeregistering(true)}

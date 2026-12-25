@@ -88,7 +88,8 @@ describe("04-E Agent 管理（渲染）", () => {
 		expect(html.match(/data-slot="kpi-card"/g) ?? []).toHaveLength(4);
 		expect(html).toContain("1 / 2 台");
 		expect(html).toContain("0 / 8");
-		expect(html).toContain("口径待定");
+		expect(html).toContain("尚未采集延迟数据");
+		expect(html).not.toContain("口径待定");
 		expect(html).toContain("6 s 前");
 		expect(html.match(/data-pending="true"/g) ?? []).toHaveLength(1);
 	});
@@ -120,16 +121,17 @@ describe("04-E Agent 管理（渲染）", () => {
 		expect(html).toMatch(/<button[^>]*>接入<\/button>/);
 	});
 
-	it("接入面板：标题、说明、3 步，第 1 步有可复制的命令（code-block 带复制按钮）", () => {
-		expect(html).toContain('data-slot="connect-panel"');
-		expect(html).toContain("接入一个新的 Agent");
-		expect(html.match(/data-slot="connect-step"/g) ?? []).toHaveLength(3);
-		expect(html).toContain("运行注册命令");
-		expect(html).toContain("等待首次心跳");
-		expect(html).toContain("分配并开始执行");
-		expect(html).toContain('data-slot="code-block"');
-		expect(html).toContain('aria-label="复制"');
-		expect(html).toContain("--name &lt;名称&gt;");
+	it("有 Agent 时页内不再常驻接入面板：三步说明只在页头「接入 Agent」弹窗里", () => {
+		expect(html).not.toContain('data-slot="connect-panel"');
+		expect(html).not.toContain("接入一个新的 Agent");
+		expect(html).not.toContain("运行注册命令");
+	});
+
+	it("Agent 详情卡区域是 2 列网格（1920 宽下并排），窄屏单列", () => {
+		const html = render({ details: "rack" });
+		expect(html).toContain("2xl:grid-cols-2");
+		expect(html).toContain("grid grid-cols-1 items-start gap-4");
+		expect(html).toContain(">rack<");
 	});
 });
 
@@ -144,6 +146,21 @@ describe("04-E Agent 管理 · 空态 / 错误 / 加载", () => {
 		// 空态没有 KPI 和槽位表
 		expect(html).not.toContain('data-slot="kpi-card"');
 		expect(html).not.toContain('data-slot="agent-slot-row"');
+	});
+
+	it("空态内联接入说明：标题、说明、3 步，第 1 步有可复制的命令（code-block 带复制按钮）", () => {
+		const html = render({ agents: [] });
+		expect(html).toContain('data-slot="connect-panel"');
+		expect(html).toContain("接入一个新的 Agent");
+		// 空态整页只有一份注册命令（在接入说明第 1 步里），不再在空态卡里重复画一遍。
+		expect(html.match(/data-slot="code-block"/g) ?? []).toHaveLength(1);
+		expect(html.match(/data-slot="connect-step"/g) ?? []).toHaveLength(3);
+		expect(html).toContain("运行注册命令");
+		expect(html).toContain("等待首次心跳");
+		expect(html).toContain("分配并开始执行");
+		expect(html).toContain('data-slot="code-block"');
+		expect(html).toContain('aria-label="复制"');
+		expect(html).toContain("--name &lt;名称&gt;");
 	});
 
 	it("空态：编辑者看到「请项目管理员为这台 Agent 签发凭据」", () => {

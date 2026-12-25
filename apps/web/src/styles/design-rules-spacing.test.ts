@@ -233,29 +233,15 @@ describe("S1 非 4px 间距类：ui / app-shell 零容忍，其余文件 ratchet
 
 /** S1 首版 ratchet：Wave 2A 时业务页面的非 4px 间距类（Wave 3 各域清零后删表）。 */
 const SPACING_DEBT: Record<string, number> = {
-	"agents/AgentRack.tsx": 8,
-	"agents/AgentsView.tsx": 7,
-	"agents/ConnectPanel.tsx": 4,
-	"agents/HostReadings.tsx": 2,
-	"agents/RejectedAgents.tsx": 1,
-	"agents/TaskSlot.tsx": 3,
-	"agents/UpdateNowButton.tsx": 3,
-	"agents/credentials/CredentialsDialog.tsx": 5,
 	"components/account/AccountMenu.tsx": 3,
 	"components/account/AuthPage.tsx": 1,
 	"components/account/OriginNotice.tsx": 1,
 	"components/projects/NoProject.tsx": 1,
 	"components/projects/ProjectSwitcher.tsx": 1,
-	"components/slot-cell.tsx": 5,
 	"dashboard/WorkspaceView.tsx": 3,
-	"packages/PackagesView.tsx": 6,
 	"routes/p/$project/_shell/orchestrations/index.tsx": 5,
 	"scenarios/ScenarioEmpty.tsx": 2,
 	"scenarios/ScenarioList.tsx": 13,
-	"versions/ConflictDialog.tsx": 1,
-	"versions/DocumentDiffView.tsx": 1,
-	"versions/FieldDiffView.tsx": 3,
-	"versions/VersionHistory.tsx": 8,
 };
 
 // ───────────────────────── S2 ─────────────────────────
@@ -323,7 +309,6 @@ const RAW_CONTROL_DEBT: Record<string, number> = {
 	"components/account/PasswordInput.tsx": 1,
 	"dashboard/WorkspaceView.tsx": 2,
 	"scenarios/ScenarioList.tsx": 1,
-	"versions/VersionHistory.tsx": 1,
 };
 
 // ───────────────────────── C2 / C3 ─────────────────────────

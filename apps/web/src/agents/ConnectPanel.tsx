@@ -1,9 +1,8 @@
 import { CONNECT_PANEL, type ConnectStep, connectSteps } from "#/agents/agents-model";
-import { Panel } from "#/components/page";
 import { CodeBlock } from "@/components/ui/code-block";
 
 /**
- * 接入步骤（接入面板与「接入一个新的 Agent」弹窗共用）：三步说明，第 1 步带真实注册命令与复制按钮。
+ * 接入步骤（空态的接入说明与「接入一个新的 Agent」弹窗共用）：三步说明，第 1 步带真实注册命令与复制按钮。
  * 文案与命令在 agents-model.ts（connectSteps），这里只摆布。
  */
 export function ConnectSteps({ command }: { command: string }) {
@@ -27,11 +26,11 @@ function ConnectStepItem({ step, first }: { step: ConnectStep; first: boolean })
 			data-step={step.no}
 			className={
 				first
-					? "flex min-w-0 flex-col gap-1.5"
-					: "flex min-w-0 flex-col gap-1.5 md:border-l md:border-border md:pl-4"
+					? "flex min-w-0 flex-col gap-2"
+					: "flex min-w-0 flex-col gap-2 md:border-l md:border-border md:pl-4"
 			}
 		>
-			<div className="flex items-center gap-2.5">
+			<div className="flex items-center gap-3">
 				<span
 					aria-hidden="true"
 					className="grid size-6 flex-none place-items-center rounded-sm border border-border bg-muted font-mono text-caption font-medium text-ink-subtle"
@@ -46,11 +45,18 @@ function ConnectStepItem({ step, first }: { step: ConnectStep; first: boolean })
 	);
 }
 
-/** 页内的接入面板（04-E「接入一个新的 Agent」）：标题、副文与三步。 */
+/**
+ * 0-Agent 空态里内联的接入说明（「接入一个新的 Agent」）：标题、副文与三步。放在空态卡所在的面板底部、用上边框隔开；
+ * 有 Agent 时页内不再常驻这块说明，入口只有页头的「接入 Agent」弹窗。
+ */
 export function ConnectPanel({ command }: { command: string }) {
 	return (
-		<Panel data-slot="connect-panel" aria-labelledby="connect-panel-title">
-			<div className="flex flex-col gap-4 px-5 py-4.5">
+		<section
+			data-slot="connect-panel"
+			aria-labelledby="connect-panel-title"
+			className="border-t border-border px-5 py-4"
+		>
+			<div className="flex flex-col gap-4">
 				<div className="flex flex-col gap-1">
 					<h2 id="connect-panel-title" className="m-0 text-lead text-foreground">
 						{CONNECT_PANEL.title}
@@ -59,6 +65,6 @@ export function ConnectPanel({ command }: { command: string }) {
 				</div>
 				<ConnectSteps command={command} />
 			</div>
-		</Panel>
+		</section>
 	);
 }

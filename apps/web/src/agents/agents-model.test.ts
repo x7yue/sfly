@@ -15,7 +15,7 @@ import {
 	emptyStateDescription,
 	formatHeartbeatAgo,
 	KPI_PLACEHOLDER,
-	LATENCY_PENDING_NOTE,
+	LATENCY_EMPTY_NOTE,
 	slotSummary,
 } from "./agents-model";
 
@@ -146,7 +146,7 @@ describe("KPI 4 卡", () => {
 		expect(untrustedPartsPlain(slots?.note ?? [])).toBe("空闲 12 个 · 单机上限 8");
 	});
 
-	it("平均延迟没有接口数据：占位「—」并标口径待定，不编数字", () => {
+	it("平均延迟没有接口数据：占位「—」并写克制的空态说明，不编数字，不出现内部口径术语", () => {
 		const latency = agentKpiCards(fleet(), NOW)[2];
 		expect(latency).toMatchObject({
 			id: "latency",
@@ -154,7 +154,8 @@ describe("KPI 4 卡", () => {
 			value: KPI_PLACEHOLDER,
 			pending: true,
 		});
-		expect(untrustedPartsPlain(latency?.note ?? [])).toBe(LATENCY_PENDING_NOTE);
+		expect(untrustedPartsPlain(latency?.note ?? [])).toBe(LATENCY_EMPTY_NOTE);
+		expect(LATENCY_EMPTY_NOTE).not.toContain("口径待定");
 	});
 
 	it("最近心跳：取所有 Agent 里最新的 last_seen_at，写相对时间与时刻·名字", () => {

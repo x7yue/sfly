@@ -145,7 +145,8 @@ export function PackagesView({
 					</EmptyState>
 				</Panel>
 			) : (
-				<div className="flex flex-col gap-5">
+				// 主从分栏：宽屏（≥1536）左侧 380 的节点包列表 + 右侧详情工作区；更窄时上下排。
+				<div className="grid grid-cols-1 items-start gap-4 2xl:grid-cols-[380px_minmax(0,1fr)]">
 					<PackageTable
 						project={project}
 						rows={rows}
@@ -198,8 +199,6 @@ function PackageTable({
 						<TableHead width="grow">包名</TableHead>
 						<TableHead width="fit">来源</TableHead>
 						<TableHead width="fit">引用数</TableHead>
-						<TableHead width="fit">最近更新</TableHead>
-						<TableHead width="fit">操作</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -224,7 +223,7 @@ function PackageTable({
 										search={{ name: row.name, tab }}
 										data-list-primary
 										aria-current={isSelected ? "true" : undefined}
-										className="inline-flex items-baseline gap-1.5 text-foreground no-underline -outline-offset-2"
+										className="inline-flex min-w-0 items-baseline gap-2 text-foreground no-underline -outline-offset-2"
 									>
 										<span className="font-mono text-mono font-medium">
 											<UntrustedText text={row.name} />
@@ -250,21 +249,6 @@ function PackageTable({
 									<span className="font-mono text-mono text-foreground tabular-nums">
 										{row.refs}
 									</span>
-								</TableCell>
-								<TableCell width="fit">
-									<span className="font-mono text-mono text-muted-foreground tabular-nums">
-										{row.updatedAt}
-									</span>
-								</TableCell>
-								<TableCell width="fit">
-									<Link
-										to="/p/$project/packages"
-										params={{ project }}
-										search={{ name: row.name, tab }}
-										className="text-body text-primary no-underline hover:underline"
-									>
-										查看
-									</Link>
 								</TableCell>
 							</TableRow>
 						);
@@ -314,7 +298,7 @@ function PackageDetailPanel({
 		<Panel
 			aria-label={`${untrustedPlain(pkg.name)} 详情`}
 			data-slot="package-detail"
-			className="px-4.5 pt-4 pb-3"
+			className="px-4 pt-4 pb-4"
 		>
 			<Tabs
 				value={tab}
@@ -391,15 +375,15 @@ function OverviewTab({
 	const kv = packageOverview(pkg, currentSummary, now);
 	const nodes: NodeTypeView[] = versionView?.metadata.nodes ?? [];
 	return (
-		<div>
-			<div className="flex flex-wrap items-center gap-2.5">
+		<div className="min-w-0">
+			<div className="flex flex-wrap items-center gap-3">
 				<span
 					aria-hidden="true"
 					className="grid size-9 flex-none place-items-center rounded-md border border-border bg-muted text-muted-foreground [&_svg]:size-4"
 				>
 					<PackageIcon />
 				</span>
-				<h2 className="m-0 font-mono text-lead">
+				<h2 className="m-0 min-w-0 font-mono text-lead wrap-anywhere">
 					<UntrustedText text={pkg.name} />
 				</h2>
 				{row.public ? (
@@ -416,17 +400,21 @@ function OverviewTab({
 					</span>
 				)}
 			</div>
-			<dl className="mt-4 mb-0 grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-meta">
+			{/* 紧凑的一行元信息条：包 ID、来源（sha256 短码 + 完整 title）、发布时间与版本、大小；放不下时自然折行。 */}
+			<dl
+				data-slot="package-meta"
+				className="mt-4 mb-0 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-sm border border-border bg-background px-3 py-2 text-meta"
+			>
 				{kv.map((item) => (
-					<Fragment key={item.label}>
-						<dt className="text-muted-foreground">{item.label}</dt>
+					<div key={item.label} className="inline-flex min-w-0 items-baseline gap-1">
+						<dt className="flex-none text-muted-foreground">{item.label}</dt>
 						<dd
-							className="m-0 font-mono text-mono text-ink-subtle wrap-anywhere"
+							className="m-0 min-w-0 font-mono text-mono text-ink-subtle wrap-anywhere"
 							title={item.title}
 						>
 							<UntrustedParts parts={item.value} />
 						</dd>
-					</Fragment>
+					</div>
 				))}
 			</dl>
 
@@ -478,7 +466,7 @@ function VersionsTab({
 				{versions.map((v) => (
 					<TableRow key={v.version} data-state={v.isCurrent ? "selected" : undefined}>
 						<TableCell width="fit">
-							<span className="inline-flex items-center gap-1.5">
+							<span className="inline-flex items-center gap-2">
 								<Link
 									to="/p/$project/packages"
 									params={{ project }}
@@ -553,7 +541,7 @@ function RefsTab({
 		return (
 			<div className="py-6 text-center">
 				<p className="m-0 text-body-strong text-foreground">还没有场景引用这个节点包</p>
-				<p className="m-0 mt-1.5 text-meta text-muted-foreground">
+				<p className="m-0 mt-2 text-meta text-muted-foreground">
 					场景保存后，最新版本里锁定的节点包版本会出现在这里。
 				</p>
 			</div>
@@ -710,7 +698,7 @@ function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 			<Table aria-label="节点类型">
 				<TableHeader>
 					<TableRow>
-						<TableHead width="fit">节点类型</TableHead>
+						<TableHead width="grow">节点类型</TableHead>
 						<TableHead>输入</TableHead>
 						<TableHead>输出</TableHead>
 						<TableHead>指标与图表</TableHead>
@@ -721,7 +709,7 @@ function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 						const summary = firstParagraph(node.description);
 						return (
 							<TableRow key={node.name}>
-								<TableCell width="fit">
+								<TableCell width="grow" className="py-3 align-top">
 									<span className="font-mono">
 										<UntrustedText text={node.name} />
 									</span>
@@ -729,18 +717,18 @@ function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 										<UntrustedText text={node.title} />
 									</div>
 									{summary && (
-										<p className="m-0 mt-1 w-72 whitespace-normal text-meta text-ink-subtle">
+										<p className="m-0 mt-1 whitespace-normal text-meta text-ink-subtle">
 											<UntrustedText text={summary} />
 										</p>
 									)}
 								</TableCell>
-								<TableCell>
+								<TableCell className="py-3 align-top">
 									<IoList schema={node.inputs} star="必填" />
 								</TableCell>
-								<TableCell>
+								<TableCell className="py-3 align-top">
 									<IoList schema={node.outputs} star="一定会有" />
 								</TableCell>
-								<TableCell>
+								<TableCell className="py-3 align-top">
 									<MetricsAndChartsCell info={node} />
 								</TableCell>
 							</TableRow>

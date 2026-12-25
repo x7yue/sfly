@@ -7,9 +7,11 @@ import { fixed, joinParts, valueParts } from "#/lib/untrusted-text";
 import { FieldLabel, FieldValue, KindLabel, nodeName } from "./DocumentDiffView";
 import {
 	DIFF_ROW_LABEL,
+	type DiffFilterId,
 	type FieldDiffOwner,
 	type FieldDiffRow,
 	fieldDiffRows,
+	filterFieldDiffRows,
 } from "./versions-model";
 
 /**
@@ -17,10 +19,17 @@ import {
  * 旧值在 `<del>` 里、新值在 `<ins>` 里（去掉下划线），值与字段名的写法沿用版本对比的 {@link FieldValue} / {@link FieldLabel}，
  * 别人写的文字各自在自己的边界上处理。窄屏（< 1024）旧值、→、新值竖着排（docs/design/iris/M4-spec/pages-admin.md 的 1.3 窄屏）。
  */
-export function FieldDiffView({ diff }: { diff: DocumentDiff }) {
-	const rows = fieldDiffRows(diff);
+export function FieldDiffView({
+	diff,
+	filter = "all",
+}: {
+	diff: DocumentDiff;
+	/** 顶部 chip 的筛选：默认「全部」；节点筛选只显示该节点的变更，「其他变更」只显示不属于节点的行。 */
+	filter?: DiffFilterId;
+}) {
+	const rows = filterFieldDiffRows(fieldDiffRows(diff), filter);
 	return (
-		<ul aria-label="字段差异" className="m-0 flex list-none flex-col gap-1.5 p-0">
+		<ul aria-label="字段差异" className="m-0 flex list-none flex-col gap-2 p-0">
 			{rows.map((row) => (
 				<FieldDiffRowView key={row.key} row={row} />
 			))}
@@ -33,7 +42,7 @@ function FieldDiffRowView({ row }: { row: FieldDiffRow }) {
 	return (
 		<li className="flex min-w-0 flex-col">
 			<span className="text-meta text-ink-subtle wrap-anywhere">{label}</span>
-			<div className="mt-1.5 grid grid-cols-1 gap-1.5 lg:grid-cols-[minmax(0,312fr)_44px_minmax(0,292fr)] lg:items-center">
+			<div className="mt-2 grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)] lg:items-center">
 				<ValueBox side="old" value={before} />
 				<span aria-hidden="true" className="font-mono text-mono text-muted-foreground lg:pl-3">
 					→
@@ -137,8 +146,8 @@ function ValueBox({ side, value }: { side: "old" | "new"; value: React.ReactNode
 	return (
 		<Tag
 			className={cn(
-				// 30 高（设计稿 312×30）：行高 21 + 上下 3.5 + 边框 1×2。
-				"flex min-h-7.5 min-w-0 items-center rounded-md border px-2.5 py-0.875 font-mono text-mono no-underline whitespace-pre-wrap wrap-anywhere",
+				// 单行 30 高：text-mono 行高 20 + 上下 4（py-1）+ 边框 1×2。
+				"flex min-w-0 items-center rounded-md border px-3 py-1 font-mono text-mono no-underline whitespace-pre-wrap wrap-anywhere",
 				side === "old"
 					? "border-border bg-secondary text-ink-subtle"
 					: "border-primary bg-selection font-medium text-(--primary)",

@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { FieldDiffView } from "./FieldDiffView";
 
-const render = (diff: DocumentDiff) => renderToStaticMarkup(createElement(FieldDiffView, { diff }));
+const render = (diff: DocumentDiff, filter?: Parameters<typeof FieldDiffView>[0]["filter"]) =>
+	renderToStaticMarkup(createElement(FieldDiffView, { diff, filter }));
 
 const EMPTY: DocumentDiff = {
 	settings: [],
@@ -50,7 +51,7 @@ describe("字段级并排 diff", () => {
 				],
 			},
 		});
-		expect(html).toContain("lg:grid-cols-[minmax(0,312fr)_44px_minmax(0,292fr)]");
+		expect(html).toContain("lg:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)]");
 		const del = /<del[^>]*>([\s\S]*?)<\/del>/.exec(html)?.[1] ?? "";
 		const ins = /<ins[^>]*>([\s\S]*?)<\/ins>/.exec(html)?.[1] ?? "";
 		expect(text(del)).toBe("https://example.test/v1");
@@ -167,5 +168,35 @@ describe("字段级并排 diff", () => {
 		const html = render(diff);
 		expect(html).not.toContain(ZWJ);
 		expect(html).toContain("U+200D");
+	});
+
+	it("按节点筛选：只显示该节点的变更；「其他变更」只显示不属于节点的行；默认「全部」", () => {
+		const diff: DocumentDiff = {
+			...EMPTY,
+			nodes: {
+				added: [{ id: "report", kind: "package" }],
+				removed: [],
+				changed: [
+					{
+						id: "fetch",
+						kind: "package",
+						changes: [{ path: "inputs.url", kind: "input", key: "url", before: "a", after: "b" }],
+					},
+				],
+			},
+			edges: { added: [{ from: "ping", to: "report", kind: "chain" }], removed: [] },
+		};
+		const items = (html: string) => (html.match(/<li /g) ?? []).length;
+		expect(items(render(diff))).toBe(3);
+		const fetchOnly = render(diff, "node:fetch");
+		expect(items(fetchOnly)).toBe(1);
+		expect(text(fetchOnly)).toContain("参数 url");
+		expect(text(fetchOnly)).not.toContain("新增节点");
+		const reportOnly = render(diff, "node:report");
+		expect(items(reportOnly)).toBe(1);
+		expect(text(reportOnly)).toContain("新增节点");
+		const other = render(diff, "other");
+		expect(items(other)).toBe(1);
+		expect(text(other)).toContain("新增连线");
 	});
 });

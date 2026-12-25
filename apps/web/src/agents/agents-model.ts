@@ -29,8 +29,8 @@ const SLOT_LIMIT = 8;
 /** 没有数据时显示的占位符：不放演示数字，也不接假数据。 */
 export const KPI_PLACEHOLDER = "—";
 
-/** 平均延迟 / 行内延迟没有接口数据时的口径说明（违例清单里列明）。 */
-export const LATENCY_PENDING_NOTE = "口径待定";
+/** 平均延迟 / 行内延迟没有接口数据时的空态说明：清楚说明还没有采集到，不写内部口径术语。 */
+export const LATENCY_EMPTY_NOTE = "尚未采集延迟数据";
 
 // ───────────────────────── 槽位汇总 ─────────────────────────
 
@@ -138,11 +138,11 @@ export function agentKpiCards(agents: readonly AgentView[], nowMs: number): Agen
 			pending: false,
 		},
 		{
-			// 接口没有上报延迟（违例清单）：占位，不编数字。
+			// 接口没有上报延迟：占位，不编数字，用一句克制的空态说明。
 			id: "latency",
 			label: "平均延迟",
 			value: KPI_PLACEHOLDER,
-			note: [literal(LATENCY_PENDING_NOTE)],
+			note: [literal(LATENCY_EMPTY_NOTE)],
 			pending: true,
 		},
 		{
@@ -332,12 +332,12 @@ export const AGENT_ENTRY_MAP: readonly AgentEntryMapping[] = [
 	{
 		id: "connect-help",
 		old: "页头「如何接入 Agent」弹窗（含安装文档链接、SFLY_TOKEN 说明）",
-		now: "页头「接入 Agent」打开的接入弹窗「接入一个新的 Agent」+ 页内接入面板三步说明（保留安装文档链接与 SFLY_TOKEN 说明）",
+		now: "页头「接入 Agent」打开的接入弹窗「接入一个新的 Agent」三步说明（0 个 Agent 的空态里直接内联显示同一份说明；保留安装文档链接与 SFLY_TOKEN 说明）",
 	},
 	{
 		id: "empty-command",
 		old: "空状态里的注册命令（可复制）",
-		now: "空态卡「还没有 Agent 连接」+ 接入面板第 1 步的注册命令（均可复制）",
+		now: "空态卡「还没有 Agent 连接」+ 空态里内联的接入说明第 1 步的注册命令（可复制）",
 	},
 	{
 		id: "rack-credentials",

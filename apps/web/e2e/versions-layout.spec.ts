@@ -141,7 +141,7 @@ test("一个版本的数据晚到时，差异面板高度不变、画布不下�
 	const arrive = await openWithLateVersion2(page, controlPlane);
 	const before = await box(pane(page, 1));
 	await arrive();
-	// diff 面板固定 522 高：差异晚到只是面板内部的内容变了，画布位置不动。
+	// diff 面板固定 600 高：差异晚到只是面板内部的内容变了，画布位置不动。
 	expect(Math.abs((await box(pane(page, 1))).y - before.y)).toBeLessThanOrEqual(1);
 
 	// 两个画布一样大，都按最终高度适配过的话，内容的竖直中心在同一高度。
