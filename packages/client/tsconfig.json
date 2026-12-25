@@ -2,7 +2,9 @@
 	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
 		"lib": ["ES2023", "DOM"],
-		"types": []
+		"types": [],
+		"incremental": true,
+		"tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/client.tsbuildinfo"
 	},
 	"include": ["src", "test"]
 }

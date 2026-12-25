@@ -67,7 +67,7 @@ def test_skipped_jobs_unfinished_jobs_and_this_job_are_left_out() -> None:
     running = {"name": "rust", "conclusion": None, "started_at": "2026-12-01T00:00:00Z"}
     lines, warnings = ci_budget.job_report(
         CONFIG,
-        [job("e2e (1/4)", 3, "skipped"), running, job("CI 时间预算", 99)],
+        [job("e2e (1/8)", 3, "skipped"), running, job("CI 时间预算", 99)],
         self_name="CI 时间预算",
     )
 
@@ -172,7 +172,7 @@ def test_every_job_in_ci_yml_has_a_budget() -> None:
         "ts-test (server 1/6)",
         "docs-guard",
         "package (smoke)",
-        "e2e (1/4)",
+        "e2e (1/8)",
         "check",
         "e2e",
     ]

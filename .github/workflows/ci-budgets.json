@@ -9,7 +9,7 @@
 		"ts-test (*)": 10.5,
 		"docs-guard": 3,
 		"package (smoke)": 12.5,
-		"e2e (*/4)": 9.5,
+		"e2e (*/8)": 7,
 		"check": 1,
 		"e2e": 1
 	}

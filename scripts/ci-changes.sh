@@ -9,13 +9,19 @@
 #   bash scripts/ci-changes.sh --event pull_request --base-ref dev --files-file -
 #
 # 优先级：
-#   1. 强制全量红线（绝不跳过）：push:main、PR base 为 main、workflow_dispatch、schedule、
-#      带 ci:full 标签、未知事件、无法确定 diff/空 diff、改动根配置 / packages/schema/** /
-#      proto/** / packages/proto/** / .github/workflows/ci.yml / .github/actions/** /
-#      scripts/ci-changes.sh / 未映射路径。
-#   2. 受影响面按文件取并集：docs / apps/web / sdk/python & std / agent / apps/server /
+#   1. 绝不降级的强制全量红线：push:main、PR base 为 main、workflow_dispatch、schedule、
+#      带 ci:full 标签、未知事件、无法确定 diff/空 diff，以及 CI 自身基建红线
+#      （.github/workflows/ci.yml / .github/actions/** / scripts/ci-changes.sh）——即使草稿 PR 也全量运行。
+#   2. 代码/构建根配置红线（package.json / 锁文件 / 工具版本 / biome.json / knip.jsonc /
+#      buf*.yaml / clippy.toml / 根目录 tsconfig*.json / biome-plugins/** / packages/schema/** /
+#      proto/** / packages/proto/**）与未映射路径：
+#      - 非草稿 PR（含转 Ready for review）、push:dev、push:main、PR base main、ci:full：强制全量。
+#      - 目标非 main 且无 ci:full 的草稿 PR（且未命中 CI 自身红线）：走 draft-redline-light，
+#        打开全部快速静态与包级检查（rust / py / ts / ts-test-packages，改文档时按第 5 步开 docs-guard），
+#        跳过重型的 ts-test-server / package / e2e。
+#   3. 受影响面按文件取并集：docs / apps/web / sdk/python & std / agent / apps/server /
 #      packages/{orchestration,client} / deploy / scripts / 其他 workflow。
-#   3. 草稿 PR 轻检（draft == true 且未命中红线）：跳过 e2e、package、ts-test-server，
+#   4. 普通草稿 PR 轻检（draft == true 且未命中红线）：跳过 e2e、package、ts-test-server，
 #      仅保留对应变更面的快速静态与包级检查；转为 Ready for review 后按正常变更面运行。
 set -euo pipefail
 
@@ -137,12 +143,22 @@ has_label() {
 	return 1
 }
 
-is_redline_path() {
+is_ci_infra_redline_path() {
+	case $1 in
+	.github/workflows/ci.yml | scripts/ci-changes.sh | .github/actions/*)
+		return 0
+		;;
+	*)
+		return 1
+		;;
+	esac
+}
+
+is_code_redline_path() {
 	case $1 in
 	package.json | pnpm-lock.yaml | pnpm-workspace.yaml | Cargo.toml | Cargo.lock | \
 		pyproject.toml | uv.lock | .node-version | .python-version | .tool-versions | \
-		rust-toolchain.toml | biome.json | knip.jsonc | buf.yaml | buf.gen.yaml | clippy.toml | \
-		.github/workflows/ci.yml | scripts/ci-changes.sh)
+		rust-toolchain.toml | biome.json | knip.jsonc | buf.yaml | buf.gen.yaml | clippy.toml)
 		return 0
 		;;
 	tsconfig*.json)
@@ -150,7 +166,7 @@ is_redline_path() {
 		[[ $1 != */* ]] && return 0
 		return 1
 		;;
-	biome-plugins/* | .github/actions/* | packages/schema/* | proto/* | packages/proto/*)
+	biome-plugins/* | packages/schema/* | proto/* | packages/proto/*)
 		return 0
 		;;
 	*)
@@ -227,7 +243,7 @@ if ((${#files[@]} == 0)); then
 	emit_full "empty-diff"
 fi
 
-# 3. 逐文件映射受影响面（任一文件命中红线或未映射路径则强制全量）
+# 3. 逐文件映射受影响面（CI 自身红线立即强制全量；代码/根配置红线与未映射路径先记录，以便继续识别 CI 红线与文档改动）
 run_rust=false
 run_py=false
 run_ts=false
@@ -236,10 +252,17 @@ run_ts_test_server=false
 run_package=false
 run_e2e=false
 touched_docs=false
+hit_code_redline=false
+code_redline_reason=""
 
 for file in "${files[@]}"; do
-	if is_redline_path "$file"; then
+	if is_ci_infra_redline_path "$file"; then
 		emit_full "redline:${file}"
+	fi
+	if is_code_redline_path "$file"; then
+		hit_code_redline=true
+		[[ -n $code_redline_reason ]] || code_redline_reason="redline:${file}"
+		continue
 	fi
 	case $file in
 	docs/* | .agents/* | .claude/*)
@@ -291,20 +314,33 @@ for file in "${files[@]}"; do
 		touched_docs=true
 		;;
 	*)
-		emit_full "unmapped:${file}"
+		hit_code_redline=true
+		[[ -n $code_redline_reason ]] || code_redline_reason="unmapped:${file}"
 		;;
 	esac
 done
 
-# 4. 草稿 PR 轻检（已排除 main、ci:full 与全量红线文件）：跳过 e2e 与重型集成/打包 job
+# 4. 代码/根配置红线与草稿 PR 轻检（已排除 main、ci:full 与 CI 自身红线）：
+#    草稿 PR 跳过 e2e 与重型集成/打包 job；命中代码/根配置红线或未映射路径时打开全部快速静态与包级检查，
+#    非草稿 PR 或 push 则强制全量。
 mode="filtered"
 reason="path-filter"
 if [[ $event == pull_request && $draft == true ]]; then
 	mode="draft"
-	reason="draft-pr-light"
+	if [[ $hit_code_redline == true ]]; then
+		reason="draft-redline-light"
+		run_rust=true
+		run_py=true
+		run_ts=true
+		run_ts_test_packages=true
+	else
+		reason="draft-pr-light"
+	fi
 	run_e2e=false
 	run_package=false
 	run_ts_test_server=false
+elif [[ $hit_code_redline == true ]]; then
+	emit_full "$code_redline_reason"
 fi
 
 # 5. 文档守卫：改动了文档但全量 ts + py + ts-test-server 未全部运行时启用

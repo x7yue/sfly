@@ -3,10 +3,11 @@
 // 测试目录和源码旁边的测试文件（*.test.ts）整体关掉这条规则，而不是在每个文件顶上写 biome-ignore-all。应用代码（apps/web/src、apps/server/src）里仍然开着。
 // 做法：把真实 biome.json 的 linter 和 overrides 原样放进临时目录的配置，在对应路径下放样例文件，用 biome lint 看报不报。
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { repoRoot } from "./support/agent-binary.js";
+import { retryOnWorkspaceRace } from "./support/biome-lint.js";
 import { makeTempDirSync } from "./support/temp-dir.js";
 
 const biomeBin = join(repoRoot, "node_modules", ".bin", "biome");
@@ -20,6 +21,8 @@ const real = JSON.parse(readFileSync(join(repoRoot, "biome.json"), "utf8")) as {
 
 const scratch = makeTempDirSync("sfly-biome-config-");
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+// overrides 里通过相对路径引用 ./biome-plugins/*.grit，把仓库的插件目录软链进来让真实 overrides 原样生效。
+symlinkSync(join(repoRoot, "biome-plugins"), join(scratch, "biome-plugins"));
 writeFileSync(
 	join(scratch, "biome.json"),
 	JSON.stringify({
@@ -35,11 +38,19 @@ function rulesReportedAt(path: string): string[] {
 	mkdirSync(dirname(join(scratch, path)), { recursive: true });
 	writeFileSync(join(scratch, path), REFERENCE);
 	// 不用 --config-path：它会让 overrides 里 apps/web/e2e/** 这样带目录的匹配对不上路径。从临时目录起找 biome.json。
-	const result = spawnSync(biomeBin, ["lint", "--reporter=json", path], {
-		cwd: scratch,
-		encoding: "utf8",
+	const report = retryOnWorkspaceRace(() => {
+		const result = spawnSync(biomeBin, ["lint", "--reporter=json", path], {
+			cwd: scratch,
+			encoding: "utf8",
+		});
+		try {
+			return JSON.parse(result.stdout) as { diagnostics: { category: string; message: string }[] };
+		} catch {
+			throw new Error(
+				`biome lint 没有给出 JSON 报告（退出码 ${result.status}）：\n${result.stderr}`,
+			);
+		}
 	});
-	const report = JSON.parse(result.stdout) as { diagnostics: { category: string }[] };
 	return report.diagnostics.map((d) => d.category);
 }
 

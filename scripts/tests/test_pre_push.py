@@ -390,10 +390,12 @@ def _prepare_runnable_repo(repo: Path, tmp_path: Path) -> tuple[Path, Path, dict
     return fake_bin, log_file, env
 
 
-def _run_hook(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _run_hook(
+    repo: Path, env: dict[str, str], remote_ref: str = "refs/heads/chore/test"
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", str(repo / HOOK), "origin", "git@example.com:x/y.git"],
-        input=f"refs/heads/chore/test {SHA} refs/heads/chore/test {ZERO}\n",
+        input=f"{remote_ref} {SHA} {remote_ref} {ZERO}\n",
         capture_output=True,
         text=True,
         cwd=repo,
@@ -515,3 +517,171 @@ def test_targeted_fast_checks_match_changed_paths(
         assert cmd in log, f"缺少定向快检：{cmd}\n实际调用：\n{log}"
     for cmd in unexpected_cmds:
         assert cmd not in log, f"不应运行：{cmd}\n实际调用：\n{log}"
+
+
+def _setup_spec_branch_repo(repo: Path, tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """构造 origin/dev -> origin/spec/foo（改了 packages/schema）-> 当前提交（仅改 apps/web）。"""
+    fake_bin, log_file, env = _prepare_runnable_repo(repo, tmp_path)
+    _write_fake_node(fake_bin, "26.13.1")
+    git_env = {
+        **env,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    schema_file = repo / "packages/schema/src/index.ts"
+    schema_file.parent.mkdir(parents=True, exist_ok=True)
+    schema_file.write_text("export const v = 1;\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, env=git_env)
+    subprocess.run(["git", "commit", "-q", "-m", "spec change"], cwd=repo, check=True, env=git_env)
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/spec/foo", "HEAD"],
+        cwd=repo,
+        check=True,
+        env=git_env,
+    )
+    web_file = repo / "apps/web/src/App.tsx"
+    web_file.parent.mkdir(parents=True, exist_ok=True)
+    web_file.write_text("export const App = () => null;\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, env=git_env)
+    subprocess.run(
+        ["git", "commit", "-q", "-m", "sub web change"], cwd=repo, check=True, env=git_env
+    )
+    return log_file, env
+
+
+def test_detect_diff_base_picks_origin_spec_for_child_branch(repo: Path, tmp_path: Path) -> None:
+    log_file, env = _setup_spec_branch_repo(repo, tmp_path)
+    # 子分支顺带改一份文档，借定向快检日志正面确认选到的基准正是 origin/spec/foo，
+    # 同时跳过 schema 单测。
+    git_env = {
+        **env,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    doc_file = repo / "docs/guide/sub.md"
+    doc_file.parent.mkdir(parents=True, exist_ok=True)
+    doc_file.write_text("sub doc\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, env=git_env)
+    subprocess.run(["git", "commit", "-q", "-m", "sub doc"], cwd=repo, check=True, env=git_env)
+
+    result = _run_hook(repo, env, remote_ref="refs/heads/impl/sub")
+
+    assert result.returncode == 0, result.stderr
+    assert "基准 origin/spec/foo" in result.stderr
+    log = log_file.read_text(encoding="utf-8")
+    assert "uv run --locked pytest std/tests/test_package.py" in log
+    assert "pnpm --filter ./packages/schema test" not in log
+
+
+def test_detect_diff_base_excludes_pushed_spec_branch_itself(repo: Path, tmp_path: Path) -> None:
+    log_file, env = _setup_spec_branch_repo(repo, tmp_path)
+
+    # 直接推 spec/foo 自身时，绝不能拿 origin/spec/foo 当基准而漏掉相对 origin/dev 的 schema 改动。
+    result = _run_hook(repo, env, remote_ref="refs/heads/spec/foo")
+
+    assert result.returncode == 0, result.stderr
+    assert "基准 origin/dev" in result.stderr
+    log = log_file.read_text(encoding="utf-8")
+    assert "pnpm --filter ./packages/schema test" in log
+
+
+def test_detect_diff_base_respects_env_override(repo: Path, tmp_path: Path) -> None:
+    log_file, env = _setup_spec_branch_repo(repo, tmp_path)
+    env["SFLY_PRE_PUSH_BASE"] = "origin/dev"
+
+    # 即使从 origin/spec/foo 切出的 impl/sub，显式 SFLY_PRE_PUSH_BASE 仍拥有最高优先级。
+    result = _run_hook(repo, env, remote_ref="refs/heads/impl/sub")
+
+    assert result.returncode == 0, result.stderr
+    assert "基准 origin/dev" in result.stderr
+    log = log_file.read_text(encoding="utf-8")
+    assert "pnpm --filter ./packages/schema test" in log
+
+
+def test_detect_diff_base_skips_non_ancestor_origin_spec(repo: Path, tmp_path: Path) -> None:
+    """非祖先 origin/spec/bar 即使 rev-list 计数小于 origin/dev，也必须被严格跳过。"""
+    fake_bin, log_file, env = _prepare_runnable_repo(repo, tmp_path)
+    _write_fake_node(fake_bin, "26.13.1")
+    git_env = {
+        **env,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    # C0(origin/dev) -> C1(改 packages/schema)
+    schema_file = repo / "packages/schema/src/index.ts"
+    schema_file.parent.mkdir(parents=True, exist_ok=True)
+    schema_file.write_text("export const v = 1;\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, env=git_env)
+    subprocess.run(
+        ["git", "commit", "-q", "-m", "shared schema"], cwd=repo, check=True, env=git_env
+    )
+    shared_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=git_env,
+    ).stdout.strip()
+
+    # 分叉分支 origin/spec/bar = C1 -> C_bar（非 HEAD 祖先，但相对 HEAD 仅差 1 个提交）
+    subprocess.run(
+        ["git", "checkout", "-q", "-b", "bar-tmp", shared_sha], cwd=repo, check=True, env=git_env
+    )
+    (repo / "README.md").write_text("bar diverge\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, env=git_env)
+    subprocess.run(["git", "commit", "-q", "-m", "bar diverge"], cwd=repo, check=True, env=git_env)
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/spec/bar", "HEAD"],
+        cwd=repo,
+        check=True,
+        env=git_env,
+    )
+
+    # 回到 C1 并推进当前分支 C2（origin/dev..HEAD=2，origin/spec/bar..HEAD=1）
+    subprocess.run(["git", "checkout", "-q", "main"], cwd=repo, check=True, env=git_env)
+    web_file = repo / "apps/web/src/App.tsx"
+    web_file.parent.mkdir(parents=True, exist_ok=True)
+    web_file.write_text("export const App = () => null;\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, env=git_env)
+    subprocess.run(["git", "commit", "-q", "-m", "web change"], cwd=repo, check=True, env=git_env)
+
+    result = _run_hook(repo, env, remote_ref="refs/heads/impl/sub")
+
+    assert result.returncode == 0, result.stderr
+    assert "基准 origin/dev" in result.stderr
+    assert "基准 origin/spec/bar" not in result.stderr
+    log = log_file.read_text(encoding="utf-8")
+    assert "pnpm --filter ./packages/schema test" in log
+
+
+def test_detect_diff_base_excludes_deleted_spec_branch_in_same_push(
+    repo: Path, tmp_path: Path
+) -> None:
+    """同批删除 refs/heads/spec/foo 并推送另一分支时，origin/spec/foo 不得被选作基准。"""
+    log_file, env = _setup_spec_branch_repo(repo, tmp_path)
+
+    stdin_lines = (
+        f"(delete) {ZERO} refs/heads/spec/foo {SHA}\n"
+        f"refs/heads/impl/sub {SHA} refs/heads/impl/sub {ZERO}\n"
+    )
+    result = subprocess.run(
+        ["bash", str(repo / HOOK), "origin", "git@example.com:x/y.git"],
+        input=stdin_lines,
+        capture_output=True,
+        text=True,
+        cwd=repo,
+        env=env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "基准 origin/dev" in result.stderr
+    assert "基准 origin/spec/foo" not in result.stderr
+    log = log_file.read_text(encoding="utf-8")
+    assert "pnpm --filter ./packages/schema test" in log

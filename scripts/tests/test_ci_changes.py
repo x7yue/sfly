@@ -1,12 +1,12 @@
 """CI 变更路径过滤（scripts/ci-changes.sh）与门禁安全放行（ci.yml check/e2e）单测（#1452）。
 
 验证：
-1. 强制全量红线（push:main、PR base main、workflow_dispatch、schedule、ci:full 标签、
-   根配置/packages/schema/proto/ci.yml/未映射路径、空 diff 或坏 git 区间）；
+1. 强制全量红线（事件级红线与 CI 自身基建红线即使草稿 PR 也全量；代码/根配置红线与未映射路径
+   在非草稿 PR / push 下全量，在 dev 草稿 PR 下走 draft-redline-light 快速全静态+包单测）；
 2. 全部受影响面映射与多模块并集；
 3. 草稿 PR 轻检与转为 Ready for review 后的恢复；
-4. ci.yml 中 check / e2e 汇总 job 名称未变，且真实执行其内嵌的门禁脚本，证明「仅 changes
-   显式关闭的 skipped 放行，上游失败/取消或 changes 失败引起的级联 skipped 必判失败」；
+4. ci.yml 中 check / e2e 汇总 job 名称未变、e2e 8 分片与 Repeat changed specs 显式 `shell: bash`，
+   并真实执行门禁脚本与 Repeat changed specs 分支；
 5. regen-visual-baselines.yml 的分支保护脚本拦截 main / dev 与非法分支名。
 """
 
@@ -27,16 +27,35 @@ SCRIPT = ROOT / "scripts" / "ci-changes.sh"
 CI_YML = ROOT / ".github" / "workflows" / "ci.yml"
 REGEN_YML = ROOT / ".github" / "workflows" / "regen-visual-baselines.yml"
 
-ALL_FULL = {
-    "run_rust": "true",
-    "run_py": "true",
-    "run_ts": "true",
-    "run_ts_test_packages": "true",
-    "run_ts_test_server": "true",
-    "run_package": "true",
-    "run_e2e": "true",
-    "run_docs_guard": "false",
-}
+FLAG_KEYS = (
+    "run_rust",
+    "run_py",
+    "run_ts",
+    "run_ts_test_packages",
+    "run_ts_test_server",
+    "run_package",
+    "run_e2e",
+    "run_docs_guard",
+)
+
+
+def expected_flags(*enabled: str) -> dict[str, str]:
+    unknown = set(enabled) - set(FLAG_KEYS)
+    assert not unknown, f"未知 flag：{unknown}"
+    return {k: ("true" if k in enabled else "false") for k in FLAG_KEYS}
+
+
+ALL_FULL = expected_flags(
+    "run_rust",
+    "run_py",
+    "run_ts",
+    "run_ts_test_packages",
+    "run_ts_test_server",
+    "run_package",
+    "run_e2e",
+)
+
+DRAFT_REDLINE_LIGHT = expected_flags("run_rust", "run_py", "run_ts", "run_ts_test_packages")
 
 
 def run_changes(*args: str, files: list[str] | None = None) -> dict[str, str]:
@@ -78,6 +97,21 @@ def extract_job_block(workflow: Path, job_id: str) -> str:
         if re.match(r"^  [A-Za-z0-9_-]+:", line):
             break
         collected.append(line)
+    return "\n".join(collected)
+
+
+def extract_step_block(workflow: Path, job_id: str, step_name: str) -> str:
+    block = extract_job_block(workflow, job_id).splitlines()
+    collected: list[str] = []
+    for line in block:
+        if not collected:
+            if line.strip() == f"- name: {step_name}":
+                collected.append(line)
+            continue
+        if re.match(r"^\s+- (?:name|uses):", line):
+            break
+        collected.append(line)
+    assert collected, f"{workflow.name} 的 {job_id} 找不到步骤 {step_name}"
     return "\n".join(collected)
 
 
@@ -185,6 +219,24 @@ def test_event_level_force_full_redlines(
 @pytest.mark.parametrize(
     "path",
     [
+        ".github/workflows/ci.yml",
+        ".github/actions/setup-uv/action.yml",
+        "scripts/ci-changes.sh",
+    ],
+)
+def test_ci_infra_redlines_override_draft_too(path: str) -> None:
+    for draft in ("false", "true"):
+        res = run_changes(
+            "--event", "pull_request", "--base-ref", "dev", "--draft", draft, files=[path]
+        )
+        assert res["mode"] == "full", f"{path} (draft={draft}) 必须强制全量"
+        assert res["reason"] == f"redline:{path}"
+        assert flags(res) == ALL_FULL
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         "package.json",
         "pnpm-lock.yaml",
         "pnpm-workspace.yaml",
@@ -204,9 +256,6 @@ def test_event_level_force_full_redlines(
         "buf.gen.yaml",
         "clippy.toml",
         "biome-plugins/no-foo.grit",
-        ".github/workflows/ci.yml",
-        ".github/actions/setup-uv/action.yml",
-        "scripts/ci-changes.sh",
         "packages/schema/src/scenario.ts",
         "proto/sfly/agent/v1/agent.proto",
         "packages/proto/src/gen/sfly/agent/v1/agent_pb.ts",
@@ -214,19 +263,70 @@ def test_event_level_force_full_redlines(
         "unmapped/anything.txt",
     ],
 )
-def test_file_level_force_full_redlines_override_draft_too(path: str) -> None:
-    for draft in ("false", "true"):
-        res = run_changes(
-            "--event",
-            "pull_request",
-            "--base-ref",
-            "dev",
-            "--draft",
-            draft,
-            files=[path],
+def test_code_redlines_full_when_ready_and_light_when_draft(path: str) -> None:
+    ready = run_changes(
+        "--event", "pull_request", "--base-ref", "dev", "--draft", "false", files=[path]
+    )
+    assert ready["mode"] == "full", f"{path} Ready 必须强制全量"
+    assert flags(ready) == ALL_FULL
+
+    draft = run_changes(
+        "--event", "pull_request", "--base-ref", "dev", "--draft", "true", files=[path]
+    )
+    assert draft["mode"] == "draft"
+    assert draft["reason"] == "draft-redline-light"
+    assert flags(draft) == DRAFT_REDLINE_LIGHT
+
+
+def test_draft_code_redline_boundaries() -> None:
+    # Draft + 代码红线 + 文档 -> 保留 draft-redline-light 且第 5 步开启 docs-guard
+    with_docs = run_changes(
+        "--event",
+        "pull_request",
+        "--base-ref",
+        "dev",
+        "--draft",
+        "true",
+        files=["biome.json", "docs/guide/quickstart.md"],
+    )
+    assert with_docs["mode"] == "draft"
+    assert with_docs["reason"] == "draft-redline-light"
+    assert flags(with_docs) == {**DRAFT_REDLINE_LIGHT, "run_docs_guard": "true"}
+
+    # Draft 同时命中代码红线与 CI 自身红线（任意顺序）-> 仍强制全量
+    for pair in (
+        ["biome.json", ".github/workflows/ci.yml"],
+        [".github/workflows/ci.yml", "biome.json"],
+    ):
+        mixed = run_changes(
+            "--event", "pull_request", "--base-ref", "dev", "--draft", "true", files=pair
         )
-        assert res["mode"] == "full", f"{path} (draft={draft}) 必须强制全量"
-        assert flags(res) == ALL_FULL
+        assert mixed["mode"] == "full"
+        assert mixed["reason"] == "redline:.github/workflows/ci.yml"
+        assert flags(mixed) == ALL_FULL
+
+    # Draft + pr-base:main / ci:full / push:dev 命中 biome.json -> 均强制全量
+    for args, expected_reason in (
+        (["--event", "pull_request", "--base-ref", "main", "--draft", "true"], "pr-base:main"),
+        (
+            [
+                "--event",
+                "pull_request",
+                "--base-ref",
+                "dev",
+                "--draft",
+                "true",
+                "--labels",
+                "ci:full",
+            ],
+            "label:ci:full",
+        ),
+        (["--event", "push", "--ref", "refs/heads/dev"], "redline:biome.json"),
+    ):
+        full = run_changes(*args, files=["biome.json"])
+        assert full["mode"] == "full"
+        assert full["reason"] == expected_reason
+        assert flags(full) == ALL_FULL
 
 
 # ---------------------------------------------------------------------------
@@ -242,16 +342,7 @@ def test_docs_only_runs_only_docs_guard() -> None:
     ):
         res = run_changes("--event", "pull_request", "--base-ref", "dev", files=files)
         assert res["mode"] == "filtered"
-        assert flags(res) == {
-            "run_rust": "false",
-            "run_py": "false",
-            "run_ts": "false",
-            "run_ts_test_packages": "false",
-            "run_ts_test_server": "false",
-            "run_package": "false",
-            "run_e2e": "false",
-            "run_docs_guard": "true",
-        }
+        assert flags(res) == expected_flags("run_docs_guard")
 
 
 def test_web_only_skips_rust_py_server_and_package() -> None:
@@ -263,16 +354,7 @@ def test_web_only_skips_rust_py_server_and_package() -> None:
         files=["apps/web/src/editor/Canvas.tsx", "apps/web/tsconfig.json"],
     )
     assert res["mode"] == "filtered"
-    assert flags(res) == {
-        "run_rust": "false",
-        "run_py": "false",
-        "run_ts": "true",
-        "run_ts_test_packages": "true",
-        "run_ts_test_server": "false",
-        "run_package": "false",
-        "run_e2e": "true",
-        "run_docs_guard": "false",
-    }
+    assert flags(res) == expected_flags("run_ts", "run_ts_test_packages", "run_e2e")
 
 
 @pytest.mark.parametrize(
@@ -281,58 +363,23 @@ def test_web_only_skips_rust_py_server_and_package() -> None:
 def test_python_and_std_only_run_py_and_light_ts(files: list[str]) -> None:
     res = run_changes("--event", "pull_request", "--base-ref", "dev", files=files)
     assert res["mode"] == "filtered"
-    assert flags(res) == {
-        "run_rust": "false",
-        "run_py": "true",
-        "run_ts": "true",
-        "run_ts_test_packages": "false",
-        "run_ts_test_server": "false",
-        "run_package": "false",
-        "run_e2e": "false",
-        "run_docs_guard": "false",
-    }
+    assert flags(res) == expected_flags("run_py", "run_ts")
 
 
 def test_agent_only_runs_rust_server_tests_and_package() -> None:
-    res = run_changes(
-        "--event",
-        "pull_request",
-        "--base-ref",
-        "dev",
-        files=["agent/src/lib.rs"],
-    )
+    res = run_changes("--event", "pull_request", "--base-ref", "dev", files=["agent/src/lib.rs"])
     assert res["mode"] == "filtered"
-    assert flags(res) == {
-        "run_rust": "true",
-        "run_py": "false",
-        "run_ts": "false",
-        "run_ts_test_packages": "false",
-        "run_ts_test_server": "true",
-        "run_package": "true",
-        "run_e2e": "false",
-        "run_docs_guard": "false",
-    }
+    assert flags(res) == expected_flags("run_rust", "run_ts_test_server", "run_package")
 
 
 def test_server_only_runs_ts_packages_server_package_and_e2e() -> None:
     res = run_changes(
-        "--event",
-        "pull_request",
-        "--base-ref",
-        "dev",
-        files=["apps/server/src/engine/engine.ts"],
+        "--event", "pull_request", "--base-ref", "dev", files=["apps/server/src/engine/engine.ts"]
     )
     assert res["mode"] == "filtered"
-    assert flags(res) == {
-        "run_rust": "false",
-        "run_py": "false",
-        "run_ts": "true",
-        "run_ts_test_packages": "true",
-        "run_ts_test_server": "true",
-        "run_package": "true",
-        "run_e2e": "true",
-        "run_docs_guard": "false",
-    }
+    assert flags(res) == expected_flags(
+        "run_ts", "run_ts_test_packages", "run_ts_test_server", "run_package", "run_e2e"
+    )
 
 
 def test_mixed_web_and_docs_enables_docs_guard_until_all_three_cover_it() -> None:
@@ -343,16 +390,9 @@ def test_mixed_web_and_docs_enables_docs_guard_until_all_three_cover_it() -> Non
         "dev",
         files=["apps/web/src/App.tsx", "docs/guide/quickstart.md"],
     )
-    assert flags(mixed) == {
-        "run_rust": "false",
-        "run_py": "false",
-        "run_ts": "true",
-        "run_ts_test_packages": "true",
-        "run_ts_test_server": "false",
-        "run_package": "false",
-        "run_e2e": "true",
-        "run_docs_guard": "true",
-    }
+    assert flags(mixed) == expected_flags(
+        "run_ts", "run_ts_test_packages", "run_e2e", "run_docs_guard"
+    )
 
     covered = run_changes(
         "--event",
@@ -387,16 +427,7 @@ def test_draft_pr_skips_heavy_jobs_and_ready_restores_them() -> None:
         files=["apps/web/src/editor/Canvas.tsx"],
     )
     assert web_draft["mode"] == "draft"
-    assert flags(web_draft) == {
-        "run_rust": "false",
-        "run_py": "false",
-        "run_ts": "true",
-        "run_ts_test_packages": "true",
-        "run_ts_test_server": "false",
-        "run_package": "false",
-        "run_e2e": "false",
-        "run_docs_guard": "false",
-    }
+    assert flags(web_draft) == expected_flags("run_ts", "run_ts_test_packages")
 
     web_ready = run_changes(
         "--event",
@@ -420,16 +451,7 @@ def test_draft_pr_skips_heavy_jobs_and_ready_restores_them() -> None:
         files=["apps/server/src/main.ts"],
     )
     assert server_draft["mode"] == "draft"
-    assert flags(server_draft) == {
-        "run_rust": "false",
-        "run_py": "false",
-        "run_ts": "true",
-        "run_ts_test_packages": "true",
-        "run_ts_test_server": "false",
-        "run_package": "false",
-        "run_e2e": "false",
-        "run_docs_guard": "false",
-    }
+    assert flags(server_draft) == expected_flags("run_ts", "run_ts_test_packages")
 
 
 # ---------------------------------------------------------------------------
@@ -692,7 +714,15 @@ def test_ci_yml_keeps_required_gate_names_six_server_shards_and_triggers() -> No
     ) in text
     assert "shard: [1, 2, 3, 4, 5, 6]" in text
     assert 'pnpm --filter @sfly/server test --shard="${SHARD}/6"' in text
+    assert "name: e2e (${{ matrix.shard }}/8)" in text
+    assert "shard: [1, 2, 3, 4, 5, 6, 7, 8]" in text
+    assert "pnpm test:e2e --shard=${{ matrix.shard }}/8" in text
+    assert 'pnpm test:e2e:changed "origin/${BASE_REF}" --shard=${{ matrix.shard }}/8' in text
     assert "changed_count > 5" in text
+
+    # 容器 job e2e-shard 的 Repeat changed specs 用了 ((...))，必须显式声明 shell: bash
+    repeat_step = extract_step_block(CI_YML, "e2e-shard", "Repeat changed specs")
+    assert re.search(r"^\s+shell:\s*bash\s*$", repeat_step, re.M)
 
     # ruleset 强依赖名为 check 和 e2e 的检查，不能加 name: 覆盖
     check_block = extract_job_block(CI_YML, "check")
@@ -819,6 +849,57 @@ def test_e2e_gate_rejects_cascade_skipped_and_failures() -> None:
     assert _run_e2e_gate("success", "", "skipped").returncode != 0
 
 
+@pytest.mark.parametrize(
+    ("changed_count", "expect_called", "expect_text"),
+    [
+        (0, False, "跳过重复运行"),
+        (3, True, ""),
+        (6, False, "超过 5 个"),
+    ],
+    ids=["zero", "three", "six"],
+)
+def test_e2e_repeat_changed_specs_runs_all_branches_under_bash(
+    changed_count: int, expect_called: bool, expect_text: str, tmp_path: Path
+) -> None:
+    repeat_step = extract_step_block(CI_YML, "e2e-shard", "Repeat changed specs")
+    assert re.search(r"^\s+shell:\s*bash\s*$", repeat_step, re.M)
+    script = extract_step_run(CI_YML, "e2e-shard", "Repeat changed specs").replace(
+        "${{ matrix.shard }}", "1"
+    )
+    repo, fake_bin, fake_home = tmp_path / "repo", tmp_path / "bin", tmp_path / "home"
+    (repo / "scripts").mkdir(parents=True)
+    fake_bin.mkdir()
+    fake_home.mkdir()
+    stub_body = "".join(f"echo e2e/s{i}.spec.ts\n" for i in range(changed_count))
+    (repo / "scripts" / "e2e-changed.sh").write_text(stub_body, encoding="utf-8")
+    marker = tmp_path / "pnpm.called"
+    pnpm_stub = fake_bin / "pnpm"
+    pnpm_stub.write_text(f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" > {str(marker)!r}\n")
+    pnpm_stub.chmod(0o755)
+    env = {
+        **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+        "HOME": str(fake_home),
+        "GITHUB_WORKSPACE": str(repo),
+        "BASE_REF": "dev",
+        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+    }
+    res = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert marker.exists() is expect_called
+    if expect_called:
+        called = marker.read_text(encoding="utf-8").strip()
+        assert called == "test:e2e:changed origin/dev --shard=1/8"
+    else:
+        assert expect_text in res.stdout
+
+
 # ---------------------------------------------------------------------------
 # 6. regen-visual-baselines.yml 受保护分支拦截实测
 # ---------------------------------------------------------------------------
@@ -873,3 +954,26 @@ def test_regen_workflow_allows_feature_branch(tmp_path: Path) -> None:
     )
     assert res.returncode == 0, res.stderr
     assert gh_out.read_text(encoding="utf-8").strip() == "branch=impl/iris-visual-batch1"
+
+
+def test_regen_container_job_declares_bash_shell_for_bash_steps() -> None:
+    regen_job = extract_job_block(REGEN_YML, "regen")
+    has_job_default_bash = bool(
+        re.search(
+            r"^\s+defaults:\n\s+run:\n\s+shell:\s*bash\s*$",
+            regen_job,
+            re.M,
+        )
+    )
+    for step_name in ("Update visual snapshots", "Commit and push updated PNG baselines"):
+        step = extract_step_block(REGEN_YML, "regen", step_name)
+        has_step_bash = bool(re.search(r"^\s+shell:\s*bash\s*$", step, re.M))
+        assert has_job_default_bash or has_step_bash, (
+            f"regen/{step_name} 运行在 Playwright 容器中，使用了 bash 语法，"
+            "必须显式声明 shell: bash"
+        )
+        script = extract_step_run(REGEN_YML, "regen", step_name)
+        syntax = subprocess.run(
+            ["bash", "-n"], input=script, capture_output=True, text=True, check=False
+        )
+        assert syntax.returncode == 0, f"regen/{step_name} bash 语法错误：{syntax.stderr}"
