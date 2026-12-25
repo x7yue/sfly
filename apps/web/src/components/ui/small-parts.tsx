@@ -140,7 +140,7 @@ export interface AvatarItem {
 	tone?: AvatarTone;
 }
 
-/** 头像（MASTER-PLAN §4.3）：28 / 32 圆（rounded-full）· 2px secondary 描边 · 单字 12/16 600；侧栏用户头像 28。 */
+/** 头像（docs/DESIGN-SYSTEM.md §5）：28 / 32 圆（rounded-full）· 2px secondary 描边 · 单字 12/16 600；侧栏用户头像 28。 */
 export function Avatar({
 	name,
 	tone = "accent",

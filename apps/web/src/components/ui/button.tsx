@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "#/lib/cn";
 
 /**
- * 按钮（shadcn/ui base-nova 风格，MASTER-PLAN §0.4 + vibedesign 001 / 028）。
+ * 按钮（shadcn/ui base-nova 风格，docs/DESIGN-SYSTEM.md §5 + vibedesign 001 / 028）。
  * - `primary` 主操作：--primary 实底 + --primary-foreground，每屏最多一次；1px 顶边内高光 + 按压下沉 1px。
  * - 默认（secondary）中性按钮：--secondary 底 + --border-strong 描边 + 前景字，同样有顶边高光与按压回馈。
  * - `ghost` 用于工具栏和次要操作；`danger` 危险操作为透明底 + danger 描边 + danger 文字（不用实心红）；`link`。

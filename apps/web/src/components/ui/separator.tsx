@@ -2,7 +2,7 @@ import { Separator as SeparatorPrimitive } from "@base-ui/react/separator";
 import { cn } from "#/lib/cn";
 
 /**
- * 分隔线（vibedesign / shadcn base-nova 对齐，MASTER-PLAN §4.3）：优先用 `@base-ui/react/separator`，
+ * 分隔线（vibedesign / shadcn base-nova 对齐，docs/DESIGN-SYSTEM.md §5）：优先用 `@base-ui/react/separator`，
  * 横向 1px --border 线、纵向 1px 线；`inset` 是否在两端留出与容器内边距一致的缩进。
  * 全仓不再手写水平细线或原生 hr（Markdown 渲染器除外，见 design-rules-spacing C2）。
  */

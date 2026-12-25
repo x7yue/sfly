@@ -1,5 +1,5 @@
 /*
- * 设计 token 唯一真源（MASTER-PLAN §0.1 / §0.2）：单套极致深色（color-scheme: dark），
+ * 设计 token 唯一真源（docs/DESIGN-SYSTEM.md §2.1、§2.2）：单套极致深色（color-scheme: dark），
  * 以 shadcn/ui 原生 CSS 变量为主体，只为 shadcn 不具备的领域能力增加精简增量。
  *
  * - 原生变量（--background / --foreground / --card / --popover / --primary / --secondary / --muted /
@@ -101,8 +101,8 @@
 	--sw-dot: 2px;
 
 	/* ── 字体（随前端打包，离线的内网环境也能用） ────────────────────────── */
-	--font-sans: "Geist", "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC",
-		sans-serif;
+	--font-sans:
+		"Geist", "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC", sans-serif;
 	--font-mono: "Geist Mono", "Noto Sans SC", ui-monospace, SFMono-Regular, Menlo, monospace;
 
 	/* ── 动效 ────────────────────────────────────────────────────────────── */

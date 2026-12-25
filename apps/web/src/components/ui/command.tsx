@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 
 /**
- * 命令面板（cmdk + Dialog，MASTER-PLAN §4.3 / §5.2）：
+ * 命令面板（cmdk + Dialog，docs/DESIGN-SYSTEM.md §5、§3.4）：
  * 弹窗 640 × min(720, 100dvh − 96)（--command-w），r-2xl 24，p-0，实体浮层底 --popover；
  * 输入行 56（h-14）px-4；结果列表内边距 8（p-2）；组标 28 高；行高 36（h-9）px-3 r-md 8，选中 --selection 底 + 2px --primary 左条（rounded-full）；
  * 底栏 40 高，上分隔 --border。

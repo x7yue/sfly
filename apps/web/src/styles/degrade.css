@@ -1,5 +1,5 @@
 /*
- * 降级规则（MASTER-PLAN §0.2）：单套极致深色、实体表面，不做平面背景上的毛玻璃。
+ * 降级规则（docs/DESIGN-SYSTEM.md §2.2）：单套极致深色、实体表面，不做平面背景上的毛玻璃。
  * 只保留无障碍降级：
  *   1. @media (prefers-reduced-motion: reduce)   所有 animation / transition 0.01ms，脉冲与呼吸停下，浮层不缩放
  *   2. @media (prefers-contrast: more)           把安静的描边、辅助文字、连线提亮一档，焦点环加粗

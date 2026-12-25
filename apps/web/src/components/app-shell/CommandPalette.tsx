@@ -365,7 +365,7 @@ function ResultsStatus() {
 	return <output className="sr-only">{text}</output>;
 }
 
-/** 底栏（MASTER-PLAN §4.3）：高 40，上方 1px --border；左：↵ 打开 / ⌘↵ 重跑 / ⌘K 更多动作，右：结果数。 */
+/** 底栏（docs/DESIGN-SYSTEM.md §5）：高 40，上方 1px --border；左：↵ 打开 / ⌘↵ 重跑 / ⌘K 更多动作，右：结果数。 */
 function PaletteFooter() {
 	const count = useCommandState((state) => state.filtered.count);
 	return (

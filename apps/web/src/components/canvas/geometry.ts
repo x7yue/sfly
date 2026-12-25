@@ -14,7 +14,7 @@ import type { Rect } from "@xyflow/react";
  */
 export const NODE_WIDTH = NODE_SIZE.width;
 export const NODE_HEIGHT = NODE_SIZE.height;
-/** 卡片圆角：同心 5 档的 r-lg 16（MASTER-PLAN §3.3 链 5：节点卡 16 − 内边距 12 = kind chip 4）。 */
+/** 卡片圆角：同心 5 档的 r-lg 16（docs/DESIGN-SYSTEM.md §3.3 链 5：节点卡 16 − 内边距 12 = kind chip 4）。 */
 export const NODE_RADIUS = 16;
 
 /** 端口直径 6px（圆点；调度端口是旋转 45° 的方块，外接框同宽；docs/design/iris/M4-spec/pages-core.md 的第 2.1 节 连线）。 */
@@ -78,7 +78,7 @@ export const DOCK_MINIMAP_GAP = 4;
 /** 工具条左侧必须让出的宽度：收起的小地图（边距 12 + 44）加间距。 */
 export const DOCK_LEFT_CLEAR = FLOAT_GAP + MINIMAP_COLLAPSED_SIZE.width + DOCK_MINIMAP_GAP;
 
-/** 检查器尺寸（MASTER-PLAN §5.2 / 1920×1080 基准）：宽 400（--inspector-w），高度跟随凹槽（凹槽高减上下边距 12+12，见各检查器）。 */
+/** 检查器尺寸（docs/DESIGN-SYSTEM.md §3.4 / 1920×1080 基准）：宽 400（--inspector-w），高度跟随凹槽（凹槽高减上下边距 12+12，见各检查器）。 */
 export const INSPECTOR_SIZE = { width: 400 } as const;
 
 export const INSPECTOR_MARGIN = 12;

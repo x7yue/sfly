@@ -2,7 +2,7 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cn } from "#/lib/cn";
 
 /**
- * 整行可点的列表行（MASTER-PLAN §4.3：收口业务里裸 `<button>` 的极薄封装）：
+ * 整行可点的列表行（docs/DESIGN-SYSTEM.md §5：收口业务里裸 `<button>` 的极薄封装）：
  * 时间线行、日志行、大纲行、动作表行、工作台列表行共用。
  * - 高度走 4px 刻度：`default` 36（h-9）/ `compact` 32（h-8）/ `comfortable` 48（h-12），调用方可用 className 覆盖。
  * - 默认透明底，hover 用 --accent 底，`aria-current` / `aria-selected` / `data-selected` 选中时走 `selected-row`（--selection 底 + 2px --primary 左条）。

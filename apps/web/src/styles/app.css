@@ -1,5 +1,5 @@
 /*
- * 样式入口（MASTER-PLAN §0.1）。所有样式都在下面声明的层里，没有未分层的规则：
+ * 样式入口（docs/DESIGN-SYSTEM.md §2.1）。所有样式都在下面声明的层里，没有未分层的规则：
  *
  *   theme      Tailwind 主题变量 + 设计 token（./tokens.css，唯一真源）
  *   base       Tailwind preflight + 本文件的元素基础样式（body、选区、滚动条、等宽字、连续圆角）

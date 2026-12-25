@@ -3,7 +3,7 @@ import type * as React from "react";
 import { cn } from "#/lib/cn";
 
 /**
- * 滚动区（MASTER-PLAN §0.4 / vibedesign 032）：基于 `@base-ui/react/scroll-area` 的官方原语，
+ * 滚动区（docs/DESIGN-SYSTEM.md §5 / vibedesign 032）：基于 `@base-ui/react/scroll-area` 的官方原语，
  * 不手写 JS 模拟滚动条。原生滚动（滚轮、触控板、键盘、页面内查找、焦点滚动照常），
  * 滚动条由 Base UI 给出 8px 命中区 + --border-strong 细拇指（全圆胶囊）。
  * 少内容时不显示滚动条；`scrollbar-gutter: stable` 由使用方或全局保留。

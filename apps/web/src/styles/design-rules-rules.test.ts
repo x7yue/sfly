@@ -22,7 +22,7 @@ import {
 } from "./design-rules-support";
 
 /**
- * 设计规则（MASTER-PLAN §0.1–§0.4）的「状态 / 对比度 / 语义色 / 禁用态 / 动效 / 图标」部分：
+ * 设计规则（docs/DESIGN-SYSTEM.md §1、§2、§3 的）「状态 / 对比度 / 语义色 / 禁用态 / 动效 / 图标」部分：
  * 与 design-rules.test.ts 同属 design-rules 一组；拆开以守住单文件 1000 行。
  * 对比度数值矩阵（WCAG 2.2 文本 / 非文本、CVD 色差）在 design-rules-themes.test.ts（单一深色主题，直接从 tokens.css 解析）。
  */
@@ -65,7 +65,7 @@ const hexOf = (name: string) =>
 
 // ───────────────────────── 图表线（改⑦） ─────────────────────────
 
-describe("改⑦ 图表线色：3 序列 --chart-1..3（MASTER-PLAN §0.1）", () => {
+describe("改⑦ 图表线色：3 序列 --chart-1..3（docs/DESIGN-SYSTEM.md §2.1）", () => {
 	const CHART_LINES = ["--chart-1", "--chart-2", "--chart-3"] as const;
 
 	it("tokens.css 有 --chart-1..3（没有第 4 条）并在 app.css 映射成工具类", () => {
@@ -212,7 +212,7 @@ describe("改⑯ 状态面积色只用 -bg 胶囊底（旧 -fill / -soft / -line
 
 // ───────────────────────── 改⑭ shadcn 原生语义色 ─────────────────────────
 
-describe("改⑭ 反转（MASTER-PLAN §0.1）：shadcn 原生变量是唯一真源；旧 Iris 名（--ui-accent 等）已删除", () => {
+describe("改⑭ 反转（docs/DESIGN-SYSTEM.md §2.1）：shadcn 原生变量是唯一真源；旧 Iris 名（--ui-accent 等）已删除", () => {
 	it("tokens.css 定义原生 --background…--ring；--accent 是 shadcn 的中性悬停色（#1f2126），主操作色叫 --primary", () => {
 		expect(tokenDecl("--accent")).toBe("#1f2126");
 		expect(tokenDecl("--primary")).toMatch(/^#[0-9a-f]{6}$/i);

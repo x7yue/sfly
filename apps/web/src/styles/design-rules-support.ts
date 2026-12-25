@@ -363,7 +363,7 @@ export function alphaViolations(json: ThemeJson): string[] {
 }
 
 /**
- * 降级规则（MASTER-PLAN §0.2）：单套深色、实体表面，不再有毛玻璃。
+ * 降级规则（docs/DESIGN-SYSTEM.md §2.2）：单套深色、实体表面，不再有毛玻璃。
  * degrade.css 必须含 prefers-reduced-motion（animation / transition 压到 0.01ms、脉冲与连线停下、浮层不缩放）
  * 与 prefers-contrast: more（把描边、辅助文字、连线提亮一档，焦点环加粗）；不得再出现 .glass-surface / backdrop-filter / data-deco。
  */
@@ -382,7 +382,8 @@ export function degradeViolations(css: string): string[] {
 		"prefers-reduced-transparency",
 		"data-deco",
 	])
-		if (clean.includes(banned)) out.push(`不应再有 ${banned}（平面玻璃已删除，MASTER-PLAN §0.2）`);
+		if (clean.includes(banned))
+			out.push(`不应再有 ${banned}（平面玻璃已删除，docs/DESIGN-SYSTEM.md §2.2）`);
 	let motion = "";
 	try {
 		motion = cssBlock(clean, "@media (prefers-reduced-motion: reduce)");
@@ -619,7 +620,7 @@ function tagEnd(text: string, from: number): number {
 	return text.length;
 }
 
-/** 允许的图标尺寸（px）：02-design-system-spec §2.5 / MASTER-PLAN §0.3 只留 3 档：12 / 16 / 20。Tailwind 的 size-* 单位是 0.25rem = 4px。 */
+/** 允许的图标尺寸（px）：docs/DESIGN-SYSTEM.md §3.4 只留 3 档：12 / 16 / 20。Tailwind 的 size-* 单位是 0.25rem = 4px。 */
 export const ICON_PX = new Set([12, 16, 20]);
 /** Tailwind size-* 名字：3=12px、4=16px、5=20px。 */
 export const ICON_SIZES = new Set(["3", "4", "5"]);

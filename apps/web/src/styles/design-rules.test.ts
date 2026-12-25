@@ -21,7 +21,7 @@ import {
 } from "./design-rules-support";
 
 /**
- * 组件层设计规则（v2 1920×1080 重构，MASTER-PLAN §0.1–§0.4）。
+ * 组件层设计规则（v2 1920×1080 重构，docs/DESIGN-SYSTEM.md §1、§2、§3 的规则）。
  * 对比度数值矩阵（WCAG 2.2 文本 / 非文本、CVD 色差、降级、焦点环、字面墨色）在 design-rules-themes.test.ts；
  * 4px 间距 / 控件高度 / 裸控件 / 手写分割线在 design-rules-spacing.test.ts；
  * 字号阶梯在 typography.test.ts。
@@ -82,7 +82,7 @@ const LINE_RULES: LineRule[] = [
 		],
 	},
 	{
-		name: "shadcn 原生语义色为唯一真源，旧 Iris token 名不再出现（MASTER-PLAN §0.1 / 改⑭ 反转）",
+		name: "shadcn 原生语义色为唯一真源，旧 Iris token 名不再出现（docs/DESIGN-SYSTEM.md §2.1 / 改⑭ 反转）",
 		pattern:
 			/\b(?:bg|text|border|ring|outline|from|via|to|fill|stroke|divide|decoration|placeholder|caret|accent)-(?:bg|surface|raised|raised-2|sunk|glass|glass-line|hairline|fg-1|fg-2|fg-3|border-field|focus|accent-hover|accent-fg|wire|disabled-border)(?![-\w])|\b(?:rounded-xs|rounded-pill|rounded-3xl|rounded-\[2px\]|duration-\(--dur-(?:fast|base)\)|ease-pop)\b/,
 		fix: "换回 shadcn 原生 token 工具类（docs/DESIGN-SYSTEM.md §1.2）：bg-background、text-foreground、text-ink-subtle、text-muted-foreground、bg-card、bg-popover、bg-secondary、bg-muted、bg-surface-inset、bg-primary、text-primary-foreground、border-input、border-ring；圆角只用 rounded-sm / md / lg / xl / 2xl / full。",
@@ -210,7 +210,7 @@ describe("设计规则（按行检查的规则，每条有该拦的和不该拦�
 
 // ───────────────────────── 设计规范 ─────────────────────────
 
-describe("设计规范（MASTER-PLAN §0.1 / §0.3）", () => {
+describe("设计规范（docs/DESIGN-SYSTEM.md §2.1、§3.4）", () => {
 	it("改① 组件里不写色值（rgb / hsl / oklch / 十六进制），用 token；白名单是 var(--<token>) 与 Tailwind token 工具类", () => {
 		const literal = /rgba?\(|hsla?\(|oklch\(|["'[]#[0-9a-fA-F]{3,8}["'\]]|_rgb\(|rgb_\(/;
 		expect(scan(literal)).toEqual([]);

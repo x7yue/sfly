@@ -2,7 +2,7 @@ import type { DocPageView } from "@sfly/schema";
 
 /**
  * 04-L「开发文档」的纯数据与布局规格（docs/design/iris/M4-spec/pages-admin.md 第 14 节）：
- * 左侧目录 240 + 间距 16 + 正文列最宽 920（正文段落本身限可读宽，MASTER-PLAN §0.5 `min(920px, 72ch)`）；目录按四组（开始 / 节点 SDK / CLI 参考 / 参考）归并控制面 pages.json 的页；
+ * 左侧目录 240 + 间距 16 + 正文列最宽 920（正文段落本身限可读宽，docs/DESIGN-SYSTEM.md §3.4 `min(920px, 72ch)`）；目录按四组（开始 / 节点 SDK / CLI 参考 / 参考）归并控制面 pages.json 的页；
  * 页头「下载 OpenAPI 规范」指向控制面真实提供的文档文件。
  */
 export const DOCS_TOC_WIDTH = 240;

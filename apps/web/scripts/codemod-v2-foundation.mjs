@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Wave 2A 机械迁移 codemod（可重复执行，幂等）：把 apps/web/src/** 里旧 Iris 机械类名与旧 CSS 变量
- * 全量迁移到 shadcn/ui 原生变量 + 精简领域增量的新名字（MASTER-PLAN §0.1 / §0.2 / §0.4）。
+ * 全量迁移到 shadcn/ui 原生变量 + 精简领域增量的新名字（docs/DESIGN-SYSTEM.md §2.1、§2.2、§5）。
  *
  * 用法：node apps/web/scripts/codemod-v2-foundation.mjs [--check]
  *   --check  只报告还会改动的文件，不写盘（用于验证已迁移干净）。
@@ -155,7 +155,10 @@ function escapeRegExp(text) {
 // 因此整体用同一套边界即可：`rounded-[var(--r-3xl)]` 左边界是 `[` 后的 `r`，右边界是 `]` 后的非 \w。
 const ALL = [...CLASS_TOKENS, ...VAR_RENAMES].sort((a, b) => b[0].length - a[0].length);
 const MAP = new Map(ALL);
-const TOKEN_RE = new RegExp(`(?<![\\w-])(?:${ALL.map(([from]) => escapeRegExp(from)).join("|")})(?![\\w-])`, "g");
+const TOKEN_RE = new RegExp(
+	`(?<![\\w-])(?:${ALL.map(([from]) => escapeRegExp(from)).join("|")})(?![\\w-])`,
+	"g",
+);
 
 // 幂等护栏：旧名与新名有重叠（如旧 `bg-accent` 是主色、新 `bg-accent` 是菜单高亮；
 // 旧 `rounded-2xl` 是 16px、新 `rounded-2xl` 是 24px）。所以「文件里有任何旧系统独有的 token」
@@ -163,7 +166,10 @@ const TOKEN_RE = new RegExp(`(?<![\\w-])(?:${ALL.map(([from]) => escapeRegExp(fr
 // 旧系统独有 = 源 token 中不出现在任何映射结果里的那些。
 const PRODUCED = new Set([...CLASS_TOKENS.map(([, to]) => to), ...VAR_RENAMES.map(([, to]) => to)]);
 const SENTINELS = [...MAP.keys()].filter((token) => !PRODUCED.has(token));
-const SENTINEL_RE = new RegExp(`(?<![\\w-])(?:${SENTINELS.map(escapeRegExp).join("|")})(?![\\w-])`, "g");
+const SENTINEL_RE = new RegExp(
+	`(?<![\\w-])(?:${SENTINELS.map(escapeRegExp).join("|")})(?![\\w-])`,
+	"g",
+);
 
 function transform(source) {
 	SENTINEL_RE.lastIndex = 0;
@@ -189,19 +195,19 @@ export { transform, TOKEN_RE, SENTINEL_RE, walk, MAP };
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
-let changed = 0;
-for (const file of walk(srcDir)) {
-	const before = readFileSync(file, "utf8");
-	const after = transform(before);
-	if (after === before) continue;
-	changed += 1;
-	const rel = relative(repoRoot, file);
-	if (checkOnly) console.log(`would change: ${rel}`);
-	else {
-		writeFileSync(file, after);
-		console.log(`changed: ${rel}`);
+	let changed = 0;
+	for (const file of walk(srcDir)) {
+		const before = readFileSync(file, "utf8");
+		const after = transform(before);
+		if (after === before) continue;
+		changed += 1;
+		const rel = relative(repoRoot, file);
+		if (checkOnly) console.log(`would change: ${rel}`);
+		else {
+			writeFileSync(file, after);
+			console.log(`changed: ${rel}`);
+		}
 	}
-}
-console.log(`${checkOnly ? "pending" : "changed"} files: ${changed}`);
-process.exitCode = checkOnly && changed > 0 ? 1 : 0;
+	console.log(`${checkOnly ? "pending" : "changed"} files: ${changed}`);
+	process.exitCode = checkOnly && changed > 0 ? 1 : 0;
 }

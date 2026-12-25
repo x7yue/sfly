@@ -4,7 +4,7 @@ import { StatusCapsule, type StatusKind } from "#/components/status";
 import { cn } from "#/lib/cn";
 
 /**
- * 折叠卡（MASTER-PLAN §4.3）：收起 48 高（h-12）r-lg 16 · secondary + border · 头 14/20 500 foreground · 左 chev 16（旋转 160ms）· 右侧计数胶囊 24；
+ * 折叠卡（docs/DESIGN-SYSTEM.md §5）：收起 48 高（h-12）r-lg 16 · secondary + border · 头 14/20 500 foreground · 左 chev 16（旋转 160ms）· 右侧计数胶囊 24；
  * 展开：头 48 + body（行距 8，底部内边距 12），切换只切 body 不重排面板。
  * 用原生 button + aria-expanded 控制，body 用 grid-rows 0fr→1fr 过渡 200ms（减少动效时 degrade.css 压到 0ms）。
  */

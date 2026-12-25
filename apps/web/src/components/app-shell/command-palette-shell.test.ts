@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// 命令面板外壳（MASTER-PLAN §0.5 / v2 1920）：640 宽（--command-w）、最高 720、r-2xl 24、实体浮层；
+// 命令面板外壳（docs/DESIGN-SYSTEM.md §3.4 / v2 1920）：640 宽（--command-w）、最高 720、r-2xl 24、实体浮层；
 // 顶栏 56（搜索 16 + 输入 16/24 + esc kbd）；列表行高 36、组标 28、选中行 selection + 4px primary 左条；
 // 底栏 40、上方 border；kbd border-strong 高 24。
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");

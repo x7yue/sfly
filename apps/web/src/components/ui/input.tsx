@@ -4,7 +4,7 @@ import type * as React from "react";
 import { cn } from "#/lib/cn";
 
 /**
- * 单行输入的统一外观（shadcn base-nova 风格，MASTER-PLAN §0.4）：高 36（h-9）· r-md 8 · 边 1px --input · 内边距 12（px-3）· 14/20 前景字。
+ * 单行输入的统一外观（shadcn base-nova 风格，docs/DESIGN-SYSTEM.md §5）：高 36（h-9）· r-md 8 · 边 1px --input · 内边距 12（px-3）· 14/20 前景字。
  * 默认 --secondary 底，悬浮 --muted；聚焦时边 --ring + 3px focus-halo 柔光环；禁用用 disabled-bg / disabled-fg（边框回退到默认 border），
  * 不降整块不透明度。多行输入（Textarea）、等宽输入（MonoInput）、搜索（SearchInput）、原生下拉（NativeSelect）共用这一串。
  */

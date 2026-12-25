@@ -7,7 +7,7 @@ import { MESSAGE } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
 
 /**
- * 代码块（全仓唯一实现，MASTER-PLAN §4.3 合并了 page.tsx 的重复实现）：底 --surface-inset · r-md 8 · 边 --border · 内边距 12/8（px-3 py-2）·
+ * 代码块（全仓唯一实现，docs/DESIGN-SYSTEM.md §5 合并了 page.tsx 的重复实现）：底 --surface-inset · r-md 8 · 边 --border · 内边距 12/8（px-3 py-2）·
  * mono 13/20 · 不自动换行横向裁切（高 = 行数 × 20 + 16）。语法着色用状态 token（≥ 4.5 on surface-inset）：
  * 键 running · 字符串 ok · 数字 warn · 注释 muted-foreground · 标点 ink-subtle。
  * 颜色写在 `text-(--running)` 这种 CSS 变量写法里：状态色文字类只允许出现在 components/status.tsx。

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { countByFile, detailOf, ratchetViolations, readSources } from "./design-rules-support";
 
 /**
- * 4px 间距、控件高度、裸控件与手写分割线的自动守卫（MASTER-PLAN §0.3 / §0.4，02-design-system-spec §2.6 的 S1 / S2 / C1 / C2 / C3）。
+ * 4px 间距、控件高度、裸控件与手写分割线的自动守卫（docs/DESIGN-SYSTEM.md §3.4、§3.5 的 S1 / S2 / C1 / C2 / C3）。
  *
  * 现状是「首版 ratchet」（Wave 2A）：`components/ui/**` 与 `components/app-shell/**` 已清零、零容忍；
  * 业务页面（Wave 3 各域迁移）登记在下面的表里，只许减少不许增加——某文件清零后删掉那一行。
@@ -30,7 +30,7 @@ function splitVariant(raw: string): string {
 	return (last >= 0 ? raw.slice(last + 1) : raw).replace(/!$/, "");
 }
 
-/** S1：间距 / 尺寸类前缀（与 02-design-system-spec §2.6 相同，加逻辑方向 ps/pe/ms/me/start/end/min-*）。 */
+/** S1：间距 / 尺寸类前缀（与设计规范里的 S1 / S2 / C1 / C2 / C3 相同，加逻辑方向 ps/pe/ms/me/start/end/min-*）。 */
 const SPACING_PROPS = [
 	"p",
 	"px",
@@ -76,7 +76,7 @@ const SPACING_PROPS = [
 	"translate-y",
 ].join("|");
 
-/** 半步 0.5（2px）只允许用于视觉微调的位置前缀（MASTER-PLAN §0.3）。 */
+/** 半步 0.5（2px）只允许用于视觉微调的位置前缀（docs/DESIGN-SYSTEM.md §3.4）。 */
 const HALF_STEP_OK = new Set([
 	"inset",
 	"inset-x",

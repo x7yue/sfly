@@ -9,7 +9,7 @@ import { DIALOG_FOOTER_BUTTONS, pickDialogInitialFocus } from "@/components/ui/d
 import { BACKDROP_MOTION, DIALOG_MOTION } from "@/components/ui/overlay";
 
 /**
- * 模态弹窗（Base UI Dialog，MASTER-PLAN §0.4 / §5.2）：遮罩 --scrim；实体浮层底 --popover + 1px --border，r-xl 20，--shadow-modal；
+ * 模态弹窗（Base UI Dialog，docs/DESIGN-SYSTEM.md §5、§3.4）：遮罩 --scrim；实体浮层底 --popover + 1px --border，r-xl 20，--shadow-modal；
  * 宽 --dialog-w 560，top 96，max-h calc(100dvh - 96px)，内边距 24（p-6）。锁定焦点、Esc 关闭、关闭后焦点回到打开前的元素。结构：
  *
  *   <Dialog open={open} onOpenChange={setOpen}>

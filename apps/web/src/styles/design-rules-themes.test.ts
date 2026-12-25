@@ -20,7 +20,7 @@ import {
 } from "./design-rules-support";
 
 /**
- * 设计 token 的自动守卫（MASTER-PLAN §0.1 / §0.2 / §4.4）：
+ * 设计 token 的自动守卫（docs/DESIGN-SYSTEM.md §2.1、§2.2、§3.5）：
  *   1. 单套深色主题：tokens.css 的 :root 含全部 shadcn 原生变量 + 领域增量，无 [data-theme] 覆盖块、无主题切换文件；
  *   2. WCAG 2.2 对比度硬门槛（文字 ≥ 4.5、非文本 ≥ 3.0）实测，不允许降级或豁免；
  *   3. 状态色两两色盲模拟 ΔE2000 ≥ 10（queued / skipped 同为中性灰，由形状 + 文字区分并在此登记）；
@@ -151,7 +151,7 @@ function cvdFailures(): string[] {
 	return out;
 }
 
-describe("单一深色主题（MASTER-PLAN §0.1 / §0.2）", () => {
+describe("单一深色主题（docs/DESIGN-SYSTEM.md §2.1、§2.2）", () => {
 	it("tokens.css 的 :root 是 color-scheme: dark，含全部 shadcn 原生变量与领域增量", () => {
 		expect(tokens).toMatch(/color-scheme:\s*dark;/);
 		for (const name of [
@@ -306,7 +306,7 @@ describe("状态色两两色盲 ΔE2000 ≥ 10（queued / skipped 同为中性�
 	});
 });
 
-describe("降级规则（MASTER-PLAN §0.2：只保留无障碍降级，不再有毛玻璃）", () => {
+describe("降级规则（docs/DESIGN-SYSTEM.md §2.2：只保留无障碍降级，不再有毛玻璃）", () => {
 	it("degrade.css 含 prefers-reduced-motion 与 prefers-contrast: more，不再有 glass-surface / backdrop-filter / data-deco", () => {
 		expect(degradeViolations(degradeCss)).toEqual([]);
 		expect(degradeCss).toContain("@media (prefers-reduced-motion: reduce)");

@@ -2,7 +2,7 @@ import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 import { cn } from "#/lib/cn";
 
 /**
- * 开关（shadcn/ui base-nova 风格，MASTER-PLAN §4.3）：36 × 20（原 30 × 18）。关闭时 --secondary 底 + --input 描边、--muted-foreground 圆点；
+ * 开关（shadcn/ui base-nova 风格，docs/DESIGN-SYSTEM.md §5）：36 × 20（原 30 × 18）。关闭时 --secondary 底 + --input 描边、--muted-foreground 圆点；
  * 打开时 --primary 底、--primary-foreground 圆点。knob 16（size-4），离边 4（ml-1），打开时平移 16。
  * 禁用用 disabled-bg / disabled-fg 两 token，不降整块不透明度。焦点环沿用全局 :focus-visible。
  *

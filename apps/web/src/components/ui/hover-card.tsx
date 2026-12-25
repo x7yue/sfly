@@ -3,7 +3,7 @@ import { cn } from "#/lib/cn";
 import { MENU_SURFACE, POPUP_MOTION } from "@/components/ui/overlay";
 
 /**
- * 悬停卡片（MASTER-PLAN §4.3，vibedesign 025）：基于 `@base-ui/react/preview-card` 的官方原语。
+ * 悬停卡片（docs/DESIGN-SYSTEM.md §5，vibedesign 025）：基于 `@base-ui/react/preview-card` 的官方原语。
  * 默认 700ms 打开、300ms 宽限关闭（Base UI 自带间隙桥接：指针移向卡片时不关闭）。
  * 外观同菜单表面（--popover + border + r-lg 16 + shadow-menu），从触发器原点展开（POPUP_MOTION）。
  *

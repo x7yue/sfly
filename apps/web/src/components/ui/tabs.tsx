@@ -2,7 +2,7 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cn } from "#/lib/cn";
 
 /**
- * 页签（shadcn base-nova 风格，MASTER-PLAN §4.3 + vibedesign 028）：高 40（h-10）；激活 14/20 --foreground + 2px --primary 下划线（rounded-full 端点）；
+ * 页签（shadcn base-nova 风格，docs/DESIGN-SYSTEM.md §5 + vibedesign 028）：高 40（h-10）；激活 14/20 --foreground + 2px --primary 下划线（rounded-full 端点）；
  * 未激活 13/20 --muted-foreground；相邻 tab 间距 32（gap-x-8），每个 tab 左右 12（px-3），下划线 inset-x-2。
  * 激活态不换字重（028：只换颜色与下划线），切换时标签不跳宽。禁用只退文字色到 disabled-fg，不降整块不透明度。
  */

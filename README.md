@@ -7,7 +7,7 @@
 - [GLOSSARY.md](./GLOSSARY.md)：统一术语
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)：架构设计
 - [docs/SEMANTICS.md](./docs/SEMANTICS.md)：场景执行语义规范
-- [docs/DESIGN-SYSTEM.md](./docs/DESIGN-SYSTEM.md)：前端设计体系（Iris 五套主题与 token、组件、状态样式、快捷键、HTTP 契约用法）；主题与视觉取值的真源是 [`docs/design/iris/M4-spec/SPEC.md`](./docs/design/iris/M4-spec/SPEC.md) 和冻结主题包 [`iris-themes.json`](./docs/design/iris/M3-palettes/themes/iris-themes.json)
+- [docs/DESIGN-SYSTEM.md](./docs/DESIGN-SYSTEM.md)：前端设计体系（单一深色主题的 shadcn 原生 token、4px 间距与同心圆角、组件、状态样式、快捷键、HTTP 契约用法）；token 的唯一真源是 [`apps/web/src/styles/tokens.css`](./apps/web/src/styles/tokens.css)
 - [docs/adr/](./docs/adr/)：架构决策记录
 - [PRODUCT.md](./PRODUCT.md)：产品定位（用户、目的、原则），给 Impeccable 设计插件读（`impeccable init` 写、`impeccable context` 读）
 - [DESIGN.md](./DESIGN.md)：给 Impeccable 设计插件读的 token 摘要（front matter：配色、字体、圆角、组件），不重述设计规则

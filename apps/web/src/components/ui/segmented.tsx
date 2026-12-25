@@ -1,7 +1,7 @@
 import { cn } from "#/lib/cn";
 
 /**
- * 分段选择（shadcn base-nova 风格，MASTER-PLAN §4.3 + vibedesign 028）：一组互斥的按钮（fieldset，role=group），当前项用 aria-pressed 表示。
+ * 分段选择（shadcn base-nova 风格，docs/DESIGN-SYSTEM.md §5 + vibedesign 028）：一组互斥的按钮（fieldset，role=group），当前项用 aria-pressed 表示。
  * 高 32（h-8）· r-md 8 · 底 --secondary · 边 --border · 内缩 4（p-1）；激活块 h-6（24）· r-sm 4 · --selection 底 · 字 --foreground 400。
  * 选中只换底色与文字色，不改字重——切换时选项不跳宽（028）。激活项 1px 内描边用 --border-strong，不加阴影。
  * 用于筛选（全部 / 运行中 / 失败…）和视图切换；只有图标的选项必须给 label 作为 aria-label。

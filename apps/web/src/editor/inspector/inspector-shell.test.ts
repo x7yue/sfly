@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// 检查器外壳（v2 1920，MASTER-PLAN §0.5）：浮层 400 宽 × 凹槽高减 2×12 留白、--popover 实体底 + r-xl 20；头：icon 36、名称 16/24 500、
+// 检查器外壳（v2 1920，docs/DESIGN-SYSTEM.md §3.4）：浮层 400 宽 × 凹槽高减 2×12 留白、--popover 实体底 + r-xl 20；头：icon 36、名称 16/24 500、
 // 副行 mono 12 muted-foreground、状态胶囊、✕ 28；tabs 高 40、4px primary 下划线；字段 label text-meta ink-subtle + 控件 36 高；底部两枚等宽 36 按钮。
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const inspector = read("./Inspector.tsx");

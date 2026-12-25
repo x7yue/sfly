@@ -3,7 +3,7 @@ import { cn } from "#/lib/cn";
 import { MENU_SURFACE, POPUP_MOTION } from "@/components/ui/overlay";
 
 /**
- * 下拉菜单（DropdownMenu）与右键菜单（ContextMenu）共用的外观（MASTER-PLAN §0.4，vibedesign popover-origin + 026）：
+ * 下拉菜单（DropdownMenu）与右键菜单（ContextMenu）共用的外观（docs/DESIGN-SYSTEM.md §5，vibedesign popover-origin + 026）：
  * - 实心浮层底 --popover + 1px --border，r-lg 16，内边距 8（p-2），min-width 256（min-w-64），max-h 随 --available-height。
  * - 原点展开（origin-(--transform-origin) + POPUP_MOTION）；z-index 走 --z-overlay。
  * - 菜单行 min-height 36（px-3 py-2，r-md 8）：highlighted / 子菜单打开时 `accent` 底；选中项 ✓ 用 --primary；

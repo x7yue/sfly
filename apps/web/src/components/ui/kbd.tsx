@@ -2,7 +2,7 @@ import { cn } from "#/lib/cn";
 import type { KeyLabel } from "#/lib/shortcuts";
 
 /**
- * 一个按键（MASTER-PLAN §4.3）：高 24（h-6）· r-sm 4 · mono 12/16 · 底 --secondary · 边 --border-strong · 字 --ink-subtle · 左右 4；
+ * 一个按键（docs/DESIGN-SYSTEM.md §5）：高 24（h-6）· r-sm 4 · mono 12/16 · 底 --secondary · 边 --border-strong · 字 --ink-subtle · 左右 4；
  * 宽 = max(24, 文本 + 8)。内容只能是注册表给出的按键文字（见 KeyLabel），不能写死：`<Kbd>Ctrl S</Kbd>` 会报
  * TS2745（「expects type 'KeyLabel'」），改用 shortcutText / shortcutKeys。
  */

@@ -3,7 +3,7 @@ import type * as React from "react";
 import { cn } from "#/lib/cn";
 
 /**
- * 原生下拉（shadcn/ui base-nova 风格，MASTER-PLAN §4.3，外观同 Input：高 36 · r-md 8 · --secondary 底 + --input 描边，chev 16 右侧 12）。
+ * 原生下拉（shadcn/ui base-nova 风格，docs/DESIGN-SYSTEM.md §5，外观同 Input：高 36 · r-md 8 · --secondary 底 + --input 描边，chev 16 右侧 12）。
  * 原生 select 不是模态浮层：打开时不锁定页面滚动、不拦截画布的缩放与拖拽，所以画布上的检查器里用它而不是 Base UI Select。
  * 禁用用 disabled-bg / disabled-fg 两 token（chevron 跟着文字一起退），不降整块不透明度。
  */

@@ -1,7 +1,7 @@
 import { cn } from "#/lib/cn";
 
 /**
- * 分页（MASTER-PLAN §4.3）：独立底卡 56 高（card + border + r-lg 16），与表格间距 16（调用方 mt-4）；
+ * 分页（docs/DESIGN-SYSTEM.md §5）：独立底卡 56 高（card + border + r-lg 16），与表格间距 16（调用方 mt-4）；
  * 左「共 128 条运行 · 每页 20 条」或「每页 10 条 · 第 1–10 条」meta muted-foreground（13/20）；
  * 右按钮 32 高（h-8）r-md 8：上一页 / 下一页 72×32（h-8 w-18，secondary + border，字 ink-subtle 12）；页码 32×32（w-8，mono 12）；
  * 当前页 --primary 实底 + --primary-foreground 500；省略号 muted-foreground；禁用页 disabled-bg / disabled-fg。

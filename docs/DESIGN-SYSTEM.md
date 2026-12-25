@@ -1,140 +1,174 @@
 # 前端设计规范
 
-前端（`apps/web`）的设计体系：主题与 token、降级规则、排版、CSS layer、组件位置、各状态的样式，以及写页面时要遵守的约定（HTTP 契约、query key、快捷键、文案）。实现与评审都以本文和视觉真源为依据；信息架构、布局与交互也以本文为准。相关决定：ADR 0005（E2E 优先）、0006（SPA）、0007（HTTP 契约用 zod）、0008（shadcn/ui + Base UI）。
+前端（`apps/web`）的设计体系：主题与 token、降级规则、排版、间距与圆角、CSS layer、组件位置、各状态的样式，以及写页面时要遵守的约定（HTTP 契约、query key、快捷键、文案）。实现与评审都以本文为准；信息架构、布局与交互也以本文为准。相关决定：ADR 0005（E2E 优先）、0006（SPA）、0007（HTTP 契约用 zod）、0008（shadcn/ui + Base UI）。
 
-**视觉真源**是冻结的 [`docs/design/iris/M4-spec/SPEC.md`](design/iris/M4-spec/SPEC.md)（夜航玻璃舱 Iris Night Deck，spec-1.0）和冻结主题包 [`docs/design/iris/M3-palettes/themes/iris-themes.json`](design/iris/M3-palettes/themes/iris-themes.json)（落地产物 `apps/web/src/styles/iris-themes.css`）。具体取值（46 个颜色 token 的 5 套值、圆角、描边、阴影、字号、动效参数、各组件规格）以这两份为准，本文不抄数值；冲突时以 SPEC 为准。`docs/design/iris/**` 是冻结件，实现 PR 不修改它。
-
-旧的三层 token（基础色阶 / 语义 / 画布专用）、旧字体（IBM Plex Sans / JetBrains Mono）、旧字号阶梯（含 11px）和 shadcn/ui 兼容别名已在 #1415 退役，不再描述。
-
-定位：内网专业工具，五套主题都是深色（没有浅色主题，也不跟随系统 `prefers-color-scheme`），只支持桌面（最小宽度 1280；运行监控页窄到 1024 仍可用，顶栏按钮收成图标）、界面只用中文（`GLOSSARY.md` 里照契约原样写的词除外：Agent、always 节点、secret 参数、API 客户端、AI 编程助手、Webhook 等，以 `GLOSSARY.md` 为准，其中的英文原样写，和中文之间留一个空格）。
-
-取消运行的确认弹窗列出影响后直接确认，不要求输入运行编号（只做测试的平台，取消可以用相同参数再跑一次；2026-11 设计评审决定）。
+**视觉真源**是 `apps/web/src/styles/tokens.css`（单一深色主题的 token 唯一真源）和由守卫测试实测的对比度矩阵（`design-rules-themes.test.ts`、`design-rules-rules.test.ts`）。旧版冻结真源 `docs/design/iris/**`（夜航玻璃舱 Iris，五套主题 + 毛玻璃）是 #1392 之前的历史冻结件，保留原文不再作为实现依据；本文与 `tokens.css` 冲突时以本文为准。
 
 ## 1. 代码布局
 
 | 位置 | 内容 | 规则 |
 |---|---|---|
-| `src/styles/iris-themes.css` | 主题包落地：五套主题的颜色 token、效果色、主题字面量与 float / 动效常量 | 由 `iris-themes.json` 生成，不手改取值；切换主题只变这里的颜色 |
-| `src/styles/tokens.css` | 主题包之外的补充层：壳层尺寸、动效补齐、D-07 保留的旧体系 token、批注框按色相算出的 oklch 颜色 | 只有这里和主题包写色值；旧 shadcn 别名已退役 |
-| `src/styles/app.css` | 样式入口：CSS layer 顺序、`@theme inline` 映射、`@utility`、base 元素样式、强制颜色模式、View Transition | 新样式不要加在这里，写在组件的 Tailwind 类里 |
-| `src/styles/degrade.css` | 玻璃面配方与降级规则（减少动效 / 减少透明 / 低装饰 / 更高对比度） | 见 §6.2 |
-| `src/styles/fonts.css` | 字体导入（`@fontsource`） | 见 §3 |
-| `src/lib/theme.ts`、`src/components/account/ThemeMenu.tsx`、`index.html` | 主题白名单、读写与防闪烁 | 见 §2.2 |
-| `src/components/ui/*` | shadcn/ui（base-nova，Base UI 原语）拉取后按本规范改写的基础组件 | 归我们维护，不跟随上游；引用它一律用 `@/`，见下面「别名」 |
+| `src/styles/tokens.css` | 设计 token 唯一真源：shadcn/ui 原生变量 + 领域增量、6 个状态、同心圆角 5 档、动效、层级、壳层尺寸、阴影、批注框 oklch | 全仓只有这里和 `tokens.css` 末尾的批注框计算写色值；其他文件写硬编码色值即被 `design-rules.test.ts` 拦下 |
+| `src/styles/app.css` | 样式入口：CSS layer 顺序、`@theme inline` 映射、`@utility`（`pulse-ring`、`selected-row`、`focus-glow`、`edge-top`、`edge-pressed`、`vt-run-state`）、base 元素样式（滚动条、选区、连续曲率）、强制颜色模式、View Transition | 新样式不要加在这里，写在组件的 Tailwind 类里 |
+| `src/styles/degrade.css` | 无障碍降级：减少动效、更高对比度（`@media prefers-contrast: more`）；强制颜色模式在 `app.css` 的 components 层 | 见 6.2 |
+| `src/styles/shadcn-variants.css` | shadcn 变体扩展（`data-active` 等） | — |
+| `src/styles/fonts.css` | 字体导入（`@fontsource`） | 见 3.1 |
+| `src/components/ui/*` | shadcn/ui（base-nova，Base UI 原语）拉取后按本规范改写的基础组件，以及 `separator`、`scroll-area`、`hover-card`、`row-button` 等统一原语 | 归我们维护，不跟随上游；引用它一律用 `@/`，见下面「别名」 |
 | `src/components/*` | 应用级组件：外壳、状态、页面版式、反馈、快捷键 | 应用代码；引用它一律用 `#/`，见下面「别名」 |
-| `src/routes/p/$project/_shell/*` | 项目下带外壳（侧边栏 + 顶栏）的页面（地址 `/p/<项目>/…`，#499） | 全屏页（编排画布、运行监控）放在 `src/routes/p/$project/` 下、不进 `_shell`；不属于项目的页面（文档、个人令牌）在 `src/routes/_shell/*`；`src/routes/` 下其余的是不带项目的旧地址，只做跳转 |
+| `src/routes/p/$project/_shell/*` | 项目下带外壳（侧边栏 + 主画板）的页面（地址 `/p/<项目>/…`，#499） | 全屏页（编排画布、运行监控）放在 `src/routes/p/$project/` 下、不进 `_shell`；不属于项目的页面（文档、个人令牌）在 `src/routes/_shell/*`；`src/routes/` 下其余的是不带项目的旧地址，只做跳转 |
 | `src/lib/api.ts` | 契约调用 `callApi` / `apiQuery` | 见 §8 |
 | `src/lib/shortcuts.ts` | 快捷键注册表（纯逻辑，有单测） | 见 §7 |
 
 **别名**只有一条规则：引用 `src/components/ui/*` 用 `@/`，引用其他任何模块用 `#/`。看的是被引用的东西，不是写 import 的文件在哪里——`components/ui/*` 里引别的 ui 组件用 `@/`、引 `src/lib/*`、`src/components/*` 的模块用 `#/`；`src/lib/*`、`src/routes/*` 引 ui 组件同样用 `@/`。`components.json` 配的别名是 `@/`，重新拉 shadcn 组件时按它生成，ui 这一侧不改；`#/*` 同时在 `apps/web/package.json` 的 `imports` 里声明，`@/` 只在 `apps/web/tsconfig.json` 的 `paths` 里，所以新代码优先用 `#/`。`pnpm lint:ts` 用 biome 的 `noRestrictedImports` 同时拦着两种写错的方式；它只盖 `apps/web/src/**`——`apps/web/e2e` 与 vite 配置不用别名，哪天开始用了再放宽。
 
-拉取新的 shadcn 组件：在 `apps/web` 下运行 `pnpm dlx shadcn@4.23.0 add <组件>`（配置在 `components.json`），然后**立刻按本规范改写**：把 `bg-popover`、`bg-background`、`ring-foreground/10`、`shadow-md`、`text-base` 等换成 Iris token 工具类与 §3 的字号（`bg-raised`、`bg-bg`、`ring-focus`、`shadow-menu`、`text-body`……），去掉 `"use client"`，关闭按钮的 `sr-only` 文案改成 `aria-label="关闭"`，跑 `pnpm format`。shadcn 的兼容别名（`background` / `foreground` / `card` / `popover` / `secondary` / `muted` / `ui-accent` / `destructive` / `input` / `ring`）已在 #1415 删除，不再映射；缺的组件（数字输入等）按同样风格自己写在 `components/ui/`。
+### 1.1 拉取新的 shadcn 组件
 
-## 2. 主题与设计 token（Iris）
+在 `apps/web` 下运行 `pnpm dlx shadcn@4.23.0 add <组件>`（配置在 `components.json`），然后**立刻按本规范改写**（见 1.2）：去掉 `"use client"`，关闭按钮的 `sr-only` 文案改成 `aria-label="关闭"`，跑 `pnpm format`。缺的组件（数字输入等）按同样风格自己写在 `components/ui/`。
+
+### 1.2 改写 shadcn 组件：原生 token 工具类与 4px 刻度
+
+shadcn 原生变量名就是我们的工具类名（`bg-popover`、`bg-background`、`text-foreground`、`border-input`、`ring-ring`、`rounded-md`、`rounded-lg` 等），拉下来的组件不需要翻译颜色名；要改的是尺寸、状态与交互：
+
+- 字号用 §3 的 10 级（`text-body` / `text-caption` …），shadcn 的 `text-sm` / `text-base` / `text-xs` 不生成样式。
+- 圆角只用 `rounded-sm` / `md` / `lg` / `xl` / `2xl` / `full`（及 `rounded-[inherit]`、`rounded-[var(--radius-*)]`），没有 `rounded-xs`、`rounded-pill`、`rounded-3xl`、`rounded-[Npx]`。
+- 阴影只用 `shadow-card` / `menu` / `modal` / `sel` / `run`（另有 `shadow-none`）；`shadow-xs`、`shadow-md`、`shadow-lg` 等默认档不生成样式。
+- 间距与高度只用 4px 倍数（§3.4）：`gap-1.5`、`px-2.5`、`h-7`、`h-11.5` 等会被 `design-rules-spacing.test.ts` 拦下；控件高度只取 24 / 28 / 32 / 36 / 40 / 48 / 56 / 64。
+- 禁用态用 `disabled-bg` / `disabled-fg`，不降整块不透明度；焦点环沿用全局 `:focus-visible`（输入类控件改为 `border-ring` 描边加 `focus-glow`）。
+- 浮层表面用 `overlay.ts` 的 `MENU_SURFACE` / `POPUP_MOTION`（实体 `bg-popover` + `border` + 同心圆角 + `shadow-menu`，从触发器原点展开），不再做毛玻璃。
+
+## 2. 主题与设计 token
 
 ### 2.1 真源与文件
 
-- 冻结规格：`docs/design/iris/M4-spec/SPEC.md` 的 §1（主题与 token）、§2（玻璃配方与降级）、§3（排版 / 圆角 / 描边 / 阴影 / 间距）、§5（组件规格）、§6（交互签名与动效）、§7（可访问性）。
-- 冻结主题包：`docs/design/iris/M3-palettes/themes/iris-themes.json`（五套主题的取值与用途）；`iris-themes.css` 是它的 CSS 落地，`apps/web/src/styles/iris-themes.css` 与之一致（`theme-tokens.test.ts` 逐值核对）。
-- `tokens.css` 只放主题包没有的东西：壳层尺寸（`--shell-sidebar` 248、`--shell-sidebar-rail` 68、`--shell-topbar` 60）、动效补齐（`--dur-ring`、`--dur-toast-hold`、`--slide-in`、`--slide-in-out`、`--menu-shift`、`--palette-scale`）、文字选区 `--text-selection`、D-07 保留 token（见 2.3）、批注框的 oklch 颜色。
-- `app.css` 的 `@theme inline` 把 token 映射为 Tailwind 工具类（工具类名 = token 名去掉 `--`，如 `bg-surface`、`text-fg-1`、`border-border-field`、`rounded-md`、`shadow-glass`）；Tailwind 默认色板、字号、圆角、阴影全部清空，写 `bg-red-500`、`text-xl`、`rounded-3xl` 不会生成样式。
+- 唯一 token 文件：`apps/web/src/styles/tokens.css` 的 `:root`（`color-scheme: dark`）。基础语义变量用 shadcn/ui 原生名，`app.css` 的 `@theme inline` 原样映射为 Tailwind 工具类；只给 shadcn 没有的领域能力加精简增量。
+- `app.css` 的 `@theme inline` 把 Tailwind 默认色板、字号、圆角、阴影、字体全部清空（`--color-*: initial` 等），只留本文列出的值：写 `bg-red-500`、`text-xl`、`rounded-3xl` 不会生成样式。
+- 除 `tokens.css` 外全仓 0 硬编码色值（`design-rules.test.ts` 扫描源码与 `app.css`，白名单只有 `@theme inline` 里的 `var(--*)` 映射）；组件里要透明叠色用 token 的 `/NN` 修饰或 `color-mix(in srgb, var(--token) …)`。
+- 硬门槛（`design-rules-themes.test.ts` 与 `design-rules-rules.test.ts` 实测，没有豁免）：正文 / 辅助 / 次正文 / 禁用文字 / 状态文字 / 主按钮文字 `--primary-foreground` on `--primary` 全部 ≥ 4.5:1；输入框边框 `--input`、焦点环 `--ring`、状态形状与色块、图表线色 ≥ 3:1；状态色两两在色盲模拟下 ΔE2000 ≥ 10。
 
-### 2.2 五套主题与切换（`data-theme`）
+### 2.2 单一深色主题（删掉五套主题与毛玻璃）
 
-| 顺序 | id | 中文名 | 说明 |
-|---|---|---|---|
-| 1 | `zinc` | 极简白 | 默认（`:root`，无单独覆盖块） |
-| 2 | `iris` | 鸢尾紫 | 鸢尾紫主色 |
-| 3 | `aurora` | 极光青 | 青绿主色 |
-| 4 | `ember` | 余烬琥珀 | 琥珀主色 |
-| 5 | `lime` | 石墨青柠 | 青柠主色 |
-
-- **切换只改颜色**：46 个配色 token、4 个效果色和主题字面量（`--glow-0`、`--logo-hi`、`--board-inset`、`--shadow-glass-fallback`、`--mini-view-fill`、`--shadow-card/menu/glass/modal/sel/run`）随主题变；圆角 `--r-*`、描边 `--sw-*`、字体、动效、壳层尺寸不随主题变。
-- **CSS**：`<html data-theme="iris|aurora|ember|lime">`；没有属性或 `data-theme="zinc"` 都是默认极简白。不在白名单里的值（任何非法值）CSS 没有覆盖块匹配，自动回落到 `:root`；JS 写入前用白名单校验，非法值不写属性。
-- **JS**：`src/lib/theme.ts` 是唯一来源——`THEMES`、`DEFAULT_THEME`、`THEME_STORAGE_KEY`（`sfly.theme`，localStorage）、`THEME_OPTIONS`、`applyTheme`、`activeTheme`、`storedTheme`、`setTheme` / `useTheme`。
-- **防闪烁**：`apps/web/index.html` 的 `<head>` 里内联一小段启动脚本，在任何样式生效前读 `sfly.theme`，合法时写 `data-theme`；无值或非法值保持无属性。
-- **产品入口**：账号菜单里的「主题 ▸」子菜单（`src/components/account/ThemeMenu.tsx`，`DropdownMenuSub` + 单选项 + 色块）；色块样式在 `src/styles/theme-swatch.css`。切换即时生效，不需要重载样式表。
-- **玻璃配方**（`degrade.css`）：`.glass-surface` = `glass-72` 底 + `backdrop-filter: blur(20px) saturate(140%)` + 1px `glass-border` + 内高光 `hairline` + `shadow-glass`；顶栏加 `.glass-surface--topbar`（`glass-60`）。只给侧栏、顶栏、检查器 / 浮层 / 菜单 / Toast / Modal / minimap 用（SPEC 2.1）；节点卡、表格、卡片一律实色。顶部柔光 `.glow-top`、点阵 `.dot-grid`。
+- 只有一套极致深色主题，没有浅色主题、不跟随系统 `prefers-color-scheme`，也没有主题切换：`iris-themes.css`、`theme-swatch.css`、`ThemeMenu.tsx`、账号菜单的「主题 ▸」、`index.html` 的内联主题脚本、`data-theme` 都已删除；`data-theme` 不再被任何样式使用（`design-rules.test.ts`、`design-rules-themes.test.ts` 检查它们不再出现）。
+- 玻璃配方删除：没有 `.glass-surface`、没有 `backdrop-filter`、没有 `prefers-reduced-transparency` 与 `data-deco="low"` 降级、没有 `.glow-top` 顶部柔光。浮层与面板是实体表面（`bg-popover` / `bg-card` + 1px `border` + 阴影）。
+- `degrade.css` 只保留无障碍降级：`prefers-reduced-motion: reduce` 与 `prefers-contrast: more`（见 6.2）；强制颜色模式在 `app.css` 的 components 层。`data-motion="paused"`（暂停动效开关，见 §11）保留。
+- 登录 / 初始化页（`account/AuthPage.tsx`）同样只用单一深色主题的卡片，无柔光装饰。
 
 ### 2.3 颜色、圆角、描边、阴影
 
-- **46 个配色 token**（`iris-themes.css`，随主题变）：表面 `bg`、`surface`、`raised`、`raised-2`、`sunk`、`glass`；描边 `border`、`border-strong`、`border-field`；文字 `fg-1`、`fg-2`、`fg-3`；主操作与焦点 `accent`、`accent-hover`、`accent-fg`、`selection`、`hover`、`focus`；状态 `ok`、`ok-bg`、`warn`、`warn-bg`、`danger`、`danger-bg`、`running`、`running-bg`、`queued`、`queued-bg`、`skipped`、`skipped-bg`；画布连线 `wire`；玻璃与光效 `glass-72`、`glass-60`、`glass-border`、`glass-line`、`hairline`、`dot-grid`、`glow`、`sel-glow`、`run-glow`、`scrim`、`focus-halo`、`disabled-bg`、`disabled-fg`、`disabled-border`、`hover-glass`。
-- **4 个效果色**（只给效果绑定用，写在 `iris-themes.css` 的额外自定义属性）：`--sel-glow-strong`、`--run-glow-strong`、`--danger-glow`、`--danger-glow-strong`。
-- **真 alpha 约定**（SPEC 1.3）：带透明度的颜色直接用带 alpha 的 token（`glass-72`、`glass-border`、`glass-line`、`hairline`、`dot-grid`、`glow`、`sel-glow`、`run-glow`、`scrim`、`focus-halo`、`hover-glass`），不写 `opacity-*` 表达透明度，也不现算 `color-mix()`；禁用态用 `disabled-bg` / `disabled-fg` / `disabled-border` 三个 token。
-- **圆角 8 档**（`--r-*`，`rounded-xs` … `rounded-pill`）：`r-xs` 6、`r-sm` 8、`r-md` 10、`r-lg` 12、`r-xl` 14、`r-2xl` 16、`r-3xl` 18、`r-pill` 999。用法：`r-xs` chip / kbd / 菜单行 / tag；`r-sm` 图标按钮 / 分段 / 版本钮；`r-md` 按钮 / 输入 / 下拉 / 代码块；`r-lg` 节点卡 / 检查卡 / 菜单 / Toast；`r-xl` 检查器 / 命令面板 / minimap / 表格容器；`r-2xl` 壳层（侧栏 / 顶栏 / 画布凹槽 / 项目钮 / 玻璃 Modal）；`r-3xl` 子流程容器；`r-pill` 状态胶囊 / 头像 / 开关 / 进度条。
-- **描边 7 档**（`--sw-*`）：`sw-hair` 1、`sw-select` 1.5、`sw-wire` 1.5、`sw-flow` 2、`sw-focus` 2、`sw-icon` 1.5、`sw-dot` 2。
-- **阴影 6 档**（`iris-themes.css`，随主题）：`shadow-card`（节点卡、子流程、卡片）、`shadow-menu`（下拉菜单 / 浮层菜单）、`shadow-glass`（玻璃面统一外影 + 内高光 `hairline`）、`shadow-modal`（Modal）、`shadow-sel`（选中节点：`sel-glow` 外圈 + `accent` 光晕）、`shadow-run`（运行中状态点 / 节点外环）。只允许这 6 档，不写任意值阴影；彩色光晕只用 `shadow-sel` / `shadow-run` / `focus-halo` / `glow`。
-- **间距与壳层**：4px 网格 + 2px 半步（`2 · 4 · 6 · 8 · 10 · 12 · 14 · 16 · 20 · 24 · 28 · 32 · 40 · 48`）；壳层尺寸见 2.1；控件高度、密度见 SPEC 3.6 与组件实现。
-- **D-07 保留的旧体系 token**（按 REVIEW 建议默认，待设计确认；固定旧值、不随主题变，写在 `tokens.css`）：
-  - 图表：`chart-1` … `chart-4`、`chart-grid`（多序列线色与网格线；`PrimaryMetric`、`MetricChart`、`FocusPlot` 在用）。
-  - 画布连线与运行完成态：`canvas-edge-travelled`、`canvas-edge-ahead`、`canvas-run-done-bg`、`canvas-run-done-border`（`FlowEdge`、`NodeCard` 在用）。
-  - 注释框（ADR 0025）：`[data-annotation-color]` 与 `[data-ground]` 上的 `canvas-annotation-panel` / `-panel-drop` / `-line` / `-chip` / `-chip-hover` / `-chip-fg` / `-note` / `-note-line` / `-note-fg` / `-fg-2` / `-swatch`，以及六种颜色（灰、蓝、绿、黄、橙、粉）的 `--annotation-hue` / `--annotation-chroma`、`[data-ground="canvas"]` 的 `--node-ground` 和 `[data-ground-subflow]` 的 `--node-ground`。注释框是场景作者选的分类色，不表示状态；颜色只换色相、亮度相同，没有青、红、紫；`design-rules.test.ts` 检查文字对比度和三层明暗。
-  - 已删除的旧 token：`--base-*` 基础色阶、`--signal*`、`--selected*`、`--border-soft` / `--border-control`、`--primary*`、`--*-fill`、`--*-line` / `--*-soft`、`--pending` / `--cancelled` / `--stopped`、`--log-*`、`--scrollbar-*`、`--inset` / `--track`、`--canvas-bg` / `--canvas-grid` / `--canvas-node-*` / `--canvas-port` / `--canvas-edge*` / `--canvas-subflow*`、`--motion-*`、以及 shadcn 兼容别名（`--background` / `--foreground` / `--card` / `--popover` / `--secondary` / `--muted` / `--ui-accent` / `--destructive` / `--input` / `--ring`）。测试守着它们不再出现。
+- **shadcn/ui 原生变量**（`tokens.css`）：`background` `#08090b`、`foreground` `#f4f5f7`、`card` `#0e1116`、`card-foreground` `#f4f5f7`、`popover` `#1a1c21`、`popover-foreground` `#f4f5f7`、`primary` `#7c8cff`、`primary-foreground` `#08090b`、`secondary` `#14171d`、`secondary-foreground` `#f4f5f7`、`muted` `#1f2126`、`muted-foreground` `#8f949e`、`accent` `#1f2126`、`accent-foreground` `#f4f5f7`、`destructive` `#ff7a78`、`destructive-foreground` `#08090b`、`border` `#26282e`、`input` `#6b6f7a`、`ring` `#9aa7ff`、`radius` `0.5rem`。`primary` 是主操作、选中、链接与光标焦点的颜色；`accent` 是悬停底色（与 `muted` 同值），不是主色。
+- **领域增量**：表面微阶 `surface-inset` `#0a0c10`（代码块、日志、输入槽、画布内凹）、`surface-raised` `#14171d`、`surface-raised-2` `#1f2126`；交互 `selection` `#24263a`；描边 `border-strong` `#3a3d45`；次正文 `ink-subtle` `#c2c6ce`；禁用 `disabled-bg` `#14171d`、`disabled-fg` `#8b909b`。
+- **6 个运行状态**（形状 + 颜色 + 中文三重编码，`--<kind>` 与 `--<kind>-bg`）：`ok` `#4ed9a4` / `#0e2620`、`warn` `#f5bc5a` / `#2e2410`、`danger` `#ff7a78` / `#331417`、`running` `#7fa8ff` / `#14213c`、`queued` `#8f949e` / `#1b1d22`、`skipped` `#b4b8c0` / `#15171b`。
+- **效果与图形**：`focus-halo` `rgb(154 167 255 / 22%)`、`edge-highlight` / `edge-shade`（实心按钮的 1px 顶边内高光与按压内阴影，工具类 `edge-top` / `edge-pressed`）、`run-glow`、`scrim`、`dot-grid`、`board-inset`、`white`、`black`。
+- **图表与画布**：图表 3 条线 `chart-1` `#7c8cff`、`chart-2` `#4ed9a4`、`chart-3` `#f5bc5a`、`chart-grid`（对 `background` / `card` / `surface-inset` 均 ≥ 3:1，两两 CVD ΔE ≥ 10）；`canvas-edge-travelled`、`canvas-edge-ahead`、`canvas-run-done-bg`、`canvas-run-done-border`、`mini-view-fill`。
+- **批注框**（ADR 0025）：`[data-annotation-color]` 与 `[data-ground]` 上的 `canvas-annotation-panel` / `-panel-drop` / `-line` / `-chip` / `-chip-hover` / `-chip-fg` / `-note` / `-note-line` / `-note-fg` / `-fg-2` / `-swatch`，按六种颜色（灰、蓝、绿、黄、橙、粉）的 `--annotation-hue` / `--annotation-chroma` 在 OKLCH 里算，`[data-ground="canvas"]` 的 `--node-ground` 是 `surface-inset`、`[data-ground-subflow]` 是 `surface-raised`。`design-rules.test.ts` 检查文字对比度和三层明暗。
+- **圆角 5 档 + 胶囊**（`--radius-*`，直接映射 Tailwind 原生类名）：`rounded-sm` 4、`rounded-md` 8、`rounded-lg` 16、`rounded-xl` 20、`rounded-2xl` 24、`rounded-full` 9999。`--radius` 是 `0.5rem`（= `radius-md`）。用法：`sm` 按键、徽标、chip、侧栏行；`md` 按钮、输入、下拉、卡片内层；`lg` 壳层主画板、面板、菜单、节点卡；`xl` 弹窗、检查器；`2xl` 命令面板；`full` 胶囊、头像、开关、状态点、滚动条拇指。
+- **描边宽度**（`--sw-*`）：`sw-hair` 1、`sw-select` 1.5、`sw-wire` 1.5、`sw-flow` 2、`sw-focus` 2、`sw-icon` 1.5、`sw-dot` 2。
+- **阴影 5 档**（`tokens.css`；`design-rules.test.ts` 只允许这些）：`shadow-card`（节点卡、子流程、卡片）、`shadow-menu`（菜单 / 弹层 / Toast / 抽屉）、`shadow-modal`（Modal）、`shadow-sel`（选中节点：`focus-halo` 外圈 + `primary` 光晕）、`shadow-run`（运行中状态点 / 节点外环）。不写任意值阴影（存量登记在 `SHADOW_ARBITRARY_DEBT`，只减不增）；`shadow-[0_0_0_…]` 这类零偏移外圈只留 3 处。阴影带偏移和模糊，彩色光晕只用 `shadow-sel` / `shadow-run` / `focus-halo`。
+- **删掉的旧 token 名**：Iris 的 `--bg`、`--surface`、`--raised`、`--raised-2`、`--sunk`、`--fg-1..3`、`--ui-accent*`、`--border-field`、`--focus`、`--accent-fg`、`--accent-hover`、`--wire`、`--r-1/2/3/pill`、`--glass-*`、`--hairline`、`--glow`、`--sel-glow`、`--hover-glass`、`--disabled-border`、`--ease-pop`、`--dur-fast`、`--dur-base`、`--canvas-bg`、`--canvas-grid`、`--canvas-subflow*`、`--base-*`、`--signal*`、`--motion-*` 等；对应的工具类（`bg-raised`、`text-fg-1`、`border-border-field`、`rounded-pill`、`rounded-xs`、`rounded-3xl`、`ease-pop`、`duration-(--dur-fast)` 等）也不再用。`design-rules.test.ts` 与 `design-rules-rules.test.ts` 逐类扫描并检查 `tokens.css` 不再定义这些名字。
 
 ### 2.4 配色规则
 
-- **`accent` 是主操作、选中、链接与光标焦点的颜色**，不是状态色。每屏的白色（主色）主操作只有一个：`<Button variant="primary">` 每屏最多一个（如「新建场景」）；其余按钮用默认（中性）或 `ghost`。Logo 与头像不是操作。全新环境的控制台（「开始使用」）里，主按钮跟着第一个没完成的步骤走：复制安装命令、新建场景、运行场景；发布节点包那一步在命令行里完成，没有主按钮，只有开发文档「发布」的链接。
-- **`running`（青）只用于正在发生的事**：执行中、运行中的状态点 / 描边 / 连线、调度连线。不要用它表示选中、链接或强调；键盘焦点用 `focus`。
-- **行内链接**（夹在一句话里的链接）：文字用 `fg-1`（比周围的 `fg-2`、`fg-3` 亮两档），一条 `fg-3` 的下划线，悬停时下划线变 `fg-1`；样式只写一处，`lib/inline-link.ts` 的 `INLINE_LINK`（容器里直接的 `<a>` 子元素用同一套的 `INLINE_LINK_CHILDREN`，`DialogDescription` 用它），不靠继承周围的文字色：周围是红字（出错说明）、灰字（辅助说明）时链接照样认得出来。中文的层级不靠 500，想让它更醒目改这一处（用 `fg-2` 的下划线，或 600）。按钮样子的链接（`Button`、`DocPageLink look="button"`）、表格里主链接的悬停下划线不是行内链接，不用它。**例外**：`monitor/QueueWaitNote` 里等宽字体的 Agent 名称和运行编号（排队中的节点在等什么）下划线用 `border-strong`、悬停 `fg-2`，不用 `INLINE_LINK` 的 `fg-3` / `fg-1`：它们是标识符，等宽的字体已经让它们和周围的字区分开，一句话里同时有几个标识符时不用再叠亮的下划线（这是有意留下的第三种下划线，改成共享样式前先看这一句）。
-- **执行中的区段是淡底加描边，不是实心青色**：时间线段、链路进度段、场景缩略图节点、平台图表里的节点耗时条按状态表画（`STATUS.running.area`：`running-bg` 底加 1px `running` 描边），与成功、失败等色块同一量级。实心 `running` 只给状态形状、时间线段尾的脉冲头和焦点环以外的运行标记。
-- **选中是中性或 accent 高亮**：列表 / 表格 / 时间线选中的行用工具类 `selected-row`（`hover` / `selection` 底 + 左侧 2px 白色短条）；画布上节点选中是 `shadow-sel`（`sel-glow` 外圈 + `accent` 1.5px 描边），键盘焦点环在更外面一圈；注释框选中是 `accent` 描边加 `sel-glow` 光晕；框选矩形、注释框成员描边用 `selection` / `accent`；相关连线灰色虚线流动。文字选区是 `selection`。日志按时刻定位到的那一行同样用 `selected-row`，没有正好对应的行时插入的「这一刻」是一行文字加一条中性细线（`border-strong`）。从控制台点读数进入概览时，属于被定位的节点的关注项同样中性高亮（读数用 `selected-row`，图表卡片的描边换成 `selection`），都带 `aria-current="location"`。
-- **六个状态 token**（`ok` / `warn` / `danger` / `running` / `queued` / `skipped`）：`warn`（琥珀）只有三个意思：等待中（停止子流程节点等被停止的子流程结束）、警告、安装中；`danger` 是失败；`ok` 是成功；`queued` 是排队中（在等 Agent 的槽位）与等待，中性灰；`skipped` 是已跳过、已取消、已停止（斜杠环）。关注项的异常（「需要注意」，两种原因里也包括来源节点失败）和来源节点的 WARN / ERROR、重试算警告，用琥珀三角加原因（`AnomalyNote`、「需要注意」里每个节点一行）；来源节点本身的状态形状不变，失败仍是红色菱形。点选日志行时时间轴上的定位线、被点选的日志行、节点的 `always` 标签这类不是警告的东西也不用琥珀。
-- 状态文字与图标只用 `STATUS[kind].tone` / `STATUS[kind].text`（`components/status.tsx`）；`text-ok` / `text-warn` / `text-danger` / `text-running` / `text-queued` / `text-skipped` 只写在状态表里，别处取 `STATUS`（`design-rules.test.ts` 检查）。
-- **没有信号就不着色**：数值为 0 的计数（控制台页头的「失败 0」）、全零的趋势线用中性色。必填的星号（`*`）用中性 `fg-2`，红色只给错误。保存状态里只有需要处理的才带点（保存被拦截红、未保存琥珀），「已保存」是纯文字。
+- **`primary` 是主操作、选中、链接与光标焦点的颜色**，不是状态色。每屏的主操作只有一个：`<Button variant="primary">` 每屏最多一个（如「新建场景」）；其余按钮用默认（`secondary` 底 + `border-strong`）或 `ghost`。Logo 与头像不是操作。全新环境的控制台（「开始使用」）里，主按钮跟着第一个没完成的步骤走。
+- **`running`（蓝）只用于正在发生的事**：执行中、运行中的状态点 / 描边 / 连线。不要用它表示选中、链接或强调；键盘焦点用 `ring`。
+- **行内链接**（夹在一句话里的链接）：文字用 `text-foreground`（比周围的 `text-ink-subtle`、`text-muted-foreground` 亮），一条 `decoration-muted-foreground` 的下划线，悬停时下划线变亮；样式只写一处，`lib/inline-link.ts` 的 `INLINE_LINK`（容器里直接的 `<a>` 子元素用同一套的 `INLINE_LINK_CHILDREN`，`DialogDescription` 用它），不靠继承周围的文字色：周围是红字（出错说明）、灰字（辅助说明）时链接照样认得出来。按钮样子的链接（`Button`、`DocPageLink look="button"`）、表格里主链接的悬停下划线不是行内链接，不用它。**例外**：`monitor/QueueWaitNote` 里等宽字体的 Agent 名称和运行编号下划线用 `border-strong`、悬停 `ink-subtle`，不用 `INLINE_LINK`（标识符靠等宽字体和周围文字区分）。
+- **执行中的区段是淡底加描边，不是实心色**：时间线段、链路进度段、场景缩略图节点、平台图表里的节点耗时条按状态表画（`STATUS.running.area`：`running-bg` 底加 1px `running` 描边），与成功、失败等色块同一量级。实心 `running` 只给状态形状、时间线段尾的脉冲头和运行标记。
+- **选中是中性或 `primary` 高亮**：列表 / 表格 / 时间线选中的行用工具类 `selected-row`（`selection` 底 + 左侧 2px `primary` 条）；画布上节点选中是 `shadow-sel`（`focus-halo` 外圈 + `primary` 描边），键盘焦点环在更外面一圈；注释框选中是 `primary` 描边加 `primary` 光晕；框选矩形、注释框成员描边用 `selection` / `primary`；相关连线虚线流动。文字选区是 `selection` + `foreground`（对比度守住）。日志按时刻定位到的那一行同样用 `selected-row`，没有正好对应的行时插入的「这一刻」是一行文字加一条中性细线（`border-strong`）。从控制台点读数进入概览时，属于被定位的节点的关注项同样高亮（读数用 `selected-row`，图表卡片的描边换成 `selection`），都带 `aria-current="location"`。
+- **六个状态 token**（`ok` / `warn` / `danger` / `running` / `queued` / `skipped`）：`warn`（琥珀）只有三个意思：等待中（停止子流程节点等被停止的子流程结束）、警告、安装中；`danger` 是失败；`ok` 是成功；`queued` 是排队中（在等 Agent 的槽位）与等待，中性灰；`skipped` 是已跳过、已取消、已停止（斜杠环）。关注项的异常（「需要注意」，两种原因里也包括来源节点失败）和来源节点的 WARN / ERROR、重试算警告，用琥珀三角加原因；来源节点本身的状态形状不变，失败仍是红色菱形。
+- 状态文字与图标只用 `STATUS[kind].tone` / `STATUS[kind].text`（`components/status.tsx`）；`text-ok` / `text-warn` / `text-danger` / `text-running` / `text-queued` / `text-skipped` 只在状态表里用，别处取 `STATUS`（`design-rules.test.ts` 与 `design-rules-rules.test.ts` 检查，存量登记在 `STATUS_TEXT_DEBT`，只减不增）。
+- **没有信号就不着色**：数值为 0 的计数、全零的趋势线用中性色。必填的星号（`*`）用中性 `ink-subtle`，红色只给错误。保存状态里只有需要处理的才带点， 「已保存」是纯文字。
 - **已停止**归 `skipped`（中性灰斜杠环，画布卡片灰色描边），与已取消、已跳过区分；停止是场景的正常流程，不用警示色。
-- **紫色只用于子流程区域**（`surface` 与子流程相关样式），状态色里没有紫色。
 - **注释框的颜色是唯一不表示状态的彩色**（ADR 0025）：场景作者选的分类色，只画成注释框的底板、描边、标题胶囊和备注卡片，不用在节点卡片、连线和状态标记上。色板是灰（默认）、蓝、绿、黄、橙、粉，没有青、红、紫；六种颜色亮度相同、色度比状态色低，`design-rules.test.ts` 检查文字对比度和三层明暗。
 - **日志 INFO 不上色**（正文色），只有 WARN / ERROR 着色，DEBUG 用辅助文字色。
-- 阴影带偏移和模糊，不用零偏移的彩色发光（`shadow-sel` / `shadow-run` 是仅有的两种带色外圈，见 2.3）。
+- **按钮的按压与禁用**：`primary` / `secondary` 带 1px 顶边内高光（`edge-top`），按下换成内阴影（`edge-pressed`）并下沉 1px（`active:not-disabled:translate-y-px`）；`danger` 是描边变体（不用实心红）；禁用用 `disabled-bg` / `disabled-fg`，不用整块 `opacity-*`（存量登记在 `DISABLED_OPACITY_DEBT`）。
 
 ## 3. 字体、字号、圆角、尺寸
 
-- 字体随前端打包（`@fontsource`，`src/styles/fonts.css`，`vite.config.ts` 的 `fontsWoff2Only` 只留 woff2 子集）：**Geist**（400/500/600）拉丁界面文字、**Geist Mono**（400/500/600）数值、ID、版本号、命令（`font-mono`）、**Noto Sans SC**（400/500/700；600 落到 700 Bold）中文。不依赖外网；截图用的 Playwright 镜像不需要另装字体（`shell.spec.ts` 检查字体加载）。字体栈写在 `iris-themes.css` 的 `--font-sans` / `--font-mono`（SPEC 3.1）。
+### 3.1 字体
+
+- 字体随前端打包（`@fontsource`，`src/styles/fonts.css`，`vite.config.ts` 的 `fontsWoff2Only` 只留 woff2 子集）：**Geist**（400/500/600）拉丁界面文字、**Geist Mono**（400/500/600）数值、ID、版本号、命令（`font-mono`）、**Noto Sans SC**（400/500/700；600 落到 700 Bold）中文。不依赖外网；截图用的 Playwright 镜像不需要另装字体（`shell.spec.ts` 检查字体加载）。字体栈写在 `tokens.css` 的 `--font-sans` / `--font-mono`（`typography.test.ts` 逐字核对）。
 - 等宽字关掉编程连字（`--font-mono--font-feature-settings` 与 base 层的 `code, kbd, pre, samp`）：文档里的 `>=`、`!=`、`->` 和日志照原样显示，看到的就是复制出来的。
 - 中文的层级不靠 500（Noto Sans SC 的 600 落到 700）：要比旁边醒目，用颜色台阶或 600。
-- 数字一律等宽：`body` 设了 `tabular-nums`。中文标题、正文不加负字距；`-0.04em`（`--tracking-title`，`lib/typography.ts` 的 `titleTracking`）只给纯拉丁 / 数字的 `title`。
-- **10 级字号**（`app.css` 的 `@theme inline` 的 `--text-*`，最小 12px，没有 11px；SPEC 3.2）：
+- 数字一律等宽：`body` 设了 `tabular-nums`。中文标题、正文不加负字距；`-0.04em`（`--tracking-title`，`lib/typography.ts` 的 `titleTracking`）只给纯拉丁 / 数字的 `title`。标题 `text-wrap: balance`（base 层的 `:where(h1…h6)`）。
+
+### 3.2 字号（10 级）
+
+`app.css` 的 `@theme inline` 的 `--text-*`，最小 12px，行高全部落在 4px 网格：
 
 | 类 | 字号 / 行高 | 字重 | 字体 | 用途 |
 |---|---|---|---|---|
 | `text-caption` | 12 / 16 | 400 | Geist / Noto Sans SC | 徽标、图注、时间戳辅助、胶囊文字、kbd |
-| `text-meta` | 13 / 18 | 400 | Geist / Noto Sans SC | 侧栏次级、表头、字段名、说明 |
-| `text-mono` | 13 / 21 | 400 | Geist Mono（中文回落 Noto Sans SC） | 日志、代码块、运行号 |
+| `text-meta` | 13 / 20 | 400 | Geist / Noto Sans SC | 侧栏次级、表头、字段名、说明 |
+| `text-mono` | 13 / 20 | 400 | Geist Mono（中文回落 Noto Sans SC） | 日志、代码块、运行号 |
 | `text-mono-sm` | 12 / 16 | 400 | Geist Mono（中文回落 Noto Sans SC） | 节点次行、版本号、键名、时间 |
-| `text-body` | 14 / 22 | 400 | Geist / Noto Sans SC | 正文（body 默认）、表格、输入框、按钮 |
-| `text-body-strong` | 14 / 22 | 500 | Geist Medium / Noto Sans SC Medium | 按钮文字、选中行、节点名、检查卡标题 |
+| `text-body` | 14 / 20 | 400 | Geist / Noto Sans SC | 正文（body 默认）、表格、输入框、按钮 |
+| `text-body-strong` | 14 / 20 | 500 | Geist Medium / Noto Sans SC Medium | 按钮文字、选中行、节点名、检查卡标题 |
 | `text-lead` | 16 / 24 | 500 | Geist Medium / Noto Sans SC Medium | 检查器节点名、卡片标题、区块标题 |
 | `text-section` | 20 / 28 | 600 | Geist SemiBold / Noto Sans SC Bold | 面板标题、运行名 |
 | `text-title` | 24 / 32 | 600 | Geist SemiBold / Noto Sans SC Bold | 页面标题；字距 -0.04em 只给纯拉丁 / 数字 |
-| `text-hero` | 28 / 34 | 600 | Geist SemiBold / Noto Sans SC Bold | KPI 主数字（tabular-nums） |
+| `text-hero` | 32 / 40 | 600 | Geist SemiBold / Noto Sans SC Bold | KPI 主数字（tabular-nums） |
 
-  带字重的级别（`body-strong` / `lead` / `section` / `title` / `hero`）由工具类一并给出字重，不再叠 `font-medium` / `font-semibold`。字号 token 用 rem（默认根字号 16px 下就是上表的像素值）：用户调大浏览器默认字号时文字与间距一起放大。不在 `html` 上设字号。不得出现小于 12px 的字号。
-- **圆角 8 档**见 2.3：只用 `rounded-xs` … `rounded-pill`（以及 Tailwind 自带的 `rounded-full`）；组件里不写色值、不用其他圆角任意值（`design-rules.test.ts` 检查）。
-- 控件高度与密度见 SPEC 3.6（主按钮 36、小按钮 / 选择器 30、输入 36、表头 36、行 46 舒适 / 38 紧凑、菜单行 36、胶囊 24、chip 20、tabs 42、焦点环 2 + offset 2）。壳层尺寸：侧栏 248 / 折叠 68、顶栏 60。
-- 图标（lucide）：根部的 `LucideProvider` 统一线宽为屏幕上的 1.5px（`nonScalingStroke`），不随图标尺寸变粗变细；图标尺寸用 12 / 14 / 16（`size-3`、`size-3.5`、`size-4`）及设计体系允许的档位；画布里的图标按 em 取尺寸（`size-[1em]`），随语义缩放后的卡片文字一起变化（先例：`components/canvas/zoom-text.ts` 的 `KIND_CHIP`）。
+带字重的级别（`body-strong` / `lead` / `section` / `title` / `hero`）由工具类一并给出字重，不再叠 `font-medium` / `font-semibold`。字号 token 用 rem（默认根字号 16px 下就是上表的像素值）：用户调大浏览器默认字号时文字与间距一起放大。不在 `html` 上设字号。不得出现小于 12px 的字号（`typography.test.ts` 检查）。
+
+### 3.3 同心圆角阶梯与连续曲率
+
+- **数学闭合**：嵌套圆角 `r_inner = max(4px, R_outer − padding)`。外层 `R` 属于 `16 / 20 / 24` 阶梯、内边距取 4px 倍数时，内层必落在 `4 / 8 / 16 / 20` 里；同层同圆角；胶囊 / 圆形 / 头像 / 开关 / 状态点保持 `9999px`（`rounded-full`）。
+- **典型链**（`e2e/radius-concentric.spec.ts` 逐条用运行时 `getComputedStyle` 算 `max(4, R_outer − padding)` 校验）：
+  - 壳层主画板 `rounded-lg`（16，内边距 0）→ 侧栏行 `rounded-sm`（4 = 16 − 12）；
+  - 面板 `rounded-lg`（16，内边距 8）→ 内层卡片 `rounded-md`（8 = 16 − 8）；
+  - 弹窗 `rounded-xl`（20）→ 内部输入 / 按钮 `rounded-md`（8）；
+  - 菜单 `rounded-lg`（16）→ 菜单行 / 分组块；
+  - 命令面板 `rounded-2xl`（24）→ 结果行；
+  - 节点卡片 `rounded-lg`（16，内边距 12）→ kind chip `rounded-sm`（4 = 16 − 12，`components/canvas/geometry.ts` 的 `NODE_RADIUS`）；
+  - 检查器 `rounded-xl`（20，内边距 16）→ 内部字段 / 按钮 `rounded-md`（8）；
+  - 表格容器 `rounded-lg`（16）→ 行内控件 `rounded-sm`（4）。
+- **源码约束**（`design-rules.test.ts` 检查）：组件里圆角只用 `rounded-sm / md / lg / xl / 2xl / full`，任意值只允许 `rounded-[inherit]` 与 `rounded-[var(--radius-*)]`，行内 `borderRadius` 只允许 `var(--radius-*)` 常量与 `NODE_RADIUS`，存量 0 处。
+- **连续曲率渐进增强**（`app.css` base 层）：`@supports (corner-shape: superellipse(1.25))` 下 `:where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl)` 用 `corner-shape: superellipse(1.25)`，胶囊保持 `round`；不支持的浏览器整块跳过，不影响几何。
+
+### 3.4 间距、控件高度、图标、阴影与壳层
+
+- **4px 间距刻度**：`0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64 …`（Tailwind 的 `1/2/3/4/5/6/7/8/10/12/14/16`）。**2px 半步（`0.5`）只允许用于定位微调**（`inset-*`、`top`、`left`、`right`、`bottom`、`start`、`end`、`translate-x/y`），严禁出现在 `gap` / `padding` / `margin` / `space` / 尺寸类上；任意值 `[…px]` 只允许 4 的倍数（图形细节 `min-w-[1.5px]` 例外）。存量登记在 `design-rules-spacing.test.ts` 的 `SPACING_DEBT`（只减不增；`components/ui` 与 `components/app-shell` 必须为 0）。
+- **控件高度只留 4px 倍数**：`24`（kbd、badge、胶囊、chip）、`28`（图标按钮 `icon-sm`）、`32`（`sm` 按钮、分段、分页、紧凑行）、`36`（标准按钮、输入、下拉、侧栏行、表头、菜单行）、`40`（`lg` 按钮、页签）、`48`（舒适表行、折叠卡头）、`56`（顶栏）。`22/26/30/38/42/46` 清零；`h-*` 整数 ≤ 20 只算图形细节，不计入。存量登记在 `CONTROL_HEIGHT_DEBT`（3 个文件、4 行）。
+- **图标 3 档**：`12 / 16 / 20`（`size-3`、`size-4`、`size-5`）；画布里的图标按 em（`size-[1em]`）随语义缩放，布局用 `size-full` / `size-auto` 不算尺寸档（`design-rules-rules.test.ts` 检查）。同一个图标元素不叠两档（如 `size-4` 与 `[&_svg]:size-3` 不能同时挂在同一元素上）。根部的 `LucideProvider` 统一线宽为屏幕上的 1.5px（`nonScalingStroke`）。
+- **阴影**见 2.3：只允许 `shadow-card` / `menu` / `modal` / `sel` / `run` 与 `shadow-none`，存量登记在 `SHADOW_ARBITRARY_DEBT`（只减不增）。
+- **壳层与页面几何**（1920×1080 基准，兜底 1280×800）：
+  - 壳层（`components/app-shell/AppShell.tsx`，方向 A · Inset Recessed Workspace）：`background` 沉底；左侧 240 宽侧栏（`--shell-sidebar`，无边框无投影），窗口窄于 1320px（`max-width: 1319px`）自动收成 64 宽图标轨（`--shell-rail`）；8px 外留白（`--shell-inset`）里是一张 `bg-card` 主画板 `rounded-lg` + 1px `border`；顶部 56 高单行融合顶栏（`--shell-topbar`，面包屑 + 页级状态 + 页头主操作）；画布变体（编排画布、运行监控）的顶栏中段是画布控件插槽，内容区是不滚动的画布凹槽（`data-canvas-well`，`bg-surface-inset`）。
+  - 页面满宽：`page.tsx` 的 `Page` 不再限 `max-w-[1360px]`，列表 / 表格 / 工作台 / 画布 / 监控铺满主画板的宽度；只有开发文档正文限可读宽 `min(920px, 72ch)`（`docs-model.ts` 的 `DOCS_ARTICLE_WIDTH = 920`）。「内容满宽」= 去掉旧的 `max-w-[1360px]` 容器。
+  - 右侧面板（检查器、运行抽屉）：宽度拖动调整并存 `localStorage`（`sfly.panel.width`），上限为视口宽度的 50%（`MAX_VIEWPORT_RATIO = 0.5`）并给画布左侧留 `reserve`；检查器默认 400（`INSPECTOR_SIZE.width`，`--inspector-w`）、下限 360（`INSPECTOR_MIN_WIDTH`）、距凹槽边 12（`INSPECTOR_MARGIN`）、高度跟随凹槽（`components/canvas/geometry.ts`）；运行抽屉默认与上限见 `lib/panel-width.ts`。`components/canvas/chrome-geometry.test.ts` 钉住这些数值与钳制结果。
+  - 浮层宽度：运行抽屉 480（`--drawer-w`）、详情面板 520（`--detail-w`）、弹窗 560（`--dialog-w`）、命令面板 640（`--command-w`）。
+  - 层级（`--z-*`）：画布内凹 0、吸顶 10、画布浮动 20、抽屉 40、浮层 50、Toast 60、提示 70。
+
+## 3.5 自动守卫
+
+| 守卫 | 文件 | 守的是什么 |
+|---|---|---|
+| 主题与对比度 | `src/styles/design-rules-themes.test.ts` | token 齐全、删掉的文件不再回来、WCAG 文字 / 非文字对比度硬门槛、状态色 CVD ΔE、降级规则、焦点环、禁用不透明度存量、阴影白名单、硬编码色值 |
+| 组件层规则 | `src/styles/design-rules.test.ts` | 不用 `"use client"`、旧 Iris token 名、默认阴影档、旧圆角、画布字号、弹窗 / 浮层原语、`break-all`、query key、轮询常量、滚动条对比度、圆角 5 档与连续曲率、状态文字存量、批注框明暗 |
+| 组件与动效规则 | `src/styles/design-rules-rules.test.ts` | 图表线色对比度与 CVD、主 / 次 / 危险按钮、选中文字、禁用态、动效时长只取 token 值、缓动、图标 3 档 |
+| 间距与控件 | `src/styles/design-rules-spacing.test.ts` | S1 4px 间距（半步只给定位微调）、S2 控件高度、C1 裸 `<button>/<input>/<select>/<textarea>`（`ui` 与 `app-shell` 为 0）、C2 手写分隔线、C3 `CodeBlock` 唯一实现 |
+| 字号与字体 | `src/styles/typography.test.ts` | 字体栈、10 级字号与行高、不用旧字号名、不小于 12px、字距只给 title |
+| 同心圆角运行时 | `e2e/radius-concentric.spec.ts` | 真实页面上的 `getComputedStyle`：内层圆角 = `max(4, R_outer − padding)` |
 
 ## 4. CSS layer
 
 `app.css` 声明 `@layer theme, base, vendor, components, utilities;`，所有样式都在这些层里，后面的层优先，与选择器权重无关：
 
-- `theme`：Tailwind 主题变量、`iris-themes.css`、`tokens.css`；`base`：preflight、字体、元素基础样式（`body`、选区、滚动条、等宽字）；
+- `theme`：Tailwind 主题变量、`tokens.css`、`shadcn-variants.css`；`base`：preflight、字体、元素基础样式（`body`、选区、滚动条、等宽字、连续曲率 `@supports`）；
 - `vendor`：第三方样式（xyflow；sonner 运行时注入的样式由 `vite.config.ts` 的插件包进这一层）；
-- `components`：全局焦点环（第三方样式会写 `outline: none`，焦点环要压过 vendor 层）、降级规则（`degrade.css`）、强制颜色模式的降级（见 6.2）、主题色块（`theme-swatch.css`），以及确实需要的组件级 CSS（尽量不用）；`utilities`：Tailwind 工具类——组件样式都在这里，所以低层的全局规则覆盖不了组件。
+- `components`：全局焦点环（第三方样式会写 `outline: none`，焦点环要压过 vendor 层）、降级规则（`degrade.css`）、强制颜色模式的降级（见 6.2），以及确实需要的组件级 CSS（尽量不用）；`utilities`：Tailwind 工具类——组件样式都在这里，所以低层的全局规则覆盖不了组件。
 
 端到端测试会检查页面上没有未分层的样式规则（`e2e/shell.spec.ts`）。例外：CodeMirror（`ReferenceEditor`）在运行时注入自己的样式表，不在任何层里；它只作用于编辑器内部的 `.cm-*` 元素，编辑器内部的样式写在组件的 `EditorView.theme` 里（只引用 token），外框照常用 Tailwind 类。不写按页面的全局样式文件（MVP 时期的 `.sf-*` 样式与 `legacy` 层已在 #44 删除）。
 
 ## 5. 组件清单
 
-组件分两层：`components/ui/*` 是基础组件（shadcn/ui 拉取后按 Iris 改写，Base UI 原语），`components/*` 是应用组件。每块的视觉规格（尺寸、状态、间距）以 SPEC 5 为准，实现以组件源码为准；这里只列位置与职责。
+组件分两层：`components/ui/*` 是基础组件（shadcn/ui 拉取后按本规范改写，Base UI 原语），`components/*` 是应用组件。每块的视觉规格（尺寸、状态、间距）以本文 §2、§3 与组件源码为准；这里只列位置与职责。
 
 ### 基础组件 `components/ui`
 
 | 组件 | 位置 | 职责 |
 |---|---|---|
-| 按钮与链接 | `button.tsx` | `Button`：`variant` 为 `primary`（`accent` 底）/ `default`（中性）/ `ghost` / `danger`（描边，不用实心红）/ `link`；`size` `default` / `sm` / `icon` / `icon-sm`（图标按钮必须有 `aria-label`）；禁用用 `disabled-bg` / `disabled-fg` / `disabled-border`，不用整块不透明度 |
-| 表单控件 | `input.tsx`、`textarea.tsx`、`native-select.tsx`、`checkbox.tsx`、`switch.tsx`、`form-field.tsx`、`segmented.tsx`、`tabs.tsx` | 输入框 `sunk` 底、`border-field` 描边，聚焦 `focus` 描边 + `focus-halo` 光晕；`FormField` / `FormAlert` 见 6.4；`Tabs` 下划线样式；`Segmented` 分段选择（同一块内容换看法） |
-| 浮层 | `dialog.tsx`、`sheet.tsx`、`popover.tsx`、`dropdown-menu.tsx`、`context-menu.tsx`、`tooltip.tsx`、`command.tsx`、`overlay.ts`、`menu-item.tsx` | 玻璃面（`.glass-surface`，`glass-72`）；`Dialog` 分 `DialogHeader` / `DialogBody` / `DialogFooter`，点遮罩关闭由 `pointerDismiss` 决定（默认 `"pristine"`，命令面板 `"always"`，`"never"` 只能按钮或 Esc）；菜单项、提示、命令面板见 6.6 |
-| 数据展示 | `table.tsx`、`badge.tsx`、`kbd.tsx`、`skeleton.tsx`、`small-parts.tsx`（`Separator` / `Toaster` 等）、`collapsible-card.tsx`、`code-block.tsx`、`pagination.tsx`、`truncate.tsx` | 表头吸顶、行悬停与选中；`Truncate` 单行截断（别人写的文字传 `untrusted`，见 6.8）；手写 `<table>` 由 lint 拦下（`biome-plugins/no-raw-table.grit`，只有 `components/ui` 例外） |
+| 按钮与链接 | `button.tsx`、`row-button.tsx` | `Button`：`variant` 为 `primary`（`primary` 底 + `primary-foreground` 字 + `edge-top`）/ `default`（`secondary` 底 + `border-strong` 边）/ `ghost` / `danger`（描边，不用实心红）/ `link`；`size` `sm` 32 / `default` 36 / `lg` 40 / `icon` / `icon-sm` 28（图标按钮必须有 `aria-label`）；按下 `edge-pressed` + 下沉 1px；禁用用 `disabled-bg` / `disabled-fg`，不用整块不透明度。`RowButton` 是整行可点列表行的极薄封装（`compact` 32 / `default` 36 / `comfortable` 48，选中走 `selected-row`），收口业务里的裸 `<button>`（C1） |
+| 表单控件 | `input.tsx`、`textarea.tsx`、`native-select.tsx`、`checkbox.tsx`、`switch.tsx`、`form-field.tsx`、`segmented.tsx`、`tabs.tsx` | 输入框 `secondary` 底、`border-input` 描边、高 36（`h-9`）、`rounded-md`，悬停 `bg-muted`，聚焦 `border-ring` + `focus-glow`（3px `focus-halo`）并 `focus:outline-hidden` 给强制颜色模式留轮廓；`FormField` / `FormAlert` 见 6.4；`Tabs` 高 40、激活 `text-foreground` + 2px `primary` 下划线；`Segmented` 高 32、激活块高 24 `rounded-sm`；开关 36 × 20；复选框 `size-4` |
+| 浮层 | `dialog.tsx`、`sheet.tsx`、`popover.tsx`、`dropdown-menu.tsx`、`context-menu.tsx`、`tooltip.tsx`、`command.tsx`、`overlay.ts`、`menu-item.tsx`、`hover-card.tsx` | 实体表面（`bg-popover` + 1px `border` + 同心圆角 + `shadow-menu` / `shadow-modal`，不做模糊）；`POPUP_MOTION` 从触发器原点缩放展开（进出 160 / 120ms）；`Dialog`（`rounded-xl` 20、宽 `--dialog-w` 560）分 `DialogHeader` / `DialogBody` / `DialogFooter`，点遮罩关闭由 `pointerDismiss` 决定（默认 `"pristine"`，命令面板 `"always"`，`"never"` 只能按钮或 Esc）；`HoverCard` 基于 `@base-ui/react/preview-card`；菜单项、提示、命令面板见 6.6 |
+| 数据展示 | `table.tsx`、`badge.tsx`、`kbd.tsx`、`skeleton.tsx`、`small-parts.tsx`、`separator.tsx`、`scroll-area.tsx`、`collapsible-card.tsx`、`code-block.tsx`、`pagination.tsx`、`truncate.tsx` | 表头吸顶、行高 48（`h-12`）、行悬停与选中；`Separator` 基于 `@base-ui/react/separator`（全仓不再手写水平细线或原生 `<hr>`，C2）；`ScrollArea` 基于 `@base-ui/react/scroll-area`（细拇指 `rounded-full`，原生滚动条 `scrollbar-gutter: stable`）；`CodeBlock` 全仓唯一实现（`bg-surface-inset`、`rounded-md`、`px-3 py-2`、行高 20）；`Kbd` 高 24 `rounded-sm`；`Badge` 高 24 `rounded-sm`；`CollapsibleCard` 头 48 高 `rounded-lg`；`Truncate` 单行截断（别人写的文字传 `untrusted`，见 6.8）；手写 `<table>` 由 lint 拦下（`biome-plugins/no-raw-table.grit`，只有 `components/ui` 例外） |
 | 画布外壳 | `base-node.tsx`、`base-handle.tsx` | 节点卡片与端口圆点（React Flow UI 拉取后改写）；`BaseHandle` 的 `data-state` 与 `variant="dispatch"` 见 2.4、6.1 |
 | 测试 | `iris-components.test.ts` | 基础组件的约定（尺寸、禁用态、token 用法） |
 
@@ -142,8 +176,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `app-shell/AppShell`、`app-shell/overlays`、`app-shell/CommandPalette` | 外壳（侧栏 `navigation.ts`、顶栏面包屑 / 搜索入口 / 账号菜单含「主题 ▸」）；全局浮层与项目浮层；命令面板（「当前页面」「跳转」「场景」「运行」「运行场景」「命令」六组） |
-| `account/ThemeMenu.tsx` | 账号菜单里的主题切换（见 2.2） |
+| `app-shell/AppShell`、`app-shell/overlays`、`app-shell/CommandPalette` | 外壳（侧栏 `navigation.ts`、56 高单行融合顶栏的面包屑 / 搜索入口 / 账号菜单；方向 A 壳层几何见 3.4）；全局浮层与项目浮层；命令面板（宽 `--command-w` 640、`rounded-2xl`，「当前页面」「跳转」「场景」「运行」「运行场景」「命令」六组） |
 | `page.tsx`（`Page`、`PageHeader`、`Panel`、`SectionHeading`、`Keys`）、`doc-page-link.tsx` | 页面版式与开发文档链接（行内链接用 `lib/inline-link.ts` 的 `INLINE_LINK`） |
 | `status.tsx`（`STATUS`、`StatusPill`、`StatusDot`、`runStatusView`、`nodeStatusView`、`alignPulses`） | 状态语法，唯一的状态颜色 / 形状 / 动效表，见 6.1；`lib/node-status.ts` 的 `NODE_STATUS` 是节点状态表 |
 | `feedback/states`、`feedback/notify`、`feedback/banner`、`feedback/clipboard` | 空 / 加载 / 错误（`EmptyState`、`TableSkeleton`、`RackSkeleton`、`ErrorState`、`QueryView`）；`notify`；`Banner`；`writeClipboard`；见 6.3 |
@@ -162,7 +195,7 @@
 
 状态的颜色、形状、动效都在 `STATUS: Record<StatusKind, StatusLook>` 一张表里：`tone`（状态形状、描边、色块的颜色）、`text`（状态文字的颜色）、`mark`（8px 的状态形状）、`area`（有面积的色块：`tall` 满高还是矮一档、HTML 的 `box` 类、SVG 的 `svg` 类）、`pulse`（能否脉冲）、`canvas`（画布上的样子：站点灯的 `lamp` 是要盯的 `watch`、走完了的 `passed` 还是还没轮到的 `ahead`，要盯的状态另有灯圈和进度线用的 `line`、卡片描边和进入它的连线用的 `stroke`；`watch` 和 `area.tall` 是同一组，`design-rules.test.ts` 检查）。`StatusDot`、`StatusPill`、`ChainBar`、`RunLines`、`ScenarioThumbnail`、`SlotCell`、画布的 `NodeCard` 和 `FlowEdge` 只读这张表；其他要画状态的地方（时间线区段、小地图、趋势柱）也从这里取，不另写颜色。
 
-**六个状态 token，七个标签词表**（SPEC 4.5）：成功 → `ok`；失败 → `danger`；运行中 → `running`；排队中 → `queued`；已跳过 → `skipped`；已取消 → `skipped`；重试 / 告警 → `warn`。`accent` 不是状态色。
+**六个状态 token，七个标签词表**：成功 → `ok`；失败 → `danger`；运行中 → `running`；排队中 → `queued`；已跳过 → `skipped`；已取消 → `skipped`；重试 / 告警 → `warn`。`primary` / `accent` 都不是状态色。
 
 | kind | 用于 | 状态形状（8px） | 文字 | 面积色块 |
 |---|---|---|---|---|
@@ -170,13 +203,13 @@
 | `running` | 执行中、准备中、发送中 | 青色圆点加外圈（呼吸） | `running` | **满高**；`running-bg` 底 + `running` 描边 |
 | `danger` | 失败 | 红色实心菱形 | `danger` | **满高**；`danger-bg` |
 | `warn` | 等待中（停止子流程节点等被停止的子流程结束）、警告（含关注项的异常）、安装中 | 琥珀实心三角 | `warn` | **满高**；`warn-bg` 底 + `warn` 描边 |
-| `queued` | 排队中（在等 Agent 的槽位）、等待 | 灰色时钟环（半实心圈） | `fg-3` | 矮；`queued-bg` 加灰色斜纹（SVG 里是空槽加灰色描边） |
-| `skipped` | 已跳过、已取消、已停止 | 灰色斜杠环 | `fg-3` | 矮；空心，`border-strong` 描边 |
+| `queued` | 排队中（在等 Agent 的槽位）、等待 | 灰色时钟环（半实心圈） | `text-muted-foreground` | 矮；`queued-bg` 加灰色斜纹（SVG 里是空槽加灰色描边） |
+| `skipped` | 已跳过、已取消、已停止 | 灰色斜杠环 | `text-muted-foreground` | 矮；空心，`border-strong` 描边 |
 
 规则：
 
 - **形状**：每种状态一个形状，用 currentColor 画在 8 × 8 的 SVG 里。红绿色觉缺陷时靠形状分辨；强制颜色模式下颜色换成系统文字色，形状照样在；「减少动效」时执行中没有脉冲，靠外圈与成功区分。
-- **面积色块**：需要处理或正在发生的状态（执行中、失败、等待）满高，其余矮一档。红色盲看来失败的红和成功的绿几乎同色，靠高度分开；状态色对各自的 `-bg` 和表面达到 SPEC 7.1 的对比度，`design-rules.test.ts` 检查。
+- **面积色块**：需要处理或正在发生的状态（执行中、失败、等待）满高，其余矮一档。红色盲看来失败的红和成功的绿几乎同色，靠高度分开；状态色对各自的 `-bg` 和表面达到 4.5:1、形状与色块 3:1 的对比度，`design-rules-themes.test.ts` 与 `design-rules-rules.test.ts` 检查；`queued` 与 `skipped` 的文字用 `text-muted-foreground`。
 - **面积色只用 `-bg` 一档**（加状态色描边 / 斜纹）：同一个状态在进度条、缩略图、时间线、趋势柱、小地图里深浅一样，不写 `/50` 这类透明度。
 - **脉冲**：状态点默认静止。一屏内每个执行中的对象只在一处脉冲，取它的前沿：运行监控的详情视图是时间线上执行中区段的段尾脉冲头（每个执行中节点一个），外加顶栏的运行状态标签作为页面级的一处，概览视图没有时间线，执行中的节点（链路下面一行、读数、图表卡片）都不脉冲，只有顶栏的运行状态标签；列表页是每个执行中运行的状态标签；控制台是每个运行块（或紧凑行）的状态标签，线路的站、进行中的节点、Agent 列与场景列的状态点都不脉冲；时间线行标签、链路标签、切换运行按钮、图表分组头、「实时跟随」都不脉冲（「实时跟随」是视图状态，不是执行状态）。调用方用 `<StatusDot pulse>` / `<StatusPill pulse>` 打开（只对执行中生效）；不是状态点的元素（时间线段尾的脉冲头）加工具类 `pulse-ring`，它在元素自己的 `::after` 上画一圈当前色的光环，所以脉冲头要是真实元素，不能是伪元素。脉冲只动 `scale` 与 `opacity`，周期 `--dur-breathe`（2000ms），入口调用的 `alignPulses` 让新出现的脉冲对齐到同一相位。
 - 状态文字的颜色在所有表面上 ≥ 4.5:1，状态形状与色块的颜色 ≥ 3:1（`design-rules.test.ts` 检查）。
@@ -204,20 +237,18 @@
 
 ### 6.2 降级、强制颜色与高对比度
 
-降级规则都在 `src/styles/degrade.css`（SPEC 2.4 / §6.3，`design-rules.test.ts` 检查它们存在）：
+降级规则都在 `src/styles/degrade.css`（`design-rules-themes.test.ts` 检查它们存在），只有无障碍降级，没有毛玻璃或低装饰开关：
 
-- **减少动效**（`@media (prefers-reduced-motion: reduce)`）：所有 `animation` / `transition` 压到 0.01ms；执行中的脉冲（`.pulse-ring::after`）与连线流动（`.edge-anim`）停掉；浮层进出场不做位移与缩放（`[data-starting-style]` / `[data-ending-style]` 的 `translate` / `scale` 归零）。状态信息不能只靠动画表达。详见 §11。
-- **减少透明**（`@media (prefers-reduced-transparency: reduce)`）和**不支持 `backdrop-filter`**（`@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))`）：玻璃面（`.glass-surface`、`.glass-surface--topbar`）回退成 `raised-2` 实底、去掉 blur、描边改 `border`、阴影降为 `shadow-card`，内高光保留。
-- **低装饰**（`:root[data-deco="low"]` 与 `[data-deco="low"]`）：清掉 `--glow` / `--glow-0` / `--dot-grid` / `--sel-glow` / `--run-glow`，`--shadow-sel` 只留 `accent` 1.5px 描边、`--shadow-run` 去掉；隐藏 `.glow-top`、`.dot-grid`、React Flow 的背景层、`.pulse-ring::after`、`.edge-anim`。状态色、语义与信息层级不变。
-- **更高对比度**（`@media (prefers-contrast: more)`，D-06 按 REVIEW 建议默认）：`border` 换 `border-strong`、`border-strong` 换 `fg-3`、`border-field` 换 `fg-2`、`fg-3` 换 `fg-2`、`wire` 换 `fg-3`、`glass-border` 换 `border-strong`、`dot-grid` 换 `glass-border`、`--sw-focus` 加粗到 3px，滚动条滑块提亮；批注框的线提亮一档。组件不用改。
-- **强制颜色模式**（Windows 高对比度）：浏览器换掉作者的颜色、去掉 `box-shadow` 与渐变。状态形状是 currentColor 画的 SVG，不用处理。`app.css` 的 components 层集中补其余的：`aria-current="page"`、`aria-current="location"`（被定位的关注项）、`aria-pressed="true"`、`aria-selected="true"`、`data-state="selected"`、`selected-row` 换成 2px `Highlight` 内描边（画布节点卡片是例外：选中靠外圈的 box-shadow，强制颜色下换成隔开 3px 的 3px `Highlight` 外轮廓，不画在卡片里面，见 2.4）；数据图形（链路进度、线路、缩略图、时间线的区段与动作轨道、图例）加 `data-viz`，保留作者颜色并垫一块 `bg` 底（`forced-color-adjust: none` 只给这些颜色本身就是信息的地方）。开关用系统颜色画（`switch.tsx`）；输入框的焦点由 `focus:outline-hidden` 的透明轮廓在强制颜色下显示出来。新组件不要只靠底色或阴影表达状态。
+- **减少动效**（`@media (prefers-reduced-motion: reduce)`）：所有 `animation` / `transition` 压到 0.01ms；执行中的脉冲（`.pulse-ring::after`）停掉并隐藏，连线流动（`.edge-anim`）停掉；浮层进出场不做位移与缩放（`[data-starting-style]` / `[data-ending-style]` 的 `translate` / `scale` 归零）。状态信息不能只靠动画表达。详见 §11。
+- **更高对比度**（`@media (prefers-contrast: more)`）：`border` 换 `border-strong`、`input` 换 `ink-subtle`、`muted-foreground` 换 `ink-subtle`、`ink-subtle` 换 `foreground`、`dot-grid` 换 `border-strong`、`--sw-focus` 加粗到 3px，滚动条滑块提亮，批注框的线提亮一档。组件不用改。
+- **强制颜色模式**（Windows 高对比度）：浏览器换掉作者的颜色、去掉 `box-shadow` 与渐变。状态形状是 currentColor 画的 SVG，不用处理。`app.css` 的 components 层集中补其余的：`aria-current="page"`、`aria-current="location"`（被定位的关注项）、`aria-pressed="true"`、`aria-selected="true"`、`data-state="selected"`、`selected-row` 换成 2px `Highlight` 内描边（画布节点卡片是例外：选中靠外圈的 box-shadow，强制颜色下换成隔开 3px 的 3px `Highlight` 外轮廓，见 2.4）；数据图形（链路进度、线路、缩略图、时间线的区段与动作轨道、图例）加 `data-viz`，保留作者颜色并垫一块 `background` 底（`forced-color-adjust: none` 只给这些颜色本身就是信息的地方）。开关用系统颜色画（`switch.tsx`）；输入框的焦点由 `focus:outline-hidden` 的透明轮廓在强制颜色下显示出来。新组件不要只靠底色或阴影表达状态。
 
 ### 6.3 空、加载、错误、禁用
 
 - **空**：`EmptyState`——图标方块、14px 标题、说明（最宽 40em，居中）、下一步操作（按钮或 `CodeBlock` 命令示例），放在 `Panel` 里。
 - **加载**：`TableSkeleton`（按表格列数画骨架，`role=status` 名称「加载中」）；不是表格的页面用与内容同形的骨架，Agent 管理页是 `RackSkeleton`（每台 Agent 一个面板：头部一行加一排槽位格）；首次加载才显示，后台刷新不闪；出现前先等 200ms，加载在 200ms 内完成时不闪骨架。
 - **错误**：`ErrorState`——红色描边块，标题「无法加载 …」、原因、一行错误详情（`GET /api/agents → 503 code`）、「重试」与「复制错误详情」（含 details）。已有数据时后台刷新失败不替换页面。查询默认失败后再重试 2 次（间隔 1 秒），4xx 不重试（`src/router.tsx`）。
-- **禁用**：用 `disabled-bg` / `disabled-fg` / `disabled-border` 三个 token，`cursor-not-allowed`；不降整块不透明度，也不换别的颜色（`design-rules.test.ts` 检查源码里不用 `opacity-*` 表达禁用）。
+- **禁用**：用 `disabled-bg` / `disabled-fg` 两个 token（边退到 `border`），`cursor-not-allowed`；不降整块不透明度，也不换别的颜色（`design-rules-rules.test.ts` 检查源码里不用 `opacity-*` 表达禁用，存量登记在 `DISABLED_OPACITY_DEBT`，只减不增）。
 - **没有内容可画就不画空框**：运行已经结束、场景没设关注项时，运行监控概览里原来的「执行中节点的主指标」一栏没有读数了（主指标是执行中节点的）：标题改成「关注项」，下面一句说明（`FOCUS.endedNoneSet`：为什么没有、设置关注项之后这里会显示最终值），「设置关注项」入口还在；不画写着「没有执行中的节点」的虚线空框。
 - **通知**：见下面的「通知与横幅」。
 
@@ -255,7 +286,7 @@
 - **线路的站名各取自己的宽度**（`run-lines.tsx`）：站名那几列是 `minmax(0, auto)`，每站最宽 18rem（`max-w-72`），放不下时先均分、短站名让出的宽度给长站名；长节点 ID 的站名（常常正好是失败的那个节点）不再和短站名平分同样的宽度。真的比 18rem 还长、或者窗口窄到各站加起来放不下时才截断在末尾，悬停看全名。**站少、放得下时站的格子有上限**：容器宽度够「每一站 12rem（`LINE_CELL`）加上链名和计数」时，每一站的格子最宽 12rem（站名更长的列取站名的宽度），线路只占它要的宽度，多出来的宽度留在行尾（两三站不平分成几百像素一格，也不挤在左边）；放不下时按上面的规则平分整行。「放不放得下」由外层的 `@container` 和站格里的垫片判断（垫片宽度是个台阶：容器宽出 `--line-room` 1px 以上取满 12rem，不足为 0），不用 JS。
 - **底部「尝试」卡片的名称也是显示名称优先**：卡片只有 380px 起，头部一行放着名称、尝试号、状态和 Agent · 时间 · 耗时，`NodeName priority="name"`，放不下时先收起节点 ID。
 - **图表卡片头部右侧的尝试选择器**宽 168px（`w-42`），放得下「第 2 次尝试（最新）」整句；各组右侧两栏的位置固定，所以所有组都是这个宽度。
-- **运行监控概览的「其他警告与错误」**：一条都没有时不画框，在链路下面写一行 `text-caption`、`fg-3` 的「没有其他警告与错误。」（`NoOtherWarnings`，#811）；节点名那一列取这些行里最长的节点名的宽度（最宽 20rem，一个 `grid` 加 `grid-cols-subgrid`，各行对齐），失败区域已经写了的那条错误（失败的那次尝试自己的 ERROR 日志）不再列一遍：正文是失败原因全文里的一段的，和执行器在堆栈之前写的一行「出错位置：<位置>」（它不在失败原因的全文里，失败区域把同一个位置写在失败原因下面；`monitor/Attention.tsx` 的 `inFailureArea`）。
+- **运行监控概览的「其他警告与错误」**：一条都没有时不画框，在链路下面写一行 `text-caption`、`text-muted-foreground` 的「没有其他警告与错误。」（`NoOtherWarnings`，#811）；节点名那一列取这些行里最长的节点名的宽度（最宽 20rem，一个 `grid` 加 `grid-cols-subgrid`，各行对齐），失败区域已经写了的那条错误（失败的那次尝试自己的 ERROR 日志）不再列一遍：正文是失败原因全文里的一段的，和执行器在堆栈之前写的一行「出错位置：<位置>」（它不在失败原因的全文里，失败区域把同一个位置写在失败原因下面；`monitor/Attention.tsx` 的 `inFailureArea`）。
 - **时间线名称列**（`--label-w`）：`clamp(260px, 22cqi, 440px)`，1280 宽时 282px：带 `always` 标签、重试次数、耗时的清理行也放得下 4～5 个字的显示名称。
 - **虚拟滚动的表格**（动作表）列宽固定（`table-fixed` 加 `<colgroup>`）：只渲染视口附近的行时，自动列宽会随滚动跳动。
 - **列表表格的列宽**（`TableHead` / `TableCell` 的 `width`，DataTable 写在列的 `meta.width`）：编号、状态、进度、版本、触发人、时间、耗时、操作这类列用 `"fit"`（按内容收紧、不折行）；场景名、说明、错误信息这类列用 `"grow"`（吃掉剩下的宽度，里面用 `Truncate`），每张表只有一列 `"grow"`。宽屏上余量都给 `"grow"` 列，数值列聚在一起，不平摊到每一列。
@@ -266,7 +297,7 @@
 
 - Base UI 已经做到原生 `<dialog>` 给的东西：页面其余部分对读屏不可见、焦点锁定、Esc 关闭、焦点归还（还能用 `finalFocus` 指定菜单项已经不在时的去处），菜单靠近视口边缘会翻转；`popover` 的声明式开关用不上（开关状态在 React 里）；anchor positioning 达不到碰撞翻转；`interestfor`、`closedby`、`focusgroup` 的浏览器支持还不够。改用原生要重写受控打开、`finalFocus`、退场动画，收益小于成本。
 - 原生的几条行为在组件层吸收：表单弹窗输入过后不能点外面关闭（对应 `closedby="none"`，见 `Dialog` 的 `pointerDismiss`）；带操作的通知不自动消失；通知区域与命令列表用中文名称；进出场用 Base UI 的 `data-starting-style` / `data-ending-style` 加 CSS 过渡（作用同 `@starting-style`，退场等过渡结束再卸载，可以中途反向），不用关键帧。
-- 浮层外观是玻璃面（`.glass-surface`：`glass-72`，菜单 / Toast / 命令面板 / Modal / 检查器；SPEC 2.1）。`Dialog` 分三段（`DialogHeader`、`DialogBody`、`DialogFooter`），内容变高时只有 `DialogBody` 滚动；`Popover` 与菜单同一套外观（`overlay.ts` 的 `MENU_SURFACE`）；`Sheet` 在右侧，默认 460px；命令面板结果列表的无障碍名称是「结果」，下面还有内容时底边渐隐（`lib/scroll-more`）。
+- 浮层外观是实体表面（`bg-popover` + 1px `border` + 同心圆角 + `shadow-menu` / `shadow-modal`，不做模糊；见 `overlay.ts` 的 `MENU_SURFACE`）：菜单 / 弹出层 / Toast `rounded-lg`（16），弹窗 `rounded-xl`（20、宽 560），命令面板 `rounded-2xl`（24、宽 640），检查器 `rounded-xl`（20、宽 400）。`POPUP_MOTION` 从触发器原点展开（`origin-(--transform-origin)`，`scale .96 → 1`，160ms `ease-out-strong` 进、120ms `ease-in` 出，减少动效时不缩放）。`Dialog` 分三段（`DialogHeader`、`DialogBody`、`DialogFooter`），内容变高时只有 `DialogBody` 滚动；`Sheet` 在右侧，默认宽 `--drawer-w` 480；命令面板结果列表的无障碍名称是「结果」，下面还有内容时底边渐隐（`lib/scroll-more`）。
 - 以后真的改用原生 `<dialog>` / `popover` 的组件，再按原生方案加 `overlay` 与 `transition-behavior: allow-discrete`。
 
 ### 6.7 运行监控详情的竖直分配
@@ -358,18 +389,17 @@
 ## 10. 新页面检查清单
 
 1. 项目下的页面放在 `routes/p/$project/_shell/`（全屏页放 `routes/p/$project/`），项目取 `useProject()`，范围取 `useProjectScopes()`（`lib/project.ts`：知道或不知道，判断用 `hasScope`，不知道按没有）；按 ID 打开资源的页面只经 `InProject`（`lib/in-project.tsx`）拿资源，查询参数带进来的第二个 ID 用同一个 `ownership` 对着路径里的资源核对；写 `staticData: { crumb }`；一级页面同时加到 `navigation.ts` 与快捷键注册表。
-2. 端到端测试覆盖用户可见的行为，关键状态加视觉基线（`pnpm test:e2e:docker --update-snapshots`）。新页面只用 Iris token 与 §3 的字号 / 圆角工具类，不写色值、不用旧 token 名、不用 shadcn 兼容别名；检查在五套主题下都成立（`data-theme` 只变颜色）。
+2. 端到端测试覆盖用户可见的行为，关键状态加视觉基线（`pnpm test:e2e:docker --update-snapshots`）。新页面只用 shadcn 原生 token 与 §3 的字号 / 圆角 / 4px 间距工具类，不写色值、不用旧 Iris token 名（`fg-1`、`raised`、`border-field` 等），圆角只用 `rounded-sm / md / lg / xl / 2xl / full`，间距只用 4px 倍数（半步只给定位微调）；检查跑 `design-rules*.test.ts`。
 
 其余不在这里重复：契约与数据获取见 §8，版式与组件见 §5，token、字号、圆角与状态样式见 §2、§3、§6，共用文案见 §9。
 
 ## 11. 动效
 
-- **token**（`iris-themes.css` 与 `tokens.css`，SPEC 1.7 / §6.2）：`--dur-fast` 150ms（退场、悬停、按下）、`--dur-base` 200ms（浮层与提示进场、选中、颜色变化，也是 `--default-transition-duration`）、`--ease-pop`（`cubic-bezier(.175,.885,.32,1.1)`，进场与状态变化）；画布与运行态：`--dur-flow` 900ms linear（运行中连线的流动虚线，周期 12）、`--dur-breathe` 2000ms（执行中的脉冲）、`--dur-ring` 2000ms（脉冲外环）；`--slide-in` 8px、`--slide-in-out` 12px、`--menu-shift` -6px、`--palette-scale` 0.98；`--dur-toast-hold` 2200ms。`transition-*` 不写时长时默认是 `--dur-base`。JS 驱动的动效（画布视口）用同样的数值。不写任意时长与缓动字面量（`design-rules.test.ts` 检查）。
+- **token**（`tokens.css`，`design-rules-rules.test.ts` 检查时长只取下列 token 的值、缓动只取下列曲线）：`--dur-1` 120ms（退场、悬停、按下）、`--dur-2` 160ms（浮层与提示进退场、原点展开）、`--dur-3` 200ms（选中、颜色变化，也是 `--default-transition-duration`）、`--dur-4` 240ms、`--dur-5` 320ms；画布与运行态：`--dur-flow` 900ms linear（运行中连线的流动虚线，周期 12）、`--dur-breathe` 2000ms（执行中的脉冲）；缓动 `--ease-out`（默认 `--default-transition-timing-function`）、`--ease-out-strong`、`--ease-in`（只用于退场）、`--ease-in-out`、`--ease-overshoot`。`transition-*` 不写时长时默认是 `--dur-3` / `--ease-out`。不写任意时长与缓动字面量（`duration-[…]`、`ease-[…]`、`--dur-fast`、`--dur-base`、`ease-pop` 都不再用；`data-ending-style:ease-in` 只允许出现在 `components/ui/overlay.ts`）。JS 驱动的动效（画布视口、Toast 计时）用同样的数值。
 - 只动 `transform`（`translate` / `scale`）与 `opacity`；图表数据刷新、日志跟随、列表焦点移动都是瞬时的。唯一的例外是 SVG 连线的虚线流动（`stroke-dashoffset`：选中的连线、刚变成执行中的连线），连线没有 `transform` 能表达的位移。
 - **减少动效**（`prefers-reduced-motion: reduce`，规则在 `degrade.css`）：所有 `animation` / `transition` 压到 0.01ms；执行中的脉冲（`.pulse-ring::after`）和连线流动（`.edge-anim`）停掉；浮层进出场不做位移与缩放。状态信息不能只靠动画表达；静止时状态形状已经说明了状态。
   - 持续循环的动画只在 `prefers-reduced-motion: no-preference` 下启用：执行中的脉冲（`status-pulse`，`--dur-breathe`）、骨架屏的明暗呼吸（`animate-pulse`）。加载图标（`animate-spin`）在减少动效时放慢到 3 秒一圈，不停下来。
   - 浮层的进出场（`components/ui/overlay.ts` 的 `POPUP_MOTION`：Base UI 的 `data-starting-style` / `data-ending-style` 加过渡）只剩淡入淡出：缩放写在 `motion-safe:` 里，抽屉的位移由 `app.css` base 层清掉。
   - 颜色、底色、描边的过渡照常。
-- **低装饰**（`data-deco="low"`，见 6.2）：去掉顶部柔光、点阵、外发光、呼吸光晕；选中只留 `accent` 1.5px 描边，运行中不画外环；状态色不变。
 - **暂停动效**（全站一个开关）：没开系统「减少动效」的人也能停掉持续自动运动（一盯几个小时的运行监控、控制台的「正在运行」）。键名 `sfly.motion.paused`（localStorage，`lib/motion-pause.ts`），状态写在 `<html data-motion="paused">`，`app.css` 据此停掉所有持续循环：执行中的脉冲（`pulse-ring`）、骨架屏的呼吸，加载图标放慢到 3 秒一圈而不停；执行中的形状（带外圈的点、段尾的脉冲头）照旧。画布运行状态里一次性的动效不受它影响：刚变成执行中的连线流动 2 遍就停，跟随执行的镜头平移是执行前沿变化时才发生，想停掉后者就关「跟随执行」。入口两处：运行监控顶栏的「暂停动效」按钮（运行中，或已经暂停时显示），命令面板的全局命令「暂停动效 / 恢复动效」；两处是同一个开关。
-- **页面过渡**：只有「编排画布的运行状态 ↔ 运行监控」这一对入口做 View Transition（`lib/view-transition.ts`；`runViewTransition("to-monitor" | "to-canvas")` 传给 `Link` 的 `viewTransition`）：整页淡入淡出并朝前进的方向平移 12px（`--dur-base`），运行状态标签（工具类 `vt-run-state`）移动到另一页的位置。全局路由切换与列表重排不做过渡；系统开了「减少动效」时不发起，直接切换。过渡的样式写在 `app.css` 末尾，按 type 区分。
+- **页面过渡**：只有「编排画布的运行状态 ↔ 运行监控」这一对入口做 View Transition（`lib/view-transition.ts`；`runViewTransition("to-monitor" | "to-canvas")` 传给 `Link` 的 `viewTransition`）：整页淡入淡出并朝前进的方向平移 12px（`--dur-3` `--ease-out`），运行状态标签（工具类 `vt-run-state`）移动到另一页的位置。全局路由切换与列表重排不做过渡；系统开了「减少动效」时不发起，直接切换。过渡的样式写在 `app.css` 末尾，按 type 区分。

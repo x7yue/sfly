@@ -41,7 +41,7 @@ export const useCanvasTopbar = () => useContext(CanvasTopbarContext);
 export type ShellVariant = "default" | "canvas";
 
 /**
- * 中后台外壳（MASTER-PLAN §0.5 方向 A · Inset Recessed Workspace，1920×1080 基准）：
+ * 中后台外壳（docs/DESIGN-SYSTEM.md §3.4 方向 A · Inset Recessed Workspace，1920×1080 基准）：
  * - 窗口沉底 --background（#08090B）；左侧 240 宽（<1320px 自动收起为 64 图标轨）无边框无投影的侧栏。
  * - 8px 外留白（p-2）里是一张 #0E1116（--card）独立内嵌主画板：16px 圆角（rounded-lg）+ 1px --border + 单行融合 56px 顶栏
  *   （h-(--shell-topbar)，面包屑 + 右侧成员头像；底边 1px --border 与内容分隔）。

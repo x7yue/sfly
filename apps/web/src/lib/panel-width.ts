@@ -3,12 +3,12 @@ import { useSyncExternalStore } from "react";
 /**
  * 右侧面板（编排画布的检查器、运行抽屉）的宽度：拖动左边缘调整，保存在 localStorage，
  * 所有场景、两种面板共用一个值，刷新后保持。没有保存过时用各自的默认宽度（检查器 400、抽屉 460）。
- * 上限同时看视口和面板旁边的内容：不超过视口宽度的 50%（MASTER-PLAN §5.2：1920 下 0.6 会到 1152，画布只剩 492，工具条放不下），
+ * 上限同时看视口和面板旁边的内容：不超过视口宽度的 50%（docs/DESIGN-SYSTEM.md §3.4：1920 下 0.6 会到 1152，画布只剩 492，工具条放不下），
  * 也要给左边的内容留出 `reserve`（px，默认不留）。
  * 检查器要给画布的工具条和小地图留位置，运行抽屉不用。
  */
 const STORAGE_KEY = "sfly.panel.width";
-/** 上限：视口宽度的 50%（MASTER-PLAN §5.2）。 */
+/** 上限：视口宽度的 50%（docs/DESIGN-SYSTEM.md §3.4）。 */
 const MAX_VIEWPORT_RATIO = 0.5;
 const listeners = new Set<() => void>();
 

@@ -11,7 +11,7 @@ import { titleTracking } from "#/lib/typography";
 import { Kbd } from "@/components/ui/kbd";
 
 /**
- * 外壳内页面的版式组件（MASTER-PLAN §0.5：内容满宽，不再有 max-w-[1360px]）。页面结构：
+ * 外壳内页面的版式组件（docs/DESIGN-SYSTEM.md §3.4：内容满宽，不再有 max-w-[1360px]）。页面结构：
  *
  *   <Page>
  *     <PageHeader title="Agent 管理" count={6} actions={<Button variant="ghost">…</Button>} />
@@ -65,7 +65,7 @@ export function PageHeader({
 }
 
 /**
- * 面板（MASTER-PLAN §3.2 同心阶梯 r-lg 16）。圆角用 overflow: clip 裁：它不是滚动容器，里面的表头可以吸在页面主区域的顶端
+ * 面板（docs/DESIGN-SYSTEM.md §3.3 同心阶梯 r-lg 16）。圆角用 overflow: clip 裁：它不是滚动容器，里面的表头可以吸在页面主区域的顶端
  * （`Table` 的表头是 sticky）。面板内边距 0（表格自己管）；内层卡片 r-md 8（16 − 8 = 8 ✓）。
  */
 export function Panel({ className, ...props }: React.ComponentProps<"section">) {
