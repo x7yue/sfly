@@ -114,7 +114,7 @@ function UserTable({ users }: { users: UserView[] }) {
 		<Table aria-label={PAGE.users}>
 			<TableHeader>
 				<TableRow>
-					<TableHead>用户</TableHead>
+					<TableHead width="grow">用户</TableHead>
 					<TableHead width="fit">角色</TableHead>
 					<TableHead width="fit">状态</TableHead>
 					<TableHead width="fit">建立时间</TableHead>
@@ -139,7 +139,7 @@ function InitialAvatar({ name, disabled }: { name: string; disabled: boolean }) 
 			title={memberPlain("account.name", name)}
 			aria-hidden="true"
 			className={cn(
-				"inline-grid size-6.5 flex-none place-items-center rounded-full border-2 border-muted text-caption font-semibold select-none",
+				"inline-grid size-7 flex-none place-items-center rounded-full border-2 border-muted text-caption font-semibold select-none",
 				disabled ? "bg-disabled-bg text-disabled-fg" : "bg-selection text-(--primary)",
 			)}
 		>
@@ -156,14 +156,14 @@ function UserRow({ user }: { user: UserView }) {
 	const disabled = user.disabled_at !== null;
 	return (
 		<TableRow data-user={user.login_name}>
-			<TableCell>
-				<span className="flex min-w-0 items-center gap-2.5">
+			<TableCell width="grow">
+				<span className="flex min-w-0 items-center gap-2">
 					<InitialAvatar name={user.display_name} disabled={disabled} />
 					<span className="flex min-w-0 flex-col">
 						<span className="truncate text-body font-medium text-foreground">
 							<MemberText field="account.name" text={user.display_name} />
 						</span>
-						<span className="flex items-center gap-1.5">
+						<span className="flex items-center gap-2">
 							<span className="truncate font-mono text-mono-sm text-muted-foreground">
 								<MemberText field="account.name" text={user.login_name} />
 							</span>
@@ -185,17 +185,17 @@ function UserRow({ user }: { user: UserView }) {
 			<TableCell className="whitespace-nowrap">
 				{disabled ? (
 					<span title={`停用于 ${formatDateTime(user.disabled_at ?? "")}`}>
-						<span className="inline-flex h-6 items-center rounded-full bg-warn-bg px-2.5">
+						<span className="inline-flex h-6 items-center rounded-full bg-warn-bg px-2">
 							<StatusPill kind="warn">已停用</StatusPill>
 						</span>
 					</span>
 				) : (
-					<span className="inline-flex h-6 items-center rounded-full bg-ok-bg px-2.5">
+					<span className="inline-flex h-6 items-center rounded-full bg-ok-bg px-2">
 						<StatusPill kind="ok">正常</StatusPill>
 					</span>
 				)}
 			</TableCell>
-			<TableCell className="font-mono whitespace-nowrap text-mono text-ink-subtle">
+			<TableCell className="font-mono whitespace-nowrap text-mono text-ink-subtle tabular-nums">
 				{formatDateTime(user.created_at)}
 			</TableCell>
 			<TableCell>

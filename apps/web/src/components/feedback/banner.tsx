@@ -70,18 +70,11 @@ export function Banner({
 			role={announce ? look.role : undefined}
 			data-slot="banner"
 			data-tone={tone}
-			className={cn(
-				"flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5",
-				look.box,
-				className,
-			)}
+			className={cn("flex items-start gap-3 rounded-lg border px-4 py-2", look.box, className)}
 		>
-			<Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", look.title)} />
+			<Icon aria-hidden className={cn("mt-1 size-4 shrink-0", look.title)} />
 			<div
-				className={cn(
-					"flex min-w-0 flex-1",
-					inline ? "items-baseline gap-2.5" : "flex-col gap-0.5",
-				)}
+				className={cn("flex min-w-0 flex-1", inline ? "items-baseline gap-2" : "flex-col gap-1")}
 			>
 				<p className={cn("m-0 text-body-strong", inline && "flex-none", look.title)}>{title}</p>
 				{children && (

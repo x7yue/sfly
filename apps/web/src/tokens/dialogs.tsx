@@ -205,11 +205,11 @@ export function IssueTokenDialog({
 									/>
 								)}
 							</FormField>
-							<fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
+							<fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
 								<legend className="mb-1 p-0 text-meta text-ink-subtle">
 									范围
 									{project && (
-										<span aria-hidden className="ml-0.5 text-muted-foreground">
+										<span aria-hidden className="ml-1 text-muted-foreground">
 											*
 										</span>
 									)}
@@ -343,7 +343,7 @@ function CheckRow({
 		<label htmlFor={id} className="flex cursor-pointer items-start gap-2 text-body">
 			<Checkbox
 				id={id}
-				className="mt-0.5"
+				className="relative top-0.5"
 				checked={checked}
 				onChange={(e) => onChange(e.target.checked)}
 			/>
@@ -445,7 +445,7 @@ export function RevokeTokenInfo({ owner, token }: { owner: TokenOwner; token: To
 	return (
 		<dl
 			data-slot="revoke-token-info"
-			className="m-0 grid gap-x-4 gap-y-3 rounded-lg border border-border bg-secondary px-3.5 py-3 sm:grid-cols-4"
+			className="m-0 grid gap-x-4 gap-y-3 rounded-lg border border-border bg-secondary px-4 py-3 sm:grid-cols-4"
 		>
 			{fields.map((field) => (
 				<div key={field.label} className="flex min-w-0 flex-col gap-1">
@@ -494,7 +494,7 @@ export function RevokeTokenDialog({
 					>
 						<TriangleAlertIcon />
 					</span>
-					<div className="flex min-w-0 flex-1 flex-col gap-1.5">
+					<div className="flex min-w-0 flex-1 flex-col gap-2">
 						<DialogTitle>
 							吊销令牌「
 							<MemberText field="token.name" text={token.name} />

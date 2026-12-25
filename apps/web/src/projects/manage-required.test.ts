@@ -78,17 +78,21 @@ describe("无权限说明卡（04-K）", () => {
 });
 
 describe("无权限态不显示提示条，页头没有悬空的「个加密参数」（11-A4）", () => {
-	it("令牌页：blocked 为真时不渲染 Notice，提示条只在有列表时出现", () => {
+	it("令牌页：blocked 为真时不渲染说明条（Banner info），说明条只在有列表时出现", () => {
 		const source = read("src/tokens/TokensPanel.tsx");
-		expect(source).toMatch(/\{!blocked && \(\s*<Notice icon=\{<LockIcon \/>\}/);
-		expect(source.match(/<Notice\b/g)).toHaveLength(1);
+		expect(source).toMatch(
+			/\{!blocked && \(\s*<Banner tone="info" title="令牌说明" className="mb-3">/,
+		);
+		expect(source.match(/<Banner\b/g)).toHaveLength(1);
 		expect(source).toContain("blockedAction");
 	});
 
-	it("项目密钥页：denied 时不渲染 Notice，页头 description 不用残缺量词，denied 时省略", () => {
+	it("项目密钥页：denied 时不渲染说明条（Banner info），页头 description 不用残缺量词，denied 时省略", () => {
 		const source = read("src/routes/p/$project/_shell/secrets.tsx");
-		expect(source).toMatch(/\{access !== "denied" && \(\s*<Notice icon=\{<LockIcon \/>\}/);
-		expect(source.match(/<Notice\b/g)).toHaveLength(1);
+		expect(source).toMatch(
+			/\{access !== "denied" && \(\s*<Banner tone="info" title="项目密钥说明" className="mb-3">/,
+		);
+		expect(source.match(/<Banner\b/g)).toHaveLength(1);
 		expect(source).toContain(
 			'description={access === "denied" ? undefined : "加密参数 · 供运行预设引用"}',
 		);

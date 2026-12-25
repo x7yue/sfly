@@ -42,11 +42,11 @@ export function EmptyState({
 			className={cn("px-5 py-14 text-center text-ink-subtle", className)}
 		>
 			{icon && (
-				<div className="mx-auto mb-3.5 grid size-12 place-items-center rounded-lg border border-border bg-muted text-muted-foreground [&_svg]:size-5">
+				<div className="mx-auto mb-4 grid size-12 place-items-center rounded-lg border border-border bg-muted text-muted-foreground [&_svg]:size-5">
 					{icon}
 				</div>
 			)}
-			<h3 className="m-0 mb-1.5 text-body-strong text-foreground">
+			<h3 className="m-0 mb-2 text-body-strong text-foreground">
 				{typeof title === "string" ? title : <UntrustedParts parts={title} />}
 			</h3>
 			{description && (
@@ -102,12 +102,12 @@ export function RackSkeleton({ count = 2 }: { count?: number }) {
 			{Array.from({ length: count }, (_, r) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: 骨架面板没有标识
 				<div key={r} className="overflow-clip rounded-lg border border-border bg-card">
-					<div className="flex items-center gap-3.5 border-b border-border px-4 py-3">
+					<div className="flex items-center gap-4 border-b border-border px-4 py-3">
 						<Skeleton className="h-4 w-14" />
 						<Skeleton className="h-4 w-32" />
 						<Skeleton className="h-3 w-48" />
 					</div>
-					<div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2 px-4 pt-3 pb-3.5">
+					<div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2 px-4 pt-3 pb-4">
 						<Skeleton className="h-16 rounded-lg" />
 						<Skeleton className="h-16 rounded-lg" />
 					</div>
@@ -160,13 +160,13 @@ export function ErrorState({
 		<div
 			role="alert"
 			className={cn(
-				"mx-auto my-10 max-w-[520px] rounded-lg border border-danger bg-danger-bg px-4.5 py-4",
+				"mx-auto my-10 max-w-[520px] rounded-lg border border-danger bg-danger-bg px-4 py-4",
 				className,
 			)}
 		>
-			<h3 className="m-0 mb-1.5 text-lead text-danger">{title}</h3>
+			<h3 className="m-0 mb-2 text-lead text-danger">{title}</h3>
 			{/* 错误信息一律经 `UntrustedText`（#699）：里面可能拼着 Agent 报的原文。 */}
-			<p className="m-0 mb-2.5 text-body text-ink-subtle">
+			<p className="m-0 mb-3 text-body text-ink-subtle">
 				<UntrustedText text={message} mode="text" />
 			</p>
 			<code className="block font-mono text-mono wrap-anywhere text-ink-subtle">

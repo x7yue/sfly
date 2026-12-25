@@ -135,7 +135,7 @@ shadcn 原生变量名就是我们的工具类名（`bg-popover`、`bg-backgroun
 - **阴影**见 2.3：只允许 `shadow-card` / `menu` / `modal` / `sel` / `run` 与 `shadow-none`，存量登记在 `SHADOW_ARBITRARY_DEBT`（只减不增）。
 - **壳层与页面几何**（1920×1080 基准，兜底 1280×800）：
   - 壳层（`components/app-shell/AppShell.tsx`，方向 A · Inset Recessed Workspace）：`background` 沉底；左侧 240 宽侧栏（`--shell-sidebar`，无边框无投影），窗口窄于 1320px（`max-width: 1319px`）自动收成 64 宽图标轨（`--shell-rail`）；8px 外留白（`--shell-inset`）里是一张 `bg-card` 主画板 `rounded-lg` + 1px `border`；顶部 56 高单行融合顶栏（`--shell-topbar`，面包屑 + 页级状态 + 页头主操作）；画布变体（编排画布、运行监控）的顶栏中段是画布控件插槽，内容区是不滚动的画布凹槽（`data-canvas-well`，`bg-surface-inset`）。
-  - 页面满宽：`page.tsx` 的 `Page` 不再限 `max-w-[1360px]`，列表 / 表格 / 工作台 / 画布 / 监控铺满主画板的宽度；只有开发文档正文限可读宽：正文列 836（`docs-model.ts` 的 `DOCS_ARTICLE_WIDTH = 836`），段落与列表项最宽 42em（14px 下 588px）、行高 22px（`Markdown.tsx` 的 `PROSE`）。「内容满宽」= 去掉旧的 `max-w-[1360px]` 容器。
+  - 页面满宽：`page.tsx` 的 `Page` 不再限 `max-w-[1360px]`，列表 / 表格 / 工作台 / 画布 / 监控铺满主画板的宽度；只有开发文档限可读行宽：三栏 Wiki（`docs-model.ts` 的 `DOCS_TOC_WIDTH = 240`、`DOCS_ARTICLE_WIDTH = 920`、`DOCS_OUTLINE_WIDTH = 220`、间距 16；2xl 宽屏才显示右侧 220 宽的本页目录，正文列在目录右侧与本页目录左侧之间居中），段落与列表项最宽 42em（14px 下 588px）、行高 22px（`Markdown.tsx` 的 `PROSE`）。「内容满宽」= 去掉旧的 `max-w-[1360px]` 容器。
   - 右侧面板（检查器、运行抽屉）：宽度拖动调整并存 `localStorage`（`sfly.panel.width`），上限为视口宽度的 50%（`MAX_VIEWPORT_RATIO = 0.5`）并给画布左侧留 `reserve`；检查器默认 400（`INSPECTOR_SIZE.width`，`--inspector-w`）、下限 360（`INSPECTOR_MIN_WIDTH`）、距凹槽边 12（`INSPECTOR_MARGIN`）、高度跟随凹槽（`components/canvas/geometry.ts`）；运行抽屉默认与上限见 `lib/panel-width.ts`。`components/canvas/chrome-geometry.test.ts` 钉住这些数值与钳制结果。
   - 浮层宽度：运行抽屉 480（`--drawer-w`）、详情面板 520（`--detail-w`）、弹窗 560（`--dialog-w`）、命令面板 640（`--command-w`）。
   - 层级（`--z-*`）：画布内凹 0、吸顶 10、画布浮动 20、抽屉 40、浮层 50、Toast 60、提示 70。

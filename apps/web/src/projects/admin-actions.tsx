@@ -46,7 +46,7 @@ export function AdminActionsPanel({ project }: { project: string }) {
 	});
 	return (
 		<section aria-labelledby="admin-actions-heading">
-			<div className="mb-2 flex min-h-7.5 items-center gap-2.5">
+			<div className="mb-2 flex min-h-8 items-center gap-2">
 				<h2 id="admin-actions-heading" className="m-0 text-lead">
 					{PROJECTS.adminActions}
 				</h2>
@@ -98,7 +98,7 @@ export function AdminActionTable({
 				<TableRow>
 					<TableHead width="fit">时间</TableHead>
 					<TableHead width="fit">平台管理员</TableHead>
-					<TableHead>做了什么</TableHead>
+					<TableHead width="grow">做了什么</TableHead>
 					<TableHead width="fit">经</TableHead>
 					<TableHead width="fit">他当时</TableHead>
 					<TableHead width="fit">结果</TableHead>
@@ -107,7 +107,7 @@ export function AdminActionTable({
 			<TableBody>
 				{actions.map((action) => (
 					<TableRow key={action.id} data-admin-action={action.id}>
-						<TableCell className="font-mono whitespace-nowrap text-ink-subtle">
+						<TableCell className="font-mono whitespace-nowrap text-ink-subtle tabular-nums">
 							{formatDateTime(action.at)}
 						</TableCell>
 						<TableCell className="whitespace-nowrap">
@@ -118,7 +118,7 @@ export function AdminActionTable({
 								{action.user.login_name}
 							</span>
 						</TableCell>
-						<TableCell>
+						<TableCell width="grow">
 							<DoneCell project={project} action={action} />
 						</TableCell>
 						<TableCell className="whitespace-nowrap text-ink-subtle">
@@ -146,7 +146,7 @@ export function AdminActionTable({
 /** 调用的接口（方法和路径模板）和作用在哪个资源上。 */
 function RouteText({ project, action }: { project: string; action: AdminActionView }) {
 	return (
-		<span className="flex min-w-0 flex-col gap-0.5">
+		<span className="flex min-w-0 flex-col gap-1">
 			<span className="font-mono text-mono text-foreground">{action.route}</span>
 			<span className="text-meta text-muted-foreground">
 				<ResourceText project={project} action={action} />
@@ -163,7 +163,7 @@ function RouteText({ project, action }: { project: string; action: AdminActionVi
 function DoneCell({ project, action }: { project: string; action: AdminActionView }) {
 	if (action.done === null) return <RouteText project={project} action={action} />;
 	return (
-		<span className="inline-flex items-center gap-1.5 text-foreground">
+		<span className="inline-flex items-center gap-2 text-foreground">
 			<span>
 				<DoneText project={project} done={action.done} />
 			</span>

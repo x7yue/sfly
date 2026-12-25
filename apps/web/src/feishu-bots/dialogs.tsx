@@ -494,7 +494,7 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 		return <p className="m-0 text-meta text-ink-subtle">没有场景引用这个机器人。</p>;
 	}
 	return (
-		<div className="flex flex-col gap-1.5">
+		<div className="flex flex-col gap-2">
 			<p className="m-0 text-meta text-ink-subtle">
 				下面 {scenarios.length} 个场景的最新版本引用了这个机器人。
 				{byNodes && "删除后这些节点的输入选的机器人不存在，保存时会有警告，触发时会被拦下。"}
