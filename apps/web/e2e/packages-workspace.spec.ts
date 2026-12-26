@@ -22,9 +22,9 @@ test("详情三 tab：概览 / 版本 / 引用；引用列出场景与场景版�
 	await expect(detail.getByRole("tab", { name: "概览" })).toHaveAttribute("data-active", "");
 	await expect(detail).toContainText("包 ID");
 	await expect(detail).toContainText("demo-checks");
-	// sha256 短码是归档字节的确定性哈希（packageArchive 固定文件时间、字节稳定）：默认节点元数据的 1.3.0 打包后实测短码
-	// 是 1a68…ccd0。旧的 2b62…afbf 与当前归档字节对不上（写于 04-F 初版后一直没同步）。
-	await expect(detail).toContainText("本项目 · sha256:1a68…ccd0");
+	// sha256 短码是归档字节的确定性哈希：packageArchive 固定本地时间分量（2026-01-01 00:00:00），跨时区字节稳定。
+	// 默认节点元数据的 1.3.0 打包后短码是 2b62…afbf（537 字节），任意 TZ 下都相同。
+	await expect(detail).toContainText("本项目 · sha256:2b62…afbf");
 	await expect(detail).toContainText("01-01 09:00 · v1.3.0");
 	await expect(detail.getByRole("table", { name: "节点类型" })).toBeVisible();
 	// tab 计数：版本 2、引用 2（两个场景都锁了 1.2.0）。

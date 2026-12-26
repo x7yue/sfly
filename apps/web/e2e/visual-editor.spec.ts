@@ -45,6 +45,15 @@ test.describe("编排画布", () => {
 	});
 	// 鼠标停在空白处，避免截到悬停样式与提示。
 	const idle = (page: import("@playwright/test").Page) => page.mouse.move(700, 760);
+	// 「添加节点」弹层从底部工具条向上展开，内容变高时浮层会移动，(700,760) 可能落进浮层、hover 到表单里的输入框：
+	// 指针移到画布外层的空白内边距（左上角），并断言名称输入框不是 :hover。
+	const idleOutsidePopover = async (
+		page: import("@playwright/test").Page,
+		input: import("@playwright/test").Locator,
+	) => {
+		await page.mouse.move(0, 0);
+		await expect.poll(() => input.evaluate((el) => el.matches(":hover"))).toBe(false);
+	};
 
 	test("打开时适配视图", async ({ page }) => {
 		await idle(page);
@@ -133,8 +142,9 @@ test.describe("编排画布", () => {
 		await page.getByRole("button", { name: "添加节点" }).click();
 		const menu = page.getByRole("dialog", { name: "添加节点" });
 		await menu.getByRole("option", { name: /子流程入口/ }).click();
-		await menu.getByRole("textbox", { name: "子流程名称" }).fill("sub_entry");
-		await idle(page);
+		const name = menu.getByRole("textbox", { name: "子流程名称" });
+		await name.fill("sub_entry");
+		await idleOutsidePopover(page, name);
 		await expect(menu.getByText("子流程入口节点 sub_entry 已使用名称「sub_entry」")).toBeVisible();
 		await expect(page).toHaveScreenshot("editor-new-subflow.png");
 	});
@@ -144,8 +154,9 @@ test.describe("编排画布", () => {
 		const menu = page.getByRole("dialog", { name: "添加节点" });
 		await menu.getByRole("option", { name: /异步任务/ }).click();
 		await menu.getByRole("checkbox", { name: "同时新建子流程" }).check();
-		await menu.getByRole("textbox", { name: "子流程名称" }).fill("sub_entry");
-		await idle(page);
+		const name = menu.getByRole("textbox", { name: "子流程名称" });
+		await name.fill("sub_entry");
+		await idleOutsidePopover(page, name);
 		await expect(menu.getByText("子流程入口节点 sub_entry 已使用名称「sub_entry」")).toBeVisible();
 		await expect(page).toHaveScreenshot("editor-new-async.png");
 	});
