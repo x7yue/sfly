@@ -297,6 +297,85 @@ test("单表列宽：场景列最宽 15rem（太长时截断，悬停显示全�
 	await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(longName);
 });
 
+test("1280 窄屏运行中行：当前节点的进度再多也不越出单元格，不压住右边的「监控」链接", async ({
+	page,
+	controlPlane,
+	connectAgent,
+}) => {
+	const agent = await connectAgent({ name: "agent", slots: 4 });
+	await publishPackage(controlPlane);
+	const scenario = await createScenario(controlPlane, "压测运行", document());
+	// 审计截图里那一行：触发人显示名很长（「映月验收 经 Claude Code」比短名宽一倍），把当前节点列挤到 ~127px。
+	const longActor = "映月验收值班负责人（订单履约链路夜间告警与升级联系人）";
+	const res = await controlPlane.fetch(`/orchestrations/${scenario}/runs`, {
+		method: "POST",
+		headers: { "content-type": "application/json", ...actAs(longActor) },
+		body: JSON.stringify({ params: {} }),
+	});
+	expect(res.status, await res.clone().text()).toBe(201);
+	await agent.succeed(await agent.nextAssign());
+	const verify = await agent.nextAssign();
+	// 大数字进度：文字比 1280 下当前节点列宽出十来像素（审计里 4956 / 7200 压住了「监控」）。
+	agent.progress(verify, 4956, 7200);
+
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.goto("/runs");
+	const row = table(page).getByRole("row").nth(1);
+	await expect(row).toContainText(longActor);
+	const current = row.getByRole("cell").nth(7);
+	await expect(current).toContainText("verify");
+	await expect(current).toContainText("执行中");
+	await expect(current).toContainText("4956 / 7200");
+	const link = row.getByRole("link", { name: "监控" });
+	// 当前节点列在 1280 下确实被挤窄（不是测试数据太宽松）。
+	const cellWidth = (await current.boundingBox())?.width ?? 0;
+	expect(cellWidth).toBeLessThan(200);
+
+	// 当前节点单元格里每一段文字实际画到的右缘都不许越过单元格右缘（被单元格里的 overflow 裁住算没越过）；
+	// 「监控」链接的整块矩形在单元格右侧、不被压住。
+	const geometry = await row.evaluate((tr) => {
+		const cell = tr.querySelectorAll("td")[7] as HTMLElement;
+		const cellBox = cell.getBoundingClientRect();
+		let contentRight = cellBox.left;
+		for (const el of [...cell.querySelectorAll("*")]) {
+			for (const node of [...el.childNodes]) {
+				if (node.nodeType !== Node.TEXT_NODE || !(node.textContent ?? "").trim()) continue;
+				const range = window.document.createRange();
+				range.selectNodeContents(node);
+				const textBox = range.getBoundingClientRect();
+				if (textBox.width === 0) continue;
+				// 文字画到哪：没有裁切祖先时是文字本身的范围，有的话被最近的裁切框截住。
+				let paintedRight = textBox.right;
+				for (let a: HTMLElement | null = el as HTMLElement; a && a !== cell; a = a.parentElement) {
+					const overflow = getComputedStyle(a).overflowX;
+					if (overflow !== "visible") {
+						paintedRight = Math.min(paintedRight, a.getBoundingClientRect().right);
+						break;
+					}
+				}
+				contentRight = Math.max(contentRight, paintedRight);
+			}
+		}
+		const link = tr.querySelector('a[title="进入运行监控"]') as HTMLElement;
+		const linkBox = link.getBoundingClientRect();
+		return {
+			cellRight: cellBox.right,
+			contentRight,
+			linkLeft: linkBox.left,
+			linkRight: linkBox.right,
+			linkVisible: linkBox.width > 0 && linkBox.height > 0,
+		};
+	});
+	expect(geometry.linkVisible).toBe(true);
+	expect(geometry.contentRight).toBeLessThanOrEqual(geometry.cellRight + 0.5);
+	expect(geometry.linkLeft).toBeGreaterThanOrEqual(geometry.cellRight - 0.5);
+	expect(geometry.linkRight).toBeLessThanOrEqual(1280);
+	// 点击「监控」照常进入运行监控页（没被溢出的文字挡住）。
+	const runId = (await row.getAttribute("data-run-id")) ?? "";
+	await link.click();
+	await expect(page).toHaveURL(new RegExp(`/runs/${runId}`));
+});
+
 test("失败原因：secret 值是掩码，不带堆栈；当前节点列带失败原因属性，详情面板显示全文", async ({
 	page,
 	controlPlane,

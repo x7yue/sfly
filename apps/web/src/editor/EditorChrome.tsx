@@ -206,15 +206,16 @@ export function EditorTopRight({
 				to="/p/$project/orchestrations/$id/versions"
 				params={{ project, id: orchestration.id }}
 				aria-label="版本历史"
-				className="inline-flex h-8 w-[104px] shrink-0 items-center gap-2 rounded-md border border-border bg-secondary px-3 font-mono text-[12px] leading-[16px] text-foreground hover:bg-muted"
+				// 至少 104 宽；带「草稿」徽标时按内容撑宽，版本号、草稿徽标和箭头各占一行，徽标不再被挤成竖排（W4 P2-1）。
+				className="inline-flex h-8 min-w-[104px] shrink-0 items-center gap-2 rounded-md border border-border bg-secondary px-3 font-mono text-[12px] leading-[16px] whitespace-nowrap text-foreground hover:bg-muted"
 			>
-				<span>{version === 0 ? "未保存过" : `v${version}`}</span>
+				<span className="whitespace-nowrap">{version === 0 ? "未保存过" : `v${version}`}</span>
 				{version > 0 && (
-					<span className="rounded-sm border border-border bg-surface-inset px-1 text-[12px] leading-[16px] text-muted-foreground">
+					<span className="shrink-0 rounded-sm border border-border bg-surface-inset px-1 text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground">
 						草稿
 					</span>
 				)}
-				<ChevronDownIcon className="ml-auto size-4 text-muted-foreground" />
+				<ChevronDownIcon className="ml-auto size-4 flex-none text-muted-foreground" />
 			</Link>
 			{!readOnly && (
 				<Button

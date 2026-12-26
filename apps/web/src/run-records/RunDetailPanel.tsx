@@ -113,7 +113,8 @@ export function RunDetailPanel({
 			</div>
 			<p className="m-0 text-meta text-muted-foreground">{meta}</p>
 
-			<div className="flex flex-col gap-2 rounded-lg border border-border bg-secondary p-4">
+			{/* 面板 r-lg 16、内边距 16：内嵌的摘要卡按同心公式取 max(4, 16 − 16) = 4（rounded-sm），不再和外层同为 16。 */}
+			<div className="flex flex-col gap-2 rounded-sm border border-border bg-secondary p-4">
 				<div className="flex items-start gap-3">
 					<span
 						className={cn(

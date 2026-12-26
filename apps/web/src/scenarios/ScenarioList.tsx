@@ -540,15 +540,25 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 		col.display({
 			id: "last_run",
 			header: "最近运行",
-			// 宽屏下这一列与 Agent 列也吃掉一部分多出来的宽度，和场景列一起把表格铺满（不再只有场景列变宽、右侧成片留白）。
-			meta: { width: "grow", className: "text-meta text-ink-subtle" },
-			cell: ({ row }) => <LastRunInfo run={row.original.last_run} />,
+			// 每张表只给一列 grow（见 ui/table）：这一列按内容收紧，多出来的宽度归场景名。
+			// 极端长的触发人 / 时长在 max-w-72 处裁掉，不会把场景名挤没或压到相邻列上。
+			meta: { width: "fit", className: "text-meta text-ink-subtle" },
+			cell: ({ row }) => (
+				<div className="min-w-28 max-w-72 overflow-hidden">
+					<LastRunInfo run={row.original.last_run} />
+				</div>
+			),
 		}),
 		col.display({
 			id: "agents",
 			header: "Agent",
-			meta: { width: "grow" },
-			cell: ({ row }) => <AgentChips scenario={row.original} nowrap />,
+			// 同上：fit 按内容收紧；多个 Agent 挤在一行时在 max-w-56 处裁掉，不压到相邻列。
+			meta: { width: "fit" },
+			cell: ({ row }) => (
+				<div className="min-w-28 max-w-56 overflow-hidden">
+					<AgentChips scenario={row.original} nowrap />
+				</div>
+			),
 		}),
 		col.display({
 			id: "version",

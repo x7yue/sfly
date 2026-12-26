@@ -587,46 +587,75 @@ test("卡片的最小宽度 340px，屏幕越大卡片不会更窄；「最近�
 	await expect(first.getByText("tester")).toBeVisible();
 });
 
-test("表格：多出来的宽度由场景、最近运行、Agent 三列分掉，其余列按内容收紧；场景名被截断时悬停显示全文", async ({
+test("表格：多出来的宽度只由场景列吃掉，最近运行与 Agent 按内容收紧且不叠字；场景名被截断时悬停显示全文", async ({
 	page,
 	controlPlane,
 	connectAgent,
 }) => {
-	await connectAgent({ name: "agent-a" });
+	const agent = await connectAgent({ name: "agent-a" });
 	await publishPackage(controlPlane);
 	const longName = `撮合压测 · 高并发下单 · A 环境 · ${"很长的名称".repeat(14)}`;
 	await createScenario(controlPlane, longName, scenarioUsing("agent-a"));
 	await createScenario(controlPlane, "短名称", scenarioUsing("agent-a"));
+	// 一条结束的运行：最近运行列有状态、时间、触发人和时长，不是只有占位文字。
+	const ran = await createScenario(controlPlane, "有运行的场景", scenarioUsing("agent-a"));
+	await triggerRun(controlPlane, ran);
+	await agent.succeed(await agent.nextAssign());
 
-	const columns = async (width: number) => {
+	const measure = async (width: number) => {
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto("/orchestrations?view=table");
 		const table = page.getByRole("table", { name: "场景列表" });
-		await expect(table.getByRole("row")).toHaveCount(3);
-		return table
-			.getByRole("columnheader")
-			.evaluateAll((all) => all.map((th) => Math.round(th.getBoundingClientRect().width)));
+		await expect(table.getByRole("row")).toHaveCount(4);
+		return table.evaluate((el) => {
+			const tableBox = el.getBoundingClientRect();
+			const headers = [...el.querySelectorAll("th")];
+			// 每一列：表头宽度、单元格内容有没有越出单元格左右边缘（越出就是压到相邻列上）。
+			const cells = headers.map((th, index) => {
+				const each = [...el.querySelectorAll("tbody tr")].map(
+					(row) => row.querySelectorAll("td")[index] as HTMLElement | undefined,
+				);
+				let overflow = 0;
+				for (const cell of each) {
+					if (!cell) continue;
+					const box = cell.getBoundingClientRect();
+					for (const child of [...cell.querySelectorAll("*")]) {
+						const c = child.getBoundingClientRect();
+						if (c.width === 0) continue;
+						overflow = Math.max(overflow, c.right - box.right, box.left - c.left);
+					}
+				}
+				return {
+					width: Math.round(th.getBoundingClientRect().width),
+					overflow: Math.round(overflow),
+				};
+			});
+			const sum = headers.reduce((n, th) => n + th.getBoundingClientRect().width, 0);
+			return { cells, sum, width: tableBox.width };
+		});
 	};
-	const narrow = await columns(1280);
-	const wide = await columns(1920);
-	// 1920 下表格满宽：场景（0）、最近运行（1）、Agent（2）三列吃掉多出来的宽度（约 380px），合计明显变宽；
-	// 版本、节点、更新、操作（3..6）按内容收紧，宽度不随窗口变。
-	const grew =
-		(wide[0] ?? 0) +
-		(wide[1] ?? 0) +
-		(wide[2] ?? 0) -
-		((narrow[0] ?? 0) + (narrow[1] ?? 0) + (narrow[2] ?? 0));
-	expect(grew).toBeGreaterThan(300);
-	expect(wide.slice(3)).toEqual(narrow.slice(3));
+	const narrow = await measure(1280);
+	const wide = await measure(1920);
+	// 1920 下多出来的宽度只归场景列（0）；最近运行（1）、Agent（2）按内容收紧，宽度不随窗口变，
+	// 并且在 1920 与 1280 下都不被压扁（≥ 100px）、内容不越出单元格。
+	expect(wide.cells[0]?.width ?? 0).toBeGreaterThan((narrow.cells[0]?.width ?? 0) + 300);
+	for (const [label, shot] of [
+		["1280", narrow],
+		["1920", wide],
+	] as const) {
+		for (const index of [1, 2]) {
+			const cell = shot.cells[index];
+			expect(cell?.width ?? 0, `${label} 第 ${index + 1} 列宽度`).toBeGreaterThanOrEqual(100);
+			expect(cell?.overflow ?? 0, `${label} 第 ${index + 1} 列内容越界`).toBeLessThanOrEqual(1);
+		}
+	}
+	// 其余列（版本、节点、更新、操作）按内容收紧，宽度不随窗口变。
+	expect(wide.cells.slice(3).map((c) => c.width)).toEqual(
+		narrow.cells.slice(3).map((c) => c.width),
+	);
 	// 表格铺满主画板（没有右侧成片留白）：表头宽度合计至少占满表格容器的 95%。
-	const spans = await page.getByRole("table", { name: "场景列表" }).evaluate((table) => {
-		const sum = [...table.querySelectorAll("th")].reduce(
-			(n, th) => n + th.getBoundingClientRect().width,
-			0,
-		);
-		return { sum, width: table.getBoundingClientRect().width };
-	});
-	expect(spans.sum).toBeGreaterThanOrEqual(spans.width * 0.95);
+	expect(wide.sum).toBeGreaterThanOrEqual(wide.width * 0.95);
+	expect(narrow.sum).toBeGreaterThanOrEqual(narrow.width * 0.95);
 
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.goto("/orchestrations?view=table");

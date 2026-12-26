@@ -24,6 +24,7 @@ import { DELIVERY, FEISHU_BOT_SETUP, PAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { STATUS_POLL_MS } from "#/lib/polling";
 import { hasScope, useProject, useProjectScopes } from "#/lib/project";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { BotIcon } from "@/components/ui/icon";
 import {
@@ -109,15 +110,22 @@ function FeishuBotsPage() {
 
 function BotTable({ bots, manage }: { bots: FeishuBotView[]; manage: boolean }) {
 	return (
-		// SPEC 5.6 单元左右 16 在这个宽度下放不下：这一张表单元格收窄到左右 12（宽 1092 的内容区里 8 列 + 四个操作按钮），
-		// 否则「操作」列被推出面板，最后一个「删除」裁在面板外点不到（#1399）。
+		// SPEC 5.6 单元左右 16 在这个宽度下放不下：这一张表单元格收窄到左右 12（宽 1092 的内容区里 8 列 + 四个操作按钮）。
+		// 1280–1599 的内容区要同时放得下：名称（唯一 grow，最少 12rem）、Webhook（最少 15rem）、最近投递（最少 10rem）和四个操作按钮，
+		// 所以操作列在这段宽度让按钮排成两行（≥1600 恢复一行），最后一个「删除」始终在面板内点得到（#1399）。
 		<Table aria-label="飞书机器人列表" className="[&_:is(th,td)]:px-3">
 			<TableHeader>
 				<TableRow>
-					<TableHead width="fit">名称</TableHead>
-					<TableHead width="fit">Webhook 地址</TableHead>
+					<TableHead width="grow" className="min-w-48">
+						名称
+					</TableHead>
+					<TableHead width="fit" className="min-w-60">
+						Webhook 地址
+					</TableHead>
 					<TableHead width="fit">签名</TableHead>
-					<TableHead width="grow">最近投递</TableHead>
+					<TableHead width="fit" className="min-w-40 whitespace-normal">
+						最近投递
+					</TableHead>
 					<TableHead width="fit">积压</TableHead>
 					<TableHead width="fit">登记时间</TableHead>
 					{manage && <TableHead>测试结果</TableHead>}
@@ -149,18 +157,24 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 	});
 	return (
 		<TableRow data-list-item="" data-bot={bot.name}>
-			{/* 名称列不折行（fit）时，库里的旧名称带着写出来的不可见字符（名字本身很长）会把整列撑宽、把「删除」挤出面板（#1399）：这一列允许折行。 */}
-			<TableCell className="min-w-20 max-w-56 font-mono font-semibold whitespace-normal">
-				<MemberText field="feishu_bot.name" text={bot.name} />
+			{/* 名称列是唯一的 grow 列（吃掉剩余宽度）；最多两行、超长中英文任意处折行，极端名称也不再一字一行把整行撑高，
+			   更不会撑宽表格把「删除」挤出面板（#1399）。全文在 title 与 DOM 里。 */}
+			<TableCell width="grow" className="min-w-48 font-mono font-semibold">
+				<div
+					title={untrustedPlain(bot.name)}
+					className="line-clamp-2 wrap-anywhere whitespace-normal"
+				>
+					<MemberText field="feishu_bot.name" text={bot.name} />
+				</div>
 			</TableCell>
-			<TableCell width="fit" className="font-mono text-mono text-ink-subtle">
+			<TableCell width="fit" className="min-w-60 font-mono text-mono text-ink-subtle">
 				{/* 地址很长（打码后仍是整条 URL）：单行截断，真被截断时悬停或聚焦弹出全文（Tip 029）；不把操作列挤出面板。 */}
 				<Truncate className="max-w-80">{bot.webhook_url}</Truncate>
 			</TableCell>
 			<TableCell width="fit" className="text-meta">
 				<SignatureState configured={bot.signature} />
 			</TableCell>
-			<TableCell width="grow" className="text-meta">
+			<TableCell width="fit" className="min-w-40 whitespace-normal text-meta">
 				<LastDelivery delivery={bot.last_delivery} />
 			</TableCell>
 			<TableCell width="fit">
@@ -183,7 +197,7 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 						</div>
 					</TableCell>
 					<TableCell width="fit" className="text-right">
-						<div className="flex justify-end gap-2">
+						<div className="flex flex-nowrap justify-end gap-2 max-[1599px]:w-48 max-[1599px]:flex-wrap">
 							<Button
 								size="sm"
 								data-list-primary
@@ -239,7 +253,7 @@ function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
 				</span>
 			</div>
 			{delivery.message && (
-				<div className="text-foreground">
+				<div className="text-foreground wrap-anywhere">
 					<UntrustedText text={delivery.message} />
 				</div>
 			)}
