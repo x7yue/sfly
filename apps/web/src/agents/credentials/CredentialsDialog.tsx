@@ -338,6 +338,17 @@ function RotateGuide() {
 	);
 }
 
+/** 「2026-01-01 08:00」：日期和时间各不换行，只把两段之间那个空格留给断行，时间列折成两行（与令牌页的时间列同一个做法）。 */
+function DateTime({ value }: { value: string }) {
+	const [date, time] = formatDateTimeWithYear(value).split(" ");
+	return (
+		<>
+			<span className="whitespace-nowrap">{date}</span>{" "}
+			<span className="whitespace-nowrap">{time}</span>
+		</>
+	);
+}
+
 function CredentialTable({
 	credentials,
 	dispatch,
@@ -381,14 +392,20 @@ function CredentialTable({
 									{live ? AGENT_CREDENTIAL.state.active : AGENT_CREDENTIAL.state.revoked}
 								</StatusPill>
 							</TableCell>
-							<TableCell width="fit" className="font-mono text-mono text-muted-foreground">
-								{formatDateTimeWithYear(credential.created_at)}
+							<TableCell
+								width="fit"
+								className="font-mono text-mono whitespace-normal text-muted-foreground"
+							>
+								<DateTime value={credential.created_at} />
 							</TableCell>
-							<TableCell width="fit" className="font-mono text-mono text-muted-foreground">
+							<TableCell
+								width="fit"
+								className="font-mono text-mono whitespace-normal text-muted-foreground"
+							>
 								{credential.last_used_at ? (
-									formatDateTimeWithYear(credential.last_used_at)
+									<DateTime value={credential.last_used_at} />
 								) : (
-									<span className="font-sans">从未使用</span>
+									<span className="font-sans whitespace-nowrap">从未使用</span>
 								)}
 							</TableCell>
 							<TableCell width="grow" className="min-w-24 text-meta text-ink-subtle">
