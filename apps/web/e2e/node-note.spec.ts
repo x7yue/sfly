@@ -254,13 +254,20 @@ test("长备注：焦点在节点上时用 PageDown、PageUp、Home、End 滚动
 	const scrolled = () => text.evaluate((el) => Math.round(el.scrollTop));
 	const rest = () => text.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
 	expect(await scrolled()).toBe(0);
+	// 1920×1080 下提示最高 1078px，72 行的 LONG_NOTE 只比一屏多 ~90–120px（比 900 高视口的 888px 提示区高很多）：
+	// 整段可滚距离不足一页，PageDown 一下就滚到底或接近底。所以不比写死的一页像素（原来的 >100），按相对变化断言：
+	// PageDown 往下滚、End 到底、PageUp 往回滚、Home 回顶。
+	const maxScroll = await text.evaluate((el) => Math.max(0, el.scrollHeight - el.clientHeight));
+	expect(maxScroll, "LONG_NOTE 在默认视口下要高过提示区，才有可滚的余地").toBeGreaterThan(0);
 
 	await page.keyboard.press("PageDown");
-	await expect.poll(scrolled).toBeGreaterThan(100);
+	await expect.poll(rest).toBeLessThan(maxScroll - 20);
+	const afterPageDown = await scrolled();
+	expect(afterPageDown).toBeGreaterThan(20);
 	await page.keyboard.press("End");
 	await expect.poll(rest).toBeLessThanOrEqual(1);
 	await page.keyboard.press("PageUp");
-	await expect.poll(rest).toBeGreaterThan(100);
+	await expect.poll(scrolled).toBeLessThan(afterPageDown);
 	await page.keyboard.press("Home");
 	await expect.poll(scrolled).toBe(0);
 	await expect(nodeCard(page, "fetch")).toBeFocused();
@@ -406,13 +413,17 @@ test("版本对比：列出备注的新增和修改，字段标签是「备注�
 	await expect(diff.locator("del")).toHaveText(NOTE);
 	await expect(diff.locator("ins")).toHaveText(edited);
 
-	// 只读的版本画布上，卡片同样有备注图标，悬停看全文。版本画布打开时是缩小的（只留关键信息，不显示备注图标），
-	// 放大到不再只留关键信息后图标出现。
+	// 只读的版本画布上，卡片同样有备注图标，悬停看全文。只留关键信息（data-lod=true）时不显示备注图标，放大到
+	// 不再只留关键信息后图标出现。1920 宽下对照画布是上下分屏、每块占满整行，打开时适配缩放已经够大（data-lod=false），
+	// 所以先把这块画布点「缩小」到只留关键信息，确认图标隐藏，再「放大」回来确认图标出现。
 	await showCanvases(page);
 	const pane = page.getByRole("region", { name: "版本 3（只读）" });
 	await expect(pane.locator('[data-node-id="ping"]')).toBeVisible();
 	const icon = pane.locator('[data-node-id="fetch"] [data-slot="note-icon"]');
 	// 画布区域自己带着 data-lod。
+	while ((await pane.getAttribute("data-lod")) !== "true") {
+		await pane.getByRole("button", { name: "缩小" }).click();
+	}
 	await expect(pane).toHaveAttribute("data-lod", "true");
 	await expect(icon).toBeHidden();
 	while ((await pane.getAttribute("data-lod")) === "true") {

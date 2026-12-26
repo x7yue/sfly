@@ -99,14 +99,16 @@ test("版本差异里的文字在空格处折行，不在单词中间断开", as
 	expect(wrapped.split).toBe(0);
 });
 
-/** 画布里所有节点合起来的竖直中心（屏幕坐标）。 */
+/** 画布里所有节点合起来的竖直中心，相对各自画布区域的上沿（1920 宽下两块画布上下分屏，绝对坐标本来就差一截）。 */
 async function contentMiddle(page: Page, n: number) {
-	const boxes = await pane(page, n)
+	const region = pane(page, n);
+	const top0 = (await region.boundingBox())?.y ?? 0;
+	const boxes = await region
 		.locator(".react-flow__node")
 		.evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
 	const top = Math.min(...boxes.map((b) => b.top));
 	const bottom = Math.max(...boxes.map((b) => b.bottom));
-	return (top + bottom) / 2;
+	return (top + bottom) / 2 - top0;
 }
 
 /**

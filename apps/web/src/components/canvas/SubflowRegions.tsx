@@ -1,7 +1,6 @@
 import {
 	type LayoutDocument,
 	REGION_PADDING,
-	SUBFLOW_BOX,
 	type SubflowRegion,
 	subflowRegions,
 } from "@sfly/orchestration";
@@ -70,12 +69,15 @@ export function SubflowRegions({
 	const zoom = useStore((s) => s.transform[2]);
 	const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 	const fontPx = Math.max(0.75 * rem, (0.75 * rem) / zoom);
-	// 标题行行高取 1（leading-none）：字形仍在 44 高的标题栏里垂直居中，行盒不再按 22/14 撑高。
+	// 标题行行高取 1（leading-none）：字形在 h-12（3rem）高的标题栏里垂直居中，行盒不再按 22/14 撑高。
+	// 标题栏的实际高度是 h-12 = 3rem（不是布局里给标签留位用的 SUBFLOW_BOX.header = 44），
+	// 让位公式必须按 3rem 的盒高算，否则少让 2 世界像素：缩放到标签刚可见的一档（如 0.74）时
+	// 屏幕间隙只有 4.5 − 2×zoom ≈ 3.01px，低于 TAG_MIN_GAP。
 	// 卡片上的标签缩小时字号有下限（屏幕 12px），世界高度按 1/zoom 变高，会顶到居中的标题行：
 	// 缩小时把标题行往上让出 TAG_MIN_GAP 的屏幕距离，另留 0.5px 余量给浏览器按 1/64px 取整字号和坐标；
-	// 缩放 ≥ 1 时不让。标题行右侧的容器是 flex（高度 = 行内状态的高度 = fontPx），行盒不会再按基线多撑高。
+	// 缩放够大时不让。标题行右侧的容器是 flex（高度 = 行内状态的高度 = fontPx），行盒不会再按基线多撑高。
 	const tagTop = REGION_PADDING.top + TAG_OVERLAP - (TAG_LEADING * fontPx + 2 * TAG_BORDER);
-	const headerBottom = SUBFLOW_BOX.header / 2 + fontPx / 2;
+	const headerBottom = 1.5 * rem + fontPx / 2;
 	const nudge = Math.max(0, headerBottom - tagTop + (TAG_MIN_GAP + 0.5) / zoom);
 	return (
 		<ViewportPortal>

@@ -316,7 +316,9 @@ export function ChartWorkspace({
 			{...userScroll}
 			aria-label="图表工作区"
 			className={cn(
-				"relative flex-initial overflow-auto px-3 [scrollbar-gutter:stable]",
+				// transition-none：高度跟着下面面板的拖动、时间线的收起实时变，及时生效（减少动效时全局的 0.01ms 过渡会把
+				// 每次高度变化拖到下一帧，拖完马上量的版面是旧值）。
+				"relative flex-initial overflow-auto px-3 [scrollbar-gutter:stable] transition-none",
 				// 高度按内容取：图表少的时候多出来的高度归底部面板（日志），图表多的时候这里滚动。
 				compact ? "pt-2 pb-2" : "pb-7",
 			)}

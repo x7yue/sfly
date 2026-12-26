@@ -289,10 +289,13 @@ test("从定位到的那一页往前翻页、往后翻页：行连续不重复�
 		await expect(newer).toHaveCount(0, { timeout: 1_000 });
 	}).toPass();
 	await expect.poll(() => requests.filter((r) => r === "events").length).toBe(1);
-	await logs.evaluate((el) => {
-		el.scrollTop = el.scrollHeight;
-	});
-	await expect(logs).toContainText("probe line 700");
+	// 新的一页挂上后列表的可滚高度才长出来：只滚一次可能还停在旧底（偶发看不到第 700 行），反复滚到底直到最后一行出现。
+	await expect(async () => {
+		await logs.evaluate((el) => {
+			el.scrollTop = el.scrollHeight;
+		});
+		await expect(logs).toContainText("probe line 700", { timeout: 1_000 });
+	}).toPass();
 
 	// 实时接续：新写入的行出现在末尾，每一行恰好一次。
 	agent.logs(probe, [at(701, 14_000, "probe live line")]);

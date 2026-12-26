@@ -24,7 +24,7 @@ import {
 
 // 全屏编排画布：画布与检查器。
 
-test("画布壳层：240 侧栏、8px 外留白、56 顶栏、1174×826 画布凹槽，控件在顶栏与凹槽里，打开时适配视图并避开控件，窗口变化时重新适配", async ({
+test("画布壳层：240 侧栏、8px 外留白、56 顶栏、1654×1006 画布凹槽，控件在顶栏与凹槽里，打开时适配视图并避开控件，窗口变化时重新适配", async ({
 	page,
 	controlPlane,
 }) => {
@@ -33,14 +33,14 @@ test("画布壳层：240 侧栏、8px 外留白、56 顶栏、1174×826 画布�
 
 	const nav = page.getByRole("navigation", { name: "主导航" });
 	await expect(nav).toBeVisible();
-	// 方向 A · Inset Recessed Workspace（docs/DESIGN-SYSTEM.md §3.4）：1440×900 下侧栏 240、8px 外留白里的主画板 1176 宽
-	// （1px 描边内 1174），顶部 56 高融合顶栏，凹槽从 (257, 8+1+56) 起、高 884−2−56=826。
+	// 方向 A · Inset Recessed Workspace（docs/DESIGN-SYSTEM.md §3.4）：1920×1080 下侧栏 240、8px 外留白里的主画板 1664 宽
+	// （1px 描边内 1654），顶部 56 高融合顶栏，凹槽从 (257, 8+1+56) 起、高 1064−2−56=1006。
 	expect(Math.round((await box(page.getByRole("complementary", { name: "侧边栏" }))).width)).toBe(
 		240,
 	);
 	const well = await box(page.locator("[data-canvas-well]"));
-	expect(Math.round(well.width)).toBe(1174);
-	expect(Math.round(well.height)).toBe(826);
+	expect(Math.round(well.width)).toBe(1654);
+	expect(Math.round(well.height)).toBe(1006);
 	expect(Math.round(well.x)).toBe(257);
 	expect(Math.round(well.y)).toBe(65);
 	await expect(page.getByRole("heading", { name: "日终数据处理" })).toBeVisible();

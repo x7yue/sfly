@@ -105,7 +105,11 @@ test("版本历史：时间线列出草稿 / 已发布、作者与时间；默�
 	const b = pane(page, 2);
 	await expect(a).toBeVisible();
 	await expect(b).toBeVisible();
-	expect((await box(a)).x).toBeLessThan((await box(b)).x);
+	// 默认视口 1920×1080 落在 2xl：对照画布上下分屏，v1 在上、v2 在下，两块一样宽（见下面「1920 宽下对照画布上下分屏」）。
+	const boxA = await box(a);
+	const boxB = await box(b);
+	expect(boxB.y).toBeGreaterThan(boxA.y + boxA.height);
+	expect(Math.round(boxB.width)).toBe(Math.round(boxA.width));
 	await expect(a.getByRole("region", { name: "子流程 sub_entry" })).toBeVisible();
 	await expect(b.getByRole("region", { name: "子流程 sub_entry" })).toBeVisible();
 
@@ -121,8 +125,10 @@ test("版本历史：时间线列出草稿 / 已发布、作者与时间；默�
 	await expect(b.locator('[data-node-id="ping"]')).not.toHaveAttribute("data-mark", /.+/);
 
 	// 只读：节点拖不动（拖动只平移视图，节点之间的相对位置不变）。
+	// 上下分屏后下方的 v2 画布在首屏之外：先把它滚进视口，鼠标拖拽才落在节点上。
 	const fetch = b.locator('[data-node-id="fetch"]');
 	const ping = b.locator('[data-node-id="ping"]');
+	await fetch.scrollIntoViewIfNeeded();
 	const offset = async () => {
 		const [f, p] = [await box(fetch), await box(ping)];
 		return [Math.round(p.x - f.x), Math.round(p.y - f.y)];
@@ -214,7 +220,18 @@ test("展开对照画布后，改动的节点在缩小视图里也有醒目的�
 	const a = pane(page, 1);
 	const b = pane(page, 2);
 	await expect(b.locator('[data-node-id="report"]')).toHaveAttribute("data-mark", "added");
-	// 版本画布打开时是缩小视图：卡片右上角的小字隐藏，差异标记仍在，屏幕上 12px。
+	// 缩小视图（data-lod=true）里卡片右上角的小字隐藏，差异标记仍在，屏幕上 12px。默认视口 1920×1080 下
+	// 对照画布上下分屏、每块占满整行，打开时适配缩放够大（data-lod=false）；点「缩小」到只留关键信息再量，
+	// 每点一次等这块画布的缩放动画停下。
+	const settle = async () => {
+		await expect
+			.poll(() => b.locator(".react-flow__renderer").evaluate((el) => "__transition" in el))
+			.toBe(false);
+	};
+	while ((await b.getAttribute("data-lod")) !== "true") {
+		await b.getByRole("button", { name: "缩小" }).click();
+		await settle();
+	}
 	await expect(b).toHaveAttribute("data-lod", "true");
 	for (const [side, node, label] of [
 		[b, "report", "新增"],

@@ -117,10 +117,12 @@ test("选中节点时，它那一组的第一张图表露出大半：选中靠�
 //   时间线跟着让 4（主体 204→196、标题 50 → 246）；工具栏底距收紧到 mb-1，1280×800 第一张图表仍露出 120px；
 // - 动作页签的工具栏（py-2）、计数行（py-1）、表头（py-2）、分组行（pt-3）按 4px 栅格清零后合计高 12px：PANEL_FLOOR 190→202，
 //   1280×800 动作页签面板 190→202、时间线 246→234（主体 196→184），图表区仍是预留的 312，表头与第一行仍露在面板里。
+// Wave 3D-2 改 EmptyState 间距后（components/feedback/states.tsx：标题 mb-3.5→mb-4、说明 mb-1.5→mb-2，共 +4px）再量一遍：
+// - 1440×900 动作页签是空态，面板 209→213，图表区让出 4px（317→313）；时间线 322、日志页签（无空态）都不变；1280×800 两页签不变。
 const HEIGHTS = {
 	"1440×900": {
 		logs: { panel: 89, workspace: 437, timeline: 322 },
-		actions: { panel: 209, workspace: 317, timeline: 322 },
+		actions: { panel: 213, workspace: 313, timeline: 322 },
 	},
 	"1280×800": {
 		logs: { panel: 89, workspace: 337, timeline: 322 },

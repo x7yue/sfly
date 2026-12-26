@@ -344,10 +344,12 @@ test("时间一列：Tab 只停在一个开始时间上，方向键、Home、End
 	await page.keyboard.press("Tab");
 	const landed = page.locator("[data-locate]:focus");
 	await expect(landed).toBeInViewport();
-	// 为了看得见，浏览器最多把它滚进视口（表头盖住的那一截），视口不会被拉走。
-	await expect
-		.poll(async () => Math.abs((await table.evaluate((el) => el.scrollTop)) - 600))
-		.toBeLessThan(60);
+	// 为了看得见，浏览器只会按 scroll-margin-top（吸顶表头的高度）把焦点行滚到表头下方完整露出：滚到 600 时视口
+	// 最上面那行只露了 1px，聚焦它时回退「一行的残高 + 表头高度」（1920×1080 下实测 600 → 505，约 95px），
+	// 视口不会被拉回顶部（原来写死的 <60 是 1440 视口下表体更高时的标定）。
+	const settled = await table.evaluate((el) => el.scrollTop);
+	expect(settled).toBeGreaterThan(400);
+	expect(settled).toBeLessThanOrEqual(600);
 });
 
 // 下面用一个 Agent 时间比控制面快 3 小时的节点：ping 执行了 10 秒，记了动作和几行日志。
