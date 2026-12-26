@@ -465,7 +465,8 @@ function RunRow({
 					to="/p/$project/runs/$id"
 					params={{ project, id: row.id }}
 					data-testid="run-status"
-					className="font-mono text-mono text-primary no-underline hover:underline"
+					data-slot="run-id"
+					className="inline-flex h-6 items-center font-mono text-mono text-primary no-underline hover:underline"
 				>
 					{row.number}
 				</Link>

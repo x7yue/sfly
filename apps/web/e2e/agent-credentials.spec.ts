@@ -777,7 +777,7 @@ test("机架头部：凭据提示排在名称、版本后面（不把名称推�
 	expect(overlaps).toBe(false);
 });
 
-test("凭据弹窗宽 720px（不是旧的 760px），列表与签发步骤在里面排得下", async ({
+test("凭据弹窗宽 720px（不是旧的 760px），列表与签发步骤在里面排得下；「所属用户」表头不被裁切", async ({
 	page,
 	context,
 	controlPlane,
@@ -791,6 +791,26 @@ test("凭据弹窗宽 720px（不是旧的 760px），列表与签发步骤在�
 	await expect(modal).toBeVisible();
 	const box = await modal.boundingBox();
 	expect(Math.round(box?.width ?? 0)).toBe(720);
+	// 表头文字不被列宽裁掉（审计里 61px 宽把「所属用户」裁掉 7px）。
+	const header = modal.getByRole("columnheader", { name: "所属用户" });
+	await expect(header).toBeVisible();
+	const clipped = await header.evaluate((th) => ({
+		width: Math.round(th.getBoundingClientRect().width),
+		overflow: th.scrollWidth > th.clientWidth + 1,
+	}));
+	expect(clipped.overflow).toBe(false);
+	expect(clipped.width).toBeGreaterThanOrEqual(88);
+	// 弹窗仍在视口内、没有横向溢出。
+	const fits = await modal.evaluate((el) => {
+		const r = el.getBoundingClientRect();
+		const table = el.querySelector("table");
+		return {
+			inside: r.left >= 0 && r.right <= window.innerWidth && r.right < window.innerWidth - 8 + 0.5,
+			tableFits: table ? table.scrollWidth <= table.clientWidth + 1 : true,
+		};
+	});
+	expect(fits.inside).toBe(true);
+	expect(fits.tableFits).toBe(true);
 });
 
 test("「接入 Agent」弹窗：写的是按台签发，命令用 read -rs 传凭据；不再说「配置了共享令牌时加上 --token」", async ({

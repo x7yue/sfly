@@ -353,7 +353,9 @@ function CredentialTable({
 					<TableHead width="fit">状态</TableHead>
 					<TableHead width="fit">创建时间</TableHead>
 					<TableHead width="fit">最后使用</TableHead>
-					<TableHead width="grow">所属用户</TableHead>
+					<TableHead width="grow" className="min-w-24">
+						所属用户
+					</TableHead>
 					<TableHead width="fit" className="text-right">
 						操作
 					</TableHead>
@@ -389,7 +391,7 @@ function CredentialTable({
 									<span className="font-sans">从未使用</span>
 								)}
 							</TableCell>
-							<TableCell width="grow" className="text-meta text-ink-subtle">
+							<TableCell width="grow" className="min-w-24 text-meta text-ink-subtle">
 								{credential.user === null ? (
 									<span className="text-muted-foreground" title="按台签发的凭据不属于某个用户">
 										—

@@ -38,7 +38,8 @@ function RunIdButton({ id }: { id: string }) {
 			data-list-primary
 			aria-label={shortId(id)}
 			onClick={() => onSelect(id)}
-			className="h-auto px-0 font-mono text-mono font-medium text-(--primary) no-underline hover:underline"
+			// `link` 变体自带 `h-auto!`（加粗重要），这里要压回控件高度档 24（h-6），所以同样带 `!`。
+			className="h-6! px-0 font-mono text-mono font-medium text-(--primary) no-underline hover:underline"
 		>
 			{shortId(id)}
 		</Button>
@@ -53,7 +54,8 @@ function ActiveNodeCell({ run }: { run: Row }) {
 	if (!node) return <span className="text-caption text-muted-foreground">等待节点</span>;
 	const status = nodeStatusView(node.status).label;
 	return (
-		<span className="flex min-w-0 items-center gap-2 text-caption text-ink-subtle">
+		// 整行只在当前节点单元格里裁切（overflow-hidden）：节点名、状态、主指标或进度再多也不越出这一格、压到右边的「监控」上。
+		<span className="flex min-w-0 items-center gap-2 overflow-hidden text-caption text-ink-subtle">
 			<NodeName node={node} className="truncate" />
 			<span className="flex-none text-muted-foreground">{status}</span>
 			<NodePrimaryMetric
@@ -62,10 +64,10 @@ function ActiveNodeCell({ run }: { run: Row }) {
 				status={node.status}
 				poll={LIVE_POLL_MS}
 				variant="inline"
-				className="min-w-0 flex-none text-caption"
+				className="min-w-0 shrink overflow-hidden text-caption"
 				fallback={
 					node.progress && (
-						<span className="font-mono text-mono text-ink-subtle">
+						<span className="min-w-0 truncate font-mono text-mono text-ink-subtle">
 							{formatProgress(node.progress.current, node.progress.total, " / ")}
 						</span>
 					)

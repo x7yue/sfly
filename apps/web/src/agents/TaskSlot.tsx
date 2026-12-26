@@ -30,7 +30,7 @@ function UsageRow({ usage }: { usage: { text: string; ariaLabel: string } }) {
 			data-testid="slot-usage"
 			role="note"
 			aria-label={usage.ariaLabel}
-			className="mt-2 flex min-w-0 items-center gap-2 rounded-md bg-surface-inset px-2 py-1 text-meta"
+			className="mt-2 flex min-w-0 items-center gap-2 rounded-sm bg-surface-inset px-2 py-1 text-meta"
 		>
 			<Truncate className="font-mono text-ink-subtle">{usage.text}</Truncate>
 		</div>
@@ -45,7 +45,8 @@ function ActivityRow({ activity }: { activity: CurrentActivity }) {
 	return (
 		<div
 			data-testid="slot-activity"
-			className="mt-2 flex min-w-0 items-center gap-2 rounded-md bg-surface-inset px-2 py-1 text-meta"
+			// 槽位卡 r-lg 16、左右内边距 12：内嵌行按同心公式取 max(4, 16 − 12) = 4（rounded-sm）。
+			className="mt-2 flex min-w-0 items-center gap-2 rounded-sm bg-surface-inset px-2 py-1 text-meta"
 		>
 			{activity.kind === "action" ? (
 				<>
