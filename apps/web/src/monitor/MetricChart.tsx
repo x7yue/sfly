@@ -230,7 +230,9 @@ export function MetricChart({
 										aria-pressed={isShown(l.key)}
 										title={isShown(l.key) ? "点击隐藏这条曲线" : "点击显示这条曲线"}
 										onClick={() => toggle(l.key)}
-										className="h-auto gap-1 rounded-md px-1 py-0 text-caption text-muted-foreground hover:text-foreground aria-[pressed=false]:opacity-45"
+										// 图例贴着绘图区排在卡片底部：去掉 Button 基类的 1px 描边和 sm 尺寸的左右内边距，保持旧裸按钮的宽度
+										// （1440 宽三列时卡片只有 322 宽、图例区 177px，多出的 10px/项会让两个图例折成两行，图表长高 18px 撑出预留的 312）。
+										className="h-auto gap-1 rounded-md border-0 px-0 py-0 text-caption text-muted-foreground hover:text-foreground aria-[pressed=false]:opacity-45"
 									>
 										<SeriesSwatch
 											color={isShown(l.key) ? l.color : "var(--muted-foreground)"}

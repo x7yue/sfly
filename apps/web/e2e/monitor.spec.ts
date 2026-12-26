@@ -384,11 +384,18 @@ test("时间线下沿与底部面板上沿可以拖动调整高度，双击恢�
 	await expect(bp.getByRole("button", { name: "展开" })).toBeVisible();
 	const before = (await bp.boundingBox())?.height ?? 0;
 	const handle = page.getByRole("separator", { name: "调整底部面板高度" });
-	// 默认高度也有值：读屏读到的是量出来的高度，上限是窗口高度（900）的 70%。
-	await expect(handle).toHaveAttribute("aria-valuemax", "630");
-	expect(Math.abs(Number(await handle.getAttribute("aria-valuenow")) - before)).toBeLessThanOrEqual(
-		2,
-	);
+	// 默认高度也有值：读屏读到的是量出来的高度，上限是窗口高度（1080）的 70% = 756。
+	await expect(handle).toHaveAttribute("aria-valuemax", "756");
+	// 面板自动收起的那一帧 DOM 里高度已是 37，但 ResizeHandle 的读数是布局副作用里量的、下一轮渲染才写回
+	// （偶发会先读到收起前的 90）：轮询等读数跟上当前高度，不要一次性读。实际高度与读数只差 1px 边框。
+	await expect
+		.poll(async () =>
+			Math.abs(
+				Number(await handle.getAttribute("aria-valuenow")) -
+					((await bp.boundingBox())?.height ?? 0),
+			),
+		)
+		.toBeLessThanOrEqual(2);
 	const box = await handle.boundingBox();
 	if (!box) throw new Error("没有拖动条");
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

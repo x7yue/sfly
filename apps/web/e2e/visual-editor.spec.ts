@@ -64,17 +64,18 @@ test.describe("编排画布", () => {
 		await nodeCard(page, "fetch").click();
 		const handle = page.getByRole("separator", { name: "调整检查器宽度" });
 		await handle.focus();
-		for (let i = 0; i < 14; i++) await page.keyboard.press("ArrowLeft");
-		// 1440 宽时上限是 404（凹槽 1154 减给画布留的 750，见 panel-resize.spec.ts）。
-		await expect(handle).toHaveAttribute("aria-valuemax", "404");
-		await expect(handle).toHaveAttribute("aria-valuenow", "404");
+		for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowLeft");
+		// 默认视口 1920×1080 时上限是 827（凹槽 1654：min(50%×1654=827, 1654−750=904)，见 panel-resize.spec.ts）；
+		// 默认宽度 400 每步 16px，按 30 次足以推到顶。
+		await expect(handle).toHaveAttribute("aria-valuemax", "827");
+		await expect(handle).toHaveAttribute("aria-valuenow", "827");
 		// 刷新后保存的宽度仍然生效，打开时的适配视图让到拖宽后的检查器左边。
 		// 不点工具条的「适配视图」再截图：它有缩放动画，画布文字的字号随缩放逐帧变化（语义缩放），
 		// Chromium 的字体缓存会留下中间帧的字号，最终画面里文字的抗锯齿取决于动画碰巧经过了哪些帧，
 		// 截图不稳定。打开时的适配视图没有动画。点击的效果由 panel-resize.spec.ts 的功能用例检查。
 		await page.reload();
 		await nodeCard(page, "fetch").click();
-		await expect(handle).toHaveAttribute("aria-valuenow", "404");
+		await expect(handle).toHaveAttribute("aria-valuenow", "827");
 		await idle(page);
 		await expect(page).toHaveScreenshot("editor-inspector-wide.png");
 	});

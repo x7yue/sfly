@@ -35,7 +35,7 @@ async function openWithInspector(page: Page, id: string, node = "sub_ping") {
 	await expect(inspector(page)).toBeVisible();
 }
 
-test("检查器：默认 400px，拖动左边缘调宽，限制在 360px 到「视口宽度的 50% 与凹槽宽度减 750px 里小的那个」（1440 宽是 424）；刷新、换场景后保持；窗口缩小时收回；双击恢复默认", async ({
+test("检查器：默认 400px，拖动左边缘调宽，限制在 360px 到「视口宽度的 50% 与凹槽宽度减 750px 里小的那个」（1920 宽是 827）；刷新、换场景后保持；窗口缩小时收回；双击恢复默认", async ({
 	page,
 	controlPlane,
 }) => {
@@ -46,13 +46,14 @@ test("检查器：默认 400px，拖动左边缘调宽，限制在 360px 到「�
 
 	await drag(page, inspectorHandle(page), -20);
 	await expect.poll(() => widthOf(inspector(page))).toBe(420);
-	// 右边缘不动：往左变宽。主画板右沿到 1440-8（外留白），减 1px 描边和检查器右侧的 12px 边距是 1419。
+	// 右边缘不动：往左变宽。主画板右沿到 1920-8（外留白），减 1px 描边和检查器右侧的 12px 边距是 1899。
 	const b = await box(inspector(page));
-	expect(Math.round(b.x + b.width)).toBe(1440 - 8 - 1 - 12);
+	expect(Math.round(b.x + b.width)).toBe(1920 - 8 - 1 - 12);
 
-	// 上限按画布凹槽（1174 宽）算：凹槽宽度减去给画布留的 750px（小地图、工具条与间距）是 424，比视口 50%（720）小；下限 360。
+	// 上限按画布凹槽（1920×1080 下 1654 宽）算：凹槽宽度减去给画布留的 750px（小地图、工具条与间距）是 904，
+	// 视口宽度的一半是 960（凹槽的一半 827），取小的 827；下限 360。
 	await drag(page, inspectorHandle(page), -900);
-	await expect.poll(() => widthOf(inspector(page))).toBe(424);
+	await expect.poll(() => widthOf(inspector(page))).toBe(827);
 	await drag(page, inspectorHandle(page), 900);
 	await expect.poll(() => widthOf(inspector(page))).toBe(360);
 
@@ -88,22 +89,25 @@ test("检查器调宽手柄可以用键盘：聚焦后左右方向键调整，En
 	await expect(handle).toBeFocused();
 	// 读屏拿到范围与当前值（默认大小也有值），以及怎么用的说明。
 	await expect(handle).toHaveAttribute("aria-valuemin", "360");
-	await expect(handle).toHaveAttribute("aria-valuemax", "424");
+	// 1920×1080 下凹槽 1654 宽：min(1654×50%=827, 1654−750=904) = 827。
+	await expect(handle).toHaveAttribute("aria-valuemax", "827");
 	await expect(handle).toHaveAttribute("aria-valuenow", "400");
 	await expect(handle).toHaveAccessibleDescription(/方向键.*双击或按 Enter 恢复默认/);
-	// 每按一次 16px：400 → 416 → 424（上限）。
+	// 每按一次 16px：400 → 416 → 432……到上限 827 停住（比上限只差不到一步）。
 	await page.keyboard.press("ArrowLeft");
 	await expect.poll(() => widthOf(inspector(page))).toBe(416);
 	await page.keyboard.press("ArrowLeft");
-	await expect.poll(() => widthOf(inspector(page))).toBe(424);
-	await expect(handle).toHaveAttribute("aria-valuenow", "424");
+	await expect.poll(() => widthOf(inspector(page))).toBe(432);
+	for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowLeft");
+	await expect.poll(() => widthOf(inspector(page))).toBe(827);
+	await expect(handle).toHaveAttribute("aria-valuenow", "827");
 	await page.keyboard.press("ArrowRight");
-	await expect.poll(() => widthOf(inspector(page))).toBe(408);
-	// 不小于下限：408 → 392 → 376 → 360，再按仍停在 360。
-	for (const expected of [392, 376, 360, 360]) {
-		await page.keyboard.press("ArrowRight");
-		await expect.poll(() => widthOf(inspector(page))).toBe(expected);
-	}
+	await expect.poll(() => widthOf(inspector(page))).toBe(811);
+	// 不小于下限：一路按到 360，再按仍停在 360。
+	for (let i = 0; i < 32; i++) await page.keyboard.press("ArrowRight");
+	await expect.poll(() => widthOf(inspector(page))).toBe(360);
+	await page.keyboard.press("ArrowRight");
+	await expect.poll(() => widthOf(inspector(page))).toBe(360);
 	await page.keyboard.press("ArrowLeft");
 	await expect.poll(() => widthOf(inspector(page))).toBe(376);
 	await page.keyboard.press("Enter");
@@ -124,7 +128,7 @@ test("适配视图和定位节点按检查器的实际宽度避让", async ({ pa
 	});
 	await openWithInspector(page, id, "ping");
 	await drag(page, inspectorHandle(page), -900);
-	await expect.poll(() => widthOf(inspector(page))).toBe(424);
+	await expect.poll(() => widthOf(inspector(page))).toBe(827);
 
 	const expectClear = async (nodeId: string) => {
 		await expect
@@ -169,7 +173,7 @@ test("运行状态模式的检查器使用同一个宽度，也可以调宽", as
 }) => {
 	const { scenarioId } = await runningScenario(controlPlane, connectAgent, clock);
 	await openWithInspector(page, scenarioId, "verify");
-	// 编辑模式的默认宽度是 400；往左拖 20 到 420（上限 424）。
+	// 编辑模式的默认宽度是 400；往左拖 20 到 420（1920 宽时上限 827）。
 	await drag(page, inspectorHandle(page), -20);
 	await expect.poll(() => widthOf(inspector(page))).toBe(420);
 
@@ -177,12 +181,12 @@ test("运行状态模式的检查器使用同一个宽度，也可以调宽", as
 	await expect(page.getByRole("button", { name: /保存/ })).toHaveCount(0);
 	await expect(inspector(page)).toBeVisible();
 	expect(await widthOf(inspector(page))).toBe(420);
-	await drag(page, inspectorHandle(page), -100);
-	await expect.poll(() => widthOf(inspector(page))).toBe(424);
+	await drag(page, inspectorHandle(page), -900);
+	await expect.poll(() => widthOf(inspector(page))).toBe(827);
 
 	await page.getByRole("group", { name: "模式" }).getByRole("button", { name: /编辑/ }).click();
 	await expect(page.getByRole("button", { name: /保存/ })).toBeVisible();
-	expect(await widthOf(inspector(page))).toBe(424);
+	expect(await widthOf(inspector(page))).toBe(827);
 });
 
 test("运行抽屉：拖动左边缘调宽并记住；键盘可调；双击恢复默认", async ({
@@ -205,12 +209,12 @@ test("运行抽屉：拖动左边缘调宽并记住；键盘可调；双击恢�
 
 	await drag(page, handle, -240);
 	await expect.poll(() => widthOf(drawer)).toBe(700);
-	// 上限是视口宽度的 50%（1440 → 720）。
+	// 上限是视口宽度的 50%（1920 → 960）。
 	await drag(page, handle, -900);
-	await expect.poll(() => widthOf(drawer)).toBe(720);
+	await expect.poll(() => widthOf(drawer)).toBe(960);
 	await handle.focus();
 	await page.keyboard.press("ArrowRight");
-	await expect.poll(() => widthOf(drawer)).toBe(704);
+	await expect.poll(() => widthOf(drawer)).toBe(944);
 
 	// 关闭后再打开、刷新后都保持。
 	await page.keyboard.press("Escape");
@@ -218,7 +222,7 @@ test("运行抽屉：拖动左边缘调宽并记住；键盘可调；双击恢�
 	await page.reload();
 	await runButton.click();
 	await expect(drawer.getByRole("button", { name: "触发运行" })).toBeVisible();
-	expect(await widthOf(drawer)).toBe(704);
+	expect(await widthOf(drawer)).toBe(944);
 
 	await handle.dblclick();
 	await expect.poll(() => widthOf(drawer)).toBe(460);

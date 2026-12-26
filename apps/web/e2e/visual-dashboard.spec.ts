@@ -26,7 +26,8 @@ test("工作台：有运行后的 03-A 运行概览（KPI 4 卡与最近运行�
 }) => {
 	// 巡检成功、订单链路失败、夜间巡检排队中、撮合压测运行中：最近运行表里四种状态都有。
 	await seedWall({ page, controlPlane, connectAgent, clock });
-	await page.setViewportSize({ width: 1440, height: 1000 });
+	// 默认桌面视口 1920×1080（playwright.config.ts）；1280×800 的下限抽检在另一条用例里。
+	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto("/p/default");
 	await expect(page.getByTestId("run-summary")).toBeVisible();
 	await expect(page.locator('[data-slot="kpi-card"]')).toHaveCount(4);

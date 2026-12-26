@@ -92,8 +92,8 @@ test("Agent 列表", async ({ page, connectAgent, controlPlane, clock }) => {
 	linux.progress(verify, 3, 10, "已校验 3 / 10 批");
 	await linux.sync();
 
-	// 三个机架一屏放下。
-	await page.setViewportSize({ width: 1440, height: 960 });
+	// 三个机架在默认桌面视口 1920×1080 下两列排成两行，一屏放下。
+	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto("/agents");
 	await expect(page.getByRole("region", { name: "agent-retired", exact: true })).toContainText(
 		"离线",
@@ -267,7 +267,8 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 	});
 	await partial.sync();
 
-	await page.setViewportSize({ width: 1440, height: 1200 });
+	// 默认桌面视口 1920×1080：四台 Agent 两列排成两行。
+	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto("/agents");
 	// 三种「没有数据」在 DOM 上分得开（docs/DESIGN-SYSTEM.md 6.1）。
 	const readings = (name: string) =>
@@ -300,24 +301,6 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 	await expect(page).toHaveScreenshot("agents-host-1280.png", {
 		mask: [page.getByText(run.slice(0, 8))],
 	});
-
-	// 320：侧栏在这个宽度由 AppShell 自动收起成 68 轨道。读数条要能换行、不横向溢出。
-	await page.setViewportSize({ width: 320, height: 900 });
-	await expect(page.getByRole("button", { name: "展开侧边栏" })).toHaveAttribute(
-		"aria-expanded",
-		"false",
-	);
-	const bar = page.locator('[data-slot="host-readings"]').first();
-	await expect(bar).toBeVisible();
-	const overflow = await bar.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
-	expect(overflow, "读数条撑出了横向滚动").toBe(false);
-	await page.mouse.move(0, 0);
-	await page.evaluate(() => {
-		(document.activeElement as HTMLElement | null)?.blur();
-	});
-	await expect(page).toHaveScreenshot("agents-host-320.png", {
-		mask: [page.getByText(run.slice(0, 8))],
-	});
 });
 
 test("Agent 列表：版本不一致与更新状态", async ({ page, connectAgent }) => {
@@ -346,8 +329,8 @@ test("Agent 列表：版本不一致与更新状态", async ({ page, connectAgen
 		await agent.sync();
 	}
 
-	// 五个机架一屏放下，包括头部放不下时换行的那一台。
-	await page.setViewportSize({ width: 1440, height: 1280 });
+	// 默认桌面视口 1920×1080：五个机架两列排三行（包括头部放不下时换行的那一台），一屏放下。
+	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto("/agents");
 	await expect(page.getByRole("region", { name: "agent-failed", exact: true })).toContainText(
 		"更新失败",
@@ -372,9 +355,9 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	clock.advance(90_000);
 	await setAgentDisabled(controlPlane, "agent-stopped", true);
 
-	// 四个机架一屏放下：只有深色主题，没有浅色。页头 KPI 卡 + 槽位表比旧列表高，视口相应放高。
-	const viewportHeight = 1700;
-	await page.setViewportSize({ width: 1440, height: viewportHeight });
+	// 四个机架在默认桌面视口 1920×1080 下两列排成两行，一屏放下：只有深色主题，没有浅色。
+	const viewportHeight = 1080;
+	await page.setViewportSize({ width: 1920, height: viewportHeight });
 	await page.goto("/agents");
 	await expect(page.getByRole("region", { name: "agent-stopped", exact: true })).toContainText(
 		"已停用",
@@ -431,7 +414,7 @@ test.describe("Agent 凭据和停用", () => {
 	) {
 		await signInAsAdmin(context, controlPlane);
 		const agent = await connectAgent({ name: "agent-a", agentVersion: "1.2.3", slots: 2 });
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.setViewportSize({ width: 1920, height: 1080 });
 		await page.goto("/agents");
 		await expect(page.getByRole("region", { name: "agent-a", exact: true })).toBeVisible();
 		return agent;

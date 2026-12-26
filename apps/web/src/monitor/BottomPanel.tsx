@@ -365,7 +365,8 @@ export function BottomPanel({
 		<section
 			ref={panel}
 			aria-label="底部面板"
-			className="relative mt-auto flex min-h-0 flex-none flex-col border-t border-border bg-card"
+			// transition-none：拖动调高时高度直接跟手，不被减少动效时全局的 0.01ms 过渡拖到下一帧。
+			className="relative mt-auto flex min-h-0 flex-none flex-col border-t border-border bg-card transition-none"
 			style={style}
 		>
 			<ResizeHandle

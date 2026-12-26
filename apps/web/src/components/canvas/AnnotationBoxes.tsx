@@ -5,7 +5,7 @@ import {
 	type LayoutDocument,
 } from "@sfly/orchestration";
 import { type Annotation, annotationColor } from "@sfly/schema";
-import { type NodeChange, ViewportPortal } from "@xyflow/react";
+import { type NodeChange, useStore, ViewportPortal } from "@xyflow/react";
 import {
 	type CSSProperties,
 	type ReactNode,
@@ -100,6 +100,9 @@ export function AnnotationBoxes({
 	// 每次渲染再量一遍（新加进来的框），量到之后按几何给每个标题带挑一行，见 annotation-bands。
 	const bandElements = useRef(new Map<string, HTMLElement>());
 	const observer = useRef<ResizeObserver | null>(null);
+	// 缩放变了要跟着重渲染：标题带的字号跟着 --canvas-zoom（zoom-text），缩放动画的每一帧都要在绘制前
+	// 重新量尺寸、重算抬起高度，不能等 ResizeObserver 回调在下一次渲染里补上（那会有一帧标题带叠在一起）。
+	useStore((s) => s.transform[2]);
 	const [bandSizes, setBandSizes] = useState<ReadonlyMap<string, BandSize>>(() => new Map());
 	const measure = useCallback(() => {
 		setBandSizes((previous) => {

@@ -25,6 +25,8 @@ test("1440 宽检查器拖到最宽：画布留得下小地图和工具条，两
 	page,
 	controlPlane,
 }) => {
+	// 默认视口是 1920×1080，那里上限由「凹槽 50%」决定（827）；这条用例专门看 1440 宽时「凹槽减 750 保留」决定上限（424）的窄分支。
+	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.addInitScript(() => localStorage.setItem("sfly.panel.width", "2000"));
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);

@@ -150,7 +150,7 @@ export function Timeline({
 	return (
 		<section
 			aria-label="链路时间线"
-			className="relative flex-none border-b border-border bg-background [--label-w:clamp(260px,22cqi,440px)] [container-type:inline-size]"
+			className="relative flex-none border-b border-border bg-background transition-none [--label-w:clamp(260px,22cqi,440px)] [container-type:inline-size]"
 		>
 			<div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
 				<h2 className="m-0 flex-none text-lead">链路时间线</h2>
@@ -301,7 +301,8 @@ export function Timeline({
 				hidden={hidden}
 				{...reveal.userScroll}
 				className={cn(
-					"relative overflow-auto [container-type:scroll-state] [scrollbar-gutter:stable]",
+					// transition-none：主体高度（max-height）跟着版面实时变，收起 / 展开和拖动后立即可量。
+					"relative overflow-auto [container-type:scroll-state] [scrollbar-gutter:stable] transition-none",
 					// 刻度行吸顶，上沿的阴影吸在它下面
 					"before:pointer-events-none before:sticky before:top-6 before:z-2 before:-mb-3 before:block before:h-3 before:bg-linear-to-b before:from-black/50 before:to-transparent before:opacity-0 before:transition-opacity",
 					"after:pointer-events-none after:sticky after:bottom-0 after:z-2 after:-mt-3 after:block after:h-3 after:bg-linear-to-t after:from-black/50 after:to-transparent after:opacity-0 after:transition-opacity",

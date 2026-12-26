@@ -180,10 +180,10 @@ test("运行监控：概览（有异常：「需要注意」里没有新数据�
 });
 
 // 失败的运行（#458）：概览首屏最上面是失败区域；链路卡片的站名用上整行的宽度，被跳过的节点单独计数；
-// 顶栏里预设名和耗时不被挤掉；时间线的名称列显示名称优先。两个视口都截图。
+// 顶栏里预设名和耗时不被挤掉；时间线的名称列显示名称优先。默认 1920×1080 与最小支持宽度 1280×800 都截图。
 
 for (const viewport of [
-	{ width: 1440, height: 900 },
+	{ width: 1920, height: 1080 },
 	{ width: 1280, height: 800 },
 ] as const) {
 	test(`运行监控：概览（失败的运行：首屏最上面是失败区域）${viewport.width}×${viewport.height}`, async ({
@@ -256,7 +256,7 @@ for (const viewport of [
 // 排队中的节点写明在等谁（#457）：Agent 不在线、槽位占满；详情的尝试卡片写同样的话。
 
 for (const viewport of [
-	{ width: 1440, height: 900 },
+	{ width: 1920, height: 1080 },
 	{ width: 1280, height: 800 },
 ] as const) {
 	test(`运行监控：概览（节点在排队，等的 Agent 不在线）${viewport.width}×${viewport.height}`, async ({

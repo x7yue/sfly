@@ -146,6 +146,8 @@ export function DocsToc({ groups, current }: { groups: readonly DocGroup[]; curr
 						placeholder="搜索文档"
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
+						// 文档目录卡是 16 圆角 + 12 内边距（同心公式 r ≤ max(4, 16 − 12) = 4），搜索框落在卡片的角区里，降到 4。
+						className="rounded-sm"
 					/>
 				</div>
 				{shown.length === 0 ? (

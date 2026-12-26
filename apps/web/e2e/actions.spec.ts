@@ -83,6 +83,9 @@ test("失败带完整的原因；子动作按层级缩进，最多 3 层；只�
 }) => {
 	const { runId } = await actionsScenario(controlPlane, connectAgent, clock);
 	await openMonitor(page, clock, runId, "verify", "actions");
+	// 结果列在默认 1920 宽下有 755px，这条长原因一行就放得下、不会折行；换行要在最小支持宽度 1280×800 下看：
+	// 那里结果列 435px，1180 / 1150 两行的原因折成两行，比单行的 402 高。
+	await page.setViewportSize({ width: 1280, height: 800 });
 	const table = actionTable(page);
 	const name = (id: number) => table.locator(`tr[data-action-id="${id}"] td:nth-child(2) > span`);
 	await expect(name(1)).toHaveCSS("padding-left", "12px");

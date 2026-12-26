@@ -1,5 +1,5 @@
 import { useStore } from "@xyflow/react";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { LOD_FAR_THRESHOLD, LOD_THRESHOLD } from "./geometry";
 
 /**
@@ -31,7 +31,9 @@ export const KIND_CHIP =
 /** 把当前缩放比例写到画布容器上（--canvas-zoom、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */
 export function ZoomVariables({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
 	const zoom = useStore((s) => s.transform[2]);
-	useEffect(() => {
+	// 在绘制前写进去：语义字号（max(…, …/var(--canvas-zoom))）和视口变换必须同一帧生效，
+	// 否则动画的每一帧里标题带都按上一帧的缩放量尺寸，抬起的高度对不上。
+	useLayoutEffect(() => {
 		const el = target.current;
 		if (!el) return;
 		el.style.setProperty("--canvas-zoom", String(zoom));

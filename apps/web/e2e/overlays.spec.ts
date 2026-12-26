@@ -244,7 +244,9 @@ test("列表表格的表头吸在页面主区域顶端；表头不加粗", async
 	const head = table.getByRole("columnheader", { name: "场景" });
 	await expect(head).toHaveCSS("font-weight", "400");
 	const main = page.locator("#main");
-	await main.evaluate((el) => el.scrollTo(0, 260));
+	// 列表页头与筛选栏（Wave 3A 收成带边框的两行卡片）把表格又往下推了一截：滚 260 时表头离吸顶位置还差 8px；
+	// 滚 400 越过初始偏移，表头已吸在 #main 顶端（实测 scrollTop=400 时表头与 #main 顶边都在 81）。
+	await main.evaluate((el) => el.scrollTo(0, 400));
 	const [mainTop, headTop] = await Promise.all([
 		main.evaluate((el) => el.getBoundingClientRect().top),
 		head.evaluate((el) => el.getBoundingClientRect().top),

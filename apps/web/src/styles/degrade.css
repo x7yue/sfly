@@ -38,6 +38,15 @@
 		translate: none !important;
 		scale: none !important;
 	}
+	/*
+	 * 画布缩放是同步的：一改缩放，视口变换（React Flow 直接写 style.transform）和语义字号（--canvas-zoom 算出的
+	 * font-size）必须同一帧生效。上面 `*` 的 0.01ms 过渡会把 transform、font-size 也拖到下一两帧才落到计算样式上，
+	 * 中间那一两帧里标题带已按新字号撑开、视口还是旧变换，量出来的坐标对不上、标题带叠在一起。
+	 */
+	.react-flow__viewport,
+	.react-flow__viewport * {
+		transition-property: none !important;
+	}
 }
 
 /*

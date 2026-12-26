@@ -198,6 +198,8 @@ export function LogList<L extends LogLineView>({
 	const anchor = useRef<{ key: string; offset: number } | null>(null);
 	/** 上一次贴底后的 scrollTop。 */
 	const pinnedTop = useRef<number | null>(null);
+	/** 上一次贴底时列表视口的大小：视口变过（面板展开 / 收起、窗口缩放）后位置变化不算读者上滚。 */
+	const pinnedView = useRef<{ width: number; height: number } | null>(null);
 	// 抽屉头的状态跟着跟随 / 停读走（onFollow 要稳定，见它的说明）。
 	useEffect(() => {
 		onFollow?.({ following: !paused, unseen });
@@ -213,13 +215,20 @@ export function LogList<L extends LogLineView>({
 		if (!el || !follow.current || hasNewer) return;
 		const atEnd = atBottom(el);
 		const moved = movedAway(el, pinnedTop.current);
-		if (!force && moved && !atEnd) {
+		// 视口高度变了（面板展开、窗口缩放），浏览器会把过大的 scrollTop 钳小，同时行重新测量让内容变高：
+		// 读到的位置既不是上次贴底的位置、也不在底部。这不是读者上滚，仍然贴底。
+		const resized =
+			pinnedView.current !== null &&
+			(el.clientWidth !== pinnedView.current.width ||
+				el.clientHeight !== pinnedView.current.height);
+		if (!force && moved && !atEnd && !resized) {
 			follow.current = false;
 			setPaused(true);
 			return;
 		}
 		el.scrollTop = el.scrollHeight;
 		pinnedTop.current = el.scrollTop;
+		pinnedView.current = { width: el.clientWidth, height: el.clientHeight };
 	};
 	const virtualizer = useVirtualizer({
 		onChange: () => pin(),
@@ -335,11 +344,18 @@ export function LogList<L extends LogLineView>({
 				onScroll={(e) => {
 					const el = e.currentTarget;
 					const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-					const next = followAfterScroll(el, {
-						pinnedTop: pinnedTop.current,
-						following: follow.current,
-						hasNewer,
-					});
+					const resized =
+						pinnedView.current !== null &&
+						(el.clientWidth !== pinnedView.current.width ||
+							el.clientHeight !== pinnedView.current.height);
+					const next =
+						resized && follow.current && !hasNewer
+							? { follow: true, pin: true }
+							: followAfterScroll(el, {
+									pinnedTop: pinnedTop.current,
+									following: follow.current,
+									hasNewer,
+								});
 					follow.current = next.follow;
 					setPaused(!next.follow);
 					if (next.follow) setUnseen(0);
