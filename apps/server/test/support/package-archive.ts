@@ -35,7 +35,9 @@ export function packageMetadata(overrides: Record<string, unknown> = {}): Record
 
 /**
  * 按 `sfly build` 的格式打包：zip 内含 sfly-package.json 和一个 wheel。
- * 文件时间固定，同样的内容总是得到同样的字节（sha256 稳定，前端视觉回归依赖这一点）。
+ * 文件时间固定，同样的内容总是得到同样的字节（sha256 稳定，前端视觉回归与 e2e 短码断言依赖这一点）。
+ * fflate 写 ZIP 头的 DOS 时间用的是本地时间分量（getFullYear/getMonth/…），所以 mtime 按本地时间分量构造：
+ * 任一运行时区下都是 2026-01-01 00:00:00，字节不随 TZ 变化（用 UTC 字符串构造会在非 UTC 时区偏移成另一个时间）。
  */
 export function packageArchive(
 	metadata: unknown = packageMetadata(),
@@ -45,7 +47,7 @@ export function packageArchive(
 ): Uint8Array {
 	return zipSync(
 		{ "sfly-package.json": strToU8(JSON.stringify(metadata)), ...files },
-		{ mtime: new Date("2026-01-01T00:00:00Z") },
+		{ mtime: new Date(2026, 0, 1, 0, 0, 0) },
 	);
 }
 

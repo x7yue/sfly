@@ -68,9 +68,9 @@ test("列表 + 详情：包表选中行、概览里的节点类型与 sha256 短
 	const detail = page.getByRole("region", { name: "demo-checks 详情" });
 	// 概览：包 ID、来源（sha256 短码）、发布时间与版本、大小；完整 sha256 在 title 里。
 	await expect(detail).toContainText("包 ID");
-	// sha256 短码是归档字节的确定性哈希（packageArchive 固定文件时间、字节稳定）：这份 1.3.0 元数据（带 method 的自定义节点）
-	// 打包后的实测短码是 288f…e46c。旧的 6792…ecb0 与当前归档字节对不上（写于 04-F 初版后一直没同步）。
-	await expect(detail).toContainText("本项目 · sha256:288f…e46c");
+	// sha256 短码是归档字节的确定性哈希：packageArchive 固定本地时间分量（2026-01-01 00:00:00），跨时区字节稳定。
+	// 这份 1.3.0 元数据（带 method 的自定义节点）打包后短码是 6792…ecb0（502 字节），任意 TZ 下都相同。
+	await expect(detail).toContainText("本项目 · sha256:6792…ecb0");
 	await expect(detail).toContainText("v1.3.0");
 	await expect(detail).toContainText("01-01 09:00 · v1.3.0");
 	const shaTitle = await detail.locator("dd[title]").first().getAttribute("title");
