@@ -109,7 +109,9 @@ for (const viewport of VIEWPORTS) {
 					(h) => !h.closest('[data-testid="failure-area"]'),
 				);
 				const node = document.querySelector('[data-testid="failure-node"]');
-				// 铺着底色的块里，不是中性灰（红、绿、蓝分量不相等）的。底色可能写成 rgb() 或 color(srgb …)。
+				// 铺着底色的块里，不是中性灰的。深色中性面 --card #0e1116 自带冷灰（rgb(14,17,22)，最大与最小分量差 8），
+				// 所以按通道差 > 12 判定语义着色底：--danger-bg #331417 差 31、--warn-bg 差 30，普通卡片（差 8）不算。
+				// 底色可能写成 rgb() 或 color(srgb …)。
 				const channels = (css: string): [number, number, number] | null => {
 					const rgb = /^rgba?\((\d+), (\d+), (\d+)/.exec(css);
 					if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
@@ -120,7 +122,7 @@ for (const viewport of VIEWPORTS) {
 				};
 				const colored = [...(content?.querySelectorAll("section") ?? [])].filter((el) => {
 					const c = channels(getComputedStyle(el).backgroundColor);
-					return c !== null && (Math.abs(c[0] - c[1]) > 4 || Math.abs(c[1] - c[2]) > 4);
+					return c !== null && Math.max(...c) - Math.min(...c) > 12;
 				});
 				return {
 					node: node ? px(node) : 0,
@@ -360,7 +362,7 @@ for (const viewport of VIEWPORTS) {
 					const m = /^rgba?\((\d+), (\d+), (\d+)/.exec(css);
 					return m ? m[1] === m[2] && m[2] === m[3] : false;
 				});
-			const diamond = failure.locator('[data-status-dot="failed"]');
+			const diamond = failure.locator('[data-status-dot="danger"]');
 			const node = failure.getByTestId("failure-node");
 
 			// 正常显示：失败区域有自己的红色底，菱形是红色，和文字的颜色不同。

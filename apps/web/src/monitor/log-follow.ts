@@ -45,3 +45,77 @@ export function followAfterScroll(box: ScrollBox, state: FollowState): FollowDec
 	if (!state.following || movedAway(box, state.pinnedTop)) return { follow: false, pin: false };
 	return { follow: true, pin: true };
 }
+
+/** 日志抽屉停读时底部留的高度（px）：比停读胶囊（高 34）高，胶囊不遮最后一行（#1400）。 */
+export const CAPSULE_CLEARANCE = 44;
+/** 跟随时底部留的高度（px）。 */
+const FOLLOW_PADDING = 8;
+
+/** 日志抽屉的跟随状态：跟随末尾，或停读（上滚离开末尾，胶囊浮出）。 */
+type FollowPhase = "following" | "paused";
+
+/** 停读胶囊：有新的行时数出来（「↑ 新增 24 行 · 回到最新」），没有时是「↓ 回到最新」。 */
+interface FollowCapsule {
+	unseen: number;
+	text: string;
+}
+
+export interface FollowView {
+	phase: FollowPhase;
+	/** 停读时浮出的胶囊；跟随中或下面还有没加载的行（hasNewer）时为 null。 */
+	capsule: FollowCapsule | null;
+}
+
+/** 日志抽屉三态（跟随 / 停读 / 回到最新）里当前显示什么（#1400）。 */
+export function followView({
+	following,
+	unseen,
+	hasNewer = false,
+}: {
+	following: boolean;
+	unseen: number;
+	hasNewer?: boolean;
+}): FollowView {
+	if (following) return { phase: "following", capsule: null };
+	if (hasNewer) return { phase: "paused", capsule: null };
+	const n = Math.max(0, unseen);
+	return {
+		phase: "paused",
+		capsule: { unseen: n, text: n > 0 ? `↑ 新增 ${n} 行 · 回到最新` : "↓ 回到最新" },
+	};
+}
+
+/** 停读期间来了新行：计数只增不减（行数变少时保持原值，不减成负数）。 */
+export function countUnseen(previous: number, current: number): number {
+	return Math.max(previous, current, 0);
+}
+
+/** 点胶囊回到最新：恢复跟随、计数清零。 */
+export function resumeFollow(): { follow: true; unseen: 0 } {
+	return { follow: true, unseen: 0 };
+}
+
+/** 日志列表底部留白：停读时留出胶囊的位置，最后一行不被遮住。 */
+export function logPaddingEnd(following: boolean): number {
+	return following ? FOLLOW_PADDING : CAPSULE_CLEARANCE;
+}
+
+/** 日志抽屉头右侧的状态：「跟随末尾」或「已停读 · 新增 N 行」（02-A 的「已停读 · 新增 24 行」）。 */
+export interface DrawerHead {
+	following: boolean;
+	unseen: number;
+	text: string;
+}
+
+/** 抽屉头的状态文字；跟随时计数归零，停读时数出停读期间新增的行。 */
+export function logDrawerHead({
+	following,
+	unseen,
+}: {
+	following: boolean;
+	unseen: number;
+}): DrawerHead {
+	if (following) return { following: true, unseen: 0, text: "跟随末尾" };
+	const n = Math.max(0, unseen);
+	return { following: false, unseen: n, text: n > 0 ? `已停读 · 新增 ${n} 行` : "已停读" };
+}

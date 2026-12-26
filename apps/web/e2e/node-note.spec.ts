@@ -9,6 +9,8 @@ import {
 	inspector,
 	nodeCard,
 	openEditor,
+	revealNodes,
+	zoomPastLod,
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, overlap, publishPackage } from "./support";
@@ -18,15 +20,37 @@ import { showCanvases } from "./versions-support";
 // 备注属于场景版本，版本对比带着它。
 
 const NOTE = "每天 8 点拉取快照\n超时设为 600 秒：镜像很大，冷启动要 5 分钟";
-/** 60 行、共 1 500 多个字符：一屏放不下，但没有超过 2000 个字符的上限。 */
+/**
+ * 72 行、共 1 800 多个字符：一屏放不下，但没有超过 2000 个字符的上限。
+ * 原来 60 行就够：那时提示文字 13/20，900 高的视口里 60 行约 1 092px 高，滚到底能滚 200px。#1396 把提示改成 12/16 之后
+ * 60 行只有 972px 高，提示区最高露 888px，总共只能滚 84px，PageDown 一下就到头；加到 72 行（约 1160px）留出两三百像素，
+ * 翻页键才有东西可翻。
+ */
 const LONG_NOTE = Array.from(
-	{ length: 60 },
+	{ length: 72 },
 	(_, i) => `第 ${i + 1} 行：${"这一行的内容".repeat(3)}`,
 ).join("\n");
 
 const noteIcon = (page: Page, id: string) => nodeCard(page, id).locator('[data-slot="note-icon"]');
 const noteBox = (page: Page) => inspector(page).getByRole("textbox", { name: "备注" });
 const tooltip = (page: Page) => page.getByRole("tooltip");
+
+async function waitForTooltipSettled(page: Page, tip: Locator, minX = 0) {
+	const viewport = page.viewportSize();
+	await expect
+		.poll(async () => {
+			const b = await tip.boundingBox();
+			if (!b) return false;
+			const inViewport =
+				b.x >= 0 &&
+				b.y >= 0 &&
+				b.x + b.width <= (viewport?.width ?? 0) &&
+				b.y + b.height <= (viewport?.height ?? 0);
+			// Base UI 的长提示可以贴着视口上边缘，关键是禁止未定位的 (0, 0) 首帧。
+			return inViewport && (b.x > minX || b.y > 0);
+		})
+		.toBe(true);
+}
 
 /**
  * 缩放按钮的视口动画由 JS 逐帧驱动（150 毫秒）。放大之后马上悬停的话，悬停可能落在动画中途：鼠标移到图标上之后画布接着放大，
@@ -90,9 +114,11 @@ test("写备注：卡片第二行出现备注图标，没有备注的节点没�
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
+	await zoomPastLod(page);
 	await expect(page.locator('[data-slot="note-icon"]')).toHaveCount(0);
-	const before = await box(nodeCard(page, "fetch"));
 
+	await revealNodes(page, [nodeCard(page, "fetch")]);
+	const before = await box(nodeCard(page, "fetch"));
 	await nodeCard(page, "fetch").click();
 	await expect(noteBox(page)).toHaveValue("");
 	await noteBox(page).fill(`  ${NOTE}  `);
@@ -140,8 +166,10 @@ test("悬停图标显示备注全文，换行照样是两行，移开后消失�
 	page,
 	controlPlane,
 }) => {
+	await jumpZoom(page);
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
+	await zoomPastLod(page);
 	await writeNote(page, "fetch", NOTE);
 
 	await noteIcon(page, "fetch").hover();
@@ -185,19 +213,19 @@ test("键盘：用方向键把焦点移到节点上时显示备注，移开后�
 });
 
 test("长备注：提示放得进视口，超出的部分滚动着看全，不被截断", async ({ page, controlPlane }) => {
+	await jumpZoom(page);
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
+	await zoomPastLod(page);
 	await writeNote(page, "fetch", LONG_NOTE);
 	await expect(page.getByText("最多 2000 个字符")).toHaveCount(0);
 
 	await noteIcon(page, "fetch").hover();
 	const tip = tooltip(page);
 	await expect(tip).toHaveText(LONG_NOTE);
-	const viewport = page.viewportSize();
+	// 浮层定位是异步算的：先等它落进视口并离开原点首帧，再量最终的框。
+	await waitForTooltipSettled(page, tip, 5);
 	const shown = await box(tip);
-	expect(shown.y).toBeGreaterThanOrEqual(0);
-	expect(shown.y + shown.height).toBeLessThanOrEqual(viewport?.height ?? 0);
-	expect(shown.x + shown.width).toBeLessThanOrEqual(viewport?.width ?? 0);
 
 	// 鼠标移进提示里滚动：提示一直开着，滚到底能看到最后一行。
 	const text = tip.locator('[data-slot="note-text"]');
@@ -226,13 +254,20 @@ test("长备注：焦点在节点上时用 PageDown、PageUp、Home、End 滚动
 	const scrolled = () => text.evaluate((el) => Math.round(el.scrollTop));
 	const rest = () => text.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
 	expect(await scrolled()).toBe(0);
+	// 1920×1080 下提示最高 1078px，72 行的 LONG_NOTE 只比一屏多 ~90–120px（比 900 高视口的 888px 提示区高很多）：
+	// 整段可滚距离不足一页，PageDown 一下就滚到底或接近底。所以不比写死的一页像素（原来的 >100），按相对变化断言：
+	// PageDown 往下滚、End 到底、PageUp 往回滚、Home 回顶。
+	const maxScroll = await text.evaluate((el) => Math.max(0, el.scrollHeight - el.clientHeight));
+	expect(maxScroll, "LONG_NOTE 在默认视口下要高过提示区，才有可滚的余地").toBeGreaterThan(0);
 
 	await page.keyboard.press("PageDown");
-	await expect.poll(scrolled).toBeGreaterThan(100);
+	await expect.poll(rest).toBeLessThan(maxScroll - 20);
+	const afterPageDown = await scrolled();
+	expect(afterPageDown).toBeGreaterThan(20);
 	await page.keyboard.press("End");
 	await expect.poll(rest).toBeLessThanOrEqual(1);
 	await page.keyboard.press("PageUp");
-	await expect.poll(rest).toBeGreaterThan(100);
+	await expect.poll(scrolled).toBeLessThan(afterPageDown);
 	await page.keyboard.press("Home");
 	await expect.poll(scrolled).toBe(0);
 	await expect(nodeCard(page, "fetch")).toBeFocused();
@@ -358,33 +393,37 @@ test("版本对比：列出备注的新增和修改，字段标签是「备注�
 	await saveVersion(controlPlane, id, 2, noted(edited));
 	const diff = page.getByRole("region", { name: "差异" });
 	const noteRow = diff
-		.locator("div")
-		.filter({ has: page.getByText("备注", { exact: true }) })
-		.last();
+		.getByRole("list", { name: "字段差异" })
+		.getByRole("listitem")
+		.filter({ has: page.getByText(/ · 备注$/) });
 
-	// 版本 1 → 2：节点 fetch 新增了备注。
+	// 版本 1 → 2：节点 fetch 新增了备注（旧值框是「—」）。
 	await page.goto(`/orchestrations/${id}/versions?a=1&b=2`);
-	await expect(diff).toContainText("− 版本 1 → + 版本 2");
-	await expect(diff.getByText("备注", { exact: true })).toBeVisible();
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v1 已发布 → v2 已发布");
+	await expect(noteRow).toHaveCount(1);
+	await expect(noteRow.locator("del")).toHaveText("—");
 	await expect(diff.locator("ins")).toHaveText(NOTE);
-	await expect(noteRow).toContainText("（新增）");
 	const lines = await diff.locator("ins").evaluate((el) => (el as HTMLElement).innerText);
 	expect(lines.split("\n")).toEqual(NOTE.split("\n"));
 	await expect(diff.getByText("note", { exact: true })).toHaveCount(0);
 
 	// 版本 2 → 3：备注改了，旧值和新值都列出来。
 	await page.goto(`/orchestrations/${id}/versions?a=2&b=3`);
-	await expect(diff).toContainText("− 版本 2 → + 版本 3");
+	await expect(diff.getByRole("heading", { level: 2 })).toHaveText("v2 已发布 → v3 草稿");
 	await expect(diff.locator("del")).toHaveText(NOTE);
 	await expect(diff.locator("ins")).toHaveText(edited);
 
-	// 只读的版本画布上，卡片同样有备注图标，悬停看全文。版本画布打开时是缩小的（只留关键信息，不显示备注图标），
-	// 放大到不再只留关键信息后图标出现。
+	// 只读的版本画布上，卡片同样有备注图标，悬停看全文。只留关键信息（data-lod=true）时不显示备注图标，放大到
+	// 不再只留关键信息后图标出现。1920 宽下对照画布是上下分屏、每块占满整行，打开时适配缩放已经够大（data-lod=false），
+	// 所以先把这块画布点「缩小」到只留关键信息，确认图标隐藏，再「放大」回来确认图标出现。
 	await showCanvases(page);
 	const pane = page.getByRole("region", { name: "版本 3（只读）" });
 	await expect(pane.locator('[data-node-id="ping"]')).toBeVisible();
 	const icon = pane.locator('[data-node-id="fetch"] [data-slot="note-icon"]');
 	// 画布区域自己带着 data-lod。
+	while ((await pane.getAttribute("data-lod")) !== "true") {
+		await pane.getByRole("button", { name: "缩小" }).click();
+	}
 	await expect(pane).toHaveAttribute("data-lod", "true");
 	await expect(icon).toBeHidden();
 	while ((await pane.getAttribute("data-lod")) === "true") {

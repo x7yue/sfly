@@ -1,11 +1,11 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { cn } from "cn";
-import { CopyIcon, RotateCwIcon } from "lucide-react";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ApiError } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { ACTION, MESSAGE } from "#/lib/copy";
 import { type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { CopyIcon, RotateCwIcon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { writeClipboard } from "./clipboard";
@@ -39,18 +39,18 @@ export function EmptyState({
 	return (
 		<section
 			aria-label={typeof title === "string" ? title : untrustedPartsPlain(title)}
-			className={cn("px-5 py-14 text-center text-fg-2 [&_svg]:size-4", className)}
+			className={cn("px-5 py-14 text-center text-ink-subtle", className)}
 		>
 			{icon && (
-				<div className="mx-auto mb-3.5 grid size-11 place-items-center rounded-xl border border-border bg-raised text-fg-3">
+				<div className="mx-auto mb-4 grid size-12 place-items-center rounded-lg border border-border bg-muted text-muted-foreground [&_svg]:size-5">
 					{icon}
 				</div>
 			)}
-			<h3 className="m-0 mb-1.5 text-base font-semibold text-fg-1">
+			<h3 className="m-0 mb-2 text-body-strong text-foreground">
 				{typeof title === "string" ? title : <UntrustedParts parts={title} />}
 			</h3>
 			{description && (
-				<p className="mx-auto mt-0 mb-4 max-w-[40em] text-sm text-balance">{description}</p>
+				<p className="mx-auto mt-0 mb-4 max-w-[40em] text-meta text-balance">{description}</p>
 			)}
 			{children}
 		</section>
@@ -67,7 +67,7 @@ export function TableSkeleton({ columns, rows = 5 }: { columns: number; rows?: n
 		<output
 			aria-label={MESSAGE.loading}
 			aria-busy="true"
-			className="block transition-opacity delay-200 duration-(--motion-base) starting:opacity-0"
+			className="block transition-opacity delay-200 duration-(--dur-3) starting:opacity-0"
 		>
 			<Table>
 				<TableBody>
@@ -97,17 +97,17 @@ export function RackSkeleton({ count = 2 }: { count?: number }) {
 		<output
 			aria-label={MESSAGE.loading}
 			aria-busy="true"
-			className="flex flex-col gap-3 transition-opacity delay-200 duration-(--motion-base) starting:opacity-0"
+			className="flex flex-col gap-3 transition-opacity delay-200 duration-(--dur-3) starting:opacity-0"
 		>
 			{Array.from({ length: count }, (_, r) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: 骨架面板没有标识
-				<div key={r} className="overflow-clip rounded-lg border border-border-soft bg-surface">
-					<div className="flex items-center gap-3.5 border-b border-border-soft px-4 py-3">
+				<div key={r} className="overflow-clip rounded-lg border border-border bg-card">
+					<div className="flex items-center gap-4 border-b border-border px-4 py-3">
 						<Skeleton className="h-4 w-14" />
 						<Skeleton className="h-4 w-32" />
 						<Skeleton className="h-3 w-48" />
 					</div>
-					<div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2 px-4 pt-3 pb-3.5">
+					<div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2 px-4 pt-3 pb-4">
 						<Skeleton className="h-16 rounded-lg" />
 						<Skeleton className="h-16 rounded-lg" />
 					</div>
@@ -160,16 +160,16 @@ export function ErrorState({
 		<div
 			role="alert"
 			className={cn(
-				"mx-auto my-10 max-w-[520px] rounded-lg border border-danger-line bg-danger-soft px-4.5 py-4",
+				"mx-auto my-10 max-w-[520px] rounded-lg border border-danger bg-danger-bg px-4 py-4",
 				className,
 			)}
 		>
-			<h3 className="m-0 mb-1.5 text-base font-semibold text-danger-fg">{title}</h3>
+			<h3 className="m-0 mb-2 text-lead text-danger">{title}</h3>
 			{/* 错误信息一律经 `UntrustedText`（#699）：里面可能拼着 Agent 报的原文。 */}
-			<p className="m-0 mb-2.5 text-sm text-fg-2">
+			<p className="m-0 mb-3 text-body text-ink-subtle">
 				<UntrustedText text={message} mode="text" />
 			</p>
-			<code className="block font-mono text-xs wrap-anywhere text-fg-2">
+			<code className="block font-mono text-mono wrap-anywhere text-ink-subtle">
 				<UntrustedText text={errorSummary(error)} mode="text" />
 			</code>
 			<div className="mt-3 flex gap-2">
@@ -223,7 +223,10 @@ export function QueryView<T>({
 /** 带外壳的页面整页还在读（例如按 ID 的详情页在核对资源属于哪个项目）：一行「加载中」。 */
 export function PageLoading() {
 	return (
-		<output aria-label={MESSAGE.loading} className="block px-8 pt-5 text-sm text-fg-3">
+		<output
+			aria-label={MESSAGE.loading}
+			className="block px-8 pt-5 text-body text-muted-foreground"
+		>
 			{MESSAGE.loading}
 		</output>
 	);

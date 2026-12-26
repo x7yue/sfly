@@ -2,27 +2,8 @@ import { orchestrationsApi, runListApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useCommandState } from "cmdk";
-import {
-	CircleStopIcon,
-	CircleXIcon,
-	CrosshairIcon,
-	HistoryIcon,
-	KeyboardIcon,
-	ListFilterIcon,
-	type LucideIcon,
-	PanelLeftIcon,
-	PauseIcon,
-	PlayIcon,
-	PlusIcon,
-	RadioIcon,
-	RotateCcwIcon,
-	SaveIcon,
-	SearchIcon,
-	TicketIcon,
-	WorkflowIcon,
-} from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { KeyHint, Keys } from "#/components/page";
+import { Keys } from "#/components/page";
 import { useProjectPages } from "#/components/projects/project-pages";
 import { runShortcut, usePaletteCommands } from "#/components/shortcuts";
 import { runStatusView } from "#/components/status";
@@ -32,7 +13,7 @@ import { ACTION, PAGE } from "#/lib/copy";
 import { shortId } from "#/lib/format";
 import { toggleMotionPaused, useMotionPaused } from "#/lib/motion-pause";
 import { useProject } from "#/lib/project";
-import type { PaletteShortcutId } from "#/lib/shortcuts";
+import type { KeyLabel, PaletteShortcutId } from "#/lib/shortcuts";
 import {
 	Command,
 	CommandDialog,
@@ -43,7 +24,27 @@ import {
 	CommandList,
 	CommandShortcut,
 } from "@/components/ui/command";
-import { NAV_ITEMS, navLink } from "./navigation";
+import {
+	CircleStopIcon,
+	CircleXIcon,
+	CrosshairIcon,
+	FilterIcon,
+	HistoryIcon,
+	type IconComponent,
+	KeyboardIcon,
+	PauseIcon,
+	PlayIcon,
+	PlusIcon,
+	RadioIcon,
+	RotateCcwIcon,
+	SaveIcon,
+	SearchIcon,
+	SidebarIcon,
+	TicketIcon,
+	WorkflowIcon,
+} from "@/components/ui/icon";
+import { Kbd } from "@/components/ui/kbd";
+import { ALL_NAV_ITEMS, navLink } from "./navigation";
 import type { Overlay, ProjectOverlayApi } from "./overlays";
 import { toggleSidebar } from "./sidebar-state";
 
@@ -117,7 +118,7 @@ export function CommandPalette({
 		{
 			id: "sidebar",
 			label: "折叠 / 展开侧边栏",
-			icon: PanelLeftIcon,
+			icon: SidebarIcon,
 			shortcut: "toggle-sidebar" as const,
 			perform: toggleSidebar,
 		},
@@ -163,7 +164,7 @@ export function CommandPalette({
 					)}
 					{all && (
 						<CommandGroup heading="跳转">
-							{NAV_ITEMS.map((item) => (
+							{ALL_NAV_ITEMS.map((item) => (
 								<CommandItem
 									key={item.to}
 									value={`nav:${item.to}`}
@@ -292,29 +293,15 @@ export function CommandPalette({
 						</CommandGroup>
 					)}
 				</CommandList>
-				<footer className="flex gap-3.5 border-t border-border-soft px-3.5 py-2 text-xs text-fg-3">
-					<span className="inline-flex items-center gap-1">
-						<KeyHint keys="↑" />
-						<KeyHint keys="↓" />
-						选择
-					</span>
-					<span className="inline-flex items-center gap-1">
-						<KeyHint keys="Enter" />
-						执行
-					</span>
-					<span className="inline-flex items-center gap-1">
-						<KeyHint keys="Esc" />
-						关闭
-					</span>
-				</footer>
+				<PaletteFooter />
 			</CommandRoot>
 		</CommandDialog>
 	);
 }
 
-const PAGE_COMMAND_ICON: Record<PaletteShortcutId, LucideIcon> = {
+const PAGE_COMMAND_ICON: Record<PaletteShortcutId, IconComponent> = {
 	"monitor-next-failure": CircleXIcon,
-	"monitor-errors-only": ListFilterIcon,
+	"monitor-errors-only": FilterIcon,
 	"monitor-follow-live": RadioIcon,
 	"monitor-zoom-node": CrosshairIcon,
 	"monitor-log-search": SearchIcon,
@@ -376,6 +363,33 @@ function ResultsStatus() {
 		return () => clearTimeout(timer);
 	}, [search, count]);
 	return <output className="sr-only">{text}</output>;
+}
+
+/** 底栏（docs/DESIGN-SYSTEM.md §5）：高 40，上方 1px --border；左：↵ 打开 / ⌘↵ 重跑 / ⌘K 更多动作，右：结果数。 */
+function PaletteFooter() {
+	const count = useCommandState((state) => state.filtered.count);
+	return (
+		<footer className="flex h-10 flex-none items-center gap-3 border-t border-border px-4 text-caption text-muted-foreground">
+			<span className="inline-flex items-center gap-1">
+				<Kbd>{"↵" as KeyLabel}</Kbd>
+				打开
+			</span>
+			<span className="inline-flex items-center gap-1">
+				<Kbd>{"⌘↵" as KeyLabel}</Kbd>
+				重跑
+			</span>
+			<span className="inline-flex items-center gap-1">
+				<Kbd>{"⌘K" as KeyLabel}</Kbd>
+				更多动作
+			</span>
+			<span
+				className="ml-auto font-mono text-[12px] leading-[16px] text-muted-foreground"
+				data-testid="palette-count"
+			>
+				{count} 项结果
+			</span>
+		</footer>
+	);
 }
 
 function CommandRoot({ children }: { children: React.ReactNode }) {

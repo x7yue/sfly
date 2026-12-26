@@ -1,15 +1,17 @@
 import type { TokenView } from "@sfly/schema";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { cn } from "cn";
-import { KeyRoundIcon } from "lucide-react";
 import { useRef, useState } from "react";
+import { Banner } from "#/components/feedback/banner";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { StatusPill } from "#/components/status";
-import { SCOPE_SEPARATOR, scopeLabels, scopesText, TOKEN_STATE_LABEL } from "#/lib/copy";
+import { cn } from "#/lib/cn";
+import { SCOPE_SEPARATOR, scopeLabels, TOKEN_STATE_LABEL } from "#/lib/copy";
 import { formatDateTimeWithYear } from "#/lib/format";
 import { useNow } from "#/lib/use-now";
 import { Button } from "@/components/ui/button";
+import { KeyRoundIcon } from "@/components/ui/icon";
+import { KindChip } from "@/components/ui/small-parts";
 import {
 	Table,
 	TableBody,
@@ -34,6 +36,7 @@ export function TokensPage({
 	intro,
 	pending = false,
 	blocked,
+	blockedAction,
 }: {
 	owner: TokenOwner;
 	/** 列表的查询：个人令牌和项目令牌是两个接口，由各自的路由发出。 */
@@ -46,6 +49,8 @@ export function TokensPage({
 	pending?: boolean;
 	/** 不读列表时代替它的内容（没有「管理」范围，#1075）；有它就不显示签发按钮。 */
 	blocked?: React.ReactNode;
+	/** 没有「管理」范围时页头的按钮（去项目设置）。 */
+	blockedAction?: React.ReactNode;
 }) {
 	const personal = owner.kind === "personal";
 	const [issuing, setIssuing] = useState(false);
@@ -65,36 +70,42 @@ export function TokensPage({
 			<PageHeader
 				title={title}
 				count={liveCount}
-				countClassName="text-fg-2"
+				countClassName="text-ink-subtle"
 				description={description}
-				actions={!blocked && list && list.length > 0 && issueButton}
+				actions={blocked ? blockedAction : list && list.length > 0 && issueButton}
 			/>
-			<p className="mt-0 mb-3 max-w-[72ch] text-sm text-fg-2">{intro}</p>
-			<Panel className="@container">
-				{blocked || (pending && <TableSkeleton columns={8} />) || (
-					<QueryView
-						query={tokens}
-						loading={<TableSkeleton columns={8} />}
-						errorTitle="无法加载令牌"
-						isEmpty={(d) => d.tokens.length === 0}
-						empty={
-							<EmptyState
-								icon={<KeyRoundIcon />}
-								title={personal ? "还没有个人令牌" : "这个项目还没有项目令牌"}
-								description={
-									personal
-										? "在命令行里运行 sfly login 会自动签发一个；也可以在这里签发，给 API 客户端或脚本用。"
-										: "给自动化或自建页面签发一个：它属于项目，不属于某个人。"
-								}
-							>
-								{issueButton}
-							</EmptyState>
-						}
-					>
-						{(data) => <TokenList owner={owner} tokens={data.tokens} now={now} />}
-					</QueryView>
-				)}
-			</Panel>
+			{!blocked && (
+				<Banner tone="info" title="令牌说明" className="mb-3">
+					{intro}
+				</Banner>
+			)}
+			{blocked || (
+				<Panel className="@container">
+					{(pending && <TableSkeleton columns={8} />) || (
+						<QueryView
+							query={tokens}
+							loading={<TableSkeleton columns={8} />}
+							errorTitle="无法加载令牌"
+							isEmpty={(d) => d.tokens.length === 0}
+							empty={
+								<EmptyState
+									icon={<KeyRoundIcon />}
+									title={personal ? "还没有个人令牌" : "这个项目还没有项目令牌"}
+									description={
+										personal
+											? "在命令行里运行 sfly login 会自动签发一个；也可以在这里签发，给 API 客户端或脚本用。"
+											: "给自动化或自建页面签发一个：它属于项目，不属于某个人。"
+									}
+								>
+									{issueButton}
+								</EmptyState>
+							}
+						>
+							{(data) => <TokenList owner={owner} tokens={data.tokens} now={now} />}
+						</QueryView>
+					)}
+				</Panel>
+			)}
 			<IssueTokenDialog
 				owner={owner}
 				open={issuing}
@@ -119,7 +130,8 @@ const NAME_COLUMN = "min-w-44";
  * 取最小内容宽度。**只允许在日期和时间之间的空格处断开**：日期（`2026-01-01`）和时间（`08:00`）各包一个不换行的元素（{@link DateTime}）；
  * 不包的话浏览器在连字符后面也能断行，三列被收到 72px，一格折成「2026-」「01-01」「08:00」三行，年份后面就断开了。
  */
-const DATE_CELL = "font-mono text-xs text-fg-3 @max-[1060px]:whitespace-normal";
+const DATE_CELL =
+	"font-mono text-mono-sm text-muted-foreground tabular-nums @max-[1060px]:whitespace-normal";
 
 /** 「2026-01-01 08:00」：日期和时间各不换行，中间是普通的空格（窄的时候只在这里折成两行，见 {@link DATE_CELL}）。 */
 function DateTime({ value }: { value: string }) {
@@ -132,7 +144,7 @@ function DateTime({ value }: { value: string }) {
 	);
 }
 
-const STATE_KIND = { active: "ok", expired: "warn", revoked: "stopped" } as const;
+const STATE_KIND = { active: "ok", expired: "warn", revoked: "skipped" } as const;
 
 /**
  * 「全部范围」的说明：个人令牌使用时还会和当时的角色取交集（同签发弹窗里的说法）；项目令牌能签的全部是除「管理」之外的五个。
@@ -168,20 +180,27 @@ function TokenList({
 					label={personal ? "个人令牌列表" : "项目令牌列表"}
 				/>
 			) : (
-				<p className="m-0 px-4 py-6 text-center text-sm text-fg-3">
+				<p className="m-0 px-4 py-6 text-center text-body text-muted-foreground">
 					{personal ? "没有有效的个人令牌。" : "没有有效的项目令牌。"}
 				</p>
 			)}
 			{past.length > 0 && (
-				<div className="border-t border-border-soft px-2 py-1.5">
+				<div className="flex items-center justify-between gap-2 border-t border-border px-2 py-2">
 					<Button
 						size="sm"
 						variant="ghost"
 						aria-expanded={showPast}
 						onClick={() => setShowPast((shown) => !shown)}
 					>
-						{showPast ? "收起已吊销或过期的令牌" : `已吊销或过期的 ${past.length} 个`}
+						<span className="tabular-nums">
+							{showPast ? "收起已吊销或过期的令牌" : `已吊销或过期的 ${past.length} 个`}
+						</span>
 					</Button>
+					{showPast && (
+						<span className="pr-2 text-caption text-muted-foreground">
+							已展开 · 只读，不能再使用
+						</span>
+					)}
 				</div>
 			)}
 			{showPast && past.length > 0 && (
@@ -204,7 +223,10 @@ function TokenTable({
 }) {
 	const personal = owner.kind === "personal";
 	return (
-		<Table aria-label={label}>
+		// SPEC 5.6 单元左右 16 在这个宽度下放不下：这一张表 9 列 + 三个时间（mono 12/16 各 16 个字符），单元格收窄到左右 8
+		// （4px 网格上比 10 还紧一档）：左右 12 时名称列到了下限 11rem 还差 2px（Geist Mono 加载后三个时间列各 139px，
+		// 表格 1077 > 面板 1075），「吊销」被推出面板（#1399）。1920 下名称列按 grow 把多出来的宽度吃掉。
+		<Table aria-label={label} className="[&_:is(th,td)]:px-2">
 			<TableHeader>
 				<TableRow>
 					<TableHead width="grow" className={NAME_COLUMN}>
@@ -232,6 +254,39 @@ function TokenTable({
 	);
 }
 
+/** 范围一列：每个范围一枚标签（12/16，和设计的作用域标签同一级）；全部范围写成一枚「全部范围」标签，展开的范围给悬停和读屏。 */
+function ScopeTags({
+	owner,
+	scopes,
+	live,
+}: {
+	owner: TokenOwner;
+	scopes: string[];
+	live: boolean;
+}) {
+	const tone = !live && "text-muted-foreground";
+	if (hasAllScopes(owner.kind, scopes)) {
+		const note = `${scopeLabels(scopes).join(SCOPE_SEPARATOR)}；${ALL_SCOPES_NOTE[owner.kind]}`;
+		return (
+			<KindChip title={note} className={tone || undefined}>
+				全部范围
+				<span className="sr-only">（{note}）</span>
+			</KindChip>
+		);
+	}
+	const labels = scopeLabels(scopes);
+	return (
+		<span className="flex w-max flex-wrap gap-1">
+			{labels.map((label, i) => (
+				<KindChip key={label} className={cn("px-1", tone)}>
+					{label}
+					{i < labels.length - 1 && <span className="sr-only">{SCOPE_SEPARATOR}</span>}
+				</KindChip>
+			))}
+		</span>
+	);
+}
+
 function TokenRow({
 	owner,
 	token,
@@ -246,44 +301,32 @@ function TokenRow({
 	const live = state === "active";
 	return (
 		<TableRow data-token={token.name} data-state={state}>
-			<TableCell width="grow" className={cn(NAME_COLUMN, "font-semibold", !live && "text-fg-3")}>
+			<TableCell
+				width="grow"
+				className={cn(NAME_COLUMN, "font-semibold", !live && "text-muted-foreground")}
+			>
 				{/* 项目令牌按项目列出，别的管理员也看得到：名称经字段表。 */}
 				<Truncate untrusted>{token.name}</Truncate>
 			</TableCell>
-			<TableCell width="fit" data-slot="token-prefix" className="font-mono text-xs text-fg-2">
-				{token.prefix}…
+			<TableCell
+				width="fit"
+				data-slot="token-prefix"
+				className="font-mono text-mono-sm text-ink-subtle"
+			>
+				<Truncate className="max-w-32">{`${token.prefix}…`}</Truncate>
 			</TableCell>
-			<TableCell width="fit" className={cn("text-xs", live ? "text-fg-1" : "text-fg-3")}>
-				{/* 范围最宽 7.5rem：写得长（四个范围，五个都有时写「全部范围」）时也不挤名称（1280 宽下名称列
-				    原来只剩七八十像素）；换行只在顿号处：每个范围连着它后面的顿号是一个不拆开的单位（不在词中间断开）。7.5rem 是
-				    四个范围排成「读、运行、编辑、发布」一行的宽度（等宽 12px 的 10 个字），再窄就折行。 */}
-				{hasAllScopes(owner.kind, token.scopes) ? (
-					// 五个范围写全看不出是「全部」（#1077）。展开的范围给悬停和读屏。
-					<span title={`${scopesText(token.scopes)}；${ALL_SCOPES_NOTE[owner.kind]}`}>
-						全部范围
-						<span className="sr-only">
-							（{scopesText(token.scopes)}；{ALL_SCOPES_NOTE[owner.kind]}）
-						</span>
-					</span>
-				) : (
-					<span className="inline-block w-max max-w-30 whitespace-normal align-middle">
-						{scopeLabels(token.scopes).map((label, i, all) => (
-							<span key={label} className="inline-block whitespace-nowrap">
-								{i < all.length - 1 ? `${label}${SCOPE_SEPARATOR}` : label}
-							</span>
-						))}
-					</span>
-				)}
+			<TableCell width="fit" className="text-caption">
+				<ScopeTags owner={owner} scopes={token.scopes} live={live} />
 			</TableCell>
 			{owner.kind === "personal" && (
-				<TableCell width="fit" className="font-mono text-xs text-fg-2">
-					{token.project ?? <span className="font-sans text-fg-3">不限定</span>}
+				<TableCell width="fit" className="font-mono text-mono text-ink-subtle">
+					{token.project ?? <span className="font-sans text-muted-foreground">不限定</span>}
 				</TableCell>
 			)}
 			{owner.kind === "project" && (
 				// 项目令牌属于项目，不随签发人失效（他被停用、移出项目之后照样有效）：这一列记着是谁签发的。
-				<TableCell width="fit" data-slot="token-issuer" className="text-xs text-fg-2">
-					{token.issued_by ?? <span className="text-fg-3">未记录</span>}
+				<TableCell width="fit" data-slot="token-issuer" className="text-meta text-ink-subtle">
+					{token.issued_by ?? <span className="text-muted-foreground">未记录</span>}
 				</TableCell>
 			)}
 			<TableCell width="fit" className={DATE_CELL}>
@@ -311,7 +354,7 @@ function TokenRow({
 				<div className="flex h-7 items-center justify-end">
 					{live && (
 						<>
-							<Button size="sm" onClick={() => setRevoking(true)}>
+							<Button size="sm" variant="danger" onClick={() => setRevoking(true)}>
 								吊销
 							</Button>
 							<RevokeTokenDialog

@@ -42,7 +42,7 @@ function SubflowNameField({
 	const inputId = useId();
 	return (
 		<>
-			<label htmlFor={inputId} className="text-sm text-fg-2">
+			<label htmlFor={inputId} className="text-body text-ink-subtle">
 				子流程名称
 			</label>
 			<Input
@@ -55,18 +55,24 @@ function SubflowNameField({
 			/>
 			{field.shown && (
 				// 重名的提示里带着已有子流程的名称（成员写的）：名称在自己的边界上处理。
-				<p className="m-0 text-xs text-danger-fg">
+				<p className="m-0 text-meta text-danger">
 					<UntrustedParts parts={field.shown} />
 				</p>
 			)}
-			<p className="m-0 text-xs text-fg-3">场景内唯一；停止子流程节点按名称选择子流程。</p>
+			<p className="m-0 text-meta text-muted-foreground">
+				场景内唯一；停止子流程节点按名称选择子流程。
+			</p>
 		</>
 	);
 }
 
 /** 菜单底部的说明行：这次添加的节点接在哪、连什么线。 */
 export function FormFooter({ children }: { children: ReactNode }) {
-	return <p className="m-0 border-t border-border-soft px-3 py-2 text-xs text-fg-3">{children}</p>;
+	return (
+		<p className="m-0 border-t border-border px-3 py-2 text-meta text-muted-foreground">
+			{children}
+		</p>
+	);
 }
 
 /** 新建子流程：填写名称；「返回」回到节点列表。 */
@@ -94,7 +100,7 @@ export function SubflowNameForm({
 		>
 			<div className="flex flex-col gap-2 p-3">
 				<SubflowNameField inputRef={focusRef} field={field} />
-				<div className="flex justify-end gap-1.5">
+				<div className="flex justify-end gap-2">
 					<Button type="button" variant="ghost" size="sm" onClick={onBack}>
 						返回
 					</Button>
@@ -144,7 +150,7 @@ export function AsyncForm({
 			<div className="flex flex-col gap-2 p-3">
 				<label
 					htmlFor={checkboxId}
-					className="flex cursor-pointer items-center gap-2 text-sm text-fg-1"
+					className="flex cursor-pointer items-center gap-2 text-body text-foreground"
 				>
 					<Checkbox
 						id={checkboxId}
@@ -160,9 +166,9 @@ export function AsyncForm({
 					/>
 					同时新建子流程
 				</label>
-				<p className="m-0 text-xs text-fg-3">一并新建子流程入口节点和调度连线。</p>
+				<p className="m-0 text-meta text-muted-foreground">一并新建子流程入口节点和调度连线。</p>
 				{withSubflow && <SubflowNameField inputRef={nameInput} field={field} />}
-				<div className="flex justify-end gap-1.5">
+				<div className="flex justify-end gap-2">
 					<Button type="button" variant="ghost" size="sm" onClick={onBack}>
 						返回
 					</Button>

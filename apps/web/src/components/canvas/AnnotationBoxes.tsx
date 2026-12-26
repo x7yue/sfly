@@ -5,8 +5,7 @@ import {
 	type LayoutDocument,
 } from "@sfly/orchestration";
 import { type Annotation, annotationColor } from "@sfly/schema";
-import { type NodeChange, ViewportPortal } from "@xyflow/react";
-import { cn } from "cn";
+import { type NodeChange, useStore, ViewportPortal } from "@xyflow/react";
 import {
 	type CSSProperties,
 	type ReactNode,
@@ -20,7 +19,9 @@ import {
 } from "react";
 import { NoteGlyph } from "#/components/note-icon";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { untrustedPlain } from "#/lib/untrusted-text";
+import { Button } from "@/components/ui/button";
 import {
 	type BandRect,
 	type BandSize,
@@ -99,6 +100,9 @@ export function AnnotationBoxes({
 	// 每次渲染再量一遍（新加进来的框），量到之后按几何给每个标题带挑一行，见 annotation-bands。
 	const bandElements = useRef(new Map<string, HTMLElement>());
 	const observer = useRef<ResizeObserver | null>(null);
+	// 缩放变了要跟着重渲染：标题带的字号跟着 --canvas-zoom（zoom-text），缩放动画的每一帧都要在绘制前
+	// 重新量尺寸、重算抬起高度，不能等 ResizeObserver 回调在下一次渲染里补上（那会有一帧标题带叠在一起）。
+	useStore((s) => s.transform[2]);
 	const [bandSizes, setBandSizes] = useState<ReadonlyMap<string, BandSize>>(() => new Map());
 	const measure = useCallback(() => {
 		setBandSizes((previous) => {
@@ -171,8 +175,8 @@ export function AnnotationBoxes({
 						data-drop-target={dropTarget === id || undefined}
 						aria-label={`注释框 ${untrustedPlain(annotation.title)}`}
 						className={cn(
-							"pointer-events-none absolute -z-20 rounded-2xl border border-canvas-annotation-line bg-canvas-annotation-panel data-selected:border-canvas-node-selected data-selected:shadow-[0_0_0_0.5px_var(--canvas-node-selected),0_0_0_5px_var(--canvas-node-selected-ring)]",
-							"data-drop-target:bg-canvas-annotation-panel-drop data-drop-target:outline-[1.5px] data-drop-target:outline-offset-4 data-drop-target:outline-canvas-node-selected data-drop-target:outline-dashed",
+							"pointer-events-none absolute -z-20 rounded-xl border border-canvas-annotation-line bg-canvas-annotation-panel data-selected:border-primary data-selected:shadow-[0_0_0_0.5px_var(--primary),0_0_0_5px_var(--focus-halo)]",
+							"data-drop-target:bg-canvas-annotation-panel-drop data-drop-target:outline-[1.5px] data-drop-target:outline-offset-4 data-drop-target:outline-primary data-drop-target:outline-dashed",
 						)}
 						style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
 					>
@@ -262,7 +266,7 @@ function Heading({
 	const titleClass = cn(
 		"block rounded-full bg-canvas-annotation-chip px-[0.72em] pt-[0.16em] pb-[0.2em] leading-[1.45] font-semibold whitespace-nowrap text-canvas-annotation-chip-fg",
 		ZOOM_TEXT_BAND,
-		"truncate hover:bg-canvas-annotation-chip-hover data-selected:bg-canvas-annotation-chip-hover data-selected:shadow-[0_0_0_1.5px_var(--canvas-node-selected)]",
+		"truncate hover:bg-canvas-annotation-chip-hover data-selected:bg-canvas-annotation-chip-hover data-selected:shadow-[0_0_0_1.5px_var(--primary)]",
 		handle,
 	);
 	return (
@@ -271,8 +275,8 @@ function Heading({
 			<div className="pointer-events-none absolute left-0 flex items-end gap-2" style={{ bottom }}>
 				{selectable ? (
 					// 不进 Tab 顺序：画布只有画布区域一个停靠点（和子流程区域的标题一样）。
-					<button
-						type="button"
+					<Button
+						variant="ghost"
 						tabIndex={-1}
 						ref={bandRef}
 						data-annotation-band=""
@@ -281,13 +285,13 @@ function Heading({
 						aria-label={`选中注释框 ${untrustedPlain(annotation.title)}`}
 						aria-pressed={selected}
 						aria-describedby={note ? noteId : undefined}
-						className={titleClass}
+						className={cn(titleClass, "h-auto border-transparent font-sans")}
 						style={titleStyle}
 						{...hover}
 						{...interactive}
 					>
 						<UntrustedText text={annotation.title} />
-					</button>
+					</Button>
 				) : (
 					<div
 						ref={bandRef}
@@ -310,8 +314,8 @@ function Heading({
 					data-annotation-note=""
 					aria-hidden
 					className={cn(
-						"absolute overflow-hidden rounded-xl border border-canvas-annotation-note-line bg-canvas-annotation-note px-3 py-2 text-canvas-annotation-note-fg",
-						"in-data-[lod=true]:py-0.5",
+						"absolute overflow-hidden rounded-lg border border-canvas-annotation-note-line bg-canvas-annotation-note px-3 py-2 text-canvas-annotation-note-fg",
+						"in-data-[lod=true]:py-1",
 						handle,
 					)}
 					style={{

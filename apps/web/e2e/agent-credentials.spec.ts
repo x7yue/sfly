@@ -17,6 +17,15 @@ const dialog = (page: Page) => page.getByRole("dialog");
 const rack = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const issuedToken = (page: Page) => dialog(page).locator("[data-issued-credential]");
 
+/** 打开页头的「接入 Agent」弹窗，再点里面的「为新 Agent 签发凭据」进到签发弹窗。 */
+async function openIssueNew(page: Page) {
+	await page.getByRole("button", { name: "接入 Agent" }).click();
+	await page
+		.getByRole("dialog", { name: "接入一个新的 Agent" })
+		.getByRole("button", { name: "为新 Agent 签发凭据" })
+		.click();
+}
+
 /**
  * 签发的请求控制面处理了、浏览器没拿到响应：放行请求等它做完，再把响应丢掉（网络在响应回来之前断了）。
  * 登录 Cookie 只对同源的请求有效：`route.fetch` 是测试进程发的，不带浏览器的 `Sec-Fetch-Site`，这里补上。
@@ -241,7 +250,7 @@ test.describe("签发、吊销、轮换", () => {
 			await route.continue();
 		});
 		await page.goto("/agents");
-		await page.getByRole("button", { name: "为新 Agent 签发凭据" }).click();
+		await openIssueNew(page);
 		const name = dialog(page).getByLabel("Agent 名称");
 		await name.fill("worker-5");
 		await name.press("Enter");
@@ -291,7 +300,7 @@ test.describe("签发、吊销、轮换", () => {
 		await signInAsAdmin(context, controlPlane);
 		await dropIssueResponse(page, "worker-7");
 		await page.goto("/agents");
-		await page.getByRole("button", { name: "为新 Agent 签发凭据" }).click();
+		await openIssueNew(page);
 		await dialog(page).getByLabel("Agent 名称").fill("worker-7");
 		await dialog(page).getByRole("button", { name: "签发凭据" }).click();
 		await expect(dialog(page).locator('[data-slot="issue-maybe-issued"]')).toContainText(
@@ -315,7 +324,7 @@ test.describe("签发、吊销、轮换", () => {
 			}
 		});
 		await page.goto("/agents");
-		await page.getByRole("button", { name: "为新 Agent 签发凭据" }).click();
+		await openIssueNew(page);
 		const name = dialog(page).getByLabel("Agent 名称");
 		const submit = dialog(page).getByRole("button", { name: "签发凭据" });
 
@@ -585,7 +594,7 @@ test.describe("谁看得到这些按钮", () => {
 			await page.goto("/agents");
 			await expect(rack(page, "agent-a")).toBeVisible();
 			const want = who.shown ? 1 : 0;
-			await expect(page.getByRole("button", { name: "为新 Agent 签发凭据" })).toHaveCount(want);
+			await expect(page.getByRole("button", { name: "接入 Agent" })).toHaveCount(want);
 			await expect(page.getByRole("button", { name: "agent-a 的凭据" })).toHaveCount(want);
 			await expect(page.getByRole("button", { name: "停用 agent-a" })).toHaveCount(want);
 			// 同一个登录在页面里（同源）调管理类接口：恢复一台没有停用的 Agent，什么都不改。
@@ -636,7 +645,7 @@ test.describe("谁看得到这些按钮", () => {
 		await page.reload();
 		await expect(rack(page, "agent-a")).toBeVisible();
 		await expect(page.getByRole("button", { name: "agent-a 的凭据" })).toHaveCount(0);
-		await expect(page.getByRole("button", { name: "为新 Agent 签发凭据" })).toHaveCount(0);
+		await expect(page.getByRole("button", { name: "接入 Agent" })).toHaveCount(0);
 	});
 
 	test("登录失效之后从别的页面点进 Agent 页：回到登录页，不悄悄停在没有登录的 Agent 页（进页面时不另外刷新身份）", async ({
@@ -650,7 +659,9 @@ test.describe("谁看得到这些按钮", () => {
 		await connectAgent({ name: "agent-a", agentVersion: "1.2.3" });
 		await page.goto("/packages");
 		await expect(
-			page.getByRole("banner").getByRole("button", { name: /agentadmin/ }),
+			page
+				.getByRole("complementary", { name: "侧边栏" })
+				.getByRole("button", { name: /agentadmin/ }),
 		).toBeVisible();
 		// 管理员账号被停用：他的登录立即失效。
 		await disableUser(controlPlane, "agentadmin");
@@ -672,7 +683,7 @@ test.describe("谁看得到这些按钮", () => {
 			expect(new URL(page.url()).searchParams.get("redirect")).toBe("/p/default/agents");
 			await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 			await expect(rack(page, "agent-a")).toHaveCount(0);
-			await expect(page.getByRole("button", { name: "为新 Agent 签发凭据" })).toHaveCount(0);
+			await expect(page.getByRole("button", { name: "接入 Agent" })).toHaveCount(0);
 			// 页面不给看，接口本来就拒绝：不带凭据的请求是 401。
 			const refused = await controlPlane.fetch("/projects/default/agents/agent-a/credentials", {
 				credentials: "omit",
@@ -697,16 +708,18 @@ test.describe("没有「管理」范围的人看到的文字", () => {
 		await page.goto("/agents");
 		const empty = page.getByRole("region", { name: "还没有 Agent 连接" });
 		await expect(empty).toContainText(ASK);
-		await expect(empty).not.toContainText("先点页头的");
-		await expect(page.getByRole("button", { name: "为新 Agent 签发凭据" })).toHaveCount(0);
+		await expect(empty).not.toContainText("点页头的");
+		await expect(page.getByRole("button", { name: "接入 Agent" })).toHaveCount(0);
 
 		await signInAsAdmin(context, controlPlane);
 		await page.reload();
-		await expect(empty).toContainText("先点页头的「为新 Agent 签发凭据」");
+		await expect(empty).toContainText("点页头的「接入 Agent」");
+		await expect(empty).toContainText("为新 Agent 签发凭据");
 		await expect(empty).not.toContainText(ASK);
+		await expect(page.getByRole("button", { name: "接入 Agent" })).toBeVisible();
 	});
 
-	test("「接入 Agent」弹窗：编辑者看到「请项目管理员…」，不叫他去点看不到的按钮；管理员看到按台签发的步骤", async ({
+	test("「接入 Agent」弹窗：编辑者没有入口（看不到按钮，也不叫他去点）；管理员看到按台签发的步骤，点了进签发弹窗", async ({
 		page,
 		context,
 		controlPlane,
@@ -715,41 +728,20 @@ test.describe("没有「管理」范围的人看到的文字", () => {
 		await connectAgent({ name: "agent-a", agentVersion: "1.2.3" });
 		await signInAs(context, controlPlane, { login: "ed", role: "editor" });
 		await page.goto("/agents");
-		await page.getByRole("button", { name: "如何接入 Agent" }).click();
-		let help = page.getByRole("dialog", { name: "接入 Agent" });
-		await expect(help).toContainText(ASK);
-		await expect(help).not.toContainText("点页头的「为新 Agent 签发凭据」");
-		await help.getByRole("button", { name: "关闭" }).click();
+		// 有 Agent 时页内不再常驻接入说明：没有页头按钮就没有接入入口，也看不到三步。
+		await expect(page.getByRole("button", { name: "接入 Agent" })).toHaveCount(0);
+		await expect(page.getByRole("button", { name: "为新 Agent 签发凭据" })).toHaveCount(0);
+		await expect(page.locator('[data-slot="connect-panel"]')).toHaveCount(0);
+		await expect(page.locator('[data-slot="connect-step"]')).toHaveCount(0);
 
 		await signInAsAdmin(context, controlPlane);
 		await page.reload();
-		await page.getByRole("button", { name: "如何接入 Agent" }).click();
-		help = page.getByRole("dialog", { name: "接入 Agent" });
-		await expect(help).toContainText("点页头的「为新 Agent 签发凭据」");
+		await page.getByRole("button", { name: "接入 Agent" }).click();
+		const help = page.getByRole("dialog", { name: "接入一个新的 Agent" });
+		await expect(help).toContainText("点下面的「为新 Agent 签发凭据」");
 		await expect(help).not.toContainText(ASK);
-	});
-
-	test("控制台的「开始使用」：编辑者看到「请项目管理员…」；管理员看到「先在 Agent 管理页为它的名字签发凭据」；中文标点后面没有多出来的空格", async ({
-		page,
-		context,
-		controlPlane,
-	}) => {
-		await signInAs(context, controlPlane, { login: "ed", role: "editor" });
-		await page.goto("/p/default");
-		const step = page.locator('[data-step="agent"]');
-		await expect(step).toContainText(ASK);
-		await expect(step).not.toContainText("管理页为它的名字签发凭据");
-
-		await signInAsAdmin(context, controlPlane);
-		await page.reload();
-		await expect(step).toContainText(
-			"先在 Agent 管理页为它的名字签发凭据，在测试机上运行下面这一行命令",
-		);
-		await expect(step).not.toContainText(ASK);
-		// 中文标点后面不留空格（JSX 换行拼接会多出一个）。
-		const text = (await step.innerText()).replace(/\s+/g, " ").split("(read")[0]?.trim() ?? "";
-		expect(text).toContain("先在 Agent 管理页");
-		expect(text).not.toMatch(/[，。；：、（]\s/u);
+		await help.getByRole("button", { name: "为新 Agent 签发凭据" }).click();
+		await expect(dialog(page).getByLabel("Agent 名称")).toBeVisible();
 	});
 });
 
@@ -785,7 +777,7 @@ test("机架头部：凭据提示排在名称、版本后面（不把名称推�
 	expect(overlaps).toBe(false);
 });
 
-test("「如何接入 Agent」弹窗：写的是按台签发，命令用 read -rs 传凭据；不再说「配置了共享令牌时加上 --token」", async ({
+test("凭据弹窗宽 720px（不是旧的 760px），列表与签发步骤在里面排得下；「所属用户」表头不被裁切", async ({
 	page,
 	context,
 	controlPlane,
@@ -794,8 +786,44 @@ test("「如何接入 Agent」弹窗：写的是按台签发，命令用 read -r
 	await signInAsAdmin(context, controlPlane);
 	await connectAgent({ name: "agent-a", agentVersion: "1.2.3" });
 	await page.goto("/agents");
-	await page.getByRole("button", { name: "如何接入 Agent" }).click();
-	const help = page.getByRole("dialog", { name: "接入 Agent" });
+	await page.getByRole("button", { name: "agent-a 的凭据" }).click();
+	const modal = page.locator("[data-credential-dialog]");
+	await expect(modal).toBeVisible();
+	const box = await modal.boundingBox();
+	expect(Math.round(box?.width ?? 0)).toBe(720);
+	// 表头文字不被列宽裁掉（审计里 61px 宽把「所属用户」裁掉 7px）。
+	const header = modal.getByRole("columnheader", { name: "所属用户" });
+	await expect(header).toBeVisible();
+	const clipped = await header.evaluate((th) => ({
+		width: Math.round(th.getBoundingClientRect().width),
+		overflow: th.scrollWidth > th.clientWidth + 1,
+	}));
+	expect(clipped.overflow).toBe(false);
+	expect(clipped.width).toBeGreaterThanOrEqual(88);
+	// 弹窗仍在视口内、没有横向溢出。
+	const fits = await modal.evaluate((el) => {
+		const r = el.getBoundingClientRect();
+		const table = el.querySelector("table");
+		return {
+			inside: r.left >= 0 && r.right <= window.innerWidth && r.right < window.innerWidth - 8 + 0.5,
+			tableFits: table ? table.scrollWidth <= table.clientWidth + 1 : true,
+		};
+	});
+	expect(fits.inside).toBe(true);
+	expect(fits.tableFits).toBe(true);
+});
+
+test("「接入 Agent」弹窗：写的是按台签发，命令用 read -rs 传凭据；不再说「配置了共享令牌时加上 --token」", async ({
+	page,
+	context,
+	controlPlane,
+	connectAgent,
+}) => {
+	await signInAsAdmin(context, controlPlane);
+	await connectAgent({ name: "agent-a", agentVersion: "1.2.3" });
+	await page.goto("/agents");
+	await page.getByRole("button", { name: "接入 Agent" }).click();
+	const help = page.getByRole("dialog", { name: "接入一个新的 Agent" });
 	await expect(help).toContainText("每台 Agent 用自己的凭据连接");
 	await expect(help).toContainText("为新 Agent 签发凭据");
 	await expect(help).toContainText("SFLY_TOKEN");

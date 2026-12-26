@@ -8,7 +8,6 @@ import {
 	type RunView,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { ChevronDownIcon, ChevronUpIcon, DownloadIcon, SearchIcon, XIcon } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type ReactNode,
@@ -32,6 +31,13 @@ import { nodeNameParts } from "#/lib/run-names";
 import { shortcutText } from "#/lib/shortcuts";
 import { fixed, joinParts, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+	ChevronDownIcon,
+	ChevronUpIcon,
+	DownloadIcon,
+	SearchIcon,
+	XIcon,
+} from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList } from "@/components/ui/tabs";
 import { Truncate } from "@/components/ui/truncate";
@@ -359,7 +365,8 @@ export function BottomPanel({
 		<section
 			ref={panel}
 			aria-label="底部面板"
-			className="relative mt-auto flex min-h-0 flex-none flex-col border-t border-border-soft bg-surface"
+			// transition-none：拖动调高时高度直接跟手，不被减少动效时全局的 0.01ms 过渡拖到下一帧。
+			className="relative mt-auto flex min-h-0 flex-none flex-col border-t border-border bg-card transition-none"
 			style={style}
 		>
 			<ResizeHandle
@@ -384,7 +391,7 @@ export function BottomPanel({
 				onValueChange={(value) => actions.report({ type: "tab", tab: value as PanelTab })}
 				className="contents"
 			>
-				<div className="flex h-9 flex-none items-center border-b border-border-soft pl-1.5">
+				<div className="flex h-9 flex-none items-center border-b border-border pl-2">
 					<TabsList aria-label="底部面板" className="h-full gap-0 border-b-0 px-0">
 						{TABS.map(([value, label]) => (
 							<PanelTabTrigger
@@ -406,7 +413,7 @@ export function BottomPanel({
 							/>
 						))}
 					</TabsList>
-					<div className="ml-auto flex items-center gap-1.5 px-2">
+					<div className="ml-auto flex items-center gap-2 px-2">
 						<ScopeLabel
 							node={node}
 							suffix={
@@ -446,7 +453,7 @@ export function BottomPanel({
 										<span className="relative flex items-center">
 											<SearchIcon
 												aria-hidden
-												className="pointer-events-none absolute left-1.5 size-3 text-fg-3"
+												className="pointer-events-none absolute left-1 size-4 text-muted-foreground"
 											/>
 											<Input
 												ref={searchBox}
@@ -459,47 +466,50 @@ export function BottomPanel({
 												placeholder="搜索日志"
 												spellCheck={false}
 												autoComplete="off"
-												className="h-6 w-36 py-0 pl-6 text-xs"
+												className="h-6 w-36 py-0 pl-6 text-meta"
 											/>
 										</span>
 										{countText !== null && (
 											<output
 												data-testid="log-search-count"
-												className="whitespace-nowrap text-xs text-fg-3"
+												className="whitespace-nowrap text-meta text-muted-foreground"
 											>
 												{countText}
 											</output>
 										)}
-										<button
-											type="button"
+										<Button
+											variant="ghost"
+											size="icon-sm"
 											aria-label="上一个匹配（Shift+回车）"
 											title="上一处匹配（Shift+回车或 ↑）"
 											disabled={current === null}
 											onClick={() => moveMatch(-1)}
-											className="grid size-5.5 place-items-center rounded-md text-fg-3 enabled:hover:bg-raised-2 enabled:hover:text-fg-1 disabled:opacity-40"
+											className="size-6 text-muted-foreground enabled:hover:text-foreground"
 										>
-											<ChevronUpIcon aria-hidden className="size-3.5" />
-										</button>
-										<button
-											type="button"
+											<ChevronUpIcon aria-hidden className="size-4" />
+										</Button>
+										<Button
+											variant="ghost"
+											size="icon-sm"
 											aria-label="下一个匹配（回车）"
 											title="下一处匹配（回车或 ↓）"
 											disabled={current === null}
 											onClick={() => moveMatch(1)}
-											className="grid size-5.5 place-items-center rounded-md text-fg-3 enabled:hover:bg-raised-2 enabled:hover:text-fg-1 disabled:opacity-40"
+											className="size-6 text-muted-foreground enabled:hover:text-foreground"
 										>
-											<ChevronDownIcon aria-hidden className="size-3.5" />
-										</button>
+											<ChevronDownIcon aria-hidden className="size-4" />
+										</Button>
 										{searching && (
-											<button
-												type="button"
+											<Button
+												variant="ghost"
+												size="icon-sm"
 												aria-label="清除搜索，回到开始搜索时的位置（Esc）"
 												title="清除搜索（Esc）"
 												onClick={clearSearch}
-												className="grid size-5.5 place-items-center rounded-md text-fg-3 hover:bg-raised-2 hover:text-fg-1"
+												className="size-6 text-muted-foreground hover:text-foreground"
 											>
-												<XIcon aria-hidden className="size-3.5" />
-											</button>
+												<XIcon aria-hidden className="size-4" />
+											</Button>
 										)}
 									</search>
 								)}
@@ -534,7 +544,7 @@ export function BottomPanel({
 						value={tab}
 						tabIndex={-1}
 						// 各页签的滚动区都预留滚动条的位置：切换页签、内容变长时宽度不跳。
-						className="overflow-hidden shadow-inset-top [&_.overflow-auto]:[scrollbar-gutter:stable]"
+						className="overflow-hidden shadow-[inset_0_8px_8px_-8px_var(--board-inset)] [&_.overflow-auto]:[scrollbar-gutter:stable]"
 					>
 						{tab === "logs" &&
 							(attempt ? (
@@ -622,7 +632,7 @@ function ScopeLabel({
 }) {
 	if (node === undefined) {
 		return (
-			<span className="text-xs text-fg-3" data-testid="bp-scope">
+			<span className="text-meta text-muted-foreground" data-testid="bp-scope">
 				{children}
 				{suffix}
 			</span>
@@ -630,7 +640,7 @@ function ScopeLabel({
 	}
 	const name = nameBeforeId(node.node_id, node.display_name);
 	return (
-		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-raised pl-2 text-xs text-fg-1">
+		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-secondary pl-2 text-meta text-foreground">
 			<span data-testid="bp-scope" className="flex min-w-0 whitespace-nowrap">
 				{/* 「已选中」和图表工具栏上同一个说法（#810）：底部面板看的是选中的节点，不是图表的节点筛选。 */}
 				{"范围：已选中\u00a0"}
@@ -642,15 +652,16 @@ function ScopeLabel({
 					{suffix}
 				</span>
 			</span>
-			<button
-				type="button"
+			<Button
+				variant="ghost"
+				size="icon-sm"
 				aria-label={untrustedPartsPlain([fixed`清除范围，不再只看 `, ...nodeNameParts(node)])}
 				title={`清除范围（${shortcutText("monitor-deselect")}）`}
 				onClick={onClear}
-				className="grid size-5.5 place-items-center rounded-md text-fg-3 hover:bg-raised-2 hover:text-fg-1"
+				className="size-6 text-muted-foreground hover:text-foreground"
 			>
-				<XIcon aria-hidden className="size-3" />
-			</button>
+				<XIcon aria-hidden className="size-4" />
+			</Button>
 		</span>
 	);
 }
@@ -669,15 +680,16 @@ function Segmented({
 	return (
 		<fieldset aria-label={label} className="flex rounded-md border border-border p-px">
 			{options.map(([v, text]) => (
-				<button
+				<Button
 					key={v}
-					type="button"
+					variant="ghost"
+					size="sm"
 					aria-pressed={value === v}
 					onClick={() => onChange(v)}
-					className="h-5.5 rounded-sm px-2 text-xs text-fg-2 aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
+					className="h-6 rounded-md px-2 text-meta text-ink-subtle aria-pressed:bg-muted aria-pressed:text-foreground"
 				>
 					{text}
-				</button>
+				</Button>
 			))}
 		</fieldset>
 	);
@@ -899,7 +911,7 @@ function LogsView<L extends LogLineView>({
 	return (
 		<div className="flex h-full flex-col">
 			{truncated && (
-				<p className="m-0 flex-none border-b border-border-soft px-3 py-1 text-xs text-warn-fg">
+				<p className="m-0 flex-none border-b border-border px-3 py-1 text-meta text-warn">
 					{truncated}
 				</p>
 			)}
@@ -907,13 +919,13 @@ function LogsView<L extends LogLineView>({
 				// `<output>` 的隐含角色就是 status：实时流晚到时读屏会念（biome 的 a11y 规则要求用它，不写 role 属性）。
 				<output
 					data-testid="logs-file-problem"
-					className="m-0 block flex-none border-b border-border-soft px-3 py-1 text-xs text-warn-fg"
+					className="m-0 block flex-none border-b border-border px-3 py-1 text-meta text-warn"
 				>
 					{fileProblem}
 				</output>
 			)}
 			{logs.error && (
-				<p role="alert" className="m-0 flex-none px-3 py-1 text-xs text-danger-fg">
+				<p role="alert" className="m-0 flex-none px-3 py-1 text-meta text-danger">
 					读取日志失败：
 					<UntrustedText text={logs.error} mode="text" />
 				</p>

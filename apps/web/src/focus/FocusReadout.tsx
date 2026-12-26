@@ -1,10 +1,10 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import type { RunFocusItem } from "@sfly/schema";
-import { cn } from "cn";
 import type { ReactElement, ReactNode } from "react";
 import { nodeStatusView, StatusDot } from "#/components/status";
 import { MemberText, UntrustedParts } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { TERM } from "#/lib/copy";
 import { AnomalyNote } from "./AnomalyNote";
 import { FocusValue } from "./FocusValue";
@@ -47,14 +47,14 @@ function FocusReadout({
 				),
 				children: (
 					<>
-						<span className="flex items-start gap-1.5 text-xs text-fg-2">
-							<StatusDot kind={nodeStatusView(item.source.status).kind} className="mt-1.25" />
+						<span className="flex items-start gap-2 text-meta text-ink-subtle">
+							<StatusDot kind={nodeStatusView(item.source.status).kind} className="mt-1" />
 							<span className="line-clamp-2 wrap-anywhere">
 								<MemberText field="focus_item.title" text={item.title} />
 							</span>
 						</span>
 						{item.unavailable ? (
-							<span className="text-xs text-fg-3">
+							<span className="text-meta text-muted-foreground">
 								<UntrustedParts parts={chartMissingParts(item.chart)} />
 							</span>
 						) : (
@@ -63,7 +63,7 @@ function FocusReadout({
 						{item.anomaly ? (
 							<AnomalyNote item={item} generatedAt={generatedAt} />
 						) : (
-							<span className="font-mono text-xs wrap-anywhere text-fg-3">
+							<span className="font-mono text-mono wrap-anywhere text-muted-foreground">
 								<UntrustedParts parts={readingFoot(item, generatedAt, runEnded)} />
 							</span>
 						)}
@@ -117,18 +117,18 @@ export function FocusReadoutStrip({
 				{items.map((item) => (
 					<li
 						key={`${item.node_id}\n${item.chart}\n${item.position}`}
-						className="min-w-0 border-t border-l border-border-soft"
+						className="min-w-0 border-t border-l border-border"
 					>
 						<FocusReadout
 							item={item}
 							generatedAt={generatedAt}
 							runEnded={runEnded}
 							render={renderItem?.(item)}
-							className={renderItem ? "w-full cursor-pointer hover:bg-fg-1/3" : undefined}
+							className={renderItem ? "w-full cursor-pointer hover:bg-foreground/3" : undefined}
 						/>
 					</li>
 				))}
-				{trailing && <li className="min-w-0 border-t border-l border-border-soft">{trailing}</li>}
+				{trailing && <li className="min-w-0 border-t border-l border-border">{trailing}</li>}
 			</ul>
 		</div>
 	);

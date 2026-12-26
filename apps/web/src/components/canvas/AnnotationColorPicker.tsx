@@ -1,7 +1,8 @@
 import { ANNOTATION_COLORS, type AnnotationColor } from "@sfly/schema";
-import { cn } from "cn";
-import { CheckIcon } from "lucide-react";
+import { cn } from "#/lib/cn";
 import { ANNOTATION_COLOR_LABEL } from "#/lib/copy";
+import { Button } from "@/components/ui/button";
+import { CheckIcon } from "@/components/ui/icon";
 
 /**
  * 注释框的颜色选择（ADR 0025）：一排六个色块，下面写颜色名，当前的带对勾和描边；按钮用 aria-pressed，和 `Segmented` 一样。
@@ -24,21 +25,21 @@ export function AnnotationColorPicker({
 	return (
 		<fieldset {...group} className={cn("m-0 flex gap-1 border-0 p-0", className)}>
 			{ANNOTATION_COLORS.map((color) => (
-				<button
+				<Button
 					key={color}
-					type="button"
+					variant="ghost"
 					aria-pressed={color === value}
 					onClick={() => onChange(color)}
-					className="group flex w-8 cursor-pointer flex-col items-center gap-1 rounded-md py-1 text-xs text-fg-3 hover:text-fg-1 aria-pressed:text-fg-1"
+					className="group h-auto w-8 flex-col gap-1 rounded-md px-0 py-1 text-meta text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-transparent aria-pressed:text-foreground"
 				>
 					<span
 						data-annotation-color={color}
-						className="grid size-5.5 place-items-center rounded-full bg-canvas-annotation-swatch text-primary-foreground outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-selected group-aria-pressed:outline-solid [&_svg]:size-3.5"
+						className="grid size-6 place-items-center rounded-full bg-canvas-annotation-swatch text-primary-foreground outline-offset-2 forced-color-adjust-none group-aria-pressed:outline-[1.5px] group-aria-pressed:outline-primary group-aria-pressed:outline-solid [&_svg]:size-4"
 					>
 						{color === value && <CheckIcon aria-hidden />}
 					</span>
 					{ANNOTATION_COLOR_LABEL[color]}
-				</button>
+				</Button>
 			))}
 		</fieldset>
 	);

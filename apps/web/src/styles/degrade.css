@@ -1,0 +1,73 @@
+/*
+ * 降级规则（docs/DESIGN-SYSTEM.md §2.2）：单套极致深色、实体表面，不做平面背景上的毛玻璃。
+ * 只保留无障碍降级：
+ *   1. @media (prefers-reduced-motion: reduce)   所有 animation / transition 0.01ms，脉冲与呼吸停下，浮层不缩放
+ *   2. @media (prefers-contrast: more)           把安静的描边、辅助文字、连线提亮一档，焦点环加粗
+ *   3. 强制颜色模式（forced-colors: active）      在 app.css 的 components 层
+ * 位于 components 层（app.css 中 @import … layer(components)），排在 base / vendor 之上。
+ */
+
+/* 点阵画布（画布背景用 React Flow 的 SVG pattern，这里留给需要 CSS 点阵的背景） */
+.dot-grid {
+	background-image: radial-gradient(var(--dot-grid) var(--sw-dot), transparent var(--sw-dot));
+	background-size: 20px 20px;
+}
+
+/* ── 1. 减少动效：所有 animation / transition 0.01ms，状态点静止、连线不流动、浮层不缩放 ── */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+	/* 运行中状态点的呼吸外环：静止，不画外环 */
+	.pulse-ring::after {
+		animation: none !important;
+		display: none;
+	}
+	/* 运行中连线的流动虚线：停下（静止的 running 实线，2px --sw-flow） */
+	.edge-anim {
+		animation: none !important;
+	}
+	/* 浮层进出场不做位移与缩放 */
+	[data-starting-style],
+	[data-ending-style] {
+		translate: none !important;
+		scale: none !important;
+	}
+	/*
+	 * 画布缩放是同步的：一改缩放，视口变换（React Flow 直接写 style.transform）和语义字号（--canvas-zoom 算出的
+	 * font-size）必须同一帧生效。上面 `*` 的 0.01ms 过渡会把 transform、font-size 也拖到下一两帧才落到计算样式上，
+	 * 中间那一两帧里标题带已按新字号撑开、视口还是旧变换，量出来的坐标对不上、标题带叠在一起。
+	 */
+	.react-flow__viewport,
+	.react-flow__viewport * {
+		transition-property: none !important;
+	}
+}
+
+/*
+ * 2. 更高对比度：把描边、辅助文字、连线提亮一档，焦点环加粗——只加强已经达标的默认值，全部映射到 tokens.css 的变量。
+ */
+@media (prefers-contrast: more) {
+	:root {
+		--border: var(--border-strong);
+		--input: var(--ink-subtle);
+		--muted-foreground: var(--ink-subtle);
+		--ink-subtle: var(--foreground);
+		--dot-grid: var(--border-strong);
+		--sw-focus: 3px;
+		scrollbar-color: var(--ink-subtle) transparent;
+	}
+	[data-annotation-color] {
+		--canvas-annotation-line: oklch(
+			0.56 calc(0.06 * var(--annotation-chroma)) var(--annotation-hue)
+		);
+		--canvas-annotation-note-line: oklch(
+			0.58 calc(0.06 * var(--annotation-chroma)) var(--annotation-hue)
+		);
+	}
+}

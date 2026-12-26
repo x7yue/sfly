@@ -7,7 +7,7 @@ import { openMonitor, runningScenario } from "./monitor-scenario";
 
 const panel = (page: Page) => page.getByRole("region", { name: "底部面板" });
 const tab = (page: Page, name: string) => panel(page).getByRole("tab", { name, exact: true });
-const tooltip = (page: Page) => page.locator('[data-slot="tooltip-content"]');
+const tooltip = (page: Page) => page.locator('[data-slot="tooltip-content"]:not([data-closed])');
 const timeline = (page: Page) => page.getByRole("region", { name: "链路时间线" });
 
 test("没选中节点时三个页签不可点，悬停看得到原因；选中节点后能点；停在其中一个时取消选中回到日志", async ({

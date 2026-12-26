@@ -7,6 +7,9 @@ import { metricPackage, openMonitor, runningScenario } from "./monitor-scenario"
 import { openOverview } from "./overview-support";
 import { createScenario, publishPackage, triggerRun } from "./support";
 
+// 这里量版面或过渡本身：减少动效时的 0.01ms 过渡会让刚变化就量的值是旧的，所以不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 运行监控版面的几处（#595 第 6 到 10 条，从 #586 的审查里挪来的，加上审查之后的两处调整）：1024×768 里图表区的预留、
 // 选中节点时图表的定位、顶栏里失败摘要和各链状态放得下就一起显示（界限按实际放不放得下定）、线路里站的格子有上限宽度
 // （站少时多出来的宽度留在行尾）。读元素排版后的实际位置，不比像素。
@@ -87,19 +90,43 @@ test("选中节点时，它那一组的第一张图表露出大半：选中靠�
 // 选中节点时底部面板、图表区、时间线的高度（#686 守的是图表区预留只在窄于 1280 的窗口里加高；#809 起底部面板按内容定高度）。
 // 选的节点是 verify：它那一组的摘要在第一张图表上面，把图表推下去，预留的高度才会因为图表的位置而变；预留误加到 1280 及以上的窗口时
 // 1280×800 的动作页签里图表区会比 300px 高、时间线跟着矮。所以三个高度都断言。
-// 日志页签：verify 只有两行日志，面板 89px，让出来的高度给时间线（9 行全部露出，312px）和图表区。
+// 日志页签：verify 只有两行日志，面板 91px（页签栏 36 + 两行等宽 13/21 的日志 + 上下留白），让出来的高度给时间线（9 行全部露出，312px）和图表区。
 // 动作页签：动作表要 205px。1440×900 里放得下，面板就是 205px；1280×800 里放不下，面板只算到 190px（PANEL_FLOOR）：
 // 图表区正好是预留的 300px，时间线先拿（258px，9 行在里面滚动），面板在剩下的 190px 里滚动。
 // fetch 那一组的摘要短，图表上沿加 120px 不到 300px，预留怎么改都不变，守不住这条，所以不用它。
 // 以后底部面板、时间线的高度有意改了，这几个数跟着改（改之前量一遍，写在 PR 里）。
+// #1396 改成十级字号后量过一遍：日志行 13/21（原 12/20）、页签栏 36px（原 34），日志面板 89→91px、图表区 447→445px；
+// 动作页签空态仍是标题 14/22 + 说明 13/18，面板 205px 不变。
+// #1399 按 SPEC 5.2 / 5.3 / 5.4 改组件尺寸后再量一遍（e2e 在本机 Playwright + Chromium 1248、Docker 镜像 1.64.1 上量到的数一致）：
+// - 时间线标题行的 sm 按钮从 26 到 30（+4），9 行全部露出时时间线 312→316（四个组合都是）；
+// - 动作页签：下拉 36（原 30）+ 上下留白、总数行 30，工具条带高 73→79，动作表 131→139，面板 205→213；
+// - 图表工作区预留 300→308（ChartWorkspace 的 `CHARTS_RESERVED_HEIGHT`：第一张图表上沿 152 + 高 156），
+//   1440×900 不受影响（预留不约束它）：日志页签图表区 445→441（时间线多 4）、动作页签图表区 331→319（面板多 8、时间线多 4）；
+// - 1280×800 动作页签：时间线先让（标题行 +4、主体少 12：258→250），图表区正好是预留的 308（原 300），面板仍在 190px 里滚动；
+// - 1280×800 日志页签：图表区 345→341（时间线多 4）。
+// Wave 2A（4px 栅格 + 10 级字号的 20px 行高）再量一遍：
+// - 等宽日志行 13/21→13/20（text-mono token），两行日志少 2：日志面板 91→89（1440×900、1280×800 都是）；
+// - 时间线标题行的 sm 按钮 30→32（h-8），标题行占高 44→46（sm 32 + py-1.5 上下 12 + 2 条 1px 底边），
+//   9 行全部露出时的时间线自然高 316→318（四个组合都是）；
+// - 动作页签在这个场景里是空态：EmptyState 的图标框 52→48（size-12，4px 栅格），面板 213→209，1440×900 让出的 4px 给图表区 319→321；
+// - 1280×800 动作页签：时间线主体让到 204px（748 − 46 − 308 − 190），加标题 46px 仍是 250；图表区 308、面板 190（PANEL_FLOOR）不变。
+// Wave 3C 4px 栅格清零后再量一遍：
+// - 时间线标题行 py-1.5→py-2（上下 12→16，标题行 46→50），9 行全部露出时时间线 318→322（四个组合都是），
+//   1440×900 的图表区各让 4（441→437、321→317），1280×800 日志页签 341→337；
+// - 1280×800 动作页签：图表区预留 308→312（工具栏 h-7 / py-2 后第一张图表上沿 +4），面板仍停在 PANEL_FLOOR 190，
+//   时间线跟着让 4（主体 204→196、标题 50 → 246）；工具栏底距收紧到 mb-1，1280×800 第一张图表仍露出 120px；
+// - 动作页签的工具栏（py-2）、计数行（py-1）、表头（py-2）、分组行（pt-3）按 4px 栅格清零后合计高 12px：PANEL_FLOOR 190→202，
+//   1280×800 动作页签面板 190→202、时间线 246→234（主体 196→184），图表区仍是预留的 312，表头与第一行仍露在面板里。
+// Wave 3D-2 改 EmptyState 间距后（components/feedback/states.tsx：标题 mb-3.5→mb-4、说明 mb-1.5→mb-2，共 +4px）再量一遍：
+// - 1440×900 动作页签是空态，面板 209→213，图表区让出 4px（317→313）；时间线 322、日志页签（无空态）都不变；1280×800 两页签不变。
 const HEIGHTS = {
 	"1440×900": {
-		logs: { panel: 89, workspace: 447, timeline: 312 },
-		actions: { panel: 205, workspace: 331, timeline: 312 },
+		logs: { panel: 89, workspace: 437, timeline: 322 },
+		actions: { panel: 213, workspace: 313, timeline: 322 },
 	},
 	"1280×800": {
-		logs: { panel: 89, workspace: 347, timeline: 312 },
-		actions: { panel: 190, workspace: 300, timeline: 258 },
+		logs: { panel: 89, workspace: 337, timeline: 322 },
+		actions: { panel: 202, workspace: 312, timeline: 234 },
 	},
 } as const;
 
@@ -242,7 +269,9 @@ async function topBarState(page: Page) {
 			const full =
 				range.getBoundingClientRect().width +
 				Number.parseFloat(style.paddingLeft) +
-				Number.parseFloat(style.paddingRight);
+				Number.parseFloat(style.paddingRight) +
+				Number.parseFloat(style.borderLeftWidth) +
+				Number.parseFloat(style.borderRightWidth);
 			const last = chains.lastElementChild as HTMLElement;
 			return {
 				cut: Math.max(0, full - summary.getBoundingClientRect().width),
@@ -411,6 +440,8 @@ test("顶栏：失败摘要单独也放不下全文时，各链状态收起，�
 // 线路里站的格子有上限宽度（`LINE_CELL`，12rem）：站少时不平分整行、多出来的宽度留在行尾，放不下时才平分整行；
 // 站名比格子长的列（长节点 ID）取站名的宽度，最宽 18rem 加上两侧留白。
 const LINE_CELL_PX = 192;
+// 末站站名是长节点 ID 时，它取站名的宽度、最宽 18rem（`max-w-72`）：算「放得下」时这一站的上限按它算，不是 12rem。
+const LONG_ID_CELL_PX = 288;
 // 放得下时链名和计数那两列是估的宽度（只往小里估），差几个像素摊到各站的格子上。
 const CELL_SLACK = 8;
 const NODE_IDS = [
@@ -483,7 +514,7 @@ for (const viewport of [
 	const size = `${viewport.width}×${viewport.height}`;
 
 	for (const [name, ids] of Object.entries(LINE_CASES)) {
-		test(`线路：${name}（${size}）：站的格子不超过上限宽度，多出来的宽度留在行尾，放不下时平分整行、不溢出；控制台的运行块和监控的概览一样`, async ({
+		test(`线路：${name}（${size}）：站的格子不超过上限宽度，多出来的宽度留在行尾，放不下时平分整行、不溢出`, async ({
 			page,
 			controlPlane,
 			connectAgent,
@@ -499,13 +530,9 @@ for (const viewport of [
 			const scenarioId = await createScenario(controlPlane, "线路场景", chainDocument(ids));
 			const runId = await triggerRun(controlPlane, scenarioId);
 			await page.clock.setFixedTime(clock.now());
-			// 控制台的运行块。
-			await page.goto("/p/default");
-			await expect(page.getByRole("region", { name: "正在运行" })).toBeVisible();
-			const lines = { 控制台: await firstLine(page) };
-			// 监控的概览。
+			// 监控的概览（原控制台运行块的线路已随控制台移除）。
 			await openOverview(page, clock, runId);
-			Object.assign(lines, { 概览: await firstLine(page) });
+			const lines = { 概览: await firstLine(page) };
 			const longId = ids.includes(LONG_ID);
 			for (const [where, m] of Object.entries(lines)) {
 				const note = `${size} ${where}：${JSON.stringify(m)}`;
@@ -516,7 +543,12 @@ for (const viewport of [
 				// 放不放得下：每一站取上限、加上链名和计数，容器放得下（留 24px 的余量，免得界限上的取整）就必须是「放得下」的样子
 				// （行尾空着），放不下就必须占满容器；界限附近两种都可以。线路的宽度规则被改坏（比如一律占满容器）时，
 				// 下面按实际排出来的样子做的断言都还成立，只有这一条抓得到。
-				const room = m.cells.length * LINE_CELL_PX + m.label + m.count;
+				// 末站是长节点 ID 时这一站的上限按 18rem 算（`LONG_ID_CELL_PX`）：1280 的控制台容器 549px，而
+				// 192 + 288 + 42 + 29 = 551px，正好差一点放不下，线路占满容器、末站被挤到 286px（不是 192px 估出来的 455px 那种放得下）。
+				const stations = longId
+					? (m.cells.length - 1) * LINE_CELL_PX + LONG_ID_CELL_PX
+					: m.cells.length * LINE_CELL_PX;
+				const room = stations + m.label + m.count;
 				if (m.container >= room + 24) {
 					expect(m.rowEnd, `${note}：容器放得下（要 ${room}px），行尾应当空着`).toBeGreaterThan(1);
 				}

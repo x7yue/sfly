@@ -95,6 +95,11 @@ const REGIONS: Region[] = [
 		fields: ["agent.name", "agent.report", "package.name", "package.node_type", "package.version"],
 	},
 	{
+		region: "Agent 页 04-E：页头副题、KPI 卡副文、槽位表（Agent 名、主机行、版本）",
+		files: ["agents/AgentsView.tsx", "agents/agents-model.ts"],
+		fields: ["project.id", "agent.name", "agent.report"],
+	},
+	{
 		region: "Agent 页的任务格：在跑的场景、节点、子流程和正在做的动作",
 		files: ["agents/TaskSlot.tsx", "components/slot-cell.tsx"],
 		fields: [
@@ -107,32 +112,16 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "控制台首页：Agent、正在运行、最近结束、场景、上手步骤",
-		files: [
-			"dashboard/AgentsPanel.tsx",
-			"dashboard/EndedPanel.tsx",
-			"dashboard/GettingStarted.tsx",
-			"dashboard/RunBlock.tsx",
-			"dashboard/RunningRuns.tsx",
-			"dashboard/ScenariosPanel.tsx",
-		],
-		fields: [
-			"agent.name",
-			"agent.report",
-			"scenario.name",
-			"node.display_name",
-			"node.id",
-			"subflow.name",
-			"package.name",
-			"package.version",
-			"error.message",
-			"progress.message",
-		],
+		region: "工作台首页（03）：页头副题、最近运行表、首次使用空态的准备项",
+		files: ["dashboard/WorkspaceView.tsx", "dashboard/workspace-model.ts"],
+		fields: ["project.id", "scenario.name", "agent.name", "package.name", "package.version"],
 	},
 	{
 		region: "场景列表、场景的对话框（复制、归档、运行通知）、按 Agent 筛选、命令面板",
 		files: [
 			"scenarios/ScenarioList.tsx",
+			"scenarios/ScenarioEmpty.tsx",
+			"scenarios/list-model.ts",
 			"scenarios/RunNotificationDialog.tsx",
 			"scenarios/dialogs.tsx",
 			"routes/p/$project/_shell/orchestrations/index.tsx",
@@ -243,7 +232,12 @@ const REGIONS: Region[] = [
 	},
 	{
 		region: "版本历史和版本对比（含保存冲突的弹窗）",
-		files: ["versions/VersionHistory.tsx", "versions/DocumentDiffView.tsx"],
+		files: [
+			"versions/VersionHistory.tsx",
+			"versions/DocumentDiffView.tsx",
+			"versions/FieldDiffView.tsx",
+			"versions/versions-model.ts",
+		],
 		fields: [
 			"scenario.name",
 			"node.id",
@@ -322,6 +316,8 @@ const REGIONS: Region[] = [
 		files: [
 			"monitor/MonitorPage.tsx",
 			"monitor/MonitorTopBar.tsx",
+			"monitor/RunMonitorTopBar.tsx",
+			"monitor/RunMonitorPage.tsx",
 			"monitor/Overview.tsx",
 			"monitor/FailureArea.tsx",
 			"monitor/Timeline.tsx",
@@ -438,18 +434,19 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "运行记录：卡片、历史表格、按场景筛选",
+		region: "运行记录：单表、详情面板、按场景筛选",
 		files: [
-			"run-records/RunCard.tsx",
-			"run-records/RunHistoryTable.tsx",
+			"run-records/RunRecordsTable.tsx",
+			"run-records/RunDetailPanel.tsx",
+			"run-records/records-model.ts",
 			"routes/p/$project/_shell/runs/index.tsx",
 		],
 		fields: ["scenario.name", "subflow.name", "node.display_name", "node.id"],
 	},
 	{
-		region: "节点包页",
-		files: ["routes/p/$project/_shell/packages.tsx"],
-		fields: ["package.name", "package.version", "package.meta"],
+		region: "节点包页（04-F）：页头副题、包表、详情三 tab（概览 / 版本 / 引用）",
+		files: ["packages/PackagesView.tsx", "packages/packages-model.ts"],
+		fields: ["project.id", "package.name", "package.version", "package.meta", "scenario.name"],
 	},
 	{
 		region:
@@ -472,13 +469,16 @@ const REGIONS: Region[] = [
 		fields: ["secret.name", "account.name", "scenario.name", "preset.name", "param.name"],
 	},
 	{
-		region: "项目：顶栏的项目切换、进不了项目的页面（含地址里的项目标识）、项目设置页的标题",
+		region:
+			"项目：顶栏的项目切换、侧栏的面包屑（当前项目名）与顶栏头像叠组的悬停提示、进不了项目的页面（含地址里的项目标识）、项目设置页的标题",
 		files: [
 			"components/projects/ProjectSwitcher.tsx",
 			"components/projects/NoProject.tsx",
+			"components/app-shell/AppShell.tsx",
+			"components/app-shell/MutedAvatarStack.tsx",
 			"routes/p/$project/_shell/settings.tsx",
 		],
-		fields: ["project.display_name", "project.id"],
+		fields: ["project.display_name", "project.id", "account.name"],
 	},
 	{
 		region: "API 令牌：列表、签发和吊销的对话框和回执、限定项目的下拉",
@@ -523,7 +523,6 @@ const BARE_ALLOWED = new Map<string, string>([
 	["versions/ConflictDialog.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["versions/DraftBanner.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
-	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
 	["actions/ActionTable.tsx: item.note", "动作表的说明是控制台自己写的"],
 	["editor/run-state/NodeCharts.tsx: row.title", "ChartTitle 里面经 UntrustedText"],
@@ -532,6 +531,14 @@ const BARE_ALLOWED = new Map<string, string>([
 		"Truncate untrusted 的内容（标签里带 render，扫描认不出）",
 	],
 	["editor/run-state/NodeCharts.tsx: chart.title", "ChartTitle 里面经 UntrustedText"],
+	[
+		"scenarios/ScenarioEmpty.tsx: item.title",
+		"空态准备项的标题是控制台自己的固定文案，不是成员写的",
+	],
+	["agents/AgentsView.tsx: bay.name", "空机位的名字是控制台自己写的固定文案（空机位 03）"],
+	["agents/AgentsView.tsx: bay.note", "空机位的说明是控制台自己写的固定文案"],
+	["agents/ConnectPanel.tsx: step.title", "接入步骤标题是控制台自己写的固定文案"],
+	["agents/ConnectPanel.tsx: step.description", "接入步骤说明是控制台自己写的固定文案"],
 ]);
 
 const SRC = join(import.meta.dirname, "..");

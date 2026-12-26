@@ -1,44 +1,27 @@
-import { schemaDescription } from "@sfly/orchestration";
-import {
-	type NodeTypeView,
-	type PackageSummary,
-	type PackageVersionSummary,
-	packagesApi,
-} from "@sfly/schema";
-import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { cn } from "cn";
-import { BoxIcon } from "lucide-react";
-import { Fragment } from "react";
+import { orchestrationsApi, packagesApi } from "@sfly/schema";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 import { z } from "zod";
-import { DocPageLink } from "#/components/doc-page-link";
-import { EmptyState, ErrorState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { useListNavigation } from "#/components/list-navigation";
-import { CodeBlock, Page, PageHeader, Panel, SectionHeading } from "#/components/page";
-import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
-import { MESSAGE, PAGE } from "#/lib/copy";
-import { formatBytes, formatDateTime } from "#/lib/format";
-import { firstParagraph } from "#/lib/node-description";
-import { compareVersions } from "#/lib/package-versions";
+import { PAGE } from "#/lib/copy";
 import { useProject } from "#/lib/project";
-import { untrustedPlain } from "#/lib/untrusted-text";
-import { MetricsAndChartsCell } from "#/metrics/MetricDeclarations";
-import { Badge } from "@/components/ui/badge";
+import { ImportPackageDialog, PackagesView } from "#/packages/PackagesView";
 import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/ui/table";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+	isPackageTab,
+	type PackageTabId,
+	packageReferences,
+	packageRows,
+	selectPackage,
+	versionRows,
+} from "#/packages/packages-model";
 
-/** 选中的包与版本放在查询参数里，可以直接分享链接；不传时选第一个包的最新版本。 */
+/** 选中的包、版本与详情 tab 放在查询参数里，可以直接分享链接；不传时选第一个包的最新版本、概览 tab。 */
 const PackagesSearch = z.object({
 	name: z.string().optional(),
 	version: z.string().optional(),
+	tab: z.string().optional(),
 });
 
 export const Route = createFileRoute("/p/$project/_shell/packages")({
@@ -47,335 +30,105 @@ export const Route = createFileRoute("/p/$project/_shell/packages")({
 	component: PackagesPage,
 });
 
-/** 「最新」按版本号比较（故事 39），不是发布时间。 */
-const byVersionDesc = (versions: PackageVersionSummary[]) =>
-	[...versions].sort((a, b) => compareVersions(b.version, a.version));
-
 function PackagesPage() {
 	const project = useProject();
+	const search = Route.useSearch();
+	const navigate = Route.useNavigate();
 	const packages = useQuery(apiQuery(packagesApi.list, { params: { project } }));
 	useListNavigation();
-	return (
-		<Page>
-			<PageHeader title={PAGE.packages} count={packages.data?.packages.length} />
-			<QueryView
-				query={packages}
-				loading={
-					<Panel>
-						<TableSkeleton columns={4} />
-					</Panel>
-				}
-				errorTitle="无法加载节点包"
-				isEmpty={(d) => d.packages.length === 0}
-				empty={
-					<Panel>
-						<EmptyState
-							icon={<BoxIcon />}
-							title={MESSAGE.noPackages}
-							description="用 sfly init 创建节点包目录、写好节点后，在节点包目录里发布。"
-						>
-							<CodeBlock code="uv run sfly publish" className="mx-auto w-fit" />
-							<p className="m-0 mt-4 text-sm">
-								<DocPageLink page="quickstart" />
-								<span className="mx-2 text-fg-3">·</span>
-								<DocPageLink page="publish" />
-							</p>
-						</EmptyState>
-					</Panel>
-				}
-			>
-				{(data) => <PackagesView packages={data.packages} />}
-			</QueryView>
-		</Page>
-	);
-}
+	const [importOpen, setImportOpen] = useState(false);
+	const importButton = useRef<HTMLButtonElement>(null);
+	const now = new Date();
+	const list = packages.data?.packages;
+	const rows = list ? packageRows(list, now) : [];
+	const selectedRow = selectPackage(rows, search.name);
+	const selectedPkg = selectedRow ? list?.find((p) => p.name === selectedRow.name) : undefined;
+	const tab: PackageTabId = isPackageTab(search.tab) ? search.tab : "overview";
+	const versions = selectedPkg ? versionRows(selectedPkg, search.version, now) : [];
+	const currentVersion = versions.find((v) => v.isCurrent)?.version;
 
-/** 公共项目里的包（#501）：平台维护的，任何项目都能用。 */
-const PUBLIC_HINT = "平台维护的节点包，任何项目都能用，只有平台管理员能发布";
-
-function PackagesView({ packages }: { packages: PackageSummary[] }) {
-	const search = Route.useSearch();
-	// 本项目发布的在前，公共项目里的单独列在后面（#501）。
-	const groups = [
-		{ label: "本项目", items: packages.filter((p) => !p.public) },
-		{ label: "公共项目", items: packages.filter((p) => p.public) },
-	].filter((g) => g.items.length > 0);
-	const ordered = groups.flatMap((g) => g.items);
-	const selected = ordered.find((p) => p.name === search.name) ?? ordered[0];
-	return (
-		<div className="grid grid-cols-[clamp(220px,22%,300px)_minmax(0,1fr)] items-start gap-3.5">
-			<Panel className="sticky top-5">
-				<nav
-					aria-label="节点包"
-					className="max-h-[calc(100dvh-var(--topbar-height)-2.5rem)] overflow-y-auto overscroll-contain"
-				>
-					{groups.map((group) => (
-						<section key={group.label} aria-label={group.label}>
-							{/* 公共项目的包总写出这一组的标题（#815）：只有公共项目的包时也看得出它们不是本项目的。 */}
-							{(groups.length > 1 || group.label === "公共项目") && (
-								<h3
-									className="m-0 border-b border-border-soft px-3 pt-2.5 pb-1.5 text-xs font-medium text-fg-3"
-									title={group.label === "公共项目" ? PUBLIC_HINT : undefined}
-								>
-									{group.label}
-								</h3>
-							)}
-							<ul className="m-0 list-none p-0">
-								{group.items.map((pkg) => (
-									<li key={pkg.name} data-list-item className="has-[:focus-visible]:bg-raised">
-										<PackageListItem pkg={pkg} selected={pkg === selected} />
-									</li>
-								))}
-							</ul>
-						</section>
-					))}
-				</nav>
-			</Panel>
-			{selected && <PackageDetail pkg={selected} version={search.version} />}
-		</div>
-	);
-}
-
-function PackageListItem({ pkg, selected }: { pkg: PackageSummary; selected: boolean }) {
-	const project = useProject();
-	const [latest] = byVersionDesc(pkg.versions);
-	// 一个场景只锁定一个包的一个版本，各版本的锁定数相加就是锁定这个包的场景数。
-	const locked = pkg.versions.reduce((n, v) => n + v.locked_orchestrations, 0);
-	return (
-		<Link
-			to="/p/$project/packages"
-			params={{ project }}
-			search={{ name: pkg.name }}
-			aria-current={selected ? "true" : undefined}
-			data-list-primary
-			className={cn(
-				"block border-b border-border-soft px-3 py-2.5 text-fg-1 no-underline -outline-offset-2",
-				selected ? "selected-row hover:bg-selected-bg" : "hover:bg-raised",
-			)}
-		>
-			<span className="flex items-center gap-2">
-				<span className="font-mono font-medium">
-					<UntrustedText text={pkg.name} />
-				</span>
-				{latest && (
-					<Badge className="ml-auto font-mono">
-						<UntrustedText text={latest.version} />
-					</Badge>
-				)}
-			</span>
-			<span className="block text-xs text-fg-3">
-				{latest?.nodes.length ?? 0} 个节点类型
-				{locked > 0 && ` · ${locked} 个场景锁定`}
-			</span>
-		</Link>
-	);
-}
-
-function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string | undefined }) {
-	const project = useProject();
-	const versions = byVersionDesc(pkg.versions);
-	const latest = versions[0];
-	const current = versions.find((v) => v.version === version) ?? latest;
 	const detail = useQuery({
 		...apiQuery(packagesApi.version, {
-			params: { project, name: pkg.name, version: current?.version ?? "" },
+			params: { project, name: selectedPkg?.name ?? "", version: currentVersion ?? "" },
 		}),
-		enabled: current !== undefined,
+		enabled: selectedPkg !== undefined && currentVersion !== undefined,
 		staleTime: Number.POSITIVE_INFINITY, // 已发布的版本不可变
 	});
-	if (!current) return null;
 
-	// 头部只写当前版本号和 sha256（#815）；发布时间、大小、锁定数、经哪个 AI 编程助手发布写在下面的版本表里，当前版本那一行高亮，
-	// 页面上每样只出现一次。
-	return (
-		<Panel aria-label={`${untrustedPlain(pkg.name)} 详情`} className="px-4.5 py-4">
-			<div className="flex flex-wrap items-center gap-2.5">
-				<h2 className="m-0 font-mono text-base font-semibold">
-					<UntrustedText text={pkg.name} />
-				</h2>
-				<Badge className="font-mono">
-					<UntrustedText text={current.version} />
-					{current === latest && " 最新"}
-				</Badge>
-				{pkg.public && (
-					<Tooltip>
-						<TooltipTrigger render={<Badge>公共项目</Badge>} />
-						<TooltipContent>{PUBLIC_HINT}</TooltipContent>
-					</Tooltip>
-				)}
-			</div>
-			<dl className="mt-2 mb-0 grid grid-cols-[64px_1fr] gap-x-3 text-xs">
-				<dt className="text-fg-3">sha256</dt>
-				<dd className="m-0 font-mono wrap-anywhere text-fg-2">{current.sha256}</dd>
-			</dl>
+	// 「引用」tab：场景最新版本里锁定的节点包版本（没有直接接口，列出场景再取各自的最新版本）。
+	const orchestrations = useQuery({
+		...apiQuery(orchestrationsApi.list, { params: { project }, query: {} }),
+		enabled: tab === "refs" && selectedPkg !== undefined,
+	});
+	const orchs = orchestrations.data?.orchestrations ?? [];
+	const heads = useQueries({
+		queries: orchs.map((o) => ({
+			...apiQuery(orchestrationsApi.head, { params: { id: o.id } }),
+			enabled: tab === "refs",
+			staleTime: Number.POSITIVE_INFINITY,
+		})),
+	});
+	const headsLoaded = heads.length > 0 && heads.every((h) => h.data !== undefined);
+	const refs =
+		tab === "refs" && selectedRow && orchestrations.data && (orchs.length === 0 || headsLoaded)
+			? packageReferences(
+					selectedRow.name,
+					orchs,
+					heads.map((h) => h.data?.document.packages),
+				)
+			: undefined;
+	const refsError = orchestrations.isError
+		? orchestrations.error
+		: heads.find((h) => h.isError)?.error;
 
-			<SectionHeading>节点类型</SectionHeading>
-			{detail.data ? (
-				<NodeTypeTable nodes={detail.data.metadata.nodes} />
-			) : detail.isError ? (
-				<ErrorState
-					title="无法加载节点类型"
-					error={detail.error}
-					onRetry={() => detail.refetch()}
-					className="my-4"
-				/>
-			) : (
-				<TableSkeleton columns={4} rows={Math.max(1, current.nodes.length)} />
-			)}
-
-			<SectionHeading>版本</SectionHeading>
-			<Table aria-label="版本">
-				<TableHeader>
-					<TableRow>
-						<TableHead width="fit">版本</TableHead>
-						<TableHead width="fit">发布时间</TableHead>
-						<TableHead width="fit">大小</TableHead>
-						<TableHead width="grow">场景锁定</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{versions.map((v) => (
-						<TableRow key={v.version} data-state={v === current ? "selected" : undefined}>
-							<TableCell width="fit" className="font-mono">
-								<Link
-									to="/p/$project/packages"
-									params={{ project }}
-									search={{ name: pkg.name, version: v.version }}
-									aria-current={v === current ? "true" : undefined}
-									className="text-fg-1 underline-offset-2 hover:underline"
-								>
-									<UntrustedText text={v.version} />
-								</Link>
-							</TableCell>
-							<TableCell width="fit" className="text-xs text-fg-2">
-								<span className="font-mono">{formatDateTime(v.published_at)}</span>
-							</TableCell>
-							<TableCell width="fit" className="font-mono text-xs text-fg-2">
-								{formatBytes(v.size)}
-							</TableCell>
-							<TableCell width="grow" className="text-xs text-fg-2">
-								{lockedText(v.locked_orchestrations)}
-							</TableCell>
-						</TableRow>
-					))}
-				</TableBody>
-			</Table>
-		</Panel>
-	);
-}
-
-/** 多少个场景锁定了这个版本（各场景最新版本里锁定的节点包版本，#814）；和 Agent 的「用到它」是两个不同的数。 */
-const lockedText = (n: number) => (n > 0 ? `${n} 个场景锁定了这个版本` : "没有场景锁定这个版本");
-
-/** 输入或输出的键，按 schema 里的 order（函数参数顺序）排列；必填的输入、一定会有的输出带 *。 */
-function ioKeys(
-	schema: NodeTypeView["inputs"],
-): { key: string; required: boolean; description: string | undefined }[] {
-	const keys = schema.order ?? Object.keys(schema.properties);
-	const required = new Set(schema.required ?? []);
-	return keys.map((key) => ({
-		key,
-		required: required.has(key),
-		description: schemaDescription(schema.properties[key]),
-	}));
-}
-
-/** 有说明的名字：悬停或键盘聚焦显示说明（只有 `title` 的话键盘和触屏拿不到）；没有说明的名字就是文字。 */
-function IoName({ name, description }: { name: string; description: string | undefined }) {
-	if (description === undefined) return <UntrustedText text={name} />;
-	return (
-		<Tooltip>
-			<TooltipTrigger
-				render={
-					<span
-						// biome-ignore lint/a11y/noNoninteractiveTabindex: 说明只在悬停或聚焦时出现，键盘用户要能 Tab 到名字上
-						tabIndex={0}
-						className="cursor-help underline decoration-fg-3 decoration-dotted underline-offset-2"
-					/>
-				}
-			>
-				<UntrustedText text={name} />
-			</TooltipTrigger>
-			<TooltipContent className="max-w-md whitespace-pre-line wrap-anywhere">
-				<UntrustedText text={description} mode="text" />
-			</TooltipContent>
-		</Tooltip>
-	);
-}
-
-/** 「·」跟在前一项后面、与它同属一个 `nowrap` 单元：换行只发生在单元之间，「·」不会落在行首。 */
-function IoList({ schema, star }: { schema: NodeTypeView["inputs"]; star: string }) {
-	const keys = ioKeys(schema);
-	if (keys.length === 0) return <span className="text-fg-3">—</span>;
-	return (
-		<span className="font-mono text-xs text-fg-2">
-			{keys.map(({ key, required, description }, i) => (
-				<Fragment key={key}>
-					{i > 0 && " "}
-					<span className="whitespace-nowrap">
-						<IoName name={key} description={description} />
-						{required && (
-							<span className="text-fg-2" title={star}>
-								*
-							</span>
-						)}
-						{i < keys.length - 1 && " ·"}
-					</span>
-				</Fragment>
-			))}
-		</span>
-	);
-}
-
-function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 	return (
 		<>
-			{/* `*` 的图例（#815）：只在表里有带 `*` 的名字时写。 */}
-			{nodes.some(
-				(n) =>
-					ioKeys(n.inputs).some((k) => k.required) || ioKeys(n.outputs).some((k) => k.required),
-			) && <p className="m-0 mb-1 text-xs text-fg-3">名字后面带 * 的：输入必填，输出一定会有。</p>}
-			<Table aria-label="节点类型">
-				<TableHeader>
-					<TableRow>
-						<TableHead width="fit">节点类型</TableHead>
-						<TableHead>输入</TableHead>
-						<TableHead>输出</TableHead>
-						<TableHead>指标与图表</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{nodes.map((node) => {
-						const summary = firstParagraph(node.description);
-						return (
-							<TableRow key={node.name}>
-								<TableCell width="fit">
-									<span className="font-mono">
-										<UntrustedText text={node.name} />
-									</span>
-									<div className="text-xs text-fg-3">
-										<UntrustedText text={node.title} />
-									</div>
-									{summary && (
-										<p className="m-0 mt-1 w-72 whitespace-normal text-xs text-fg-2">
-											<UntrustedText text={summary} />
-										</p>
-									)}
-								</TableCell>
-								<TableCell>
-									<IoList schema={node.inputs} star="必填" />
-								</TableCell>
-								<TableCell>
-									<IoList schema={node.outputs} star="一定会有" />
-								</TableCell>
-								<TableCell>
-									<MetricsAndChartsCell info={node} />
-								</TableCell>
-							</TableRow>
-						);
-					})}
-				</TableBody>
-			</Table>
+			<PackagesView
+				project={project}
+				now={now}
+				packages={list}
+				error={packages.isError ? packages.error : undefined}
+				onRetry={() => void packages.refetch()}
+				selectedName={search.name}
+				selectedVersion={search.version}
+				tab={tab}
+				onTabChange={(next) => {
+					void navigate({
+						search: (prev) => ({ ...prev, tab: next }),
+						replace: true,
+					});
+				}}
+				onSelectPackage={(name) => {
+					// 换包时重置版本；tab 保留。
+					void navigate({ search: { name, tab } });
+				}}
+				onSelectVersion={(version) => {
+					void navigate({
+						search: (prev) => ({
+							...prev,
+							name: selectedPkg?.name ?? prev.name,
+							version,
+							tab: "versions",
+						}),
+					});
+				}}
+				versionView={detail.data}
+				versionError={detail.isError ? detail.error : undefined}
+				onRetryVersion={() => void detail.refetch()}
+				refs={refs}
+				refsError={refsError}
+				onRetryRefs={() => {
+					void orchestrations.refetch();
+					for (const h of heads) if (h.isError) void h.refetch();
+				}}
+				onImport={() => setImportOpen(true)}
+				importButtonRef={importButton}
+			/>
+			<ImportPackageDialog
+				open={importOpen}
+				onOpenChange={setImportOpen}
+				returnFocus={importButton}
+			/>
 		</>
 	);
 }

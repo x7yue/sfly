@@ -7,7 +7,7 @@ describe("随异步任务节点一起新建的子流程", () => {
 			node: {
 				id: "subflow_1",
 				type: "subflow_entry",
-				position: { x: 834, y: 226 },
+				position: { x: 822, y: 228 },
 				data: { node: { id: "subflow_1", kind: "subflow_entry", name: "压测", params: [] } },
 				deletable: true,
 			},
@@ -20,6 +20,6 @@ describe("随异步任务节点一起新建的子流程", () => {
 			{ id: "subflow_1", position: { x: 234, y: 226 } },
 		]);
 		expect(made.node.id).toBe("subflow_2");
-		expect(made.node.position).toEqual({ x: 298, y: 290 });
+		expect(made.node.position).toEqual({ x: 318, y: 324 });
 	});
 });

@@ -1,15 +1,13 @@
-import { cn } from "cn";
 import type * as React from "react";
+import { cn } from "#/lib/cn";
+import { inputClass } from "@/components/ui/input";
 
-/** 多行输入框，样式与 Input 一致（sunk 底，聚焦时青色描边 + 光晕）。 */
+/** 多行输入框，样式与 Input 一致（--secondary 底，聚焦时 ring 描边 + 3px 光晕；禁用用 disabled-* 两 token）。 */
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
 	return (
 		<textarea
 			data-slot="textarea"
-			className={cn(
-				"min-h-16 w-full min-w-0 resize-y rounded-md border border-border-control bg-sunk px-2.25 py-1.5 text-sm text-fg-1 transition-colors outline-none placeholder:text-fg-3 focus:border-signal focus:outline-hidden focus:focus-glow disabled:cursor-not-allowed disabled:opacity-40 aria-invalid:border-danger",
-				className,
-			)}
+			className={cn(inputClass, "h-auto min-h-16 resize-y py-2", className)}
 			{...props}
 		/>
 	);

@@ -35,7 +35,7 @@ export function QueueWaitNote({
 				to="/p/$project/agents"
 				params={{ project }}
 				hash={agentAnchor(wait.agent)}
-				className="font-mono text-fg-1 underline decoration-border-strong underline-offset-2 hover:decoration-fg-2"
+				className="font-mono text-foreground underline decoration-border-strong underline-offset-2 hover:decoration-ink-subtle"
 			>
 				<UntrustedText text={wait.agent} />
 			</Link>
@@ -49,7 +49,7 @@ export function QueueWaitNote({
 							<MemberText field="scenario.name" text={holder.orchestration_name} />（
 							<Link
 								{...runMonitorLink(holder.run_id, { node: holder.node_id })}
-								className="font-mono text-fg-1 underline decoration-border-strong underline-offset-2 hover:decoration-fg-2"
+								className="font-mono text-foreground underline decoration-border-strong underline-offset-2 hover:decoration-ink-subtle"
 							>
 								{QUEUE_WAIT.holderRun(shortId(holder.run_id))}
 							</Link>

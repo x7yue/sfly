@@ -27,7 +27,7 @@ export function chainsFitNext(fits: boolean, m: ChainsMeasure): boolean {
 /** 摘要全文宽出它的框不到这么多（px）就不算被截：布局的取整不该让显示和收起来回跳。 */
 const TRUNCATION_EPSILON = 0.1;
 
-/** 失败摘要全文要多宽（含它自己的内边距）：用文字范围量，不受它自己的溢出裁剪影响。 */
+/** 失败摘要全文要多宽（含它自己的内边距和边框）：用文字范围量，不受它自己的溢出裁剪影响。 */
 function summaryFullWidth(summary: HTMLElement): number {
 	const range = document.createRange();
 	range.selectNodeContents(summary);
@@ -35,7 +35,9 @@ function summaryFullWidth(summary: HTMLElement): number {
 	return (
 		range.getBoundingClientRect().width +
 		(Number.parseFloat(style.paddingLeft) || 0) +
-		(Number.parseFloat(style.paddingRight) || 0)
+		(Number.parseFloat(style.paddingRight) || 0) +
+		(Number.parseFloat(style.borderLeftWidth) || 0) +
+		(Number.parseFloat(style.borderRightWidth) || 0)
 	);
 }
 

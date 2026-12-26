@@ -32,14 +32,11 @@ docs/guide/platform-cli.md | SFLY_NICKNAME | 说明命令行不读这个变量�
 #   设计文档的章节号（SPEC、REFINED 自己的 0–15 章与 THEMES 的 1–12 章），不是仓库三份编号文档
 #   （SEMANTICS / ARCHITECTURE / DESIGN-SYSTEM），检查器只认那三份，核对不了。
 # · audit/tree-*.json、modal-*.json 是 Figma 只读探针的节点转储，里面的 § 是设计画板上的文案和节点名。
-# · SPEC.md 写的 apps/web/src/styles/iris-themes.css 是 M5 实现（#1395）的目标路径，现在仓库里还没有。
 # · audit/README.md 的 scripts/… 相对它自己所在目录（docs/design/iris/M4-spec/audit/）。
 # · pages-admin.md 的 sfly … 是页面规格里照抄的设计稿界面文案（示例命令），不是真实 CLI 引用。
 docs/design/iris/M3-palettes/themes/THEMES.md | §9 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
 docs/design/iris/M3-palettes/themes/THEMES.md | §6 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
-docs/design/iris/M3-palettes/themes/THEMES.md | §3 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
 docs/design/iris/M3-palettes/themes/THEMES.md | §4 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
-docs/design/iris/M3-palettes/themes/THEMES.md | §3.6 | 冻结件 THEMES.md 自身的章节互引（1–12 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/CHANGE-LOG.md | §0.4 | 冻结件变更日志引用同目录 SPEC.md 的章节，不是仓库三份编号文档
 docs/design/iris/M4-spec/CHANGE-LOG.md | §7.3 | 冻结件变更日志引用同目录 SPEC.md 的章节，不是仓库三份编号文档
 docs/design/iris/M4-spec/ISSUES.md | §8.7 | 冻结件 issue 索引引用同目录 SPEC.md 的章节，不是仓库三份编号文档
@@ -111,7 +108,6 @@ docs/design/iris/M4-spec/SPEC.md | §7.4 | 冻结件 SPEC.md 自身的章节互�
 docs/design/iris/M4-spec/SPEC.md | §3.2 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/SPEC.md | §8.7 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/SPEC.md | §8.8 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
-docs/design/iris/M4-spec/SPEC.md | apps/web/src/styles/iris-themes.css | M5 实现（#1395）的目标路径，冻结时仓库还没有这个文件
 docs/design/iris/M4-spec/SPEC.md | §8.4 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/SPEC.md | §6.3 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/M4-spec/SPEC.md | §4.1 | 冻结件 SPEC.md 自身的章节互引（0–15 章），不是仓库三份编号文档
@@ -269,3 +265,12 @@ docs/design/iris/REFINED.md | §11 | 冻结件 REFINED.md 自身的章节互引�
 docs/design/iris/REFINED.md | §12 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/REFINED.md | §7 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
 docs/design/iris/REFINED.md | §4 | 冻结件 REFINED.md 自身的章节互引（0–15 章），不是仓库三份编号文档
+docs/design/iris/M4-spec/CHANGE-LOG.md | §1.4 | 冻结件变更日志记录 themes-1.1（#1425）同步的是同目录 SPEC.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/CHANGE-LOG.md | §7.1 | 冻结件变更日志记录 themes-1.1（#1425）同步的是同目录 SPEC.md 的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §1.4 | 冻结件 SPEC.md 10.4 节记录 spec-1.2（#1425）同步的是本文件自己的章节，不是仓库三份编号文档
+docs/design/iris/M4-spec/SPEC.md | §7.2 | 冻结件 SPEC.md 10.4 节记录 spec-1.2（#1425）同步的是本文件自己的章节，不是仓库三份编号文档
+
+# v2-1080p 收口（#1392）：五套主题与 iris-themes.css 已删除，这两处是冻结的 Iris 设计件原文里的落地路径，
+# 逐字节冻结、实现 PR 不改字，所以放行；现行 token 真源是 apps/web/src/styles/tokens.css。
+docs/design/iris/M4-spec/CHANGE-LOG.md | apps/web/src/styles/iris-themes.css | 冻结件变更日志记录 themes-1.1 当时落地到该路径，不改冻结原文
+docs/design/iris/M4-spec/SPEC.md | apps/web/src/styles/iris-themes.css | 冻结件规格写的落地路径，该文件已随单主题收口删除，不改冻结原文

@@ -6,7 +6,6 @@ import {
 } from "@sfly/schema";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { BotIcon } from "lucide-react";
 import { useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
@@ -25,7 +24,9 @@ import { DELIVERY, FEISHU_BOT_SETUP, PAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { STATUS_POLL_MS } from "#/lib/polling";
 import { hasScope, useProject, useProjectScopes } from "#/lib/project";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { BotIcon } from "@/components/ui/icon";
 import {
 	Table,
 	TableBody,
@@ -34,6 +35,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { Truncate } from "@/components/ui/truncate";
 
 export const Route = createFileRoute("/p/$project/_shell/feishu-bots")({
 	staticData: { crumb: PAGE.feishuBots },
@@ -61,7 +63,6 @@ function FeishuBotsPage() {
 			<PageHeader
 				title={PAGE.feishuBots}
 				count={bots.data?.bots.length}
-				description={!manage && FEISHU_BOT_SETUP.manageOnly}
 				actions={
 					manage &&
 					bots.data &&
@@ -95,6 +96,9 @@ function FeishuBotsPage() {
 					{(data) => <BotTable bots={data.bots} manage={manage} />}
 				</QueryView>
 			</Panel>
+			{!manage && (
+				<p className="m-0 mt-3 text-caption text-muted-foreground">{FEISHU_BOT_SETUP.manageOnly}</p>
+			)}
 			<RegisterBotDialog
 				open={registering}
 				onOpenChange={setRegistering}
@@ -106,13 +110,22 @@ function FeishuBotsPage() {
 
 function BotTable({ bots, manage }: { bots: FeishuBotView[]; manage: boolean }) {
 	return (
-		<Table aria-label="飞书机器人列表">
+		// SPEC 5.6 单元左右 16 在这个宽度下放不下：这一张表单元格收窄到左右 12（宽 1092 的内容区里 8 列 + 四个操作按钮）。
+		// 1280–1599 的内容区要同时放得下：名称（唯一 grow，最少 12rem）、Webhook（最少 15rem）、最近投递（最少 10rem）和四个操作按钮，
+		// 所以操作列在这段宽度让按钮排成两行（≥1600 恢复一行），最后一个「删除」始终在面板内点得到（#1399）。
+		<Table aria-label="飞书机器人列表" className="[&_:is(th,td)]:px-3">
 			<TableHeader>
 				<TableRow>
-					<TableHead width="fit">名称</TableHead>
-					<TableHead width="fit">Webhook 地址</TableHead>
+					<TableHead width="grow" className="min-w-48">
+						名称
+					</TableHead>
+					<TableHead width="fit" className="min-w-60">
+						Webhook 地址
+					</TableHead>
 					<TableHead width="fit">签名</TableHead>
-					<TableHead>最近投递</TableHead>
+					<TableHead width="fit" className="min-w-40 whitespace-normal">
+						最近投递
+					</TableHead>
 					<TableHead width="fit">积压</TableHead>
 					<TableHead width="fit">登记时间</TableHead>
 					{manage && <TableHead>测试结果</TableHead>}
@@ -144,39 +157,47 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 	});
 	return (
 		<TableRow data-list-item="" data-bot={bot.name}>
-			<TableCell width="fit" className="font-mono font-semibold">
-				<MemberText field="feishu_bot.name" text={bot.name} />
+			{/* 名称列是唯一的 grow 列（吃掉剩余宽度）；最多两行、超长中英文任意处折行，极端名称也不再一字一行把整行撑高，
+			   更不会撑宽表格把「删除」挤出面板（#1399）。全文在 title 与 DOM 里。 */}
+			<TableCell width="grow" className="min-w-48 font-mono font-semibold">
+				<div
+					title={untrustedPlain(bot.name)}
+					className="line-clamp-2 wrap-anywhere whitespace-normal"
+				>
+					<MemberText field="feishu_bot.name" text={bot.name} />
+				</div>
 			</TableCell>
-			<TableCell width="fit" className="font-mono text-xs text-fg-2">
-				{bot.webhook_url}
+			<TableCell width="fit" className="min-w-60 font-mono text-mono text-ink-subtle">
+				{/* 地址很长（打码后仍是整条 URL）：单行截断，真被截断时悬停或聚焦弹出全文（Tip 029）；不把操作列挤出面板。 */}
+				<Truncate className="max-w-80">{bot.webhook_url}</Truncate>
 			</TableCell>
-			<TableCell width="fit" className="text-xs">
+			<TableCell width="fit" className="text-meta">
 				<SignatureState configured={bot.signature} />
 			</TableCell>
-			<TableCell className="text-xs">
+			<TableCell width="fit" className="min-w-40 whitespace-normal text-meta">
 				<LastDelivery delivery={bot.last_delivery} />
 			</TableCell>
 			<TableCell width="fit">
 				<Backlog count={bot.backlog} />
 			</TableCell>
-			<TableCell width="fit" className="font-mono text-xs text-fg-3">
+			<TableCell width="fit" className="font-mono text-mono text-muted-foreground tabular-nums">
 				{formatDateTime(bot.created_at)}
 			</TableCell>
 			{manage && (
 				<>
-					<TableCell className="text-xs">
+					<TableCell className="text-meta">
 						<div aria-live="polite">
 							{test.isPending ? (
 								<StatusPill kind="running">发送中</StatusPill>
 							) : test.data ? (
 								<TestResult result={test.data} />
 							) : (
-								<span className="text-fg-3">未测试</span>
+								<span className="text-muted-foreground">未测试</span>
 							)}
 						</div>
 					</TableCell>
 					<TableCell width="fit" className="text-right">
-						<div className="flex justify-end gap-1.5">
+						<div className="flex flex-nowrap justify-end gap-2 max-[1599px]:w-48 max-[1599px]:flex-wrap">
 							<Button
 								size="sm"
 								data-list-primary
@@ -191,7 +212,7 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 							<Button size="sm" variant="ghost" onClick={() => setSigning(true)}>
 								{bot.signature ? "替换签名" : "设置签名"}
 							</Button>
-							<Button size="sm" variant="ghost" onClick={() => setDeleting(true)}>
+							<Button size="sm" variant="danger" onClick={() => setDeleting(true)}>
 								删除
 							</Button>
 						</div>
@@ -220,17 +241,19 @@ function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
  * 失败写着中文原因和下一步。
  */
 function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
-	if (!delivery) return <span className="text-fg-3">尚无投递</span>;
+	if (!delivery) return <span className="text-muted-foreground">尚无投递</span>;
 	return (
-		<div className="flex flex-col gap-0.5">
+		<div className="flex flex-col gap-1">
 			<div className="flex items-center gap-2">
-				<StatusPill kind={delivery.ok ? "ok" : "failed"}>
+				<StatusPill kind={delivery.ok ? "ok" : "danger"}>
 					{delivery.ok ? DELIVERY.delivered : DELIVERY.failed}
 				</StatusPill>
-				<span className="font-mono text-2xs text-fg-3">{formatDateTime(delivery.at)}</span>
+				<span className="font-mono text-mono-sm text-muted-foreground tabular-nums">
+					{formatDateTime(delivery.at)}
+				</span>
 			</div>
 			{delivery.message && (
-				<div className="text-fg-1">
+				<div className="text-foreground wrap-anywhere">
 					<UntrustedText text={delivery.message} />
 				</div>
 			)}
@@ -244,16 +267,22 @@ function LastDelivery({ delivery }: { delivery: FeishuLastDelivery | null }) {
  */
 function SignatureState({ configured }: { configured: boolean }) {
 	return configured ? (
-		<span className="text-fg-2">已设置</span>
+		<span className="text-ink-subtle">已设置</span>
 	) : (
-		<span className="text-fg-3">未设置</span>
+		<span className="text-muted-foreground">未设置</span>
 	);
 }
 
 /** 积压：还在排队、没有结果的消息条数（包括等着重试的）；有积压时用警告色。 */
 function Backlog({ count }: { count: number }) {
-	if (count === 0) return <span className="font-mono text-xs text-fg-3">0</span>;
-	return <StatusPill kind="warn">{count} 条</StatusPill>;
+	if (count === 0) {
+		return <span className="font-mono text-mono text-muted-foreground tabular-nums">0</span>;
+	}
+	return (
+		<StatusPill kind="warn" className="tabular-nums">
+			{count} 条
+		</StatusPill>
+	);
 }
 
 /** 测试消息的结果：成功，或失败的中文原因、下一步和飞书的错误码。 */
@@ -267,18 +296,20 @@ function TestResult({ result }: { result: FeishuTestResult }) {
 	}
 	const codes = testResultCodes(result);
 	return (
-		<div className="flex flex-col gap-0.5">
-			<StatusPill kind="failed">测试失败</StatusPill>
-			<div className="text-fg-1">
+		<div className="flex flex-col gap-1">
+			<StatusPill kind="danger">测试失败</StatusPill>
+			<div className="text-foreground">
 				<UntrustedText text={result.message} />
 			</div>
 			{result.next_step && (
-				<div className="text-fg-2">
+				<div className="text-ink-subtle">
 					下一步：
 					<UntrustedText text={result.next_step} />
 				</div>
 			)}
-			{codes.length > 0 && <div className="font-mono text-2xs text-fg-3">{codes.join(" · ")}</div>}
+			{codes.length > 0 && (
+				<div className="font-mono text-mono-sm text-muted-foreground">{codes.join(" · ")}</div>
+			)}
 		</div>
 	);
 }

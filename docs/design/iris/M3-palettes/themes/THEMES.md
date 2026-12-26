@@ -2,6 +2,7 @@
 
 > 决策（用户最终选定）：**默认配色 =「方案 4 · 极简白 Zinc Minimal」**；「鸢尾紫 Iris Night Deck（refined-1.0）」「极光青 Aurora Teal」「余烬琥珀 Ember Amber」「石墨青柠 Graphite Lime」保留为可切换主题。
 > 本目录（`M3-palettes/themes/`）是唯一新增落点：主题包 + 切换原型 + 截图 + 校验。`scheme-1/2/3/4/` 与 `iris-refine/` 只读引用，未改其中任何既有文件。
+> **2026-12-24 · themes-1.1（#1425）**：本目录的 `iris-themes.json` / `iris-themes.css` 已微调 19 个色值（清零对比度缺口与色盲 ΔE 白名单），下面的总览 / 效果色 / 第 5 节摘要已按 themes-1.1 更新；第 6 节起的 Figma 落地记录与旧标签清单是 themes-1.0 时的历史记录，未改。完整旧→新值与实测见 `../../M4-spec/CHANGE-LOG.md`。
 
 ## 1. 交付文件
 
@@ -19,13 +20,13 @@
 
 | id | 名称 | 一句话气质 | 底色 / 面 | accent / accent-fg | selection | ok · warn · danger · running |
 |---|---|---|---|---|---|---|
-| `zinc` **默认** | 极简白 Zinc Minimal（方案 4） | 纯中性 zinc 黑 + 近白单色主操作；全屏只有状态点带颜色，Apple 深色系统色 | `#09090B` / `#111113` · `#18181B` | `#FAFAFA` / `#09090B` | `#27272A` | `#3ED68A` · `#FFDF3A` · `#FF453A` · `#0A84FF` |
-| `iris` | 鸢尾紫 Iris Night Deck（refined-1.0，原默认） | 深靛夜色、磨砂玻璃、鸢尾紫指示的运行指挥舱 | `#0B0B10` / `#13131B` · `#1B1B27` | `#8F80FF` / `#0B0B10` | `#2A2350` | `#5FD98F` · `#F5BC5A` · `#FF7A8A` · `#7FA6FF` |
-| `aurora` | 极光青 Aurora Teal（方案 1） | 冷极光深青底 + 冰青主色 | `#07151B` / `#0B1E26` · `#102833` | `#5FD7D3` / `#03161A` | `#0C3C3E` | `#8DECB9` · `#FBC041` · `#F26A6E` · `#6692FF` |
+| `zinc` **默认** | 极简白 Zinc Minimal（方案 4） | 纯中性 zinc 黑 + 近白单色主操作；全屏只有状态点带颜色，Apple 深色系统色 | `#09090B` / `#111113` · `#18181B` | `#FAFAFA` / `#09090B` | `#27272A` | `#3ED68A` · `#FFDF3A` · `#FF4F40` · `#1E8FFF` |
+| `iris` | 鸢尾紫 Iris Night Deck（refined-1.0，原默认） | 深靛夜色、磨砂玻璃、鸢尾紫指示的运行指挥舱 | `#0B0B10` / `#13131B` · `#1B1B27` | `#887BFF` / `#0B0B10` | `#2A2350` | `#51D9A2` · `#F5BC5A` · `#FF7677` · `#87AAFF` |
+| `aurora` | 极光青 Aurora Teal（方案 1） | 冷极光深青底 + 冰青主色 | `#07151B` / `#0B1E26` · `#102833` | `#5FD7D3` / `#03161A` | `#0C3C3E` | `#8DECB9` · `#FBC041` · `#FA7575` · `#6E9CFF` |
 | `ember` | 余烬琥珀 Ember Amber（方案 2） | 暖褐墨底 + 琥珀金主色 | `#120E0A` / `#1A1410` · `#221B15` | `#F29C36` / `#1A1107` | `#3D2A13` | `#63D8B2` · `#F7EA86` · `#E97A72` · `#5FB0FF` |
 | `lime` | 石墨青柠 Graphite Lime（方案 3） | 中性石墨底 + 高饱和青柠主色 | `#0C0D10` / `#14161A` · `#1C1F24` | `#BCE955` / `#0B1403` | `#283014` | `#35D0B5` · `#F58A2E` · `#FF6B7A` · `#6EA8FF` |
 
-（表中 bg / surface / raised 均取自各自 tokens 源文件：iris = `iris-refine/tokens.json`，其余 = `scheme-N/tokens-scheme-N.json`。）
+（表中 bg / surface / raised 均取自各自 tokens 源文件：iris = `iris-refine/tokens.json`，其余 = `scheme-N/tokens-scheme-N.json`；状态色按 themes-1.1 更新。）
 
 - 五套共用同一套 46 个 token 名、同一套 15 个 float（圆角 / 描边）与同一套排版 / 动效常量；切换主题只改颜色（含主题字面量），不改结构、密度、字体。
 - glow 的 alpha 不跨主题复制：zinc `rgba(250,250,250,0.08)`，其余四套 `@0.10`（各取自己源文件）。
@@ -49,24 +50,24 @@
 
 | 变量 | zinc | iris | aurora | ember | lime |
 |---|---|---|---|---|---|
-| `--sel-glow-strong`（accent @ .55） | `#FAFAFA`@.55 | `#8F80FF`@.55 | `#5FD7D3`@.55 | `#F29C36`@.55 | `#BCE955`@.55 |
-| `--run-glow-strong`（running @ .80） | `#0A84FF`@.80 | `#7FA6FF`@.80 | `#6692FF`@.80 | `#5FB0FF`@.80 | `#6EA8FF`@.80 |
-| `--danger-glow`（danger @ .16） | `#FF453A`@.16 | `#FF7A8A`@.16 | `#F26A6E`@.16 | `#E97A72`@.16 | `#FF6B7A`@.16 |
-| `--danger-glow-strong`（danger @ .45） | `#FF453A`@.45 | `#FF7A8A`@.45 | `#F26A6E`@.45 | `#E97A72`@.45 | `#FF6B7A`@.45 |
+| `--sel-glow-strong`（accent @ .55） | `#FAFAFA`@.55 | `#887BFF`@.55 | `#5FD7D3`@.55 | `#F29C36`@.55 | `#BCE955`@.55 |
+| `--run-glow-strong`（running @ .80） | `#1E8FFF`@.80 | `#87AAFF`@.80 | `#6E9CFF`@.80 | `#5FB0FF`@.80 | `#6EA8FF`@.80 |
+| `--danger-glow`（danger @ .16） | `#FF4F40`@.16 | `#FF7677`@.16 | `#FA7575`@.16 | `#E97A72`@.16 | `#FF6B7A`@.16 |
+| `--danger-glow-strong`（danger @ .45） | `#FF4F40`@.45 | `#FF7677`@.45 | `#FA7575`@.45 | `#E97A72`@.45 | `#FF6B7A`@.45 |
 
 `audit.txt` 含 5×4 = 20 个值核对（CSS 声明 + JSON `effect` 对象，hex 取该套 accent/running/danger，alpha 为 .55/.8/.16/.45）。
 
-## 5. 对比度与色盲 ΔE 摘要（逐套引用各自方案的实测，未重算）
+## 5. 对比度与色盲 ΔE 摘要（themes-1.1，按 `design-rules-themes.test.ts` 加③④ 实测复算）
 
 | 主题 | 文字最低（必需项） | 非文本最低 | accent-fg on accent | 色盲模拟 ΔE2000 最低（8 对 × protan/deutan） | 来源 |
 |---|---|---|---|---|---|
-| **zinc**（默认） | `running` on `raised-2` = **4.55**：1（全页必需项最低）；正文 `fg-3` on `raised-2` 6.48；玻璃最坏 `fg-3` on glass-60/selection 6.49 | `border-field` / `wire` on `raised-2` = **3.44** | 19.06 | **14.7**（ok vs warn · protan）；无 <10 对 | `scheme-4/iris-scheme-4.md` §3–4、`scheme-4/audit.txt`（对比度 133 条 PASS / 0 FAIL） |
-| iris（原版） | 正文 `fg-3` on `raised-2` 5.44；状态色在其 `-bg` 上最低 skipped 5.20；accent-hover on selection 6.08 | `wire` on `raised-2` = 2.86（参考）；`border-field` on `raised-2` = 3.02 | 6.26 | **4.1**（ok vs danger · deutan）；另有 3 对 <10，依赖形状 + 文字双重编码 | `iris-refine/REFINED.md`、`iris-refine/audit/`、`scheme-2/iris-scheme-2.md` §4 基线引用 |
-| aurora | 所有 ≥4.5 项里最低 **4.70**（skipped on glass-60 最坏合成）；状态色 on 自己 `-bg` 最低 running 5.21、danger 5.30 | `wire` on `raised-2` = **3.31** | 10.72 | **15.7**（accent vs ok）；无 <10 对 | `scheme-1/iris-scheme-1.md`、`scheme-1/audit.txt` |
-| ember | 文字必检项最低 **4.88**（`fg-3` on selection）；其次 skipped on raised-2 4.90、disabled-fg on raised-2 4.74 | `border-field` on `raised-2` = **3.24** | 8.50 | **12.9**（accent vs warn / accent vs danger · deutan）；无 <10 对 | `scheme-2/iris-scheme-2.md` §3.6、§4；132 PASS / 0 FAIL |
-| lime | 文字类最低 **4.83**（skipped on raised-2 回退底）；fg-3 on raised-2 5.74；禁用文字最低 4.96 | `wire` on `raised-2` = **3.06** | 13.38 | **10.7**（accent vs warn · deutan）；无 <10 对 | `scheme-3/iris-scheme-3.md`、`scheme-3/audit.txt`（71 项 0 失败） |
+| **zinc**（默认） | `disabled-fg` on `hover` = **4.88**；`danger` on `hover` 4.93；正文 `fg-3` on `selection` 5.81；玻璃最坏 `fg-3` on glass-60/selection 6.49；状态文字最坏 `skipped` on glass-60/selection 5.05 | `border-field` / `wire` on `selection` = **3.08**（`raised` 3.67、`raised-2` 3.44） | 19.06 | **13.83**（ok vs danger · deutan）；全部 ≥ 10 | themes-1.1 实测 |
+| iris | `disabled-fg` on `raised-2` = **4.86**；`skipped` on glass-60/selection 5.05；正文 `fg-3` on `selection` 5.08；`danger` on `hover` 6.04 | `border-field` on `selection` **3.04** / `raised-2` 3.25；`wire` on `selection` **3.04** / `raised-2` 3.25 / `raised` 3.59 | 5.91 | **10.32**（accent vs running · deutan；protan 11.19）；全部 ≥ 10 | themes-1.1 实测（themes-1.0 的 3 对 <10 已清零） |
+| aurora | `disabled-fg` on `raised-2` = **4.90**；正文 `fg-3` on `selection` 4.98；`danger` on `hover` 5.11；状态文字最坏 `running` on glass-60/selection 5.25 | `border-field` on `selection` 3.34 / `raised-2` 3.52；`wire` on `selection` **3.14** / `raised-2` 3.31 | 10.72 | **14.37**（ok vs danger · deutan）；全部 ≥ 10 | themes-1.1 实测 |
+| ember | 文字必检项最低 **4.88**（`fg-3` on `selection`）；`disabled-fg` on `hover` 5.13 / `raised-2` 5.14；状态文字最坏 `skipped` on glass-60/selection 5.23 | `border-field` on `selection` 3.04 / `raised-2` 3.44；`wire` on `selection` **3.05** / `raised-2` 3.45 | 8.50 | **12.88**（accent vs danger · deutan）；全部 ≥ 10 | themes-1.1 实测 |
+| lime | `disabled-fg` on `raised-2` = **4.96**；状态文字最坏 `skipped` on glass-60/selection 5.05；正文 `fg-3` on `selection` 5.35 | `border-field` on `selection` 3.01 / `raised-2` 3.23；`wire` on `selection` **3.04** / `raised-2` 3.26 | 13.38 | **10.72**（accent vs warn · deutan）；全部 ≥ 10 | themes-1.1 实测 |
 
-- 各套均按其方案文档的门槛（正文/状态文字 ≥ 4.5、非文本 ≥ 3、禁用 ≥ 4.5、色盲 8 对 ≥ 10）实测通过；iris 是唯一的例外基线（3 对 <10，靠形状 + 文字冗余）。
+- 各套均按门槛（正文/状态文字 ≥ 4.5、非文本 ≥ 3、禁用 ≥ 4.5、色盲 8 对 ≥ 10）实测通过，**5 套全部达标、无例外无白名单**（#1425 清零了 themes-1.0 的 22 条对比度缺口与 iris 3 对色盲例外）。
 - 状态永远「形状 + 颜色 + 文字」三重编码，不单靠颜色。
 
 ## 6. Figma 落地记录（文件 `vtuykx2HCBO79MPq2SK4Xr`）

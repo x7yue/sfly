@@ -9,7 +9,6 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleStopIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { type RunNodeName, runNodeName } from "#/components/node-name";
@@ -32,6 +31,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { CircleStopIcon } from "@/components/ui/icon";
 import { runViewQuery, writeRunView } from "./live-run";
 import { cancelImpact } from "./run-model";
 import { COLLAPSE_BUTTON, COLLAPSE_LABEL } from "./top-bar";
@@ -110,7 +110,7 @@ function CancelRunDialog({
 				</DialogHeader>
 				{impact.running.length + impact.always.length + impact.cancelled.length > 0 && (
 					<DialogBody>
-						<ul aria-label="取消的影响" className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+						<ul aria-label="取消的影响" className="m-0 flex list-none flex-col gap-2 p-0 text-body">
 							{impact.running.length > 0 &&
 								(force ? (
 									<Impact
@@ -145,11 +145,7 @@ function CancelRunDialog({
 					<Button ref={keep} variant="ghost" onClick={() => onOpenChange(false)}>
 						{ACTION.keepRunning}
 					</Button>
-					<Button
-						variant="danger-solid"
-						disabled={cancel.isPending}
-						onClick={() => cancel.mutate()}
-					>
+					<Button variant="danger" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
 						{force ? ACTION.forceCancel : ACTION.cancelRun}
 					</Button>
 				</DialogFooter>
@@ -172,6 +168,7 @@ export function CancelRunButton({
 	variant,
 	collapse,
 	shortcut,
+	className,
 }: {
 	runId: string;
 	orchestrationId: string;
@@ -179,8 +176,9 @@ export function CancelRunButton({
 	/** 已请求取消、运行还没结束（按钮变成「强制终止」）。 */
 	cancelling: boolean;
 	size?: "sm";
-	/** 与别的操作并排时降低权重（运行记录卡片上与「打开运行监控」并排）。 */
-	variant?: "ghost";
+	/** 与别的操作并排时降低权重（运行记录卡片上与「打开运行监控」并排）；danger 是检查器底部的「取消运行」。 */
+	variant?: "ghost" | "danger";
+	className?: string;
 	/** 窗口窄于 1280 时只显示图标（文字留给读屏与悬停提示），监控页顶栏用。 */
 	collapse?: boolean;
 	/** 绑定这个快捷键来打开确认弹窗（监控页顶栏传；抽屉与运行卡片上的按钮不绑，同一页面只能有一个绑定）。 */
@@ -208,7 +206,7 @@ export function CancelRunButton({
 					<span className={COLLAPSE_LABEL}>{label}</span>
 				</Button>
 			) : (
-				<Button size={size} variant={variant} onClick={() => setOpen(true)}>
+				<Button size={size} variant={variant} className={className} onClick={() => setOpen(true)}>
 					{label}
 				</Button>
 			)}
@@ -236,13 +234,13 @@ function Impact({
 	warn?: boolean;
 }) {
 	return (
-		<li className="flex gap-2.5 rounded-md border border-border-soft bg-bg px-3 py-2">
-			<span aria-hidden className={warn ? "text-warn-fg" : "text-fg-3"}>
+		<li className="flex gap-3 rounded-md border border-border bg-background px-3 py-2">
+			<span aria-hidden className={warn ? "text-warn" : "text-muted-foreground"}>
 				{warn ? "!" : "•"}
 			</span>
 			<div className="min-w-0">
 				<div>{title}</div>
-				<div className="text-xs wrap-anywhere text-fg-3">
+				<div className="text-meta wrap-anywhere text-muted-foreground">
 					<span className="font-mono">
 						<UntrustedParts parts={nodes} />
 					</span>

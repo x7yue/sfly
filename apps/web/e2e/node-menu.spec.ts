@@ -140,7 +140,7 @@ test("复制节点 ID；「复制输出引用」列出节点类型声明的每�
 	await expect(nodeMenu(page)).toHaveCount(0);
 	await expect.poll(() => clipboard(page)).toBe("${{ nodes.dispatch.outputs.chain_instance_id }}");
 	// 没有改动场景。
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 });
 
 test("加节点接在选中的节点后面（/、工具条「＋」，#816）：非链尾节点是插入，后面的节点后移不重叠；链尾节点是追加；没选中节点时接在主链的链尾；插入是一步撤销", async ({
@@ -178,9 +178,9 @@ test("加节点接在选中的节点后面（/、工具条「＋」，#816）：
 			].sort(),
 		);
 	// 新节点占了原来 dispatch 的位置，同一行后面的节点各后移一列；子流程那一行不动。
-	expect(await nodePosition(page, "stop_subflow_1")).toEqual({ x: 600, y: 0 });
-	expect(await nodePosition(page, "dispatch")).toEqual({ x: 900, y: 0 });
-	expect(await nodePosition(page, "ping")).toEqual({ x: 1200, y: 0 });
+	expect(await nodePosition(page, "stop_subflow_1")).toEqual({ x: 576, y: 0 });
+	expect(await nodePosition(page, "dispatch")).toEqual({ x: 852, y: 0 });
+	expect(await nodePosition(page, "ping")).toEqual({ x: 1152, y: 0 });
 	expect(await nodePosition(page, "fetch")).toEqual({ x: 300, y: 0 });
 	expect(await nodePosition(page, "sub_entry")).toEqual({ x: 780, y: 180 });
 
@@ -193,7 +193,7 @@ test("加节点接在选中的节点后面（/、工具条「＋」，#816）：
 	await expect(dock(page).getByRole("button", { name: "撤销" })).toBeDisabled();
 	await dock(page).getByRole("button", { name: "重做" }).click();
 	await expect(nodeCard(page, "stop_subflow_1")).toBeVisible();
-	expect(await nodePosition(page, "ping")).toEqual({ x: 1200, y: 0 });
+	expect(await nodePosition(page, "ping")).toEqual({ x: 1152, y: 0 });
 
 	// 工具条的「＋」同样按选中的节点：选中非链尾的 entry 是插入。
 	await nodeCard(page, "entry").click();
@@ -216,7 +216,7 @@ test("加节点接在选中的节点后面（/、工具条「＋」，#816）：
 		.getByRole("option", { name: /HTTP 检查/ })
 		.click();
 	await expect(page.locator('[data-edge="chain:ping->http_check_1"]')).toHaveCount(1);
-	expect(await nodePosition(page, "http_check_1")).toEqual({ x: 1500, y: 0 });
+	expect(await nodePosition(page, "http_check_1")).toEqual({ x: 1428, y: 0 });
 
 	// 没选中节点（Esc 取消选中）：接在主链的链尾。
 	await expect(nodeCard(page, "http_check_1")).toBeFocused();

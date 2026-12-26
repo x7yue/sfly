@@ -34,8 +34,22 @@
 			}
 		},
 		"apps/web": {
-			// shadcn CLI 的别名目标（components.json 的 aliases.utils）：代码直接 import "cn"，这个文件留给 CLI 生成组件时用。
-			"entry": ["src/lib/utils.ts"],
+			"entry": [
+				// shadcn CLI 的别名目标（components.json 的 aliases.utils）：代码直接 import "cn"，这个文件留给 CLI 生成组件时用。
+				"src/lib/utils.ts",
+				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
+				"src/components/ui/collapsible-card.tsx",
+				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
+				"src/components/ui/small-parts.tsx",
+				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
+				"src/components/ui/code-block.tsx",
+				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
+				"src/components/ui/pagination.tsx",
+				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
+				"src/components/ui/hover-card.tsx",
+				// Iris 组件基础件（#1399）：这一波先落组件与单测，页面迁移在后续 PR 里引用它。
+				"src/components/ui/scroll-area.tsx"
+			],
 			// shadcn（和 React Flow UI）拉下来的组件按原样导出整套子组件：现在没用到的留着，要用时直接 import，不再改生成的文件。
 			"ignoreIssues": {
 				// shadcn 的 badge：badgeVariants 给别的组件套同样的样式。
@@ -53,7 +67,15 @@
 				// shadcn 的 table：TableFooter、TableCaption。
 				"src/components/ui/table.tsx": ["exports"],
 				// React Flow UI 的 base-node：BaseNodeHeader、BaseNodeContent。
-				"src/components/ui/base-node.tsx": ["exports"]
+				"src/components/ui/base-node.tsx": ["exports"],
+				// Iris 组件基础件（#1399）：等宽输入与搜索框随 Input 一起导出，供后续页面直接 import。
+				"src/components/ui/input.tsx": ["exports"],
+				// Iris 组件基础件（#1399）：分页组件与页码工具，供后续列表页直接 import。
+				"src/components/ui/pagination.tsx": ["exports"],
+				// Iris 组件基础件（#1399）：代码块组件与着色工具，供后续页面直接 import。
+				"src/components/ui/code-block.tsx": ["exports"],
+				// Iris 组件基础件（#1399）：小件（chip / tag / notice / 头像）供后续页面直接 import。
+				"src/components/ui/small-parts.tsx": ["exports"]
 			}
 		},
 		"packages/client": {

@@ -20,4 +20,11 @@ describe("视觉用例的命名约定", () => {
 		const config = readFileSync(join(root, "playwright.config.ts"), "utf8");
 		expect(config).toContain('testIgnore: visual ? [] : ["**/visual*.spec.ts"]');
 	});
+
+	it("画布隔离圆角裁剪，保持软件栅格抗锯齿路径稳定", () => {
+		const css = readFileSync(join(root, "src/styles/app.css"), "utf8");
+		const reactFlow = css.match(/\.react-flow\s*\{([\s\S]*?)\n\s*\}/)?.[1] ?? "";
+		expect(reactFlow).toContain("overflow: clip !important");
+		expect(reactFlow).toContain("transform: translateZ(0)");
+	});
 });

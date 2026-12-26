@@ -1,5 +1,4 @@
 import type { OrchestrationNode } from "@sfly/schema";
-import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useId, useState } from "react";
 import { MemberText } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
@@ -14,6 +13,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { PlusIcon, TrashIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
@@ -52,6 +52,7 @@ export function ParamsEditor({
 	} | null>(null);
 	const clearDrafts = useClearFieldDrafts();
 	const touch = useTouchFields();
+	const fieldId = useId();
 	const pending = confirming === null ? undefined : params[confirming.index];
 	const makeSecret = (index: number) => {
 		// 默认值字段换成了密钥名输入框，旧的默认值草稿一并清掉。
@@ -61,7 +62,7 @@ export function ParamsEditor({
 
 	return (
 		<div className="flex flex-col gap-2">
-			{params.length === 0 && <p className="m-0 text-xs text-fg-3">还没有参数。</p>}
+			{params.length === 0 && <p className="m-0 text-meta text-muted-foreground">还没有参数。</p>}
 			{params.map((param, index) => {
 				const nameKey = draftKey(nodeId, `params.${index}.name`);
 				const nameError = errors.find((e) => e.field === `params.${index}.name`)?.message;
@@ -74,38 +75,54 @@ export function ParamsEditor({
 						// biome-ignore lint/suspicious/noArrayIndexKey: 参数名可以编辑，没有稳定的键
 						key={index}
 						aria-label={`参数 ${memberPlain("param.name", param.name)}`}
-						className="m-0 flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-2.5"
+						className="m-0 flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
 					>
-						<div className="flex gap-1.5">
-							<Input
-								aria-label="参数名称"
-								aria-invalid={nameError ? true : undefined}
-								aria-describedby={nameError ? `${nameKey}-error` : undefined}
-								data-field-key={nameKey}
-								className="font-mono text-xs"
-								value={param.name}
-								placeholder="名称"
-								spellCheck={false}
-								onChange={(e) => update(index, { name: e.target.value })}
-								onBlur={() => touch(nameKey)}
-							/>
-							<NativeSelect
-								aria-label="参数类型"
-								className="w-28 flex-none"
-								value={param.type}
-								onChange={(e) =>
-									update(index, { type: e.target.value as ParamType, default: undefined })
-								}
+						{/* 标签置顶、输入全宽（1920×1080 检查器改造）：名称与类型各自带一行小标签，删除按钮贴着输入框底边。 */}
+						<div className="flex items-end gap-2">
+							<label
+								htmlFor={`${fieldId}-${index}-name`}
+								className="flex min-w-0 flex-1 flex-col gap-1"
 							>
-								{(["string", "number", "boolean", "json"] as const).map((t) => (
-									<NativeSelectOption key={t} value={t}>
-										{t}
-									</NativeSelectOption>
-								))}
-							</NativeSelect>
+								<span className="text-meta text-ink-subtle">名称</span>
+								<Input
+									id={`${fieldId}-${index}-name`}
+									aria-label="参数名称"
+									aria-invalid={nameError ? true : undefined}
+									aria-describedby={nameError ? `${nameKey}-error` : undefined}
+									data-field-key={nameKey}
+									className="font-mono text-mono"
+									value={param.name}
+									placeholder="名称"
+									spellCheck={false}
+									onChange={(e) => update(index, { name: e.target.value })}
+									onBlur={() => touch(nameKey)}
+								/>
+							</label>
+							<label
+								htmlFor={`${fieldId}-${index}-type`}
+								className="flex w-28 flex-none flex-col gap-1"
+							>
+								<span className="text-meta text-ink-subtle">类型</span>
+								<NativeSelect
+									id={`${fieldId}-${index}-type`}
+									aria-label="参数类型"
+									className="w-28 flex-none"
+									value={param.type}
+									onChange={(e) =>
+										update(index, { type: e.target.value as ParamType, default: undefined })
+									}
+								>
+									{(["string", "number", "boolean", "json"] as const).map((t) => (
+										<NativeSelectOption key={t} value={t}>
+											{t}
+										</NativeSelectOption>
+									))}
+								</NativeSelect>
+							</label>
 							<Button
 								variant="ghost"
 								size="icon"
+								className="flex-none"
 								aria-label={`删除参数 ${memberPlain("param.name", param.name)}`}
 								onClick={() => {
 									// 草稿按参数序号记录，删除后序号变了，一并清掉。
@@ -113,27 +130,31 @@ export function ParamsEditor({
 									onChange(params.filter((_, i) => i !== index));
 								}}
 							>
-								<Trash2Icon />
+								<TrashIcon />
 							</Button>
 						</div>
 						{nameError && (
-							<p id={`${nameKey}-error`} className="m-0 text-xs text-danger-fg">
+							<p id={`${nameKey}-error`} className="m-0 text-meta text-danger">
 								{nameError}
 							</p>
 						)}
-						<Input
-							aria-label="说明"
-							aria-invalid={descriptionError ? true : undefined}
-							aria-describedby={descriptionError ? `${descriptionKey}-error` : undefined}
-							data-field-key={descriptionKey}
-							value={param.description ?? ""}
-							placeholder="说明（可选，一行）"
-							onChange={(e) =>
-								update(index, { description: e.target.value === "" ? undefined : e.target.value })
-							}
-						/>
+						<label htmlFor={`${fieldId}-${index}-description`} className="flex flex-col gap-1">
+							<span className="text-meta text-ink-subtle">说明</span>
+							<Input
+								id={`${fieldId}-${index}-description`}
+								aria-label="说明"
+								aria-invalid={descriptionError ? true : undefined}
+								aria-describedby={descriptionError ? `${descriptionKey}-error` : undefined}
+								data-field-key={descriptionKey}
+								value={param.description ?? ""}
+								placeholder="说明（可选，一行）"
+								onChange={(e) =>
+									update(index, { description: e.target.value === "" ? undefined : e.target.value })
+								}
+							/>
+						</label>
 						{descriptionError && (
-							<p id={`${descriptionKey}-error`} className="m-0 text-xs text-danger-fg">
+							<p id={`${descriptionKey}-error`} className="m-0 text-meta text-danger">
 								{descriptionError}
 							</p>
 						)}
@@ -304,15 +325,18 @@ function DefaultValue({
 
 	if (param.type === "boolean") {
 		return (
-			<NativeSelect
-				aria-label="默认值"
-				value={param.default === undefined ? "" : String(param.default)}
-				onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value === "true")}
-			>
-				<NativeSelectOption value="">没有默认值</NativeSelectOption>
-				<NativeSelectOption value="true">true</NativeSelectOption>
-				<NativeSelectOption value="false">false</NativeSelectOption>
-			</NativeSelect>
+			<div className="flex flex-col gap-1">
+				<span className="text-meta text-ink-subtle">默认值</span>
+				<NativeSelect
+					aria-label="默认值"
+					value={param.default === undefined ? "" : String(param.default)}
+					onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value === "true")}
+				>
+					<NativeSelectOption value="">没有默认值</NativeSelectOption>
+					<NativeSelectOption value="true">true</NativeSelectOption>
+					<NativeSelectOption value="false">false</NativeSelectOption>
+				</NativeSelect>
+			</div>
 		);
 	}
 	const placeholder = param.type === "json" ? "默认值（JSON，可选）" : "默认值（可选）";
@@ -323,8 +347,9 @@ function DefaultValue({
 		"data-field-key": fieldKey,
 	} as const;
 	return (
-		<div className="flex flex-col gap-1.25">
-			<div className="flex gap-1.5">
+		<div className="flex flex-col gap-1">
+			<span className="text-meta text-ink-subtle">默认值</span>
+			<div className="flex gap-2">
 				<div className="relative min-w-0 flex-1">
 					<ReferenceEditor
 						control={control}
@@ -352,7 +377,7 @@ function DefaultValue({
 				)}
 			</div>
 			{field.error && (
-				<p id={errorId} className="m-0 text-xs text-danger-fg">
+				<p id={errorId} className="m-0 text-meta text-danger">
 					{field.error}
 				</p>
 			)}
@@ -376,7 +401,8 @@ function SecretRefField({
 	const helpId = useId();
 	const canList = useCanListSecrets();
 	return (
-		<div className="flex flex-col gap-1.25">
+		<div className="flex flex-col gap-1">
+			<span className="text-meta text-ink-subtle">默认值</span>
 			<SecretNameInput
 				aria={{
 					"aria-label": "默认值引用的项目密钥",
@@ -388,7 +414,7 @@ function SecretRefField({
 				canList={canList}
 				onChange={(name) => onChange(name === "" ? undefined : name)}
 			/>
-			<p id={helpId} className="m-0 text-xs text-fg-3">
+			<p id={helpId} className="m-0 text-meta text-muted-foreground">
 				{SECRET_NAME_HELP[canList ? "manage" : "other"]}
 			</p>
 		</div>

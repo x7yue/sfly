@@ -17,7 +17,7 @@ test("项目管理员：命令面板搜「令牌」「密钥」「设置」都�
 	page,
 }) => {
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 
 	const dialog = await palette(page, "令牌");
 	await expect(dialog.getByRole("option", { name: "项目令牌" })).toBeVisible();
@@ -29,10 +29,13 @@ test("项目管理员：命令面板搜「令牌」「密钥」「设置」都�
 	await palette(page, "密钥");
 	await page.keyboard.press("Enter");
 	await expect(page).toHaveURL(/\/p\/default\/secrets$/);
+	await expect(page.getByRole("heading", { name: "项目密钥", exact: true })).toBeVisible();
 
 	await palette(page, "项目设置");
 	await page.keyboard.press("Enter");
 	await expect(page).toHaveURL(/\/p\/default\/settings$/);
+	// 地址先变、路由切换（React transition）后提交：等设置页渲染出来，后面的操作才对新的外壳生效。
+	await expect(page.getByRole("heading", { name: "项目设置", exact: true })).toBeVisible();
 
 	// 键盘：项目切换菜单里往下走到「项目令牌」回车。
 	const switcher = page.getByRole("button", { name: /切换项目/ });
@@ -54,7 +57,7 @@ test("编辑者：命令面板里有项目设置和个人令牌，没有项目�
 }) => {
 	await signInAs(page.context(), controlPlane, { login: "bob", role: "editor" });
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 	const dialog = await palette(page, "令牌");
 	await expect(dialog.getByRole("option", { name: "个人令牌" })).toBeVisible();
 	await expect(dialog.getByRole("option", { name: "项目令牌" })).toHaveCount(0);

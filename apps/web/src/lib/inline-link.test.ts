@@ -9,9 +9,9 @@ describe("行内链接的样式", () => {
 		expect(INLINE_LINK_CHILDREN).toBe(prefixed);
 	});
 
-	it("文字比周围的 fg-2、fg-3 亮（fg-1），下划线单独设色（不跟随文字色）", () => {
+	it("文字比周围的次要 / 辅助文字亮（foreground），下划线单独设色（不跟随文字色）", () => {
 		expect(INLINE_LINK.split(" ")).toEqual(
-			expect.arrayContaining(["text-fg-1", "underline", "decoration-fg-3"]),
+			expect.arrayContaining(["text-foreground", "underline", "decoration-muted-foreground"]),
 		);
 	});
 });

@@ -1,13 +1,14 @@
-import { cn } from "cn";
-import { StickyNoteIcon } from "lucide-react";
+import { cn } from "#/lib/cn";
+import { StickyNoteIcon } from "@/components/ui/icon";
 
-/** 备注的图标：节点卡片和页面上的备注图标、注释框的备注卡片共用（lucide 里这个图标叫 StickyNote）。 */
+/** 备注的图标：节点卡片和页面上的备注图标、注释框的备注卡片共用（Kubai 里这个图标叫 StickyNote）。 */
 export const NoteGlyph = StickyNoteIcon;
 
 import { useEffect, useId, useRef, useState } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
 import { useHostKeyboardFocus } from "#/lib/host-focus";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const SCROLL_KEYS = ["PageUp", "PageDown", "Home", "End"];
@@ -84,7 +85,7 @@ export function NoteIcon({
 		},
 		"data-slot": "note-icon",
 		className: cn(
-			"inline-grid size-[1.6em] cursor-default place-items-center rounded-sm text-fg-3 transition-colors hover:text-fg-1 data-popup-open:text-fg-1 [&_svg]:size-[1.1em]",
+			"inline-grid size-[1.6em] cursor-default place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground data-popup-open:text-foreground [&_svg]:size-[1.1em]",
 			className,
 		),
 	};
@@ -96,7 +97,16 @@ export function NoteIcon({
 						host ? (
 							<span {...trigger} aria-hidden />
 						) : (
-							<button type="button" {...trigger} aria-label={TERM.note} aria-describedby={noteId} />
+							<Button
+								variant="ghost"
+								{...trigger}
+								aria-label={TERM.note}
+								aria-describedby={noteId}
+								className={cn(
+									trigger.className,
+									"h-auto w-auto border-transparent bg-transparent p-0 hover:bg-transparent",
+								)}
+							/>
 						)
 					}
 				>
@@ -107,7 +117,7 @@ export function NoteIcon({
 						ref={scroller}
 						data-slot="note-text"
 						// 提示本身没有 overflow（箭头画在它外面）；滚动区的最大高度是浮层算出来的可用高度，扣掉 1px 的上下描边。
-						className="max-h-[calc(var(--available-height)-2px)] w-max max-w-[min(36rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain px-2.5 py-1.5 text-left wrap-anywhere whitespace-pre-wrap"
+						className="max-h-[calc(var(--available-height)-2px)] w-max max-w-[min(36rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain px-3 py-2 text-left wrap-anywhere whitespace-pre-wrap"
 					>
 						<UntrustedText text={note} mode="text" />
 					</div>

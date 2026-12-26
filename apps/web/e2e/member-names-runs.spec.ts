@@ -62,7 +62,7 @@ const PRESET_DESCRIPTION = memberField("preset.description", "运行预设的说
 const PRESET_VALUE = memberField("param.value", "预设参数的值", "参数值");
 const PRESET_EDITOR = memberField("account.name", "预设的最后修改人", "编辑人");
 
-test("运行抽屉、控制台、运行监控（概览、时间线、预设、取消的弹窗）、运行记录、Agent 页的任务格：场景名和说明、显示名称、子流程名称、预设名称、参数说明", async ({
+test("运行抽屉、工作台、运行监控（概览、时间线、预设、取消的弹窗）、运行记录、Agent 页的任务格：场景名和说明、显示名称、子流程名称、预设名称、参数说明", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -79,17 +79,14 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 		[PRESET_EDITOR, "预设管理对话框的列表"],
 		[PRESET, "预设管理对话框的编辑按钮"],
 		[PRESET, "删除预设的确认框"],
-		[NAME, "控制台的运行块"],
-		[SUBFLOW, "控制台的运行块"],
-		[SUB_NODE, "控制台的运行块"],
 		[CHECK, "概览的失败区域"],
 		[SUBFLOW, "概览的链路"],
 		[CHECK, "时间线的节点行"],
 		[SUBFLOW, "时间线的链行"],
 		[PRESET, "顶栏的运行预设"],
 		[SUB_NODE, "取消运行的弹窗"],
-		[NAME, "运行记录的卡片"],
-		[SUBFLOW, "运行记录的卡片"],
+		[NAME, "运行记录的单表"],
+		[SUB_NODE, "运行记录的单表"],
 		[NAME, "运行记录的场景筛选"],
 		[SUB_NODE, "Agent 页的任务格"],
 		[NAME, "Agent 页的任务格"],
@@ -202,16 +199,14 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 	}
 	clock.advance(3000);
 	await agent.fail(tasks.get("check") as never, "复核没过", ErrorKind.NODE_ERROR);
-	// 子流程里的节点还在执行：控制台的运行块、Agent 页的任务格里有它，取消的弹窗列出它。
+	// 子流程里的节点还在执行：工作台的最近运行表有场景名，Agent 页的任务格里有它，取消的弹窗列出它。
 	clock.advance(1000);
 
 	await page.clock.setFixedTime(clock.now());
 	await page.goto("/p/default");
-	const running = page.getByRole("region", { name: "正在运行" });
-	await expect(running).toBeVisible();
-	for (const field of [NAME, SUBFLOW, SUB_NODE]) {
-		await expectField(page, coverage, region("控制台的运行块", running), field);
-	}
+	const recent = page.getByTestId("run-summary");
+	await expect(recent).toBeVisible();
+	await expectField(page, coverage, region("工作台的最近运行表", recent), NAME);
 
 	await page.goto(`/runs/${runId}?view=overview`);
 	await expect(page.getByRole("heading", { name: "链路", level: 2, exact: true })).toBeVisible();
@@ -257,10 +252,12 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 	await page.keyboard.press("Escape");
 
 	await page.goto("/runs");
-	const card = page.getByLabel(`运行 ${runId.slice(0, 8)}`).first();
-	await expect(card).toBeVisible();
-	await expectField(page, coverage, region("运行记录的卡片", card), NAME);
-	await expectField(page, coverage, region("运行记录的卡片", card), SUBFLOW);
+	const row = page
+		.getByRole("table", { name: "历史运行" })
+		.getByRole("row", { name: new RegExp(runId.slice(0, 8)) });
+	await expect(row).toBeVisible();
+	await expectField(page, coverage, region("运行记录的单表", row), NAME);
+	await expectField(page, coverage, region("运行记录的单表", row), SUB_NODE);
 	await expectField(
 		page,
 		coverage,

@@ -1,6 +1,6 @@
 import type { StoredOrchestrationDocument } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { checkSummary, documentFieldErrors, warningsSummary } from "./validation";
+import { documentFieldErrors, warningsSummary } from "./validation";
 
 const base: StoredOrchestrationDocument = {
 	nodes: [
@@ -140,12 +140,6 @@ describe("已移除种类的节点（ADR 0028）", () => {
 });
 
 describe("检查结果", () => {
-	it("字段错误最先，其次警告，都没有时是检查通过", () => {
-		expect(checkSummary(0, 2)).toEqual({ kind: "warn", label: "2 条警告" });
-		expect(checkSummary(0, 0)).toEqual({ kind: "ok", label: "检查通过" });
-		expect(checkSummary(1, 2)).toEqual({ kind: "failed", label: "1 处字段错误" });
-	});
-
 	it("保存后的提示：只有注释框的警告时说明不影响触发运行；混着时说清有几条要处理", () => {
 		const annotation = {
 			code: "annotation_no_members",

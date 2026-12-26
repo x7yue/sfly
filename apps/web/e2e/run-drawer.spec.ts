@@ -4,6 +4,9 @@ import { logLine } from "./monitor-scenario";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
 import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
 
+// 这里量版面或过渡本身：减少动效时的 0.01ms 过渡会让刚变化就量的值是旧的，所以不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 运行抽屉：入口参数、触发前检查、触发后的运行摘要。
 
 test("填写入口参数并触发：字段校验、检查清单，触发后抽屉显示运行摘要并实时更新", async ({

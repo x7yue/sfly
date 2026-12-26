@@ -1,7 +1,5 @@
 import { type AgentCredentialView, agentsApi, domainKey } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cn } from "cn";
-import { CopyIcon } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AdminErrorText, mayHaveIssued } from "#/agents/admin-error";
 import { useInstallUrl } from "#/agents/connect-command";
@@ -15,14 +13,15 @@ import {
 import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
-import { CodeBlock } from "#/components/page";
 import { StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { AGENT_CREDENTIAL, MESSAGE } from "#/lib/copy";
 import { formatDateTimeWithYear } from "#/lib/format";
 import { useProject } from "#/lib/project";
 import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code-block";
 import {
 	Dialog,
 	DialogBody,
@@ -33,6 +32,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
+import { CopyIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import {
 	Table,
@@ -110,7 +110,7 @@ export function CredentialsDialog({
 			<DialogContent
 				showCloseButton={!locked}
 				finalFocus={returnFocus}
-				className="w-[760px]"
+				className="w-[720px]"
 				data-credential-dialog={flow.view}
 			>
 				{flow.view === "name" && (
@@ -324,15 +324,28 @@ function RotateGuide() {
 		<section
 			aria-label="轮换凭据"
 			data-slot="rotate-guide"
-			className="rounded-lg border border-border-soft bg-bg px-3 py-2.5 text-xs text-fg-2"
+			className="rounded-lg border border-border bg-background px-3 py-3 text-meta text-ink-subtle"
 		>
-			<h3 className="m-0 mb-1 text-xs font-medium text-fg-1">{AGENT_CREDENTIAL.rotate.title}</h3>
-			<ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4">
+			<h3 className="m-0 mb-1 text-caption font-medium text-foreground">
+				{AGENT_CREDENTIAL.rotate.title}
+			</h3>
+			<ol className="m-0 flex list-decimal flex-col gap-1 pl-4">
 				{AGENT_CREDENTIAL.rotate.steps.map((step) => (
 					<li key={step}>{step}</li>
 				))}
 			</ol>
 		</section>
+	);
+}
+
+/** 「2026-01-01 08:00」：日期和时间各不换行，只把两段之间那个空格留给断行，时间列折成两行（与令牌页的时间列同一个做法）。 */
+function DateTime({ value }: { value: string }) {
+	const [date, time] = formatDateTimeWithYear(value).split(" ");
+	return (
+		<>
+			<span className="whitespace-nowrap">{date}</span>{" "}
+			<span className="whitespace-nowrap">{time}</span>
+		</>
 	);
 }
 
@@ -351,7 +364,9 @@ function CredentialTable({
 					<TableHead width="fit">状态</TableHead>
 					<TableHead width="fit">创建时间</TableHead>
 					<TableHead width="fit">最后使用</TableHead>
-					<TableHead width="grow">所属用户</TableHead>
+					<TableHead width="grow" className="min-w-24">
+						所属用户
+					</TableHead>
 					<TableHead width="fit" className="text-right">
 						操作
 					</TableHead>
@@ -365,28 +380,37 @@ function CredentialTable({
 							<TableCell
 								width="fit"
 								data-slot="credential-prefix"
-								className={cn("font-mono text-xs", live ? "text-fg-1" : "text-fg-3")}
+								className={cn(
+									"font-mono text-mono",
+									live ? "text-foreground" : "text-muted-foreground",
+								)}
 							>
 								{credential.prefix}…
 							</TableCell>
 							<TableCell width="fit">
-								<StatusPill kind={live ? "ok" : "stopped"}>
+								<StatusPill kind={live ? "ok" : "skipped"}>
 									{live ? AGENT_CREDENTIAL.state.active : AGENT_CREDENTIAL.state.revoked}
 								</StatusPill>
 							</TableCell>
-							<TableCell width="fit" className="font-mono text-xs text-fg-3">
-								{formatDateTimeWithYear(credential.created_at)}
+							<TableCell
+								width="fit"
+								className="font-mono text-mono whitespace-normal text-muted-foreground"
+							>
+								<DateTime value={credential.created_at} />
 							</TableCell>
-							<TableCell width="fit" className="font-mono text-xs text-fg-3">
+							<TableCell
+								width="fit"
+								className="font-mono text-mono whitespace-normal text-muted-foreground"
+							>
 								{credential.last_used_at ? (
-									formatDateTimeWithYear(credential.last_used_at)
+									<DateTime value={credential.last_used_at} />
 								) : (
-									<span className="font-sans">从未使用</span>
+									<span className="font-sans whitespace-nowrap">从未使用</span>
 								)}
 							</TableCell>
-							<TableCell width="grow" className="text-xs text-fg-2">
+							<TableCell width="grow" className="min-w-24 text-meta text-ink-subtle">
 								{credential.user === null ? (
-									<span className="text-fg-3" title="按台签发的凭据不属于某个用户">
+									<span className="text-muted-foreground" title="按台签发的凭据不属于某个用户">
 										—
 									</span>
 								) : (
@@ -448,7 +472,7 @@ function IssuedStep({
 						readOnly
 						aria-label="凭据原值"
 						value={token}
-						className="font-mono text-xs"
+						className="font-mono text-mono"
 						data-issued-credential=""
 						autoComplete="off"
 						spellCheck={false}
@@ -469,24 +493,28 @@ function IssuedStep({
 						复制
 					</Button>
 				</div>
-				<p className="m-0 text-xs text-fg-3">{AGENT_CREDENTIAL.clipboardNote}</p>
-				<section aria-label="装到这台 Agent 上" className="flex flex-col gap-1.5">
-					<h3 className="m-0 text-xs font-medium text-fg-1">{AGENT_CREDENTIAL.install.title}</h3>
-					<p className="m-0 text-xs text-fg-2">{AGENT_CREDENTIAL.install.intro}</p>
+				<p className="m-0 text-meta text-muted-foreground">{AGENT_CREDENTIAL.clipboardNote}</p>
+				<section aria-label="装到这台 Agent 上" className="flex flex-col gap-2">
+					<h3 className="m-0 text-caption font-medium text-foreground">
+						{AGENT_CREDENTIAL.install.title}
+					</h3>
+					<p className="m-0 text-meta text-ink-subtle">{AGENT_CREDENTIAL.install.intro}</p>
 					<CodeBlock code={installCommand(installUrl, name)} wrap="mono" />
-					<p className="m-0 text-xs text-fg-3">{AGENT_CREDENTIAL.install.note}</p>
+					<p className="m-0 text-meta text-muted-foreground">{AGENT_CREDENTIAL.install.note}</p>
 				</section>
-				<section aria-label="换掉已装好的 Agent 的凭据" className="flex flex-col gap-1.5">
-					<h3 className="m-0 text-xs font-medium text-fg-1">{AGENT_CREDENTIAL.replace.title}</h3>
-					<ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4 text-xs text-fg-2">
+				<section aria-label="换掉已装好的 Agent 的凭据" className="flex flex-col gap-2">
+					<h3 className="m-0 text-caption font-medium text-foreground">
+						{AGENT_CREDENTIAL.replace.title}
+					</h3>
+					<ol className="m-0 flex list-decimal flex-col gap-1 pl-4 text-meta text-ink-subtle">
 						{AGENT_CREDENTIAL.replace.steps.map((step) => (
 							<li key={step}>{step}</li>
 						))}
 					</ol>
 				</section>
-				<p className="m-0 text-xs text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					前缀{" "}
-					<span data-slot="credential-prefix" className="font-mono text-fg-2">
+					<span data-slot="credential-prefix" className="font-mono text-ink-subtle">
 						{credential.prefix}…
 					</span>
 					：之后在列表里按它认出这一个。
@@ -541,14 +569,14 @@ function RevokeStep({
 				<DialogDescription>{AGENT_CREDENTIAL.revoke.effect}</DialogDescription>
 			</DialogHeader>
 			<DialogBody>
-				<p className="m-0 text-xs text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					这台 Agent：
-					<span className="font-mono text-fg-2">
+					<span className="font-mono text-ink-subtle">
 						<UntrustedText text={name} />
 					</span>
 				</p>
 				{onlyActive && (
-					<p data-slot="revoke-only-active" className="m-0 text-sm text-warn-fg">
+					<p data-slot="revoke-only-active" className="m-0 text-body text-warn">
 						{AGENT_CREDENTIAL.revoke.onlyActive}
 					</p>
 				)}

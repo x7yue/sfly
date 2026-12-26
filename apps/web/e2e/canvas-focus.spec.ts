@@ -1,5 +1,5 @@
 import { canvasFocusRun, inspectorCharts, openCanvasRun } from "./canvas-focus-support";
-import { inspector, nodeCard } from "./editor-support";
+import { inspector, nodeCard, revealNodes } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { saveVersion, setFocusItems } from "./focus-support";
 import { MONITOR_SCENARIO, metricPackage, runningScenario } from "./monitor-scenario";
@@ -100,6 +100,7 @@ test("选中节点：图表里关注项在前（按场景里的顺序），不�
 	);
 
 	// cleanup 还没开始执行：没有图表可画，写明原因和其中几张是关注项（场景的设置，不是读数）。
+	await revealNodes(page, [nodeCard(page, "cleanup")]);
 	await nodeCard(page, "cleanup").click();
 	await expect(panel).toContainText(
 		"还没有开始执行。开始执行以后，这里显示它声明的图表，其中 1 张是关注项。",
@@ -107,6 +108,7 @@ test("选中节点：图表里关注项在前（按场景里的顺序），不�
 	await expect(panel.locator("[data-node-chart]")).toHaveCount(0);
 
 	// fetch：三张关注项按作者的顺序，没设关注项的「吞吐」在最后。
+	await revealNodes(page, [nodeCard(page, "fetch")]);
 	await nodeCard(page, "fetch").click();
 	await expect.poll(inspectorCharts(page)).toEqual(["延迟", "请求数", "errors", "吞吐"]);
 	const toggle = panel.getByRole("button", { name: "把 吞吐 设为关注项" });

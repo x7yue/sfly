@@ -12,8 +12,9 @@ export const isDisabled = (agent: Pick<AgentView, "disabled_at">): boolean =>
  * 再是安装节点包，最后是在线、离线。
  */
 export function agentStatusView(agent: AgentView): StatusView {
-	if (isDisabled(agent)) return { kind: "pending", label: AGENT_STATUS_LABEL.disabled };
-	if (agent.status === "offline") return { kind: "pending", label: AGENT_STATUS_LABEL.offline };
+	if (isDisabled(agent)) return { kind: "queued", label: AGENT_STATUS_LABEL.disabled };
+	// 离线是中性胶囊 + skipped 点（不借 danger）：采用已跳过的中性 token（SPEC 4.5 / 7.4）。
+	if (agent.status === "offline") return { kind: "skipped", label: AGENT_STATUS_LABEL.offline };
 	const update = updateStatus(agent);
 	if (update) return update;
 	if (agent.install?.state === "installing") return { kind: "warn", label: "安装中" };
@@ -104,7 +105,7 @@ export function updateStatus(
 		case "replacing":
 			return { kind: "running", label: UPDATING, detail: "替换并重新启动" };
 		case "failed":
-			return { kind: "failed", label: "更新失败", detail: update.reason };
+			return { kind: "danger", label: "更新失败", detail: update.reason };
 		case "manual_upgrade_required":
 			return { kind: "warn", label: "需要手动升级", detail: update.reason };
 		case "none":

@@ -1,8 +1,8 @@
 import type { AgentView } from "@sfly/schema";
-import { cn } from "cn";
 import { hostPanel, type Reading, type SnapshotNote, type Tone } from "#/agents/host-view";
 import { Elapsed } from "#/components/elapsed";
 import { UntrustedParts } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { Truncate } from "@/components/ui/truncate";
 
 /**
@@ -22,7 +22,7 @@ export function HostReadings({ agent }: { agent: AgentView }) {
 			data-slot="host-readings"
 			data-state={view.state}
 			data-stale={view.snapshot?.stale || undefined}
-			className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-border-soft px-4 py-2 text-xs"
+			className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-border px-4 py-2 text-meta"
 		>
 			{view.readings.map((reading) => (
 				<ReadingItem key={reading.key} reading={reading} />
@@ -34,15 +34,15 @@ export function HostReadings({ agent }: { agent: AgentView }) {
 
 /** 一项读数：左边是标签（三级文字），右边是值（等宽）；值太长时截断、悬停看全文，不撑破整行。 */
 const TONE_CLASS: Record<Tone, string> = {
-	normal: "text-fg-2",
-	muted: "text-fg-3",
-	warn: "text-warn-fg",
+	normal: "text-ink-subtle",
+	muted: "text-muted-foreground",
+	warn: "text-warn",
 };
 
 function ReadingItem({ reading }: { reading: Reading }) {
 	return (
-		<span data-reading={reading.key} className="flex min-w-0 max-w-full items-baseline gap-1.5">
-			<span className="flex-none text-fg-3">
+		<span data-reading={reading.key} className="flex min-w-0 max-w-full items-baseline gap-2">
+			<span className="flex-none text-muted-foreground">
 				<UntrustedParts parts={reading.label} />
 			</span>
 			<Truncate parts={reading.value} className={cn("font-mono", TONE_CLASS[reading.tone])} />
@@ -53,9 +53,9 @@ function ReadingItem({ reading }: { reading: Reading }) {
 /** 行尾的「快照 N 前」：`Elapsed` 按控制面时间每秒走一次；过期时加 warn 的一段，悬停说明为什么算过期。 */
 function SnapshotTime({ note }: { note: SnapshotNote }) {
 	return (
-		<span className="ml-auto flex-none text-fg-3" title={note.title ?? undefined}>
-			快照 <Elapsed since={note.measuredAt} className="font-mono text-fg-2" /> 前
-			{note.stale && <span className="text-warn-fg"> · 已过期</span>}
+		<span className="ml-auto flex-none text-muted-foreground" title={note.title ?? undefined}>
+			快照 <Elapsed since={note.measuredAt} className="font-mono text-ink-subtle" /> 前
+			{note.stale && <span className="text-warn"> · 已过期</span>}
 		</span>
 	);
 }

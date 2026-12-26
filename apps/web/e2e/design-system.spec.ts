@@ -1,13 +1,18 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { openEditor } from "./editor-support";
 import { expect, test } from "./fixtures";
+import { openFailedOverview } from "./monitor-failure-scenario";
 import { openMonitor, runningScenario } from "./monitor-scenario";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
 import { createScenario, publishPackage } from "./support";
 import { twoVersions } from "./versions-support";
 import { seedWall } from "./wall-support";
 
-const RING = "rgb(44, 196, 240)";
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
+// 单一深色主题的 --ring（#9AA7FF）：焦点环色（docs/DESIGN-SYSTEM.md §2.3）
+const RING = "rgb(154, 167, 255)";
 
 const pulses = (page: Page) =>
 	page.evaluate(
@@ -23,36 +28,33 @@ test("状态形状每种状态一个，默认静止；强制颜色模式下用�
 	connectAgent,
 	clock,
 }) => {
-	await seedWall({ page, controlPlane, connectAgent, clock });
+	const { failed } = await seedWall({ page, controlPlane, connectAgent, clock });
 	await page.goto("/p/default");
-	const running = page
-		.getByRole("region", { name: "正在运行", exact: true })
-		.locator('[data-status-dot="running"]')
-		.first();
-	const failed = page
-		.getByRole("region", { name: "最近结束", exact: true })
-		.locator('[data-status-dot="failed"]');
+	const table = page.getByTestId("run-summary");
+	const running = table.locator('[data-status-dot="running"]').first();
 	await expect(running).toBeVisible();
-	await expect(failed.first()).toBeVisible();
-	const outline = (dot: typeof running) =>
+	const outline = (dot: Locator) =>
 		dot.locator("svg").evaluate((svg) => svg.innerHTML.replaceAll(/\s+/g, ""));
-	expect(await outline(running)).not.toBe(await outline(failed.first()));
-	// 每个正在运行的运行只在运行块的状态标签上脉冲一处。
+	const runningOutline = await outline(running);
+	// 每个正在运行的运行只在最近运行表的状态胶囊上脉冲一处。
 	expect(await pulses(page)).toBe(2);
 
 	await page.emulateMedia({ forcedColors: "active" });
-	const forced = await failed
-		.first()
-		.locator("svg")
-		.evaluate((svg) => {
-			const style = getComputedStyle(svg);
-			return { fill: style.fill, color: style.color };
-		});
-	expect(forced.fill).toBe(forced.color);
-	expect(forced.color).not.toBe("rgba(0, 0, 0, 0)");
-
 	const current = page.getByRole("navigation", { name: "主导航" }).locator('[aria-current="page"]');
 	await expect(current).toHaveCSS("outline-style", "solid");
+
+	// 失败的运行：运行监控概览的失败区域里，失败节点前的菱形用 StatusDot 的 danger 形状，和运行中的圆点不一样。
+	await openFailedOverview(page, clock, failed);
+	const diamond = page.getByTestId("failure-area").locator('[data-status-dot="danger"]').first();
+	await expect(diamond).toBeVisible();
+	expect(await outline(diamond)).not.toBe(runningOutline);
+
+	const forced = await diamond.locator("svg").evaluate((svg) => {
+		const style = getComputedStyle(svg);
+		return { fill: style.fill, color: style.color };
+	});
+	expect(forced.fill).toBe(forced.color);
+	expect(forced.color).not.toBe("rgba(0, 0, 0, 0)");
 });
 
 test("执行中的脉冲只动 scale 与 opacity，后出现的脉冲与已有的同一相位；减少动效时不脉冲", async ({
@@ -63,7 +65,7 @@ test("执行中的脉冲只动 scale 与 opacity，后出现的脉冲与已有�
 	const addPulse = () =>
 		page.evaluate(() => {
 			const el = document.createElement("i");
-			el.className = "pulse-ring inline-block size-2 rounded-full text-signal";
+			el.className = "pulse-ring inline-block size-2 rounded-full text-running";
 			el.dataset.testPulse = "";
 			document.body.append(el);
 		});
@@ -79,7 +81,7 @@ test("执行中的脉冲只动 scale 与 opacity，后出现的脉冲与已有�
 				.filter(
 					(a): a is CSSAnimation => a instanceof CSSAnimation && a.animationName === "status-pulse",
 				)
-				.map((a) => Math.round(Number(a.currentTime) % 1600)),
+				.map((a) => Math.round(Number(a.currentTime) % 2000)),
 		);
 	await expect.poll(async () => new Set(await phases()).size).toBe(1);
 	const properties = await page.evaluate(() => {
@@ -126,7 +128,7 @@ test("运行监控：每个执行中的节点只在时间线上的段尾脉冲�
 						dot: !!target && "statusDot" in target.dataset,
 						inRow: !!target?.closest("[data-node-row]"),
 						inTopBar: !!target?.closest("header"),
-						phase: Math.round(Number(a.currentTime) % 1600),
+						phase: Math.round(Number(a.currentTime) % 2000),
 					};
 				}),
 		);
@@ -148,11 +150,8 @@ test("暂停动效是全站的：命令面板里切换，控制台与列表页�
 }) => {
 	await runningScenario(controlPlane, connectAgent, clock);
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
-	const running = page
-		.getByRole("region", { name: "正在运行", exact: true })
-		.getByText("运行中")
-		.first();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
+	const running = page.getByTestId("run-summary").getByText("运行中").first();
 	await expect(running).toBeVisible();
 	await expect.poll(() => pulses(page)).toBeGreaterThan(0);
 	const html = page.locator("html");
@@ -195,7 +194,9 @@ test("暂停动效是全站的：命令面板里切换，控制台与列表页�
 	expect(await motion()).toEqual({ spin: "1s", skeleton: "pulse" });
 });
 
-test("减少动效：浮层只淡入淡出、加载图标放慢而不停、颜色过渡照常", async ({ page }) => {
+test("减少动效：所有动画与过渡压到 0.01ms（SPEC.md 的 6.3），脉冲、加载与骨架屏都停下", async ({
+	page,
+}) => {
 	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.goto("/agents");
 	await expect(page.getByRole("heading", { name: "Agent 管理" })).toBeVisible();
@@ -215,22 +216,27 @@ test("减少动效：浮层只淡入淡出、加载图标放慢而不停、颜�
 		document.body.append(spin, skeleton);
 		const result = {
 			spin: getComputedStyle(spin).animationDuration,
-			skeleton: getComputedStyle(skeleton).animationName,
+			skeleton: getComputedStyle(skeleton).animationDuration,
+			skeletonIterations: getComputedStyle(skeleton).animationIterationCount,
 		};
 		spin.remove();
 		skeleton.remove();
 		return result;
 	});
-	expect(motion).toEqual({ spin: "3s", skeleton: "none" });
+	expect(motion).toEqual({
+		spin: "1e-05s",
+		skeleton: "1e-05s",
+		skeletonIterations: "1",
+	});
 
 	await page.goto("/orchestrations");
 	await expect(page.getByRole("button", { name: "新建场景" }).first()).toHaveCSS(
 		"transition-duration",
-		"0.15s",
+		"1e-05s",
 	);
 });
 
-test("中文的小标题靠 600 字重而不是 500（雅黑没有 500）：快捷键分组、画布子流程名、版本差异小标题", async ({
+test("小标题用 caption 档的 500 字重（Noto Sans SC Medium）：快捷键分组、画布子流程名、版本差异小标题", async ({
 	page,
 	controlPlane,
 	clock,
@@ -238,21 +244,22 @@ test("中文的小标题靠 600 字重而不是 500（雅黑没有 500）：快�
 	const id = await twoVersions(controlPlane, clock);
 	await page.goto(`/orchestrations/${id}/versions`);
 	await expect(page.getByRole("region", { name: "差异" })).toBeVisible();
+	// 04-G 的版本差异面板标题是 h2（text-lead，16/24 500）。
 	await expect(
-		page.getByRole("region", { name: "差异" }).getByRole("heading", { level: 4 }).first(),
-	).toHaveCSS("font-weight", "600");
+		page.getByRole("region", { name: "差异" }).getByRole("heading", { level: 2 }),
+	).toHaveCSS("font-weight", "500");
 
 	await openEditor(page, id, "report");
 	const region = page.getByRole("region", { name: "子流程 sub_entry" });
-	await expect(region.getByText("sub_entry", { exact: true })).toHaveCSS("font-weight", "600");
+	await expect(region.getByText("sub_entry", { exact: true })).toHaveCSS("font-weight", "500");
 
 	await page.keyboard.press("?");
 	await expect(
 		page.getByRole("dialog", { name: "快捷键" }).getByRole("heading", { level: 4 }).first(),
-	).toHaveCSS("font-weight", "600");
+	).toHaveCSS("font-weight", "500");
 });
 
-test("键盘焦点环一出现就是青色，不随颜色过渡先灰后青", async ({ page }) => {
+test("键盘焦点环一出现就是焦点色，不随颜色过渡先变", async ({ page }) => {
 	await page.goto("/orchestrations");
 	const button = page.getByRole("button", { name: "新建场景" }).first();
 	await expect(button).toBeVisible();
@@ -264,7 +271,7 @@ test("键盘焦点环一出现就是青色，不随颜色过渡先灰后青", as
 	await expect(button).toHaveCSS("outline-style", "solid");
 });
 
-test("开关打开是中性高亮；输入框在强制颜色模式下聚焦时有轮廓", async ({
+test("开关打开用主色；输入框在强制颜色模式下聚焦时有轮廓", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -279,10 +286,11 @@ test("开关打开是中性高亮；输入框在强制颜色模式下聚焦时�
 	await dryRun.click();
 	await expect(dryRun).toBeChecked();
 	const selected = await page.evaluate(() =>
-		getComputedStyle(document.documentElement).getPropertyValue("--selected").trim(),
+		getComputedStyle(document.documentElement).getPropertyValue("--primary").trim(),
 	);
-	expect(selected).toBe("#d4d4d4");
-	await expect(dryRun).toHaveCSS("background-color", "rgb(212, 212, 212)");
+	// 开关打开用主色（--primary #7c8cff），Vite 构建产物里的 token 值是原样的小写十六进制
+	expect(selected.toLowerCase()).toBe("#7c8cff");
+	await expect(dryRun).toHaveCSS("background-color", "rgb(124, 140, 255)");
 
 	await page.emulateMedia({ forcedColors: "active" });
 	const host = drawer.getByLabel("host");
@@ -303,12 +311,12 @@ test("等宽字的中文回退到黑体、关闭编程连字；字号随浏览�
 			features: style.fontFeatureSettings,
 		};
 	});
-	expect(font.family).toMatch(/JetBrains Mono.*Noto Sans CJK SC.*Microsoft YaHei.*monospace$/);
+	expect(font.family).toMatch(/^"?Geist Mono"?.*Noto Sans SC.*monospace$/);
 	expect(font.ligatures === "none" || /"calt" 0/.test(font.features)).toBe(true);
 
 	expect(await page.evaluate(() => getComputedStyle(document.body).lineHeight)).toBe("20px");
 	await page.evaluate(() => {
 		document.documentElement.style.fontSize = "20px";
 	});
-	expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe("16.25px");
+	expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe("17.5px");
 });

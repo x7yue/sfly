@@ -18,11 +18,10 @@ import {
 	type RemovedNodeKind,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { cn } from "cn";
-import { Trash2Icon } from "lucide-react";
 import { forwardRef, useEffect, useMemo, useState } from "react";
 import type { CanvasInfo } from "#/components/canvas/context";
 import { type DocNode, isRemovedDocNode } from "#/components/canvas/flow";
+import { INSPECTOR_MARGIN } from "#/components/canvas/geometry";
 import { KIND_META } from "#/components/canvas/node-display";
 import {
 	type CanvasSelection,
@@ -34,6 +33,7 @@ import { MemberText, UntrustedParts, UntrustedText } from "#/components/untruste
 import { FocusListPage } from "#/focus/FocusList";
 import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
+import { cn } from "#/lib/cn";
 import { ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { MessagePartsProvider, messageParts, partsByMessage } from "#/lib/message-parts";
@@ -42,6 +42,7 @@ import { nameWithIdParts, packageNodeParts } from "#/lib/run-names";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { MetricDeclarations, type NodeMetricsInfo } from "#/metrics/MetricDeclarations";
 import { Button } from "@/components/ui/button";
+import { TrashIcon } from "@/components/ui/icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Truncate } from "@/components/ui/truncate";
 import {
@@ -74,6 +75,7 @@ import {
 import { NoteField } from "./node-note";
 import { ParamsEditor } from "./ParamsEditor";
 import { RemovedNodePanel } from "./RemovedNodePanel";
+import { InspectorReadOnlyProvider, useInspectorReadOnly } from "./read-only";
 import { referenceChoices } from "./reference-completion";
 
 /** 把焦点放到某个字段：`key` 是字段的草稿键（field-drafts.tsx），每次请求的 `nonce` 不同。 */
@@ -138,12 +140,27 @@ export const Inspector = forwardRef<
 		onEscape(): void;
 		/** 打开时场景设置停在哪一页（地址的 `settings`）；没给是「概况」。 */
 		initialScenarioTab?: ScenarioTab;
+		/** 只读快照（01-C）：字段禁用、标题区下加只读说明横幅；页签仍可切换只读浏览。 */
+		readOnly?: boolean;
+		/** 底部「发起运行」：打开运行抽屉（与顶栏的运行按钮相同）。 */
+		onRun?: () => void;
 	}
 >(function Inspector(
-	{ selection, nodeOf, context, onCollapse, onEscape, initialScenarioTab = "overview" },
+	{
+		selection,
+		nodeOf,
+		context,
+		onCollapse,
+		onEscape,
+		initialScenarioTab = "overview",
+		readOnly = false,
+		onRun,
+	},
 	ref,
 ) {
 	const width = useInspectorWidth();
+	// 宽 400（--inspector-w），高度适应凹槽（凹槽高减上下边距 12+12）。
+	const height = `calc(100% - ${2 * INSPECTOR_MARGIN}px)`;
 	const id = soleNode(selection);
 	const node = id === null ? undefined : nodeOf(id);
 	const group = multipleNodes(selection);
@@ -155,40 +172,56 @@ export const Inspector = forwardRef<
 	const parts = useMemo(() => partsByMessage(context.warnings), [context.warnings]);
 	return (
 		<MessagePartsProvider value={parts}>
-			<aside
-				ref={ref}
-				aria-label="检查器"
-				tabIndex={-1}
-				onKeyDown={(e) => {
-					if (e.key === "Escape" && !e.defaultPrevented) {
-						e.preventDefault();
-						onEscape();
-					}
-				}}
-				className="absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface shadow-float"
-				style={{ width }}
-			>
-				{annotation ? (
-					<AnnotationInspector
-						key={annotation.id}
-						annotation={annotation}
-						context={context}
-						onCollapse={onCollapse}
-					/>
-				) : id !== null && node ? (
-					<NodeInspector key={id} id={id} node={node} context={context} onCollapse={onCollapse} />
-				) : group ? (
-					<GroupInspector ids={group} context={context} onCollapse={onCollapse} />
-				) : (
-					<ScenarioInspector
-						context={context}
-						tab={scenarioTab}
-						onTab={setScenarioTab}
-						onCollapse={onCollapse}
-					/>
-				)}
-				<InspectorWidthHandle />
-			</aside>
+			<InspectorReadOnlyProvider value={readOnly}>
+				<aside
+					ref={ref}
+					aria-label="检查器"
+					tabIndex={-1}
+					onKeyDown={(e) => {
+						if (e.key === "Escape" && !e.defaultPrevented) {
+							e.preventDefault();
+							onEscape();
+						}
+					}}
+					className="border border-border bg-popover absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl"
+					style={{ width, height }}
+				>
+					{annotation ? (
+						<AnnotationInspector
+							key={annotation.id}
+							annotation={annotation}
+							context={context}
+							onCollapse={onCollapse}
+						/>
+					) : id !== null && node ? (
+						<NodeInspector key={id} id={id} node={node} context={context} onCollapse={onCollapse} />
+					) : group ? (
+						<GroupInspector ids={group} context={context} onCollapse={onCollapse} />
+					) : (
+						<ScenarioInspector
+							context={context}
+							tab={scenarioTab}
+							onTab={setScenarioTab}
+							onCollapse={onCollapse}
+						/>
+					)}
+					<div className="flex flex-none gap-2 border-t border-border px-5 py-3">
+						<Button variant="default" className="h-9 flex-1" onClick={onCollapse}>
+							取消
+						</Button>
+						<Button
+							variant="primary"
+							className="h-9 flex-1"
+							disabled={readOnly}
+							aria-disabled={readOnly || undefined}
+							onClick={onRun}
+						>
+							发起运行
+						</Button>
+					</div>
+					<InspectorWidthHandle />
+				</aside>
+			</InspectorReadOnlyProvider>
 		</MessagePartsProvider>
 	);
 });
@@ -216,20 +249,21 @@ function WarningList({
 				return (
 					<li
 						key={`${annotationId ?? ""}:${nodeId ?? ""}:${w.message}`}
-						className="flex items-start gap-2 rounded-md border border-warn-line bg-warn-soft px-2.5 py-1.5 text-xs text-warn-fg"
+						className="flex items-start gap-2 rounded-md border border-warn bg-warn-bg px-3 py-2 text-meta text-warn"
 					>
 						{/* 共用包给出各段：成员写的名字按字段表、节点包和 Agent 写的值当作别人写的文字（#714）。 */}
 						<span className="min-w-0 flex-1">
 							<UntrustedParts parts={messageParts(w)} />
 						</span>
 						{locate && (
-							<button
-								type="button"
-								className={cn("flex-none cursor-pointer", INLINE_LINK)}
+							<Button
+								variant="link"
+								size="sm"
+								className={cn("flex-none", INLINE_LINK)}
 								onClick={locate}
 							>
 								前往
-							</button>
+							</Button>
 						)}
 					</li>
 				);
@@ -288,16 +322,18 @@ function NodeInspector({
 	const hasExec = node.kind === "package" || node.kind === "stop_subflow";
 	const paramErrors = fieldErrors.length;
 	const version = node.kind === "package" ? lockedVersion(doc.packages, node.package) : undefined;
+	const readOnly = useInspectorReadOnly();
 
 	return (
 		<>
 			<Header
 				onCollapse={onCollapse}
+				icon={meta.icon}
 				// 标题是节点类型的标题（子流程名称、「停止「监控」」……），不写显示名称：显示名称只在下面的输入框里（#820）。
 				title={<UntrustedText text={nodeDefaultTitle(node, info)} />}
 				row={
 					<>
-						<span className="min-w-0 truncate font-mono text-fg-2">
+						<span className="min-w-0 truncate font-mono text-ink-subtle">
 							<MemberText field="node.id" text={id} />
 						</span>
 						<span className="flex-none">· {meta.label}</span>
@@ -315,15 +351,17 @@ function NodeInspector({
 							variant="ghost"
 							size="icon-sm"
 							aria-label="删除节点"
+							disabled={readOnly}
+							aria-disabled={readOnly || undefined}
 							onClick={() => context.onDelete([id])}
 						>
-							<Trash2Icon />
+							<TrashIcon />
 						</Button>
 					)
 				}
 			/>
 			{!isRemovedDocNode(node) && (
-				<FieldList className="flex-none border-b border-border-soft px-3.5 pt-3">
+				<FieldList className="flex-none border-b border-border px-4 pt-3">
 					{isNamedNode(node) && (
 						<DisplayNameField
 							id={id}
@@ -350,7 +388,7 @@ function NodeInspector({
 					<TabsTrigger value="params">
 						{INSPECTOR_PAGE.params}
 						{paramErrors > 0 && (
-							<span className="font-mono text-2xs text-danger-fg">{paramErrors}</span>
+							<span className="font-mono text-mono-sm text-danger">{paramErrors}</span>
 						)}
 					</TabsTrigger>
 					{hasExec && <TabsTrigger value="exec">{INSPECTOR_PAGE.exec}</TabsTrigger>}
@@ -358,7 +396,7 @@ function NodeInspector({
 						{node.kind === "package" ? INSPECTOR_PAGE.docWithMetrics : INSPECTOR_PAGE.doc}
 					</TabsTrigger>
 				</TabsList>
-				<TabsContent value="params" className={cn(FIELD_LIST_CLASS, "overflow-auto px-3.5 py-3")}>
+				<TabsContent value="params" className={cn(FIELD_LIST_CLASS, "overflow-auto px-4 py-3")}>
 					{general.length > 0 && <WarningList warnings={general} />}
 					{(node.kind === "entry" || node.kind === "subflow_entry") && (
 						<>
@@ -432,7 +470,7 @@ function NodeInspector({
 								key={e.field}
 								data-field-key={fieldErrorKey(e)}
 								tabIndex={-1}
-								className="m-0 mt-2 text-xs text-danger-fg outline-offset-2"
+								className="m-0 mt-2 text-meta text-danger outline-offset-2"
 							>
 								{/* 位置里拼着输入键、包名（别人写的），整句按别人写的文字显示。 */}
 								<UntrustedText text={fieldLabel(node, e.field)} />：
@@ -441,7 +479,7 @@ function NodeInspector({
 						))}
 				</TabsContent>
 				{hasExec && (
-					<TabsContent value="exec" className={cn(FIELD_LIST_CLASS, "overflow-auto px-3.5 py-3")}>
+					<TabsContent value="exec" className={cn(FIELD_LIST_CLASS, "overflow-auto px-4 py-3")}>
 						<ExecutionSettings
 							id={id}
 							node={node}
@@ -451,7 +489,7 @@ function NodeInspector({
 						/>
 					</TabsContent>
 				)}
-				<TabsContent value="doc" className="overflow-auto px-3.5 py-3">
+				<TabsContent value="doc" className="overflow-auto px-4 py-3">
 					<NodeDoc id={id} node={node} context={context} />
 				</TabsContent>
 			</Tabs>
@@ -483,7 +521,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 	return (
 		<>
 			{/* 节点类型的说明是节点函数的文档字符串，按纯文本显示全文，分段规则和「添加节点」菜单一致；没有说明时是通用的那句。 */}
-			<div className="mb-3 flex flex-col gap-2 text-xs text-fg-2">
+			<div className="mb-3 flex flex-col gap-2 text-meta text-ink-subtle">
 				{descriptionParagraphs(
 					(node.kind === "package" && type?.description) || KIND_DOC[node.kind],
 				).map((paragraph, i) => (
@@ -493,18 +531,18 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 					</p>
 				))}
 			</div>
-			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.75 text-sm">
-				<dt className="text-fg-3">节点 ID</dt>
+			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-2 text-body">
+				<dt className="text-muted-foreground">节点 ID</dt>
 				<dd className="m-0 min-w-0 truncate font-mono">
 					<MemberText field="node.id" text={id} />
 				</dd>
 				{node.kind === "package" && (
 					<>
-						<dt className="text-fg-3">节点类型</dt>
+						<dt className="text-muted-foreground">节点类型</dt>
 						<dd className="m-0 min-w-0 truncate font-mono">
 							<UntrustedParts parts={packageNodeParts(node.package, node.node)} />
 						</dd>
-						<dt className="pt-1.5 text-fg-3">版本</dt>
+						<dt className="pt-2 text-muted-foreground">版本</dt>
 						<dd className="m-0 min-w-0">
 							<PackageVersionField
 								name={node.package}
@@ -516,8 +554,8 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 						</dd>
 						{!outputs && (
 							<>
-								<dt className="text-fg-3">输出</dt>
-								<dd className="m-0 min-w-0 font-mono text-xs">{type ? "没有输出" : "—"}</dd>
+								<dt className="text-muted-foreground">输出</dt>
+								<dd className="m-0 min-w-0 font-mono text-mono">{type ? "没有输出" : "—"}</dd>
 							</>
 						)}
 					</>
@@ -564,20 +602,26 @@ function GroupInspector({
 	context: InspectorContext;
 	onCollapse(): void;
 }) {
+	const readOnly = useInspectorReadOnly();
 	return (
 		<>
 			<Header onCollapse={onCollapse} title={`已选 ${ids.length} 个节点`} row={<span>多选</span>} />
 			<div
 				data-focus-start=""
-				className={cn(FIELD_LIST_CLASS, "min-h-0 flex-1 overflow-auto px-3.5 py-3")}
+				className={cn(FIELD_LIST_CLASS, "min-h-0 flex-1 overflow-auto px-4 py-3")}
 			>
 				<div className="flex flex-wrap gap-2">
-					<Button size="sm" onClick={() => context.onDelete(ids)}>
-						<Trash2Icon />
+					<Button
+						size="sm"
+						disabled={readOnly}
+						aria-disabled={readOnly || undefined}
+						onClick={() => context.onDelete(ids)}
+					>
+						<TrashIcon />
 						删除选中的节点
 					</Button>
 				</div>
-				<p className="m-0 text-xs text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					拖动其中任意一个节点，整组一起移动；用这组节点新建注释框在画布上这组节点上方的工具条里。
 				</p>
 			</div>
@@ -617,10 +661,10 @@ function ScenarioInspector({
 					<TabsTrigger value="overview">{INSPECTOR_PAGE.overview}</TabsTrigger>
 					<TabsTrigger value="focus">{INSPECTOR_PAGE.focus}</TabsTrigger>
 				</TabsList>
-				<TabsContent value="overview" className={cn(FIELD_LIST_CLASS, "overflow-auto px-3.5 py-3")}>
+				<TabsContent value="overview" className={cn(FIELD_LIST_CLASS, "overflow-auto px-4 py-3")}>
 					<ScenarioOverview context={context} />
 				</TabsContent>
-				<TabsContent value="focus" className="overflow-auto px-3.5 py-3">
+				<TabsContent value="focus" className="overflow-auto px-4 py-3">
 					<FocusListPage orchestrationId={context.orchestrationId} saved={context.saved} />
 				</TabsContent>
 			</Tabs>
@@ -653,7 +697,9 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				)}
 			</Field>
 			<SectionTitle>节点包版本</SectionTitle>
-			{used.length === 0 && <p className="m-0 text-xs text-fg-3">还没有使用任何节点包。</p>}
+			{used.length === 0 && (
+				<p className="m-0 text-meta text-muted-foreground">还没有使用任何节点包。</p>
+			)}
 			{used.map((name) => (
 				<Field key={name} label={name} mono>
 					<PackageVersionField
@@ -676,7 +722,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 							<li
 								key={`${nodeId}:${annotationId}:${e.field}`}
 								className={cn(
-									"flex items-start gap-2 rounded-md border border-danger-line bg-danger-soft px-2.5 py-1.5 text-xs text-danger-fg",
+									"flex items-start gap-2 rounded-md border border-danger bg-danger-bg px-3 py-2 text-meta text-danger",
 								)}
 							>
 								<span className="min-w-0 flex-1">
@@ -705,9 +751,10 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 									：<UntrustedText text={e.message} />
 								</span>
 								{(nodeId || annotationId) && (
-									<button
-										type="button"
-										className={cn("flex-none cursor-pointer", INLINE_LINK)}
+									<Button
+										variant="link"
+										size="sm"
+										className={cn("flex-none", INLINE_LINK)}
 										onClick={() =>
 											annotationId
 												? context.onLocateAnnotation(annotationId)
@@ -715,7 +762,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 										}
 									>
 										前往
-									</button>
+									</Button>
 								)}
 							</li>
 						);
@@ -730,7 +777,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				/>
 			)}
 			{problems && (
-				<p className="m-0 text-xs text-fg-3">
+				<p className="m-0 text-meta text-muted-foreground">
 					警告不阻止保存，触发运行时必须全部通过
 					{warnings.some(isAnnotationWarning) && "（注释框的警告除外，它不影响运行）"}
 					；字段错误（红色）改正后才能保存。

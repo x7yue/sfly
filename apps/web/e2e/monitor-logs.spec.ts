@@ -64,10 +64,18 @@ test("日志：级别筛选、点一行在时间轴上标出该时刻、实时�
 	await logs.evaluate((el) => {
 		el.scrollTop = 0;
 	});
-	await expect(logs).toContainText("probe line 1");
-	await logs.evaluate((el) => {
-		el.scrollTop = el.scrollHeight;
-	});
+	// 精确匹配第 1 行：toContainText("probe line 1") 会被第一页里的「probe line 100」等提前命中。
+	await expect(logs.getByText("probe line 1", { exact: true })).toBeVisible();
+	// 虚拟列表滚到顶、挂上新一页后内层总高还会重算：只滚一次可能停在旧的底，高度补齐后就离底部差一截、
+	// 按停读处理（胶囊不消失、实时接续看不到新行）。反复滚到底，直到确实在底部并且停读胶囊消失。
+	await expect(async () => {
+		const rest = await logs.evaluate((el) => {
+			el.scrollTop = el.scrollHeight;
+			return el.scrollHeight - el.scrollTop - el.clientHeight;
+		});
+		expect(rest).toBeLessThan(8);
+		expect(await panel(page).getByTestId("log-back-to-latest").count()).toBe(0);
+	}).toPass({ timeout: 5_000 });
 	agent.logs(probe, [logLine(clock, 351, "probe live line", LogLevel.ERROR)]);
 	await expect(logs).toContainText("probe live line");
 });

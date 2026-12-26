@@ -79,7 +79,7 @@ export function RefToggle({
 }) {
 	const id = useId();
 	return (
-		<div className="flex items-center gap-1.5 text-xs text-fg-2">
+		<div className="flex items-center gap-2 text-meta text-ink-subtle">
 			<Checkbox
 				id={id}
 				aria-label={untrustedPartsPlain([untrusted(label), fixed` `, member("param.name", name)])}

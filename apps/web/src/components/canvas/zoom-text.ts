@@ -1,5 +1,5 @@
 import { useStore } from "@xyflow/react";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { LOD_FAR_THRESHOLD, LOD_THRESHOLD } from "./geometry";
 
 /**
@@ -12,8 +12,8 @@ import { LOD_FAR_THRESHOLD, LOD_THRESHOLD } from "./geometry";
  */
 /** 含中文的文字（卡片头部、状态、连线标签、区域标题、卡片第二行）：12px。 */
 export const ZOOM_TEXT_12 = "text-[length:max(0.75rem,calc(0.75rem/var(--canvas-zoom)))]";
-/** 卡片标题：14px，语义缩放时在屏幕上约 12px。 */
-export const ZOOM_TEXT_TITLE = "text-[length:max(0.875rem,calc(0.75rem/var(--canvas-zoom)))]";
+/** 卡片标题：14px，语义缩放时在屏幕上不小于 13px（看全图也读得出节点名）。 */
+export const ZOOM_TEXT_TITLE = "text-[length:max(0.875rem,calc(0.8125rem/var(--canvas-zoom)))]";
 /** 语义缩放时隐藏的细节（卡片第二行、标签、连线标签）。 */
 export const LOD_HIDDEN = "in-data-[lod=true]:hidden";
 /**
@@ -26,12 +26,14 @@ export const ZOOM_TEXT_BAND = "text-[length:max(0.9375rem,calc(0.875rem/var(--ca
  * 仍能分辨种类，也不会撑高头部；添加节点菜单里放在 11px 文字中（约 18px）。
  */
 export const KIND_CHIP =
-	"grid size-[1.6em] flex-none place-items-center rounded-sm bg-raised-2 text-fg-2 [&_svg]:size-[1.05em]";
+	"grid size-[1.6em] flex-none place-items-center rounded-md bg-muted text-ink-subtle [&_svg]:size-[1.05em]";
 
 /** 把当前缩放比例写到画布容器上（--canvas-zoom、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */
 export function ZoomVariables({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
 	const zoom = useStore((s) => s.transform[2]);
-	useEffect(() => {
+	// 在绘制前写进去：语义字号（max(…, …/var(--canvas-zoom))）和视口变换必须同一帧生效，
+	// 否则动画的每一帧里标题带都按上一帧的缩放量尺寸，抬起的高度对不上。
+	useLayoutEffect(() => {
 		const el = target.current;
 		if (!el) return;
 		el.style.setProperty("--canvas-zoom", String(zoom));

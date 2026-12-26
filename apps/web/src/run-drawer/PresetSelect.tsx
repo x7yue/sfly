@@ -38,17 +38,11 @@ export function PresetSelect({
 }) {
 	const id = useId();
 	return (
-		<div className="mb-4.5">
+		<div className="mb-4">
 			<SectionTitle first>
 				<label htmlFor={id}>{TERM.runPreset}</label>
 				{(value === null || hasOverrides) && (
-					<Button
-						type="button"
-						variant="link"
-						size="sm"
-						className="ml-auto text-xs tracking-normal"
-						onClick={onSaveAs}
-					>
+					<Button type="button" variant="link" size="sm" className="ml-auto" onClick={onSaveAs}>
 						{value === null ? "存为预设" : "另存为预设"}
 					</Button>
 				)}

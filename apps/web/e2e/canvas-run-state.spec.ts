@@ -1,7 +1,16 @@
 import type { Page } from "@playwright/test";
 import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import { annotationFrame } from "./annotation-support";
-import { dock, inspector, modes, nodeCard, switchMode, withoutFollow } from "./editor-support";
+import {
+	dock,
+	inspector,
+	modes,
+	nodeCard,
+	revealNodes,
+	switchMode,
+	withoutFollow,
+	zoomPastLod,
+} from "./editor-support";
 import { expect, test } from "./fixtures";
 import {
 	MONITOR_SCENARIO,
@@ -17,6 +26,9 @@ import {
 	screenPixel,
 	triggerRun,
 } from "./support";
+
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
 
 // 编排画布的「运行状态」模式：节点叠加运行状态，检查器给出运行摘要与监控页入口。
 
@@ -39,10 +51,10 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 	await expect(nodeCard(page, "verify")).toBeVisible();
 	await expect(nodeCard(page, "verify")).not.toHaveAttribute("data-run");
 
-	await modes(page)
-		.getByRole("button", { name: /运行状态/ })
-		.click();
-	await expect(modes(page).getByRole("button", { name: /运行状态/ })).toHaveAttribute(
+	// 运行查看走 R 快捷键（只读分段是查看已保存版本，不带运行状态）。
+	await switchMode(page, "run");
+	await zoomPastLod(page);
+	await expect(modes(page).getByRole("button", { name: /只读/ })).toHaveAttribute(
 		"aria-pressed",
 		"true",
 	);
@@ -73,6 +85,7 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 		`/p/default/runs/${runId}`,
 	);
 
+	await revealNodes(page, [nodeCard(page, "fetch")]);
 	await nodeCard(page, "fetch").click();
 	const panel = inspector(page);
 	await expect(panel.getByRole("heading", { level: 2 })).toBeVisible();
@@ -84,6 +97,7 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 	await expect(panel.getByRole("tab")).toHaveCount(0);
 
 	// 实时更新：verify 第 2 次失败后，卡片与检查器显示失败与错误摘要（不显示堆栈）。
+	await revealNodes(page, [nodeCard(page, "verify")]);
 	await nodeCard(page, "verify").click();
 	await expect(panel.getByTestId("run-attempts")).toHaveText("2");
 	await agent.fail(
@@ -120,6 +134,9 @@ test("选中节点：卡片外隔开一圈中性描边，执行中节点的青�
 	await page.goto(`/orchestrations/${scenarioId}?run=${runId}`);
 	const verify = nodeCard(page, "verify");
 	await expect(verify).toHaveAttribute("data-run", "running");
+	// 卡片的描边从 border 过渡到状态色（BaseNode 的 transition，200ms，SPEC 6.2 的 --dur-base）：等过渡走完再量，
+	// 不然量到的是中间色（#1399：新的状态色是 oklch / color-mix，过渡中间值和终点差得出不同颜色）。
+	await expect.poll(() => verify.evaluate((el) => el.getAnimations().length)).toBe(0);
 	const look = () =>
 		verify.evaluate((el) => {
 			const style = getComputedStyle(el);
@@ -129,21 +146,18 @@ test("选中节点：卡片外隔开一圈中性描边，执行中节点的青�
 				outline: [style.outlineStyle, style.outlineWidth, style.outlineOffset],
 			};
 		});
-	const canvas = await page
-		.locator("[data-canvas-region]")
-		.evaluate((el) => getComputedStyle(el).backgroundColor);
 	const unselected = await look();
 	expect(unselected.shadow).toBe("none");
 
-	// 先垫 3px 画布底色，外面再画 2px 中性描边（--selected 是 #d4d4d4）；卡片自己的青色描边没有被选中盖掉。
+	// 选中：--shadow-sel（4px --focus-halo 光晕 + 24px -6px --primary 选中光）；卡片自己的状态描边没有被选中盖掉。
 	await verify.click();
 	await expect(verify).toHaveAttribute("aria-pressed", "true");
 	await page.mouse.move(0, 0);
-	const rings = `${canvas} 0px 0px 0px 3px, rgb(212, 212, 212) 0px 0px 0px 5px`;
+	const rings = "rgba(154, 167, 255, 0.22) 0px 0px 0px 4px, rgb(124, 140, 255) 0px 0px 24px -6px";
 	await expect.poll(async () => (await look()).shadow.endsWith(rings)).toBe(true);
 	const selected = await look();
 	expect(selected.border).toBe(unselected.border);
-	expect(selected.border).not.toBe("rgb(212, 212, 212)");
+	expect(selected.border).not.toBe("rgb(124, 140, 255)");
 	expect(selected.outline).toEqual(unselected.outline);
 
 	// 强制颜色模式没有 box-shadow：选中的卡片换成隔开一圈的 Highlight 轮廓，画在卡片外面；没选中的没有。
@@ -187,9 +201,7 @@ test("运行状态下 Enter 把焦点移到检查器、Esc 回到画布上的节
 	const { scenarioId } = await runningScenario(controlPlane, connectAgent, clock);
 	await withoutFollow(page);
 	await page.goto(`/orchestrations/${scenarioId}`);
-	await modes(page)
-		.getByRole("button", { name: /运行状态/ })
-		.click();
+	await switchMode(page, "run");
 	await expect(nodeCard(page, "fetch")).toHaveAttribute("data-run", "done");
 	await nodeCard(page, "fetch").click();
 
@@ -213,7 +225,7 @@ test("从监控页「在画布中打开」带入该运行（不是最近一次�
 
 	await page.getByRole("banner").getByRole("link", { name: "在画布中打开" }).click();
 	await expect(page).toHaveURL(`/p/default/orchestrations/${scenarioId}?run=${runId}`);
-	await expect(modes(page).getByRole("button", { name: /运行状态/ })).toHaveAttribute(
+	await expect(modes(page).getByRole("button", { name: /只读/ })).toHaveAttribute(
 		"aria-pressed",
 		"true",
 	);
@@ -254,18 +266,18 @@ test("画布的运行状态与运行监控之间的入口有定向的页面过�
 	});
 
 	await page.getByRole("link", { name: "打开运行监控" }).click();
-	await expect(page).toHaveURL(`/p/default/runs/${runId}?view=overview`);
+	await expect(page).toHaveURL(`/p/default/runs/${runId}`);
 	await expect(pill("run-status")).toHaveCSS("view-transition-name", "run-state");
 	expect(await transitions()).toEqual([["to-monitor"]]);
 
-	await page.getByRole("banner").getByRole("link", { name: "在画布中打开" }).click();
+	await page.getByRole("banner").getByRole("link", { name: "打开场景" }).click();
 	await expect(page).toHaveURL(`/p/default/orchestrations/${scenarioId}?run=${runId}`);
 	await expect(page.getByTestId("canvas-run")).toContainText(runId.slice(0, 8));
 	expect(await transitions()).toEqual([["to-canvas"]]);
 
 	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.getByRole("link", { name: "打开运行监控" }).click();
-	await expect(page).toHaveURL(`/p/default/runs/${runId}?view=overview`);
+	await expect(page).toHaveURL(`/p/default/runs/${runId}`);
 	expect(await transitions()).toEqual([]);
 });
 
@@ -333,6 +345,9 @@ test("注释框里已完成的站只留轮廓、辅助文字不低于 4.5:1；�
 	const fetch = nodeCard(page, "fetch");
 	await expect(fetch).toHaveAttribute("data-run", "done");
 	await expect(fetch).toHaveAttribute("data-ground", "green");
+	// 走完的卡片描边从 border 过渡到下沉后的灰描边（BaseNode 的 transition，200ms）：等过渡走完再量，
+	// 不然量到的是中间色，对比度在 1.5–1.6 之间跳（#1399）。
+	await expect.poll(() => fetch.evaluate((el) => el.getAnimations().length)).toBe(0);
 	const styles = await fetch.evaluate((el) => [
 		getComputedStyle(el.querySelector("[data-node-figure]") as Element).color,
 		getComputedStyle(el).backgroundColor,

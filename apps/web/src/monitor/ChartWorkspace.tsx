@@ -8,14 +8,13 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { useQueries } from "@tanstack/react-query";
-import { cn } from "cn";
-import { BarChart3Icon, SearchIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ErrorState } from "#/components/feedback/states";
 import { NodeName, runNodeName } from "#/components/node-name";
 import { NoteIcon } from "#/components/note-icon";
 import { StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { attemptLabel, MESSAGE, noDataLabel } from "#/lib/copy";
 import { nodeNameParts, packageNodeParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
@@ -24,6 +23,7 @@ import { PrimaryMetric } from "#/metrics/PrimaryMetric";
 import { primaryMetricData } from "#/metrics/use-primary-metric";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ChartBarIcon, SearchIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";
@@ -74,16 +74,18 @@ export const CHARTS_MIN_HEIGHT = 48;
  * 图表工作区预留的高度（px）：窗口变矮（1280×800 带失败横幅）、底部面板被拖高时，先压底部面板，图表工作区至少有这么高
  * （内容不够这么高时只留内容的高度，不留空白）。够放下工具栏、一个图表组的标题和节点摘要，加上一张 136px 高的图表
  * 的绝大部分，能看清曲线。依据和实测写在 docs/DESIGN-SYSTEM.md 的「运行监控详情的竖直分配」。
+ * 312px（Wave 2A 4px 栅格后的实测，原 308px / #1399 前的 300px）：工具栏控件与内边距抬到 h-7 / py-2（工具栏 79→85px）、
+ * 节点摘要错误位置多 2px，第一张图表的上沿再加 4px；预留同步加 4 到 312，1280×800 下仍露出 120px 的绘图区。
  */
-const CHARTS_RESERVED_HEIGHT = 300;
+const CHARTS_RESERVED_HEIGHT = 312;
 
 /** 能看清曲线的图表高度（px）：一张图表（绘图区 136px 高）的绘图区至少露出这么多。 */
 const CHARTS_VISIBLE_FIGURE = 120;
 
 /**
  * 图表工作区要预留的高度（px）：{@link CHARTS_RESERVED_HEIGHT} 是 1280px 及以上窗口里的数。窗口窄于 1280px 时工具栏折成
- * 几行、节点摘要折行，第一张图表的上沿被推下去，300px 里只露出一小截（1024×768 里露出 72/136px），所以预留的高度至少是
- * 第一张图表的上沿加 {@link CHARTS_VISIBLE_FIGURE}：第一张图表露出能看清曲线的高度。宽窗口里仍是 300px，不随内容变：
+ * 几行、节点摘要折行，第一张图表的上沿被推下去，308px 里只露出一小截（1024×768 里露出 72/136px），所以预留的高度至少是
+ * 第一张图表的上沿加 {@link CHARTS_VISIBLE_FIGURE}：第一张图表露出能看清曲线的高度。宽窗口里仍是 308px，不随内容变：
  * 选中节点时它的摘要在图表上面，也会把图表推下去，这时加预留会让底部面板在常用的窗口里变矮（面板的下限是 190px，
  * 1440×900、1280×800 里的分配是量过的）。
  */
@@ -314,9 +316,11 @@ export function ChartWorkspace({
 			{...userScroll}
 			aria-label="图表工作区"
 			className={cn(
-				"relative flex-initial overflow-auto px-3 [scrollbar-gutter:stable]",
+				// transition-none：高度跟着下面面板的拖动、时间线的收起实时变，及时生效（减少动效时全局的 0.01ms 过渡会把
+				// 每次高度变化拖到下一帧，拖完马上量的版面是旧值）。
+				"relative flex-initial overflow-auto px-3 [scrollbar-gutter:stable] transition-none",
 				// 高度按内容取：图表少的时候多出来的高度归底部面板（日志），图表多的时候这里滚动。
-				compact ? "pt-2 pb-2.5" : "pb-7",
+				compact ? "pt-2 pb-2" : "pb-7",
 			)}
 			style={compact ? undefined : { minHeight: CHARTS_MIN_HEIGHT }}
 		>
@@ -327,7 +331,7 @@ export function ChartWorkspace({
 						ref={toolbar}
 						role="toolbar"
 						aria-label="图表工具栏"
-						className="sticky top-0 z-4 -mx-3 mb-2.5 flex flex-wrap items-center gap-2 border-b border-border-soft bg-bg px-3 pt-2.5 pb-2"
+						className="sticky top-0 z-4 -mx-3 mb-1 flex flex-wrap items-center gap-2 border-b border-border bg-background px-3 pt-2 pb-2"
 					>
 						<NodeFilter
 							label={filterLabel}
@@ -348,13 +352,13 @@ export function ChartWorkspace({
 								onClear={() => actions.report({ type: "select", node: null })}
 							/>
 						)}
-						<span className="text-xs text-fg-3" data-testid="chart-count">
+						<span className="text-meta text-muted-foreground" data-testid="chart-count">
 							{chartCountText(shown.length, chartCount, showPlatform)}
 						</span>
 						<div className="relative w-55">
 							<SearchIcon
 								aria-hidden
-								className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-fg-3"
+								className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
 							/>
 							<Input
 								aria-label="搜索图表或节点"
@@ -364,7 +368,7 @@ export function ChartWorkspace({
 									setSearch(e.target.value);
 									setOpened({});
 								}}
-								className="h-6.5 pl-7 text-xs"
+								className="h-7 pl-7 text-meta"
 							/>
 						</div>
 						<span className="flex-1" />
@@ -382,7 +386,7 @@ export function ChartWorkspace({
 								{ value: "standard", label: "标准" },
 								{ value: "compact", label: "紧凑" },
 							]}
-							className="h-6.5"
+							className="h-7"
 						/>
 					</div>
 				)}
@@ -392,13 +396,13 @@ export function ChartWorkspace({
 						title="无法加载指标"
 						error={catalog.error}
 						onRetry={() => void catalog.refetch()}
-						className="mb-2.5"
+						className="mb-2"
 					/>
 				) : !catalog.data ? (
 					<output
 						aria-label={MESSAGE.loading}
 						aria-busy="true"
-						className="mb-2.5 flex flex-col gap-2.5"
+						className="mb-2 flex flex-col gap-2"
 					>
 						<Skeleton className="h-10 w-full" />
 						<Skeleton className="h-10 w-full" />
@@ -478,11 +482,11 @@ function Notice({ children, compact }: { children: React.ReactNode; compact?: bo
 	return (
 		<div
 			className={cn(
-				"flex items-center gap-2 text-sm text-fg-3",
-				compact ? "mb-2 px-1" : "mb-2.5 rounded-xl border border-border-soft bg-surface px-4 py-6",
+				"flex items-center gap-2 text-body text-muted-foreground",
+				compact ? "mb-2 px-1" : "mb-3 rounded-lg border border-border bg-card px-4 py-6",
 			)}
 		>
-			<BarChart3Icon aria-hidden className="size-4 flex-none" />
+			<ChartBarIcon aria-hidden className="size-4 flex-none" />
 			{children}
 		</div>
 	);
@@ -557,15 +561,15 @@ function NodeGroup({
 				</>
 			}
 			titleText={name}
-			note={note && <NoteIcon note={note} className="flex-none text-sm" />}
+			note={note && <NoteIcon note={note} className="flex-none size-4" />}
 			header={
 				<>
-					<span className="min-w-0 truncate font-mono text-fg-2">
+					<span className="min-w-0 truncate font-mono text-ink-subtle">
 						<UntrustedParts parts={title} />
 					</span>
 					{group.chainName && (
 						<span
-							className="flex-none text-xs text-fg-3"
+							className="flex-none text-meta text-muted-foreground"
 							title={untrustedPartsPlain(chainParts(chain))}
 						>
 							<UntrustedParts parts={group.chainName} />
@@ -590,7 +594,9 @@ function NodeGroup({
 					<NativeSelect
 						aria-label={`${name} 的尝试`}
 						title="切换查看这个节点的每次尝试"
-						className="w-full [&_select]:h-6.5 [&_select]:text-xs"
+						// 紧凑下拉（13px 字）：右内边距收到 32（pr-8），16px 的箭头在 right-3（距离右边 12–28），
+						// 文字与箭头之间仍有 4px；右侧 168px 的固定列里「第 2 次尝试（最新）」不会被裁。
+						className="w-full [&_select]:h-7 [&_select]:pr-8 [&_select]:text-meta"
 						value={String(attempt.attempt)}
 						onChange={(e) => onAttempt(Number(e.target.value))}
 					>
@@ -617,7 +623,7 @@ function NodeGroup({
 			}
 		>
 			<div
-				className="grid gap-2 px-2.5 pb-2.5"
+				className="grid gap-2 px-2 pb-2"
 				style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
 			>
 				{selected && (
@@ -709,7 +715,7 @@ function LossNotes({ loss }: { loss: MetricDataLoss }) {
 	return (
 		<ul
 			aria-label="指标数据缺失说明"
-			className="col-span-full m-0 flex list-none flex-col gap-0.5 p-0 text-xs text-warn-fg"
+			className="col-span-full m-0 flex list-none flex-col gap-1 p-0 text-meta text-warn"
 		>
 			{notes.map((note) => (
 				<li key={note}>{note}</li>

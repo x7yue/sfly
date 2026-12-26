@@ -252,10 +252,10 @@ test("检查器：引用补全的弹层占满字段一行、比输入框宽，�
 
 	const measure = () => popupMetrics(page, '[data-slot="reference-editor"]');
 
-	// 372 是面板下限（默认宽度）；640 在视口 1440 的上限 662 以内，读到的就是 640。
+	// 372 是面板下限（默认宽度）；1440 宽时凹槽（1154）给画布留 750px 后上限是 404。
 	for (const { label, width } of [
 		{ label: "最窄面板 372", width: 372 },
-		{ label: "宽面板 640", width: 640 },
+		{ label: "最宽面板 404", width: 404 },
 	]) {
 		await openAt(width);
 		expectPopupFits(label, await measure());
@@ -381,7 +381,7 @@ test("检查器：非字符串参数没有模式切换；「插入引用」选�
 	// JSON：同一个编辑器内核，多行、等宽；字符串值里可以内嵌引用并高亮。
 	const options = panel.getByRole("combobox", { name: "输入 options" });
 	await expect(options.locator(".cm-line")).toHaveText(["{", '"retries": 2', "}"]);
-	await expect(options).toHaveCSS("font-family", /JetBrains Mono/);
+	await expect(options).toHaveCSS("font-family", /Geist Mono/);
 	await options.fill('{"date": "');
 	await options.blur();
 	await expect(panel.getByText("不是合法的 JSON")).toBeVisible();
@@ -474,7 +474,7 @@ test("检查器：「插入引用」的补全和输入框里的是同一套位�
 
 	for (const { label, width } of [
 		{ label: "最窄面板 372", width: 372 },
-		{ label: "宽面板 640", width: 640 },
+		{ label: "最宽面板 404", width: 404 },
 	]) {
 		await openAt(width);
 		expectPopupFits(label, await popupMetrics(page, '[aria-label="输入 count"]'));

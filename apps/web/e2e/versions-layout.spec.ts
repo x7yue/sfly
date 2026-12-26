@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures";
 import { box, createScenario } from "./support";
 import { saveSecondVersion, secondVersion, showCanvases } from "./versions-support";
 
-// 版本历史页的版式：画布默认收起，展开后有足够的高度；上方差异晚到、画布下移时视图不乱；差异里的文字不在字母中间断开。
+// 版本历史页的版式：画布默认收起，展开后有足够的高度；上方差异晚到时面板高度固定、画布不动；差异里的文字不在字母中间断开。
 
 const pane = (page: Page, n: number) => page.getByRole("region", { name: `版本 ${n}（只读）` });
 
@@ -71,8 +71,16 @@ test("版本差异里的文字在空格处折行，不在单词中间断开", as
 		const ins = [...document.querySelectorAll("ins")].find((el) =>
 			el.textContent?.includes("word0 word1"),
 		);
-		const node = ins?.firstChild;
-		if (!(node instanceof Text)) throw new Error("没有差异文字");
+		if (!ins) throw new Error("没有差异文字");
+		const walker = document.createTreeWalker(ins, NodeFilter.SHOW_TEXT);
+		let node: Text | undefined;
+		while (walker.nextNode()) {
+			if ((walker.currentNode as Text).data.includes("word0 word1")) {
+				node = walker.currentNode as Text;
+				break;
+			}
+		}
+		if (!node) throw new Error("没有差异文字");
 		const range = document.createRange();
 		const tops = [...node.data].map((_, i) => {
 			range.setStart(node, i);
@@ -91,14 +99,16 @@ test("版本差异里的文字在空格处折行，不在单词中间断开", as
 	expect(wrapped.split).toBe(0);
 });
 
-/** 画布里所有节点合起来的竖直中心（屏幕坐标）。 */
+/** 画布里所有节点合起来的竖直中心，相对各自画布区域的上沿（1920 宽下两块画布上下分屏，绝对坐标本来就差一截）。 */
 async function contentMiddle(page: Page, n: number) {
-	const boxes = await pane(page, n)
+	const region = pane(page, n);
+	const top0 = (await region.boundingBox())?.y ?? 0;
+	const boxes = await region
 		.locator(".react-flow__node")
 		.evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
 	const top = Math.min(...boxes.map((b) => b.top));
 	const bottom = Math.max(...boxes.map((b) => b.bottom));
-	return (top + bottom) / 2;
+	return (top + bottom) / 2 - top0;
 }
 
 /**
@@ -126,14 +136,15 @@ async function openWithLateVersion2(page: Page, controlPlane: TestControlPlane) 
 	};
 }
 
-test("一个版本的数据晚到时，上方差异出现、画布下移后，两块画布的内容仍在同一高度", async ({
+test("一个版本的数据晚到时，差异面板高度不变、画布不下移，两块画布的内容仍在同一高度", async ({
 	page,
 	controlPlane,
 }) => {
 	const arrive = await openWithLateVersion2(page, controlPlane);
 	const before = await box(pane(page, 1));
 	await arrive();
-	expect((await box(pane(page, 1))).y).toBeGreaterThan(before.y + 50);
+	// diff 面板固定 600 高：差异晚到只是面板内部的内容变了，画布位置不动。
+	expect(Math.abs((await box(pane(page, 1))).y - before.y)).toBeLessThanOrEqual(1);
 
 	// 两个画布一样大，都按最终高度适配过的话，内容的竖直中心在同一高度。
 	await expect
@@ -141,7 +152,7 @@ test("一个版本的数据晚到时，上方差异出现、画布下移后，�
 		.toBeLessThan(4);
 });
 
-test("用户在画布上滚轮缩放过之后，画布下移时视图不变", async ({ page, controlPlane }) => {
+test("用户在画布上滚轮缩放过之后，上方差异晚到时视图不变", async ({ page, controlPlane }) => {
 	const arrive = await openWithLateVersion2(page, controlPlane);
 	const zoom = pane(page, 1).getByText(/^\d+%$/);
 	const zoomBefore = await zoom.textContent();
@@ -154,10 +165,8 @@ test("用户在画布上滚轮缩放过之后，画布下移时视图不变", as
 
 	await arrive();
 	const top = (await box(pane(page, 1))).y;
-	expect(top).toBeGreaterThan(before.top + 50);
-	// 视口没动：内容跟着画布一起往下移，缩放比例不变。
-	expect(
-		Math.abs((await contentMiddle(page, 1)) - before.middle - (top - before.top)),
-	).toBeLessThan(2);
+	expect(Math.abs(top - before.top)).toBeLessThanOrEqual(1);
+	// 视口没动，缩放比例不变。
+	expect(Math.abs((await contentMiddle(page, 1)) - before.middle)).toBeLessThan(2);
 	await expect(zoom).toHaveText(zoomed ?? "");
 });

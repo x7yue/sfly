@@ -6,6 +6,7 @@ import { PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { ManageRequired, useManageAccess } from "#/projects/manage-required";
 import { TokensPage } from "#/tokens/TokensPanel";
+import { buttonVariants } from "@/components/ui/button";
 
 export const Route = createFileRoute("/p/$project/_shell/tokens")({
 	staticData: { crumb: PAGE.projectTokens },
@@ -32,7 +33,19 @@ function ProjectTokensRoute() {
 			blocked={
 				access === "denied" && <ManageRequired project={project} what={PAGE.projectTokens} />
 			}
+			blockedAction={
+				access === "denied" && (
+					<Link
+						to="/p/$project/settings"
+						params={{ project }}
+						className={buttonVariants({ variant: "primary" })}
+					>
+						前往项目设置
+					</Link>
+				)
+			}
 			title={PAGE.projectTokens}
+			description="属于项目服务账号"
 			intro={
 				<>
 					项目令牌属于项目，不属于某个人，给自动化和自建页面用，范围由签发时选定，不能带「管理」。签发、查看和吊销都需要这个项目的「管理」范围。代表你自己的令牌（命令行和

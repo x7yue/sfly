@@ -107,6 +107,7 @@ async function confirmExpired(): Promise<void> {
 	onSessionExpired?.();
 }
 
+/** 订阅身份变化（登录、登出、换人、登录失效确认）：useIdentity 用。 */
 function subscribeIdentity(listener: () => void): () => void {
 	listeners.add(listener);
 	return () => listeners.delete(listener);

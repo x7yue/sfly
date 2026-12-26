@@ -1,10 +1,11 @@
 import { bucketStartMs } from "@sfly/schema";
-import { cn } from "cn";
 import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { formatClock, formatMetric } from "#/lib/format";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
 	bucketAt,
 	bucketTimes,
@@ -144,12 +145,12 @@ export function MetricChart({
 			aria-label={untrustedPlain(title)}
 			data-chart={title}
 			className={cn(
-				"relative m-0 min-w-0 rounded-lg border border-border-soft bg-bg px-2.5 pt-2 pb-1.5",
+				"relative m-0 min-w-0 rounded-lg border border-border bg-background px-2 pt-2 pb-2",
 				className,
 			)}
 		>
-			<figcaption className="flex items-baseline gap-2 text-xs whitespace-nowrap">
-				<span className="min-w-0 truncate text-fg-2">
+			<figcaption className="flex items-baseline gap-2 text-meta whitespace-nowrap">
+				<span className="min-w-0 truncate text-ink-subtle">
 					<UntrustedText text={title} />
 				</span>
 				{truncated && (
@@ -168,13 +169,13 @@ export function MetricChart({
 				{type !== "stat" &&
 					(latestOf === null ? (
 						// 不显示数值时留一个空的同字号占位：标题栏高度与基线不变，与同一行显示最新值的图表对齐。
-						<span aria-hidden className="ml-auto font-mono text-sm">
+						<span aria-hidden className="ml-auto font-mono text-body-strong">
 							{"\u200b"}
 						</span>
 					) : (
-						<span className="ml-auto font-mono text-sm font-semibold text-fg-1" data-latest>
+						<span className="ml-auto font-mono text-body-strong text-foreground" data-latest>
 							{latest === undefined ? "—" : formatMetric(latest)}
-							<small className="ml-0.5 text-xs font-normal text-fg-3">
+							<small className="ml-1 text-meta font-normal text-muted-foreground">
 								<UntrustedText text={unit} />
 							</small>
 						</span>
@@ -183,7 +184,7 @@ export function MetricChart({
 			{!shown ? (
 				<div
 					className={cn(
-						"mt-1 grid place-items-center rounded-md border border-dashed border-border-soft text-xs text-fg-3",
+						"mt-1 grid place-items-center rounded-md border border-dashed border-border text-meta text-muted-foreground",
 						dense ? "h-14" : "h-24",
 					)}
 				>
@@ -191,9 +192,9 @@ export function MetricChart({
 				</div>
 			) : type === "stat" ? (
 				<>
-					<div className="mt-1.5 mb-0.5 font-mono text-lg font-semibold" data-latest>
+					<div className="mt-2 mb-1 font-mono text-section" data-latest>
 						{latest === undefined ? "—" : formatMetric(latest)}
-						<small className="ml-1 text-xs font-normal text-fg-3">
+						<small className="ml-1 text-meta font-normal text-muted-foreground">
 							<UntrustedText text={unit} />
 						</small>
 					</div>
@@ -216,23 +217,29 @@ export function MetricChart({
 						height={dense ? 56 : 96}
 						latestText={latest === undefined ? undefined : formatMetric(latest)}
 					/>
-					<div className="mt-0.5 flex items-start gap-x-2.5 text-xs text-fg-3">
+					<div className="mt-1 flex items-start gap-x-2 text-caption text-muted-foreground">
 						{inWindow.length > 1 && (
 							// 序列很多时图例最多 4 行，其余滚动查看。
-							<div className="flex max-h-16 min-w-0 flex-1 flex-wrap gap-x-2.5 overflow-y-auto">
+							<div className="flex max-h-16 min-w-0 flex-1 flex-wrap gap-x-2 overflow-y-auto">
 								{inWindow.map((l) => (
-									<button
+									<Button
 										key={l.key}
-										type="button"
+										variant="ghost"
+										size="sm"
 										data-legend
 										aria-pressed={isShown(l.key)}
 										title={isShown(l.key) ? "点击隐藏这条曲线" : "点击显示这条曲线"}
 										onClick={() => toggle(l.key)}
-										className="inline-flex items-center gap-1 rounded-sm hover:text-fg-1 aria-[pressed=false]:opacity-45"
+										// 图例贴着绘图区排在卡片底部：去掉 Button 基类的 1px 描边和 sm 尺寸的左右内边距，保持旧裸按钮的宽度
+										// （1440 宽三列时卡片只有 322 宽、图例区 177px，多出的 10px/项会让两个图例折成两行，图表长高 18px 撑出预留的 312）。
+										className="h-auto gap-1 rounded-md border-0 px-0 py-0 text-caption text-muted-foreground hover:text-foreground aria-[pressed=false]:opacity-45"
 									>
-										<SeriesSwatch color={isShown(l.key) ? l.color : "var(--fg-3)"} dash={l.dash} />
+										<SeriesSwatch
+											color={isShown(l.key) ? l.color : "var(--muted-foreground)"}
+											dash={l.dash}
+										/>
 										<UntrustedText text={l.name} />
-									</button>
+									</Button>
 								))}
 							</div>
 						)}
@@ -265,7 +272,7 @@ function HoverReading({
 	const bucket =
 		lines.length === 1 ? bucketAt(lines[0]?.buckets ?? [], hoverAt, bucketSeconds) : null;
 	return (
-		<span className="font-mono text-2xs text-fg-3" data-hover-reading>
+		<span className="font-mono text-mono-sm text-muted-foreground" data-hover-reading>
 			{formatClock(hoverAt)}
 			{bucket === null ? "" : `  ${formatReading(bucket)}`}
 		</span>
@@ -328,7 +335,7 @@ function Plot(props: PlotProps) {
 			{!mini && maxText !== latestText && (
 				<span
 					data-axis-max
-					className="pointer-events-none absolute top-0.5 right-0.5 rounded-sm bg-bg px-0.5 font-mono text-2xs text-fg-3"
+					className="pointer-events-none absolute top-0.5 right-0.5 rounded-md bg-background px-1 font-mono text-mono-sm text-muted-foreground"
 				>
 					{maxText}
 				</span>
@@ -482,22 +489,22 @@ function HoverValues({
 	return (
 		<span
 			data-hover-values
-			className="pointer-events-none absolute top-1 z-3 flex max-w-60 flex-col rounded-md border border-border-strong bg-raised px-2 py-1 text-xs whitespace-nowrap shadow-pop"
+			className="pointer-events-none absolute top-1 z-3 flex max-w-60 flex-col rounded-md border border-border-strong bg-secondary px-2 py-1 text-caption whitespace-nowrap shadow-menu"
 			style={side}
 		>
 			{times && (
-				<span className="flex flex-col font-mono text-fg-3">
+				<span className="flex flex-col font-mono text-muted-foreground">
 					<span data-hover-time>控制面时间 {times.controlPlane}</span>
 					<span data-hover-agent-time>Agent 时间 {times.agent}</span>
 				</span>
 			)}
 			{values.map(({ line, bucket }) => (
-				<span key={line.key} data-hover-value className="flex items-center gap-1.5">
+				<span key={line.key} data-hover-value className="flex items-center gap-2">
 					<SeriesSwatch color={line.color} dash={line.dash} />
-					<span className="min-w-0 truncate text-fg-2">
+					<span className="min-w-0 truncate text-ink-subtle">
 						<UntrustedText text={line.name} />
 					</span>
-					<span className="ml-auto pl-2 font-mono text-fg-1">{formatReading(bucket)}</span>
+					<span className="ml-auto pl-2 font-mono text-foreground">{formatReading(bucket)}</span>
 				</span>
 			))}
 		</span>
@@ -520,7 +527,7 @@ function Cursor({ window, height }: { window: TimeRange; height: number }) {
 					x2={x(marker)}
 					y1={0}
 					y2={height}
-					stroke="var(--fg-1)"
+					stroke="var(--foreground)"
 					strokeDasharray="3 3"
 					vectorEffect="non-scaling-stroke"
 				/>
@@ -532,7 +539,7 @@ function Cursor({ window, height }: { window: TimeRange; height: number }) {
 					x2={x(hoverAt)}
 					y1={0}
 					y2={height}
-					stroke="var(--fg-1)"
+					stroke="var(--foreground)"
 					strokeOpacity={0.6}
 					vectorEffect="non-scaling-stroke"
 				/>

@@ -307,7 +307,8 @@ test("检查器：逐个移出成员、跳到成员，删除注释框时成员�
 	await dock(page).getByRole("button", { name: "重做" }).click();
 	await expect(annotationFrame(page, "annotation_1")).toHaveCount(0);
 
-	// 添加也能撤销。
+	// 添加也能撤销。「前往 ping」把镜头移到链尾，fetch 落到了侧栏底下：先适配视图让整条链回到画布里。
+	await dock(page).getByRole("button", { name: "适配视图" }).click();
 	await annotateNodes(page, ["fetch", "dispatch"]);
 	await expect(annotationFrame(page, "annotation_1")).toBeVisible();
 	await dock(page).getByRole("button", { name: "撤销" }).click();
@@ -606,17 +607,27 @@ test("运行状态模式和版本查看画布显示注释框（只读，标题�
 	await switchMode(page, "edit");
 	await expect(annotationBand(page, "准备数据")).toBeVisible();
 
-	// 版本对比：差异列表有「注释框」一组，两侧的只读画布都画出注释框。
+	// 版本对比：字段级并排 diff 列出注释框的新增、删除和修改，两侧的只读画布都画出注释框。
 	await page.goto(`/orchestrations/${id}/versions?a=1&b=2`);
 	const diff = page.getByRole("region", { name: "差异" });
-	const group = diff.getByRole("region", { name: "注释框" });
-	await expect(group).toContainText("+ 对账（annotation_3）");
-	await expect(group).toContainText("− 旧的一段（annotation_2）");
-	await expect(group).toContainText("准备数据（annotation_1）");
-	await expect(group).toContainText("标题 造测试数据 → 准备数据");
-	await expect(group).toContainText("备注 两步都要成功（新增）");
-	await expect(group).toContainText("成员节点 fetch → fetch、dispatch");
-	await expect(group).toContainText("颜色 灰 → 绿");
+	const rows = diff.getByRole("list", { name: "字段差异" }).getByRole("listitem");
+	const row = (label: string) => rows.filter({ has: page.getByText(label, { exact: true }) });
+	await expect(row("新增注释框").locator("del")).toHaveText("—");
+	await expect(row("新增注释框").locator("ins")).toHaveText("对账（annotation_3）");
+	await expect(row("删除注释框").locator("del")).toHaveText("旧的一段（annotation_2）");
+	await expect(row("删除注释框").locator("ins")).toHaveText("—");
+	const title = row("准备数据 · 标题");
+	await expect(title.locator("del")).toHaveText("造测试数据");
+	await expect(title.locator("ins")).toHaveText("准备数据");
+	const note = row("准备数据 · 备注");
+	await expect(note.locator("del")).toHaveText("—");
+	await expect(note.locator("ins")).toHaveText("两步都要成功");
+	const members = row("准备数据 · 成员节点");
+	await expect(members.locator("del")).toHaveText("fetch");
+	await expect(members.locator("ins")).toHaveText("fetch、dispatch");
+	const color = row("准备数据 · 颜色");
+	await expect(color.locator("del")).toHaveText("灰");
+	await expect(color.locator("ins")).toHaveText("绿");
 	await showCanvases(page);
 	const a = page.getByRole("region", { name: "版本 1（只读）" });
 	const b = page.getByRole("region", { name: "版本 2（只读）" });

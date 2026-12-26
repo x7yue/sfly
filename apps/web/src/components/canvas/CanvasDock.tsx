@@ -1,37 +1,37 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { useReactFlow, useStore } from "@xyflow/react";
-import { cn } from "cn";
+import { type ReactNode, useRef } from "react";
+import { cn } from "#/lib/cn";
+import { ACTION } from "#/lib/copy";
+import { type ShortcutId, shortcutText } from "#/lib/shortcuts";
 import {
 	CrosshairIcon,
+	CursorIcon,
 	HandIcon,
 	MapIcon,
 	MinusIcon,
-	MousePointer2Icon,
-	PanelLeftIcon,
 	PanelRightIcon,
 	PlusIcon,
 	ScanIcon,
-} from "lucide-react";
-import { type ReactNode, useRef } from "react";
-import { ACTION } from "#/lib/copy";
-import { type ShortcutId, shortcutText } from "#/lib/shortcuts";
+	SidebarIcon,
+} from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MAX_ZOOM, MIN_ZOOM } from "./geometry";
 import { viewportDuration } from "./motion";
 
 /** 悬浮控件组：半透明表面 + 浮起阴影。 */
-export const floatGroupClass =
-	"absolute z-10 flex items-center gap-1.5 rounded-xl border border-border-soft bg-surface p-1.25 shadow-float";
+const floatGroupClass =
+	"absolute z-10 flex items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-menu";
 
 /**
- * 底部工具条占的高度加留白（px）：画布上的右键菜单底边最低到窗口底边上面这么多（工具条 bottom-3.5 = 14px，
- * 条高约 44px，再留 6px），往下展开放不下时整个移到上面，不盖住工具条。
+ * 底部工具条占的高度加留白（px）：画布上的右键菜单底边最低到窗口底边上面这么多（工具条 bottom-3 = 12px，
+ * 条高 42px，再留 10px），往下展开放不下时整个移到上面，不盖住工具条。
  */
 export const DOCK_CLEARANCE = 64;
 
 export function GroupDivider() {
-	return <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />;
+	return <span aria-hidden className="mx-1 h-5 w-px bg-border" />;
 }
 
 /** 工具条上的图标按钮，悬停显示名称与快捷键（`shortcut` 是注册表 id）。 */
@@ -61,8 +61,8 @@ export function ToolButton({
 						focusableWhenDisabled={false}
 						onClick={onClick}
 						className={cn(
-							"grid size-7.5 cursor-pointer place-items-center rounded-md text-fg-2 hover:bg-raised hover:text-fg-1 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-4",
-							pressed && "bg-raised-2 text-fg-1",
+							"grid size-8 cursor-pointer place-items-center rounded-md text-ink-subtle hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-4",
+							pressed && "bg-muted text-foreground",
 						)}
 					/>
 				}
@@ -96,6 +96,7 @@ export function CanvasDock({
 	follow,
 	start,
 	tools,
+	clearLeft = 0,
 	clearRight = 0,
 }: {
 	tool: CanvasTool;
@@ -111,6 +112,8 @@ export function CanvasDock({
 	follow?: { active: boolean; disabled: boolean; onToggle(): void };
 	start?: ReactNode;
 	tools?: ReactNode;
+	/** 画布左侧要让出的宽度（收起的小地图）：工具条居中放不下时往右让开。 */
+	clearLeft?: number;
 	/** 画布右侧被悬浮面板（检查器）占住的宽度：居中放不下时工具条往左让开。 */
 	clearRight?: number;
 }) {
@@ -121,9 +124,9 @@ export function CanvasDock({
 		zoomSteps(factor);
 	};
 	return (
-		// 两侧的占位等宽时工具条居中；右侧占位不小于 clearRight，放不下就把工具条往左推。
-		<div className="pointer-events-none absolute inset-x-0 bottom-3.5 z-10 flex">
-			<span className="min-w-0 flex-1" />
+		// 两侧的占位等宽时工具条居中；左侧占位不小于 clearLeft、右侧不小于 clearRight，放不下时整条往中间挤。
+		<div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex">
+			<span className="min-w-0 flex-1" style={{ minWidth: clearLeft }} />
 			{/* Base UI 的工具条：整条只有一个 Tab 停靠点，← → 在按钮之间移动；禁用的按钮不参与。 */}
 			<Toolbar.Root
 				aria-label="画布工具"
@@ -141,7 +144,7 @@ export function CanvasDock({
 					pressed={tool === "pointer"}
 					onClick={() => onTool("pointer")}
 				>
-					<MousePointer2Icon />
+					<CursorIcon />
 				</ToolButton>
 				<ToolButton
 					label="抓手"
@@ -155,7 +158,10 @@ export function CanvasDock({
 				<ToolButton label="缩小" onClick={() => zoomBy(1 / ZOOM_STEP)}>
 					<MinusIcon />
 				</ToolButton>
-				<output aria-label="缩放比例" className="min-w-13 text-center font-mono text-xs text-fg-2">
+				<output
+					aria-label="缩放比例"
+					className="min-w-12 text-center font-mono text-mono text-ink-subtle"
+				>
 					{Math.round(zoom * 100)}%
 				</output>
 				<ToolButton label="放大" onClick={() => zoomBy(ZOOM_STEP)}>
@@ -192,7 +198,7 @@ export function CanvasDock({
 						pressed={outline.open}
 						onClick={outline.onToggle}
 					>
-						<PanelLeftIcon />
+						<SidebarIcon />
 					</ToolButton>
 				)}
 				<ToolButton

@@ -1,8 +1,6 @@
 import { history, historyKeymap, standardKeymap } from "@codemirror/commands";
 import { Compartment, EditorState, type Extension, Prec, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, placeholder } from "@codemirror/view";
-import { cn } from "cn";
-import { BracesIcon } from "lucide-react";
 import {
 	type CSSProperties,
 	type Ref,
@@ -14,9 +12,11 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { BracesIcon } from "@/components/ui/icon";
 import type { FieldControl } from "./fields";
 import { ReferenceList } from "./ReferenceList";
 import {
@@ -268,7 +268,7 @@ export function ReferenceEditor({
 					} as CSSProperties
 				}
 				className={cn(
-					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-border-control bg-sunk font-mono text-xs text-fg-1 transition-colors focus-within:border-signal focus-within:focus-glow data-invalid:border-danger",
+					"w-full min-w-0 cursor-text overflow-hidden rounded-md border border-input bg-surface-inset font-mono text-mono text-foreground transition-colors focus-within:border-ring focus-within:focus-glow data-invalid:border-danger",
 					className,
 				)}
 			/>
@@ -307,39 +307,45 @@ export interface ReferenceEditorHandle {
 	insertReference(): void;
 }
 
-/** 输入框旁的「插入引用」按钮：点它弹出与输入 `$` 相同的补全。name 是字段名，用在无障碍名称里。 */
+/**
+ * 输入框旁的「插入引用」按钮（1920×1080 检查器改造：行内 `ƒ` 引用切换）：点它弹出与输入 `$` 相同的补全。
+ * name 是字段名，用在无障碍名称里；`active` 表示这个字段的值里已经有引用（`${{ … }}`），按钮亮起，
+ * 和原型里的 `.fx.on` 一样。高 36 与输入框等高，宽 32，圆角 r-md 8。
+ */
 export function InsertReferenceButton({
 	name,
 	editor,
+	active = false,
 }: {
 	name: string;
 	editor: RefObject<ReferenceEditorHandle | null>;
+	active?: boolean;
 }) {
 	return (
 		<Button
-			variant="ghost"
+			variant="default"
 			size="icon"
-			className="flex-none"
+			aria-pressed={active}
+			className={cn(
+				"h-9 w-8 flex-none rounded-md",
+				active && "border-primary/50 bg-selection text-foreground hover:bg-selection",
+			)}
 			aria-label={`在 ${untrustedPlain(name)} 中${ACTION.insertReference}`}
 			title={ACTION.insertReference}
 			// 不抢走输入框的焦点：光标留在原处，引用就插在那里。
 			onMouseDown={(e) => e.preventDefault()}
 			onClick={() => editor.current?.insertReference()}
 		>
-			<BracesIcon />
+			<span aria-hidden className="font-mono text-mono font-semibold">
+				ƒ
+			</span>
 		</Button>
 	);
 }
 
 /** 说明文字里指代「插入引用」按钮：画出按钮上的同一个图标，读屏读作按钮的名称。 */
 export function InsertReferenceGlyph() {
-	return (
-		<BracesIcon
-			role="img"
-			aria-label={ACTION.insertReference}
-			className="inline size-3.5 align-[-0.2em]"
-		/>
-	);
+	return <BracesIcon label={ACTION.insertReference} className="inline size-4 align-[-0.2em]" />;
 }
 
 /** 补全的触发位置；manual 表示由「插入引用」打开（光标前没有 `$`）。 */
@@ -399,13 +405,13 @@ const theme = EditorView.theme(
 			boxSizing: "border-box",
 			minHeight: `calc(var(--reference-editor-min-lines) * 1lh + ${PADDING_Y})`,
 			padding: "5px 0",
-			caretColor: "var(--fg-1)",
+			caretColor: "var(--foreground)",
 		},
 		".cm-line": { padding: "0 9px" },
-		".cm-placeholder": { color: "var(--fg-3)" },
+		".cm-placeholder": { color: "var(--muted-foreground)" },
 		".cm-reference": {
 			borderRadius: "var(--radius-sm)",
-			backgroundColor: "var(--raised-2)",
+			backgroundColor: "var(--muted)",
 			boxShadow: "0 0 0 1px var(--border-strong)",
 		},
 	},

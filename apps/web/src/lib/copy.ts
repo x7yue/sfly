@@ -637,7 +637,6 @@ export const agentUsedBy = (count: number) =>
 	count > 0 ? `${count} 个场景用到它（默认 Agent 或节点指定）` : "没有场景用到它";
 export const slotUsageLabel = (used: number, slots: number) => `${used} / ${slots} 占用`;
 export const QUEUED_LABEL = "排队";
-export const queuedLabel = (count: number) => `${QUEUED_LABEL} ${count}`;
 
 /**
  * 排队中的节点在等什么（运行视图里排队中的尝试的 `queue_wait`）：「等 agent-a（不在线，已离线 2m 10s）· 排队 3m 05s · 6m 55s 后超时」。

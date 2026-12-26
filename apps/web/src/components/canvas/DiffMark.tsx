@@ -1,14 +1,14 @@
-import { cn } from "cn";
 import { STATUS, type StatusKind } from "#/components/status";
+import { cn } from "#/lib/cn";
 import type { NodeDecoration } from "./context";
 import { ZOOM_TEXT_12 } from "./zoom-text";
 
 type Mark = NonNullable<NodeDecoration["mark"]>;
 
 const MARK_LINE: Record<Mark, string> = {
-	added: "border-ok-line",
-	changed: "border-warn-line",
-	removed: "border-danger-line",
+	added: "border-ok",
+	changed: "border-warn",
+	removed: "border-danger",
 };
 
 /**
@@ -21,7 +21,7 @@ export function DiffMark({ mark, kind, label }: { mark: Mark; kind: StatusKind; 
 		<span
 			data-diff-mark={mark}
 			className={cn(
-				"absolute bottom-[calc(100%-1px)] left-5 rounded-md border bg-raised-2 px-1.5 font-sans leading-[1.4] font-medium whitespace-nowrap",
+				"absolute bottom-[calc(100%-1px)] left-5 rounded-md border bg-muted px-2 font-sans leading-[1.4] font-medium whitespace-nowrap",
 				MARK_LINE[mark],
 				STATUS[kind].text,
 				ZOOM_TEXT_12,

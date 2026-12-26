@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { MONITOR_VIEW_LABEL, PAGE } from "#/lib/copy";
+import { Button } from "@/components/ui/button";
 import { MONITOR_VIEWS, type MonitorView, nextView } from "./monitor-view";
 
 /** 视图面板的 id：标签页的 `aria-controls` 指向它，面板（`<main>`）的名称来自当前的标签页。 */
@@ -22,14 +23,16 @@ export function ViewTabs({
 		<div
 			role="tablist"
 			aria-label={`${PAGE.monitor}视图`}
-			className="inline-flex h-7.5 flex-none items-stretch gap-px rounded-md border border-border-control bg-sunk p-0.5"
+			className="inline-flex flex-none items-stretch gap-px rounded-md border border-input bg-surface-inset p-1"
 		>
 			{MONITOR_VIEWS.map((value) => (
-				<button
+				<Button
 					key={value}
 					type="button"
 					role="tab"
 					id={viewTabId(value)}
+					variant="ghost"
+					size="sm"
 					aria-selected={view === value}
 					aria-controls={VIEW_PANEL_ID}
 					tabIndex={view === value ? 0 : -1}
@@ -45,10 +48,10 @@ export function ViewTabs({
 						onChange(next);
 						tabs.current.get(next)?.focus();
 					}}
-					className="inline-flex cursor-pointer items-center rounded-sm px-3 text-sm text-fg-2 transition-colors hover:text-fg-1 aria-selected:bg-raised-2 aria-selected:text-fg-1 aria-selected:shadow-[inset_0_0_0_1px_var(--border-strong)]"
+					className="h-6 rounded-md px-3 text-caption font-normal text-ink-subtle hover:text-foreground aria-selected:bg-muted aria-selected:font-medium aria-selected:text-foreground aria-selected:shadow-[inset_0_0_0_1px_var(--border-strong)]"
 				>
 					{MONITOR_VIEW_LABEL[value]}
-				</button>
+				</Button>
 			))}
 		</div>
 	);

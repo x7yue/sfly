@@ -1,14 +1,16 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { cn } from "cn";
-import { XIcon } from "lucide-react";
 import type * as React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { cn } from "#/lib/cn";
 import { INLINE_LINK_CHILDREN } from "#/lib/inline-link";
 import { Button } from "@/components/ui/button";
-import { BACKDROP_MOTION, POPUP_MOTION } from "@/components/ui/overlay";
+import { DIALOG_FOOTER_BUTTONS, pickDialogInitialFocus } from "@/components/ui/dialog-focus";
+import { XIcon } from "@/components/ui/icon";
+import { BACKDROP_MOTION, DIALOG_MOTION } from "@/components/ui/overlay";
 
 /**
- * 模态弹窗（Base UI Dialog）：锁定焦点、Esc 关闭、关闭后焦点回到打开前的元素。结构：
+ * 模态弹窗（Base UI Dialog，docs/DESIGN-SYSTEM.md §5、§3.4）：遮罩 --scrim；实体浮层底 --popover + 1px --border，r-xl 20，--shadow-modal；
+ * 宽 --dialog-w 560，top 96，max-h calc(100dvh - 96px)，内边距 24（p-6）。锁定焦点、Esc 关闭、关闭后焦点回到打开前的元素。结构：
  *
  *   <Dialog open={open} onOpenChange={setOpen}>
  *     <DialogContent>
@@ -20,6 +22,8 @@ import { BACKDROP_MOTION, POPUP_MOTION } from "@/components/ui/overlay";
  *     </DialogContent>
  *   </Dialog>
  *
+ * 默认焦点在**次按钮**上（「取消」「继续运行」这类，见 dialog-focus.ts）：回车不会误触主按钮或危险按钮。
+ * 调用方给了 `initialFocus` 时以它为准。
  * 点遮罩关闭（`pointerDismiss`）：默认 "pristine"，在弹窗里输入过任何东西后点遮罩不再关闭，Esc 与「取消」照常；
  * 搜索类弹窗（命令面板）用 "always"；"never" 只能用按钮或 Esc 关闭。
  */
@@ -75,7 +79,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
 	return (
 		<DialogPrimitive.Backdrop
 			data-slot="dialog-overlay"
-			className={cn("fixed inset-0 isolate z-50 bg-scrim", BACKDROP_MOTION, className)}
+			className={cn("fixed inset-0 isolate z-(--z-overlay) bg-scrim", BACKDROP_MOTION, className)}
 			{...props}
 		/>
 	);
@@ -86,25 +90,43 @@ function DialogContent({
 	children,
 	showCloseButton = true,
 	onInput,
+	initialFocus,
+	ref,
 	...props
 }: DialogPrimitive.Popup.Props & {
 	showCloseButton?: boolean;
 }) {
 	const markEdited = useMarkEdited();
+	// 默认焦点在自己的弹窗里找次按钮：用这个 popup 自己的 ref，不按文档顺序取第一个 dialog-content
+	// （叠两层弹窗或还有残留节点时会找错弹窗）。调用方可能也传了 ref（命令面板用它把焦点交给搜索框）：
+	// 两个都要接上，否则 popupRef 是空的，默认焦点退回 Base UI 的第一个可聚焦元素。
+	const popupRef = useRef<HTMLDivElement>(null);
+	const setPopupRef = useCallback(
+		(node: HTMLDivElement | null) => {
+			popupRef.current = node;
+			if (typeof ref === "function") return ref(node);
+			if (ref) ref.current = node;
+		},
+		[ref],
+	);
 	return (
 		<DialogPortal>
 			<DialogOverlay />
 			<DialogPrimitive.Popup
+				ref={setPopupRef}
 				data-slot="dialog-content"
 				// 没有 DialogBody 的弹窗内容过高时整个弹窗滚动，按钮行贴在底边（DialogFooter 是 sticky）。
 				// 包住整个弹窗的 form（里面有标题）不占版面（display: contents），标题、主体、按钮直接是这一列的三段；
 				// 只包一行字段的 form 照常排版。
 				// 水平居中用 inset-x-0 + mx-auto 而不是 translate：减少动效时进出场的 translate 会被清掉。
 				className={cn(
-					"fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-[520px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border-strong bg-surface p-4.5 text-sm text-fg-1 shadow-pop outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
-					POPUP_MOTION,
+					"fixed inset-x-0 top-24 z-(--z-overlay) mx-auto flex max-h-[calc(100dvh-96px)] w-(--dialog-w) max-w-[calc(100vw-64px)] flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-6 text-body text-popover-foreground shadow-modal outline-none [&>form:has(>[data-slot=dialog-header])]:contents",
+					DIALOG_MOTION,
 					className,
 				)}
+				initialFocus={
+					initialFocus !== undefined ? initialFocus : () => pickDialogInitialFocus(popupRef.current)
+				}
 				onInput={(event) => {
 					markEdited();
 					onInput?.(event);
@@ -116,7 +138,13 @@ function DialogContent({
 					<DialogPrimitive.Close
 						data-slot="dialog-close"
 						aria-label="关闭"
-						render={<Button variant="ghost" className="absolute top-3 right-3" size="icon-sm" />}
+						render={
+							<Button
+								variant="ghost"
+								className="absolute top-4 right-4 rounded-sm"
+								size="icon-sm"
+							/>
+						}
 					>
 						<XIcon />
 					</DialogPrimitive.Close>
@@ -130,7 +158,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 	return (
 		<div
 			data-slot="dialog-header"
-			className={cn("flex shrink-0 flex-col gap-1.5", className)}
+			className={cn("flex shrink-0 flex-col gap-2", className)}
 			{...props}
 		/>
 	);
@@ -144,11 +172,11 @@ function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
 		<div
 			data-slot="dialog-body"
 			// 阴影画在主体自己的 ::before / ::after 上（sticky 贴在滚动区两端），按滚动状态显隐。
-			// 它们也是 flex 项：-mb-6 / -mt-6 抵掉自身 12px 高度和 12px 间距，不占版面。
+			// 它们也是 flex 项：-mb-4 / -mt-4 抵掉自身 16px 高度和 16px 间距，不占版面。
 			className={cn(
-				"-mx-4.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4.5 [container-type:scroll-state]",
-				"before:pointer-events-none before:sticky before:top-0 before:z-1 before:-mx-4.5 before:-mb-6 before:h-3 before:shrink-0 before:bg-linear-to-b before:from-black/50 before:to-transparent before:opacity-0 before:transition-opacity",
-				"after:pointer-events-none after:sticky after:bottom-0 after:z-1 after:-mx-4.5 after:-mt-6 after:h-3 after:shrink-0 after:bg-linear-to-t after:from-black/50 after:to-transparent after:opacity-0 after:transition-opacity",
+				"-mx-6 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-6 [container-type:scroll-state]",
+				"before:pointer-events-none before:sticky before:top-0 before:z-1 before:-mx-6 before:-mb-4 before:h-4 before:shrink-0 before:bg-linear-to-b before:from-scrim before:to-transparent before:opacity-0 before:transition-opacity",
+				"after:pointer-events-none after:sticky after:bottom-0 after:z-1 after:-mx-6 after:-mt-4 after:h-4 after:shrink-0 after:bg-linear-to-t after:from-scrim after:to-transparent after:opacity-0 after:transition-opacity",
 				"[@container_scroll-state(scrollable:top)]:before:opacity-100 [@container_scroll-state(scrollable:bottom)]:after:opacity-100",
 				className,
 			)}
@@ -168,9 +196,9 @@ function DialogFooter({
 	return (
 		<div
 			data-slot="dialog-footer"
-			// 铺到弹窗的左右与下边缘（负外边距抵掉弹窗内边距），sticky 贴的是弹窗的内边缘，所以 bottom 也要抵掉内边距。
+			// 铺到弹窗的左右与下边缘（负外边距抵掉弹窗内边距 p-6），sticky 贴的是弹窗的内边缘，所以 bottom 也要抵掉内边距。
 			className={cn(
-				"sticky -bottom-4.5 -mx-4.5 -mb-4.5 flex shrink-0 items-center justify-end gap-2 bg-surface px-4.5 pt-1 pb-4.5",
+				"sticky -bottom-6 -mx-6 -mb-6 flex shrink-0 items-center justify-end gap-2 px-6 pt-1 pb-6",
 				className,
 			)}
 			{...props}
@@ -187,7 +215,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
 	return (
 		<DialogPrimitive.Title
 			data-slot="dialog-title"
-			className={cn("pr-8 text-base font-semibold", className)}
+			className={cn("pr-8 text-lead text-foreground", className)}
 			{...props}
 		/>
 	);
@@ -198,13 +226,14 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
 	return (
 		<DialogPrimitive.Description
 			data-slot="dialog-description"
-			className={cn("text-sm text-pretty text-fg-2", INLINE_LINK_CHILDREN, className)}
+			className={cn("text-meta text-pretty text-ink-subtle", INLINE_LINK_CHILDREN, className)}
 			{...props}
 		/>
 	);
 }
 
 export {
+	DIALOG_FOOTER_BUTTONS,
 	Dialog,
 	DialogBody,
 	DialogClose,

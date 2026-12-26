@@ -99,17 +99,29 @@ test.describe("版本不一致", () => {
 		await expect(updateNow("agent-failed")).toHaveCount(0);
 		await expect(updateNow("agent-current")).toHaveCount(0);
 		await expect(updateNow("agent-manual")).toHaveCount(0);
-		// 状态和告警在同一行（头部是一行，不换行成几块）。
-		// 按各元素的竖直中线比：按 8px 分桶的写法在页面上方的版面一变、中线跨过桶边界时会误报。
-		const middles = await header(page, "agent-waiting")
-			.locator("[data-status], h2, button")
-			.evaluateAll((all) =>
-				all.map((el) => {
-					const box = el.getBoundingClientRect();
-					return box.top + box.height / 2;
-				}),
-			);
-		expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(8);
+		// 状态和告警在同一行（头部不换行成几块）。按各元素的竖直中线比：按 8px 分桶的写法在页面上方的版面一变、
+		// 中线跨过桶边界时会误报。
+		const middlesOf = (selector: string) =>
+			header(page, "agent-waiting")
+				.locator(selector)
+				.evaluateAll((all) =>
+					all.map((el) => {
+						const box = el.getBoundingClientRect();
+						return box.top + box.height / 2;
+					}),
+				);
+		const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+		// 默认视口 1920×1080 落在 2xl：机架是两列网格，每张卡约 790 宽，右侧的管理按钮组放不进第一行、折到第二行
+		// （AgentRack 头部 flex-wrap 的预期，Wave 3D-1 的两列机架）。状态、名称、版本、告警仍在同一行，四个按钮彼此也同一行。
+		expect(spread(await middlesOf("[data-status], h2"))).toBeLessThan(8);
+		const buttons = await middlesOf("button");
+		expect(buttons.length).toBeGreaterThan(0);
+		expect(spread(buttons)).toBeLessThan(8);
+		// 单列布局（1440 宽）下整个头部连按钮都在同一行：原来的「头部是一行」在这里仍然成立。
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await expect
+			.poll(async () => spread(await middlesOf("[data-status], h2, button")))
+			.toBeLessThan(8);
 	});
 
 	test("立即更新是管理操作：只读成员看不到（按页面所在项目的范围，#499）", async ({

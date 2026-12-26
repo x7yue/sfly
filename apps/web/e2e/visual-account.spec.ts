@@ -21,7 +21,9 @@ test.describe("账号与登录", () => {
 		await page.getByLabel("登录名").fill(ADMIN.loginName);
 		await page.getByLabel("密码").fill(ADMIN.password);
 		await page.getByRole("button", { name: "登录" }).click();
-		await expect(page.getByRole("banner").getByRole("button", { name: /管理员/ })).toBeVisible();
+		await expect(
+			page.getByRole("complementary", { name: "侧边栏" }).getByRole("button", { name: /管理员/ }),
+		).toBeVisible();
 	};
 
 	test.describe("已经有用户", () => {
@@ -51,7 +53,7 @@ test.describe("账号与登录", () => {
 		test("账号菜单", async ({ page }) => {
 			await signIn(page);
 			await page
-				.getByRole("banner")
+				.getByRole("complementary", { name: "侧边栏" })
 				.getByRole("button", { name: /管理员/ })
 				.click();
 			await expect(page.getByRole("menu")).toBeVisible();
@@ -61,7 +63,7 @@ test.describe("账号与登录", () => {
 		test("修改密码弹窗", async ({ page }) => {
 			await signIn(page);
 			await page
-				.getByRole("banner")
+				.getByRole("complementary", { name: "侧边栏" })
 				.getByRole("button", { name: /管理员/ })
 				.click();
 			await page.getByRole("menuitem", { name: "修改密码…" }).click();

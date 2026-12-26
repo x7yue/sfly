@@ -1,5 +1,4 @@
 import type { RunView } from "@sfly/schema";
-import { ChevronRightIcon, OctagonXIcon } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { NodeNameInline } from "#/components/node-name";
 import { StatusDot } from "#/components/status";
@@ -9,6 +8,7 @@ import { formatClock } from "#/lib/format";
 import { nodeNameParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
+import { ChevronRightIcon, OctagonXIcon } from "@/components/ui/icon";
 import type { OverviewTarget } from "./Overview";
 import { allRunFailures, failureSummary, type RunFailure } from "./run-model";
 
@@ -55,8 +55,8 @@ function FullNodeName({
  * 失败原因下面一行写「出错位置：…」（节点的 `error.location`，有值才写）；
  * 错误信息的全文（含堆栈）、被收起的原因收在「展开全文」里，展开才看。
  *
- * 怎么成为首屏最突出的内容：位置在最上面；是概览里唯一铺着色底（`danger-soft`）和描边（`danger-line`）的块；
- * 节点名 `text-lg` 加粗，和关注项读数的最新值同属最大一档，比各区块的标题（`text-base`）都大，原因 `text-base`；形状（八边形、菱形）
+ * 怎么成为首屏最突出的内容：位置在最上面；是概览里唯一铺着色底（`danger-bg`）和描边（`danger`）的块；
+ * 节点名 `text-section`（20/28 600），比各区块的标题（`text-lead` 16/24 500）都大，原因 `text-body`；形状（八边形、菱形）
  * 和文字「失败」同时表达，强制颜色模式下色底没有了，描边、形状和文字仍在。按钮是中性的：白色主操作留给「再次运行」。
  * 还有别的节点失败时，在下面按失败的先后列出（点一下去它的尝试）。
  */
@@ -109,32 +109,34 @@ export function FailureArea({
 		<section
 			aria-labelledby={headingId}
 			data-testid="failure-area"
-			className="flex flex-col gap-2.5 rounded-lg border border-danger-line bg-danger-soft px-4 py-3.5"
+			className="flex flex-col gap-2 rounded-lg border border-danger bg-danger-bg px-4 py-4"
 		>
-			<div className="flex items-center gap-2 text-sm font-semibold text-danger-fg">
+			<div className="flex items-center gap-2 text-body-strong text-danger">
 				<OctagonXIcon aria-hidden className="size-4 flex-none" />
-				<h2 id={headingId} className="m-0 text-sm font-semibold">
+				<h2 id={headingId} className="m-0 text-body-strong">
 					{title}
 				</h2>
 				{first.endedAt && (
-					<span className="ml-auto font-mono text-xs font-normal whitespace-nowrap text-fg-2">
+					<span className="ml-auto font-mono text-mono font-normal whitespace-nowrap text-ink-subtle">
 						{FAILURE_AREA.failedAt(formatClock(first.endedAt))}
 					</span>
 				)}
 			</div>
 			<p
 				data-testid="failure-node"
-				className="m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-lg font-semibold text-fg-1"
+				className="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-section text-foreground"
 			>
 				<span className="flex items-baseline gap-2">
-					<StatusDot kind="failed" className="self-center" />
+					<StatusDot kind="danger" className="self-center" />
 					<FullNodeName failure={first} />
 				</span>
 				{first.attempt !== null && (
-					<span className="text-sm font-normal text-fg-2">{attemptLabel(first.attempt)}</span>
+					<span className="text-meta font-normal text-ink-subtle">
+						{attemptLabel(first.attempt)}
+					</span>
 				)}
 				{first.chain && (
-					<span className="text-sm font-normal text-fg-3">
+					<span className="text-meta font-normal text-muted-foreground">
 						<UntrustedParts parts={first.chain} />
 					</span>
 				)}
@@ -145,13 +147,16 @@ export function FailureArea({
 					data-testid="failure-reason"
 					data-clamped={clamped || undefined}
 					// 最多 4 行（见上）：更长的在末尾省略，全文在「展开全文」里。
-					className="m-0 line-clamp-4 max-w-full text-base text-pretty wrap-anywhere text-fg-1"
+					className="m-0 line-clamp-4 max-w-full text-body text-pretty wrap-anywhere text-foreground"
 				>
 					<UntrustedText text={first.message} />
 				</p>
 			)}
 			{first.location && (
-				<p data-testid="failure-location" className="m-0 font-mono text-xs text-fg-2 wrap-anywhere">
+				<p
+					data-testid="failure-location"
+					className="m-0 font-mono text-mono text-ink-subtle wrap-anywhere"
+				>
 					{ERROR_LOCATION_LABEL}：<UntrustedText text={first.location} />
 				</p>
 			)}
@@ -171,7 +176,7 @@ export function FailureArea({
 						onClick={() => setExpanded((open) => !open)}
 					>
 						<ChevronRightIcon
-							className="transition-[rotate] duration-(--motion-base) ease-(--motion-ease-out) motion-reduce:transition-none"
+							className="transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
 							style={{ rotate: expanded ? "90deg" : "0deg" }}
 						/>
 						{FAILURE_AREA.fullMessage(expanded)}
@@ -182,7 +187,7 @@ export function FailureArea({
 				<pre
 					id={fullId}
 					data-testid="failure-full"
-					className="m-0 max-h-80 overflow-auto rounded-md border border-border-soft bg-inset p-3 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-fg-1"
+					className="m-0 max-h-80 overflow-auto rounded-md border border-border bg-surface-inset p-3 font-mono text-mono wrap-anywhere whitespace-pre-wrap text-foreground"
 				>
 					<UntrustedText text={fullText} mode="text" />
 				</pre>
@@ -223,14 +228,14 @@ function OtherFailures({
 }) {
 	const shown = failures.slice(0, MAX_OTHER_FAILURES);
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-danger-line pt-2.5 text-xs text-fg-2">
+		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-danger pt-3 text-meta text-ink-subtle">
 			<span>{FAILURE_AREA.others(failures.length)}</span>
 			<ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0">
 				{shown.map((failure) => (
 					<li key={`${failure.ref.chainInstanceId}/${failure.ref.nodeId}`}>
 						<Button
 							variant="link"
-							className="text-xs"
+							className="text-meta"
 							aria-label={untrustedPartsPlain(FAILURE_AREA.viewAttempts(failureLabel(failure)))}
 							onClick={() => onOpen(targetOf(failure, "attempts"))}
 						>

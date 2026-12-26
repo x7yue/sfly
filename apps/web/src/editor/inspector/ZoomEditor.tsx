@@ -1,4 +1,3 @@
-import { Maximize2Icon } from "lucide-react";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
 import { Button } from "@/components/ui/button";
@@ -11,13 +10,14 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { MaximizeIcon } from "@/components/ui/icon";
 import {
 	InsertReferenceButton,
 	InsertReferenceGlyph,
 	ReferenceEditor,
 	type ReferenceEditorHandle,
 } from "./ReferenceEditor";
-import type { ReferenceChoice } from "./reference-completion";
+import { type ReferenceChoice, referenceRanges } from "./reference-completion";
 
 /**
  * 字符串、JSON 字段旁的「放大编辑」按钮：打开一个等宽字体的大弹窗，里面是同一个 ReferenceEditor（补全、引用高亮）。
@@ -65,7 +65,7 @@ export function ZoomEditor({
 				title="放大编辑"
 				onClick={() => setOpen(true)}
 			>
-				<Maximize2Icon />
+				<MaximizeIcon />
 			</Button>
 			<Dialog
 				open={open}
@@ -99,7 +99,7 @@ export function ZoomEditor({
 					</DialogHeader>
 					{/* 补全列表要能超出弹窗的下边缘，主体不滚动、不裁剪。 */}
 					<DialogBody className="overflow-visible">
-						<div ref={body} className="flex min-w-0 items-start gap-1.5">
+						<div ref={body} className="flex min-w-0 items-start gap-2">
 							<div className="relative min-w-0 flex-1">
 								<ReferenceEditor
 									ref={editor}
@@ -110,14 +110,14 @@ export function ZoomEditor({
 									invalid={invalid}
 									minLines={18}
 									maxLines={26}
-									className="text-sm"
+									className="text-body"
 									onChange={onChange}
 									onBlur={onTouch}
 								/>
 							</div>
 							{choices && <InsertReferenceButton name={name} editor={editor} />}
 						</div>
-						{error && <div className="text-xs text-danger-fg">{error}</div>}
+						{error && <div className="text-meta text-danger">{error}</div>}
 					</DialogBody>
 					<DialogFooter>
 						<Button onClick={() => setOpen(false)}>完成</Button>
@@ -143,7 +143,11 @@ export function ReferenceActions({
 }) {
 	return (
 		<>
-			<InsertReferenceButton name={field.name} editor={editor} />
+			<InsertReferenceButton
+				name={field.name}
+				editor={editor}
+				active={referenceRanges(field.value).length > 0}
+			/>
 			{zoom && <ZoomEditor {...field} />}
 		</>
 	);

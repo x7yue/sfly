@@ -58,7 +58,7 @@ async function rememberPresetByRunning(page: Page, agent: FakeAgent, preset: str
 
 /** 打开某个运行的「再次运行」抽屉；预检加载完、选择框出现时，默认选中的预设已经定下来。 */
 async function openRerun(page: Page, runId: string) {
-	await page.goto(`/runs/${runId}`);
+	await page.goto(`/runs/${runId}?view=detail`);
 	await page.getByRole("banner").getByRole("button", { name: "再次运行" }).click();
 	const drawer = page.getByRole("dialog", { name: "再次运行 · 巡检" });
 	await expect(presetSelect(drawer)).toBeVisible();

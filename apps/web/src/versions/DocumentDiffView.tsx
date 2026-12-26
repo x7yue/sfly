@@ -29,13 +29,13 @@ export function DocumentDiffView({
 	afterLabel: string;
 }) {
 	if (isEmptyDiff(diff)) {
-		return <p className="m-0 text-sm text-fg-3">两边内容相同。</p>;
+		return <p className="m-0 text-body text-muted-foreground">两边内容相同。</p>;
 	}
 	const { nodes, annotations } = diff;
 	return (
-		<div className="flex flex-col gap-3 text-sm">
-			<p className="m-0 text-xs text-fg-3">
-				<span className="text-danger-fg">− {beforeLabel}</span> →{" "}
+		<div className="flex flex-col gap-3 text-body">
+			<p className="m-0 text-meta text-muted-foreground">
+				<span className="text-danger">− {beforeLabel}</span> →{" "}
 				<span className="text-ok">+ {afterLabel}</span>
 			</p>
 			{diff.settings.length > 0 && (
@@ -64,10 +64,10 @@ export function DocumentDiffView({
 					{nodes.changed.map((n) => (
 						<div key={`~${n.id}`}>
 							<Row>
-								<span className="text-fg-1">
+								<span className="text-foreground">
 									<NodeNameInline node={nodeName(n)} />
 								</span>
-								<span className="text-fg-3">
+								<span className="text-muted-foreground">
 									（<KindLabel kind={n.kind} />）
 								</span>
 							</Row>
@@ -117,10 +117,10 @@ export function DocumentDiffView({
 					{annotations.changed.map((a) => (
 						<div key={`~${a.id}`}>
 							<Row>
-								<span className="text-fg-1">
+								<span className="text-foreground">
 									<UntrustedText text={a.title} />
 								</span>
-								<span className="font-mono text-fg-3">
+								<span className="font-mono text-muted-foreground">
 									（<UntrustedText text={a.id} />）
 								</span>
 							</Row>
@@ -134,7 +134,7 @@ export function DocumentDiffView({
 			{diff.moved.length > 0 && (
 				<DiffSection title="布局">
 					<Row>
-						<span className="text-fg-2">移动了：</span>
+						<span className="text-ink-subtle">移动了：</span>
 						<span className="font-mono">
 							<UntrustedParts parts={joinUntrusted(diff.moved, fixed`, `)} />
 						</span>
@@ -148,7 +148,7 @@ export function DocumentDiffView({
 function DiffSection({ title, children }: { title: string; children: React.ReactNode }) {
 	return (
 		<section aria-label={title}>
-			<h4 className="m-0 mb-1 text-xs font-semibold text-fg-3">{title}</h4>
+			<h4 className="m-0 mb-1 text-caption font-medium text-muted-foreground">{title}</h4>
 			{children}
 		</section>
 	);
@@ -157,7 +157,7 @@ function DiffSection({ title, children }: { title: string; children: React.React
 function Row({ indent = false, children }: { indent?: boolean; children: React.ReactNode }) {
 	// 在空格处折行，只有一个串长到放不下一行时才在串内断开：路径、参数名不被拦腰截成两个词。
 	return (
-		<div className={indent ? "py-0.5 pl-4 wrap-anywhere" : "py-0.5 wrap-anywhere"}>{children}</div>
+		<div className={indent ? "py-1 pl-4 wrap-anywhere" : "py-1 wrap-anywhere"}>{children}</div>
 	);
 }
 
@@ -166,7 +166,7 @@ const Ins = ({ children }: { children: React.ReactNode }) => (
 	<ins className="font-mono whitespace-pre-wrap text-ok no-underline">{children}</ins>
 );
 const Del = ({ children }: { children: React.ReactNode }) => (
-	<del className="font-mono whitespace-pre-wrap text-danger-fg">{children}</del>
+	<del className="font-mono whitespace-pre-wrap text-danger">{children}</del>
 );
 
 /** 改动的一项属于哪里：场景设置、节点、注释框（同一个结构键在不同地方的叫法不同）。 */
@@ -195,7 +195,7 @@ function ChangeRow({
 			: change;
 	return (
 		<Row indent={indent}>
-			<span className="text-fg-2">
+			<span className="text-ink-subtle">
 				<FieldLabel change={change} scope={scope} />
 			</span>{" "}
 			{before !== undefined && (
@@ -209,8 +209,8 @@ function ChangeRow({
 					<FieldValue change={change} value={after} />
 				</Ins>
 			)}
-			{after === undefined && <span className="text-fg-3">（删除）</span>}
-			{before === undefined && <span className="text-fg-3">（新增）</span>}
+			{after === undefined && <span className="text-muted-foreground">（删除）</span>}
+			{before === undefined && <span className="text-muted-foreground">（新增）</span>}
 		</Row>
 	);
 }
@@ -226,7 +226,13 @@ const Line = ({ value }: { value: unknown }) => <UntrustedParts parts={valuePart
  * 一个值怎么写，按字段种类穷尽地分支（加了新种类没处理，类型检查不过）。值都是别人写的（成员写的，或者节点包、Agent 报的）：
  * 多行的只有正文（备注）和节点输入里的字符串（换行、制表符是排版）；其余是单行的，制表符、换行也写出来。
  */
-function FieldValue({ change, value }: { change: FieldChange; value: unknown }): React.ReactNode {
+export function FieldValue({
+	change,
+	value,
+}: {
+	change: FieldChange;
+	value: unknown;
+}): React.ReactNode {
 	switch (change.kind) {
 		case "text":
 		case "input":
@@ -303,7 +309,7 @@ function tableLabel(table: Readonly<Record<string, string>>, key: string): React
 }
 
 /** 节点的种类：表里有的写中文名，认不出来的种类原样当别人写的文字。 */
-function KindLabel({ kind }: { kind: string }) {
+export function KindLabel({ kind }: { kind: string }) {
 	return Object.hasOwn(KIND_META, kind) ? (
 		KIND_META[kind as keyof typeof KIND_META].label
 	) : (
@@ -312,7 +318,7 @@ function KindLabel({ kind }: { kind: string }) {
 }
 
 /** 字段名：动态的键（包名、输入键、参数名）是起的名字，各自经 `UntrustedText`；结构上的键查文案表。 */
-function FieldLabel({ change, scope }: { change: FieldChange; scope: Scope }) {
+export function FieldLabel({ change, scope }: { change: FieldChange; scope: Scope }) {
 	const key = <UntrustedText text={valueText(change.key ?? change.path)} />;
 	switch (change.kind) {
 		case "package_version":
@@ -344,4 +350,4 @@ function FieldLabel({ change, scope }: { change: FieldChange; scope: Scope }) {
 }
 
 /** 节点写成「显示名称（节点 ID）」，没有显示名称时只写节点 ID（#341，和运行监控一致）。 */
-const nodeName = (n: NodeRef) => ({ node_id: n.id, display_name: n.display_name });
+export const nodeName = (n: NodeRef) => ({ node_id: n.id, display_name: n.display_name });

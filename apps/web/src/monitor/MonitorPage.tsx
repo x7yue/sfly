@@ -66,7 +66,7 @@ export function MonitorPage({ runId, address }: { runId: string; address: Monito
 	if (run) return <LoadedMonitor run={run} address={address} />;
 	if (runQuery.error) {
 		return (
-			<div className="fixed inset-0 grid place-items-center bg-bg p-8">
+			<div className="fixed inset-0 grid place-items-center bg-background p-8">
 				<ErrorState
 					title={MESSAGE.loadFailed(TERM.run)}
 					error={runQuery.error}
@@ -80,7 +80,7 @@ export function MonitorPage({ runId, address }: { runId: string; address: Monito
 		<output
 			aria-label={MESSAGE.loading}
 			aria-busy="true"
-			className="fixed inset-0 flex flex-col gap-3 bg-bg p-3"
+			className="fixed inset-0 flex flex-col gap-3 bg-background p-3"
 		>
 			<Skeleton className="h-10 w-full" />
 			<Skeleton className="h-40 w-full" />
@@ -161,7 +161,7 @@ function LoadedMonitor({ run, address }: { run: RunView; address: MonitorSearch 
 	return (
 		<MonitorProvider store={store} axis={axis}>
 			{/* 规格最小宽度 1280；更窄时顶栏收成图标按钮，到 1024 仍不裁切操作。 */}
-			<div className="fixed inset-0 flex min-w-[1024px] flex-col bg-bg">
+			<div className="fixed inset-0 flex min-w-[1024px] flex-col bg-background">
 				<MonitorTopBar
 					run={run}
 					name={name}
@@ -229,7 +229,7 @@ function DetailView({
 }) {
 	const catalog = useMetricCatalog(run.id, attemptsSignature(run));
 	const compact = chartsCompact(run, catalog.data);
-	// 图表工作区内容排出来的高度：留给它的是预留的高度（`chartsReservedHeight`：宽窗口里 300px，窄窗口里第一张图表被推下去时
+	// 图表工作区内容排出来的高度：留给它的是预留的高度（`chartsReservedHeight`：宽窗口里 308px，窄窗口里第一张图表被推下去时
 	// 跟着加）和内容高度里小的那个（内容少时不留空白）。
 	const narrow = useMediaQuery(NARROW_WINDOW);
 	const [charts, setCharts] = useState({ content: 0, firstChartTop: 0 });
@@ -296,7 +296,8 @@ function FailureBanner({ run, onClose }: { run: RunView; onClose: () => void }) 
 			tone="danger"
 			title="运行失败"
 			inline
-			className="flex-none rounded-none border-x-0 border-t-0 py-2"
+			// 页内横幅一行高，不超过 44：sm 按钮 32（4px 栅格，h-8）+ 上下各 4（py-1，4px 间距刻度）+ 1px 底边 = 41。
+			className="flex-none rounded-none border-x-0 border-t-0 py-1"
 			onDismiss={onClose}
 			actions={
 				failure && (

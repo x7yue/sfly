@@ -6,7 +6,14 @@ import {
 	renamePresetInDb,
 	renameSecretInDb,
 } from "../../server/test/support/legacy-artifacts.js";
-import { editorDocument, inspector, nodeCard, openEditor } from "./editor-support";
+import {
+	editorDocument,
+	inspector,
+	nodeCard,
+	openEditor,
+	revealNodes,
+	zoomPastLod,
+} from "./editor-support";
 import { type E2eFixtures, expect, test } from "./fixtures";
 import {
 	Coverage,
@@ -289,15 +296,14 @@ test("预设失效的通知：恢复旧版本让运行预设失效，通知里�
 	await renamePresetInDb(controlPlane.database.url, preset, PRESET.value);
 
 	await page.goto(`/orchestrations/${id}/versions`);
-	const versions = page.getByRole("list", { name: "版本" });
-	await versions
-		.getByRole("listitem")
-		.filter({ has: page.getByText("v1", { exact: true }) })
-		.getByRole("button", { name: "恢复" })
+	// 回滚入口在 diff 面板底部（默认对比 v1 → v2）。
+	await page
+		.getByRole("region", { name: "差异" })
+		.getByRole("button", { name: "回滚到 v1" })
 		.click();
 	await page
-		.getByRole("dialog", { name: "恢复版本 1" })
-		.getByRole("button", { name: "恢复为版本 3" })
+		.getByRole("dialog", { name: "回滚到版本 1" })
+		.getByRole("button", { name: "回滚为版本 3" })
 		.click();
 	await expectField(
 		page,
@@ -328,6 +334,8 @@ test("共用包写的句子：连线被拒绝的通知、节点卡片的警告�
 		doc.annotations = [{ id: "box", title: TITLE.value, nodes: ["ghost"], subflows: [] }];
 	});
 	await openEditor(page, id);
+	await zoomPastLod(page);
+	await revealNodes(page, [nodeCard(page, "fetch"), nodeCard(page, "ping")]);
 
 	// 从已有出线的 fetch 的出口拖线到 ping 的入口上松开：「节点 显示名称（fetch） 已有出线，链不能分叉」。
 	const from = await box(

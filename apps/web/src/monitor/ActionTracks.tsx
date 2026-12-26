@@ -1,8 +1,7 @@
-import { cn } from "cn";
-import { FlagIcon } from "lucide-react";
 import { useMemo } from "react";
 import { STATUS } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { NODE_ACTIONS, TERM } from "#/lib/copy";
 import { formatClock, formatClockMs, formatDuration, formatInteger } from "#/lib/format";
 import {
@@ -12,6 +11,7 @@ import {
 	untrustedPartsPlain,
 	untrustedPlain,
 } from "#/lib/untrusted-text";
+import { FlagIcon } from "@/components/ui/icon";
 import {
 	type BandRun,
 	layoutTracks,
@@ -46,7 +46,7 @@ const UNREAD_SHORT = "实际分布不知道";
 
 /** 只计数的段：浅斜纹，45°（排队段的灰色斜纹是 135°，在节点行上）。 */
 const HATCH =
-	"border border-border-soft bg-[repeating-linear-gradient(45deg,var(--border-strong)_0_1px,transparent_1px_4px)]";
+	"border border-border bg-[repeating-linear-gradient(45deg,var(--border-strong)_0_1px,transparent_1px_4px)]";
 const BAND_LEVEL: Record<BandRun["level"], string> = {
 	1: "bg-border-strong/45",
 	2: "bg-border-strong/70",
@@ -61,15 +61,15 @@ const BAND_UNREAD =
  * 读到的和平均出来的混在同一段：照样按三档实心，再叠上点状（点是底色，实心里挖出来），和完整的实心、整段点状都分得开（#1295）。
  */
 const BAND_PART =
-	"bg-[radial-gradient(var(--bg)_0.9px,transparent_0.9px)] [background-size:4px_4px]";
+	"bg-[radial-gradient(var(--background)_0.9px,transparent_0.9px)] [background-size:4px_4px]";
 /**
- * 一条条画出来的动作：已结束的中性灰，进行中、失败的按状态表（执行中是淡底加 signal-line 描边）。高度都一样，
+ * 一条条画出来的动作：已结束的中性灰，进行中、失败的按状态表（执行中是淡底加 running 描边）。高度都一样，
  * 不按状态分高低（docs/DESIGN-SYSTEM.md §6.1「动作轨道」）。
  */
 const BAR_STATE = {
 	ended: "bg-border-strong",
 	running: STATUS.running.area.box,
-	failed: STATUS.failed.area.box,
+	failed: STATUS.danger.area.box,
 } as const;
 /** 能显示名称的最小宽度（像素）。 */
 const LABEL_PX = 72;
@@ -106,11 +106,11 @@ export function ActionTracks({
 				<div
 					key={id}
 					data-track={id}
-					className="grid items-center border-b border-fg-1/3"
+					className="grid items-center border-b border-foreground/3"
 					style={{ height: NODE_ROW_HEIGHT, gridTemplateColumns: "var(--label-w) 1fr" }}
 				>
 					<span
-						className="truncate pr-2.5 text-xs whitespace-nowrap text-fg-3"
+						className="truncate pr-2 text-meta whitespace-nowrap text-muted-foreground"
 						style={{ paddingLeft: (id === "top" ? 44 : 52) + indent }}
 					>
 						{id === "child" && "└ "}
@@ -121,7 +121,7 @@ export function ActionTracks({
 						data-segment="action"
 						data-chain={node.chainInstanceId}
 						data-node={node.nodeId}
-						className="relative mr-3.5 h-full cursor-pointer"
+						className="relative mr-4 h-full cursor-pointer"
 					>
 						<Track layout={layout[id]} width={view.width} />
 					</div>
@@ -145,7 +145,7 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 				<i
 					key={`c${s.from}`}
 					data-count-only
-					className={cn("absolute top-2 h-2.5 rounded-[2px]", HATCH)}
+					className={cn("absolute top-2 h-2 rounded-sm", HATCH)}
 					style={place(s.from, s.to)}
 				/>
 			))}
@@ -156,7 +156,7 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 					data-unread={r.imputed === "none" ? undefined : r.imputed}
 					title={r.imputed === "all" ? UNREAD : r.imputed === "part" ? UNREAD_PART : undefined}
 					className={cn(
-						"absolute top-2 h-2.5 rounded-[2px]",
+						"absolute top-2 h-2 rounded-sm",
 						r.imputed === "all"
 							? BAND_UNREAD
 							: r.imputed === "part"
@@ -173,13 +173,13 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 					title={itemTitle(b.item)}
 					className={cn(
 						// 14px 高：执行中的描边里面还放得下 12px 的名称。
-						"absolute top-1.5 h-3.5 overflow-hidden rounded-[2px]",
+						"absolute top-1 h-4 overflow-hidden rounded-sm",
 						BAR_STATE[b.state],
 					)}
 					style={place(b.from, b.to)}
 				>
 					{(b.to - b.from) * width >= LABEL_PX && (
-						<span className="block truncate px-1.5 text-xs/3 text-fg-1">
+						<span className="block truncate px-1 text-caption/3 text-foreground">
 							<UntrustedText text={b.item.name} />
 						</span>
 					)}
@@ -200,11 +200,10 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 					key={f.item.key}
 					data-track-item={f.item.key}
 					aria-hidden
-					className="absolute top-1.5 size-3 -translate-x-0.5 text-fg-1"
+					title={itemTitle(f.item)}
+					className="absolute top-1 size-4 -translate-x-0.5 text-foreground"
 					style={{ left: pct(f.at) }}
-				>
-					<title>{itemTitle(f.item)}</title>
-				</FlagIcon>
+				/>
 			))}
 		</>
 	);
@@ -212,10 +211,10 @@ function Track({ layout, width }: { layout: TrackLayout; width: number }) {
 
 /** 短线：单独的短动作按它的长度画（至少 1.5px），失败的、少见的是比密度带高的竖线。 */
 const TICK: Record<TrackTick["tone"], string> = {
-	plain: "top-2 h-2.5 min-w-[1.5px] bg-border-strong",
-	running: cn("top-2 h-2.5 min-w-[1.5px]", STATUS.running.area.box),
-	failed: cn("top-1.25 h-4 min-w-0.5 bg-current", STATUS.failed.tone),
-	rare: "top-1.5 h-3.5 min-w-0.75 bg-fg-1",
+	plain: "top-2 h-2 min-w-[1.5px] bg-border-strong",
+	running: cn("top-2 h-2 min-w-[1.5px]", STATUS.running.area.box),
+	failed: cn("top-1 h-4 min-w-1 bg-current", STATUS.danger.tone),
+	rare: "top-2 h-3 min-w-1 bg-foreground",
 };
 
 /** 悬停提示：「下单 · 09:12:47.031 · 12ms · 失败」。`title` 和 SVG 的 `<title>` 都是纯文字：动作的名称先过 `untrustedPlain`。 */
@@ -268,37 +267,37 @@ export function ActionLegend({ tracks }: { tracks: readonly PreparedTracks[] }) 
 	const items: [string, React.ReactNode, boolean][] = [
 		[
 			TERM.action,
-			<b key="a" className="inline-block h-2 w-3.5 rounded-[2px] bg-border-strong" />,
+			<b key="a" className="inline-block h-2 w-4 rounded-sm bg-border-strong" />,
 			has((o) => o.actions > 0),
 		],
 		[
 			NODE_ACTIONS.countOnly,
-			<b key="c" className={cn("inline-block h-2.5 w-3.5 rounded-[2px]", HATCH)} />,
+			<b key="c" className={cn("inline-block h-2 w-4 rounded-sm", HATCH)} />,
 			has((o) => o.countOnly.length > 0),
 		],
 		[
 			UNREAD_SHORT,
-			<b key="u" className={cn("inline-block h-2.5 w-3.5 rounded-[2px]", BAND_UNREAD)} />,
+			<b key="u" className={cn("inline-block h-2 w-4 rounded-sm", BAND_UNREAD)} />,
 			has((o) => o.unread),
 		],
 		[
 			FAILED,
-			<b key="f" className={cn("inline-block h-3 w-0.5 bg-current", STATUS.failed.tone)} />,
+			<b key="f" className={cn("inline-block h-3 w-1 bg-current", STATUS.danger.tone)} />,
 			has((o) => o.failed > 0),
 		],
 		[
 			RARE,
-			<b key="r" className="inline-block h-3 w-0.75 bg-fg-1" />,
+			<b key="r" className="inline-block h-3 w-1 bg-foreground" />,
 			has((o) => o.rare.length > 0),
 		],
-		[TERM.mark, <FlagIcon key="m" className="size-3 text-fg-1" />, has((o) => o.marks > 0)],
+		[TERM.mark, <FlagIcon key="m" className="size-4 text-foreground" />, has((o) => o.marks > 0)],
 	];
 	return (
 		<>
 			{items
 				.filter(([, , shown]) => shown)
 				.map(([label, swatch]) => (
-					<li key={label} className="inline-flex items-center gap-1.25">
+					<li key={label} className="inline-flex items-center gap-1">
 						<span aria-hidden className="inline-flex">
 							{swatch}
 						</span>

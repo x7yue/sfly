@@ -43,5 +43,5 @@ test("写错的输入名：检查里只有一条警告（含「是不是想写�
 
 	await expect(panel.getByText("输入 exepct 没有在节点类型中声明")).toHaveCount(0);
 	await expect(nodeCard(page, "fetch")).not.toContainText("警告");
-	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "校验通过" })).toBeVisible();
 });

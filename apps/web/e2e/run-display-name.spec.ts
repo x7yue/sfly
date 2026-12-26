@@ -19,13 +19,8 @@ import { triggerRun } from "./support";
 const timeline = (page: Page) => page.getByRole("region", { name: "链路时间线" });
 const workspace = (page: Page) => page.getByRole("region", { name: "图表工作区" });
 const panel = (page: Page) => page.getByRole("region", { name: "底部面板" });
-const dashboardPanel = (page: Page, name: string) =>
-	page.getByRole("region", { name, exact: true });
-/** 控制台「正在运行」里的一个运行块（区域名称是场景名）。 */
-const runBlock = (page: Page, scenario: string) =>
-	dashboardPanel(page, "正在运行").getByRole("region", { name: scenario, exact: true });
 
-test("运行抽屉、控制台统计和运行记录写成「显示名称（节点 ID）」；最近结束的失败行写子流程名称", async ({
+test("运行抽屉和运行记录写成「显示名称（节点 ID）」；历史表失败行写子流程名称", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -55,53 +50,23 @@ test("运行抽屉、控制台统计和运行记录写成「显示名称（节�
 		.id as string;
 	await page.keyboard.press("Escape");
 
-	await page.clock.setFixedTime(clock.now());
-	await page.goto("/p/default");
-	const running = runBlock(page, "日终对账");
-	await expect(
-		running.getByRole("list", { name: "进行中的节点" }).getByRole("listitem"),
-	).toHaveText([/^核对结果（verify）agent-a/]);
-	const lines = running.getByRole("list", { name: "各链进度" });
-	await expect(lines).toContainText("核对结果（verify）");
-	const subflow = lines.locator(":scope > li").filter({ hasText: "子流程 压测监控" });
-	await expect(subflow).toContainText("1/2");
-	await expect(subflow.getByRole("listitem")).toHaveText([
-		"压测监控（sub）（成功）",
-		"探测延迟（probe）（失败）",
-	]);
-	await expect(dashboardPanel(page, "最近结束").getByRole("listitem")).toHaveCount(0);
-
 	await page.goto("/runs");
-	const card = page.getByRole("article", { name: `运行 ${runId.slice(0, 8)}` });
-	await expect(card.getByRole("listitem")).toHaveText([/^核对结果（verify）执行中/]);
-	await expect(card).toContainText("子流程 压测监控 失败");
-	await expect(card.getByRole("img", { name: /^子流程 压测监控 \d\/2$/ })).toBeVisible();
-	await card.getByRole("button", { name: "取消运行" }).click();
-	const cancel = page.getByRole("dialog", { name: `取消运行 ${runId.slice(0, 8)}？` });
-	await expect(cancel.getByRole("list", { name: "取消的影响" })).toContainText(
-		"执行中的 1 个任务先优雅终止核对结果（verify）",
-	);
-	await cancel.getByRole("button", { name: "继续运行" }).click();
-	await expect(cancel).toBeHidden();
-
-	await agent.fail(verify, "AssertionError: 仍然差 3 笔");
 	const row = page
 		.getByRole("table", { name: "历史运行" })
 		.getByRole("row", { name: new RegExp(runId.slice(0, 8)) });
-	// 第一个失败的节点和控制台一样是先失败的 probe（主链的 verify 晚于它失败）。
-	// 状态单元格两行：状态，下面是失败原因的一行（#812）。
-	const rowStatus = row.getByRole("cell").nth(2);
-	await expect(rowStatus.locator("[data-status]")).toHaveText(
-		"失败 · 子流程 压测监控 / 探测延迟（probe）",
-	);
-	await expect(rowStatus.locator("[data-failure-reason]")).toHaveText("TimeoutError: 延迟超过阈值");
-	await expect(row.getByRole("img", { name: /^子流程 压测监控 \d\/2$/ })).toBeVisible();
+	// 当前节点列：显示名称（节点 ID）+ 状态。
+	await expect(row.getByRole("cell").nth(7)).toContainText(/^核对结果（verify）/);
+	await expect(row.getByRole("cell").nth(7)).toContainText("执行中");
 
-	await page.goto("/p/default");
-	const ended = dashboardPanel(page, "最近结束").getByRole("listitem");
-	await expect(ended).toHaveCount(1);
-	await expect(ended.first()).toContainText(
-		"失败节点 探测延迟（probe） · 子流程 压测监控 · 第 1 次尝试",
+	await agent.fail(verify, "AssertionError: 仍然差 3 笔");
+	// 第一个失败的节点和控制台一样是先失败的 probe（主链的 verify 晚于它失败）。
+	// 状态列只用状态胶囊；当前节点列写失败的节点，失败原因在属性里（04-D 面板显示全文）。
+	await expect(row.getByRole("cell").nth(3).locator('[data-status="failed"]')).toHaveText("失败");
+	const current = row.getByRole("cell").nth(7);
+	await expect(current).toContainText("子流程 压测监控 / 探测延迟（probe）");
+	await expect(current.locator("[data-failure-reason]")).toHaveAttribute(
+		"data-failure-reason",
+		"TimeoutError: 延迟超过阈值",
 	);
 });
 
@@ -244,30 +209,23 @@ test("改了显示名称之后，旧运行仍显示它绑定版本里的名称",
 	).toBeVisible();
 
 	await page.goto("/runs");
-	await expect(
-		page.getByRole("article", { name: `运行 ${newRun.slice(0, 8)}` }).getByRole("listitem"),
-	).toHaveText([/^拉取全部订单（fetch）执行中/]);
+	const newRow = page
+		.getByRole("table", { name: "历史运行" })
+		.getByRole("row", { name: new RegExp(newRun.slice(0, 8)) });
+	await expect(newRow.getByRole("cell").nth(7)).toContainText(/^拉取全部订单（fetch）/);
+	await expect(newRow.getByRole("cell").nth(7)).toContainText("执行中");
 	const oldRow = page
 		.getByRole("table", { name: "历史运行" })
 		.getByRole("row", { name: new RegExp(oldRun.slice(0, 8)) });
-	// 状态单元格两行：状态，下面是失败原因的一行（#812）。
-	const oldRowStatus = oldRow.getByRole("cell").nth(2);
-	await expect(oldRowStatus.locator("[data-status]")).toHaveText(
-		"失败 · 子流程 压测监控 / 探测延迟（probe）",
+	// 状态列只用状态胶囊；当前节点列写失败的节点，失败原因在属性里。
+	await expect(oldRow.getByRole("cell").nth(3).locator('[data-status="failed"]')).toHaveText(
+		"失败",
 	);
-	await expect(oldRowStatus.locator("[data-failure-reason]")).toHaveText(
+	const oldCurrent = oldRow.getByRole("cell").nth(7);
+	await expect(oldCurrent).toContainText("子流程 压测监控 / 探测延迟（probe）");
+	await expect(oldCurrent.locator("[data-failure-reason]")).toHaveAttribute(
+		"data-failure-reason",
 		"TimeoutError: 延迟超过阈值",
-	);
-	await expect(oldRow.getByRole("img", { name: /^子流程 压测监控 / })).toBeVisible();
-
-	await page.goto("/p/default");
-	await expect(
-		runBlock(page, "日终对账").getByRole("list", { name: "进行中的节点" }).getByRole("listitem"),
-	).toHaveText([/^拉取全部订单（fetch）/]);
-	const ended = dashboardPanel(page, "最近结束").getByRole("listitem");
-	await expect(ended).toHaveCount(1);
-	await expect(ended.first()).toContainText(
-		"失败节点 探测延迟（probe） · 子流程 压测监控 · 第 1 次尝试",
 	);
 });
 

@@ -78,7 +78,7 @@ function marked(text: string, mark: string) {
 			<mark
 				key={at}
 				data-log-match
-				className="rounded-[2px] bg-warn-fill px-px text-inherit [unicode-bidi:isolate]"
+				className="rounded-sm bg-warn-bg px-px text-inherit [unicode-bidi:isolate]"
 			>
 				{text.slice(at, at + needle.length)}
 			</mark>,
@@ -102,7 +102,7 @@ function HiddenCharacter({ label, name }: { label: string; name: string }) {
 			title={name}
 			role="img"
 			aria-label={name}
-			className="mx-px inline-block rounded-sm border border-border-strong bg-raised px-1 align-baseline font-mono text-[0.85em] leading-none whitespace-nowrap text-fg-2 not-italic [unicode-bidi:isolate]"
+			className="mx-px inline-block rounded-md border border-border-strong bg-secondary px-1 align-baseline font-mono text-mono-sm whitespace-nowrap text-ink-subtle not-italic [unicode-bidi:isolate]"
 		>
 			<span className="sr-only">⟨</span>
 			{label}

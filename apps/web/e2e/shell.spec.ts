@@ -8,7 +8,9 @@ const sidebar = (page: import("@playwright/test").Page) =>
 const breadcrumb = (page: import("@playwright/test").Page) =>
 	page.getByRole("navigation", { name: "面包屑" });
 
-test("侧边栏在七个一级页面之间切换，当前页高亮，面包屑跟随", async ({ page }) => {
+test("侧边栏在七个一级页面之间切换，当前页高亮，面包屑跟随；飞书机器人在节点包管理和开发文档之间（#1413 D-11 方案 A）", async ({
+	page,
+}) => {
 	await page.goto("/");
 	await expect(breadcrumb(page)).toHaveText(/控制台/);
 
@@ -31,41 +33,33 @@ test("侧边栏在七个一级页面之间切换，当前页高亮，面包屑�
 	}
 });
 
-test("侧边栏项右侧平时是计数，悬停或键盘聚焦时换成跳转快捷键，折叠后不显示", async ({
+test("侧边栏主导航项右侧常驻计数（不再悬停换成快捷键），折叠后只剩图标、计数不显示", async ({
 	page,
 	connectAgent,
 }) => {
 	await connectAgent({ name: "agent-a" });
 	await page.goto("/");
 	const agents = sidebar(page).getByRole("link", { name: "Agent 管理" });
-	const count = agents.getByText("1/1");
-	const keys = agents.locator("span[aria-hidden]:has(kbd)");
+	const count = agents.getByTestId("nav-count-Agent 管理");
+	await expect(count).toHaveText("1/1");
 	await expect(count).toBeVisible();
-	await expect(count).toHaveCSS("opacity", "1");
-	await expect(keys).toHaveText("G然后A");
-	await expect(keys).toHaveCSS("opacity", "0");
-
 	await agents.hover();
-	await expect(keys).toHaveCSS("opacity", "1");
-	await expect(count).toHaveCSS("opacity", "0");
-
-	await page.mouse.move(700, 500);
-	const docs = sidebar(page).getByRole("link", { name: "开发文档" });
-	await expect(docs.locator("span[aria-hidden]:has(kbd)")).toHaveCSS("opacity", "0");
-	await docs.focus();
-	await expect(docs.locator("span[aria-hidden]:has(kbd)")).toHaveText("G然后H");
-	await expect(docs.locator("span[aria-hidden]:has(kbd)")).toHaveCSS("opacity", "1");
+	await expect(count).toHaveCSS("opacity", "1");
+	// 主导航项里不再放跳转快捷键提示（Iris REVIEW C-02：计数常驻，收起时用 tooltip 显示长名）。
+	await expect(sidebar(page).locator("kbd")).toHaveCount(0);
 
 	await page.getByRole("button", { name: "折叠侧边栏" }).click();
 	await expect(sidebar(page).locator("kbd")).toHaveCount(0);
+	await expect(agents.getByTestId("nav-count-Agent 管理")).toHaveCount(0);
 });
 
 test("侧边栏可以折叠成一列图标，刷新后保持", async ({ page }) => {
 	await page.goto("/agents");
 	await page.getByRole("button", { name: "折叠侧边栏" }).click();
 
+	// 侧栏收起时导航项只显示短名（Agent），长名在 tooltip 和可访问名称里。
 	const agents = sidebar(page).getByRole("link", { name: "Agent 管理" });
-	await expect(agents.getByText("Agent 管理")).toHaveClass(/sr-only/);
+	await expect(agents.getByText("Agent", { exact: true })).toHaveClass(/sr-only/);
 	await agents.hover();
 	await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText("Agent 管理");
 
@@ -73,13 +67,13 @@ test("侧边栏可以折叠成一列图标，刷新后保持", async ({ page }) 
 	await expect(page.getByRole("button", { name: "展开侧边栏" })).toBeVisible();
 	await page.keyboard.press("Control+b");
 	await expect(page.getByRole("button", { name: "折叠侧边栏" })).toBeVisible();
-	await expect(agents.getByText("Agent 管理")).not.toHaveClass(/sr-only/);
+	await expect(agents.getByText("Agent", { exact: true })).not.toHaveClass(/sr-only/);
 });
 
 test("命令面板：Ctrl K 打开，搜索并跳转到页面或场景", async ({ page, controlPlane }) => {
 	const scenarioId = await createScenario(controlPlane, "日终数据处理");
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 
 	await page.keyboard.press("Control+k");
 	const palette = page.getByRole("dialog", { name: "命令面板" });
@@ -91,7 +85,11 @@ test("命令面板：Ctrl K 打开，搜索并跳转到页面或场景", async (
 	await expect(page).toHaveURL(/\/packages$/);
 	await expect(palette).toBeHidden();
 
-	await page.getByRole("button", { name: /搜索页面、场景、命令/ }).click();
+	// 顶栏的全局搜索框已去掉（D-08），命令面板入口是侧栏底部的「命令面板」一行。
+	await page
+		.getByRole("complementary", { name: "侧边栏" })
+		.getByRole("button", { name: /命令面板/ })
+		.click();
 	await expect(palette.getByRole("combobox", { name: "命令" })).toBeFocused();
 	await page.keyboard.type("日终");
 	await expect(
@@ -124,7 +122,7 @@ test("命令面板刚打开时，输入框的 aria-activedescendant 就指向高
 	page,
 }) => {
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 	await page.keyboard.press("Control+k");
 	const palette = page.getByRole("dialog", { name: "命令面板" });
 	const input = palette.getByRole("combobox", { name: "命令" });
@@ -155,7 +153,13 @@ test("主滚动区预留滚动条槽，页面之间内容宽度不跳；侧栏�
 			.evaluate((el) => Math.round(el.getBoundingClientRect().width));
 	};
 	expect(await width("/agents")).toBe(await width("/runs"));
-	await expect(page.getByText("sfly", { exact: true }).first()).toHaveCSS("font-weight", "600");
+	// 原侧栏品牌字「sfly」已去掉；当前项目名（项目切换按钮文字）仍是 600，面包屑当前页仍是 400。
+	await expect(
+		page
+			.getByRole("complementary", { name: "侧边栏" })
+			.getByRole("button", { name: /切换项目/ })
+			.locator("span.truncate"),
+	).toHaveCSS("font-weight", "600");
 	await expect(breadcrumb(page).locator('[aria-current="page"]')).toHaveCSS("font-weight", "400");
 });
 
@@ -210,7 +214,7 @@ test("命令面板执行命令：打开快捷键面板", async ({ page }) => {
 
 test("快捷键面板（?）列出注册表里的快捷键，列出的跳转快捷键都生效", async ({ page }) => {
 	await page.goto("/p/default");
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 	await page.keyboard.press("?");
 	const panel = page.getByRole("dialog", { name: "快捷键" });
 	await expect(panel).toBeVisible();
@@ -253,7 +257,7 @@ test("快捷键面板（?）列出注册表里的快捷键，列出的跳转快�
 	}
 });
 
-test("在输入框里打字不会触发单键快捷键", async ({ page }) => {
+test("在输入框里打字不会触发单键快捷键", async ({ page, controlPlane }) => {
 	await page.goto("/agents");
 	await expect(page.getByRole("heading", { name: "Agent 管理" })).toBeVisible();
 	await page.keyboard.press("Control+k");
@@ -265,6 +269,8 @@ test("在输入框里打字不会触发单键快捷键", async ({ page }) => {
 	await expect(page.getByRole("combobox", { name: "命令" })).toHaveValue("g p ? n");
 	await page.keyboard.press("Escape");
 
+	// 04-B：没有任何场景时场景列表只显示空态卡，没有搜索框；先建一个场景。
+	await createScenario(controlPlane, "日终数据处理");
 	await page.goto("/orchestrations");
 	const box = page.getByRole("searchbox", { name: "搜索场景" });
 	await expect(box).toBeVisible();
@@ -304,7 +310,9 @@ test("N 打开新建场景：在页面上打开、在弹窗的输入框里打字
 
 test("弹窗锁定焦点，Esc 关闭后焦点回到打开它的按钮", async ({ page }) => {
 	await page.goto("/agents");
-	const search = page.getByRole("button", { name: /搜索页面、场景、命令/ });
+	const search = page
+		.getByRole("complementary", { name: "侧边栏" })
+		.getByRole("button", { name: /命令面板/ });
 	await search.focus();
 	await page.keyboard.press("Enter");
 	const palette = page.getByRole("dialog", { name: "命令面板" });
@@ -322,13 +330,16 @@ test("弹窗锁定焦点，Esc 关闭后焦点回到打开它的按钮", async (
 	await expect(palette).toBeHidden();
 	await expect(search).toBeFocused();
 
-	// 快捷键面板从侧边栏按钮打开，关闭按钮关闭后同样回到原处。
-	const keysButton = page.getByRole("button", { name: "快捷键" });
-	await keysButton.click();
+	// 侧栏的「快捷键」按钮已去掉（REVIEW 默认：从 ? 或命令面板进入）；从命令面板打开快捷键面板，
+	// 关闭后两个浮层都收起。
+	await page.keyboard.press("Control+k");
+	await page.keyboard.type("快捷键");
+	await page.getByRole("option", { name: /打开快捷键面板/ }).click();
 	const panel = page.getByRole("dialog", { name: "快捷键" });
+	await expect(panel).toBeVisible();
 	await panel.getByRole("button", { name: "关闭" }).click();
 	await expect(panel).toBeHidden();
-	await expect(keysButton).toBeFocused();
+	await expect(palette).toBeHidden();
 });
 
 test.describe("没有登录时", () => {
@@ -408,20 +419,41 @@ test("样式都在设计体系声明的 CSS layer 里（没有按页面的旧样
 	});
 	expect(layers).toEqual(["base", "components", "properties", "theme", "utilities", "vendor"]);
 
-	// 页面上用到的两种字体都已从同源加载（字体文件来自构建产物）。
-	const loaded = await page.evaluate(async () => {
-		await document.fonts.ready;
-		return [
-			...new Set(
-				[...document.fonts]
-					.filter((f) => f.status === "loaded")
-					.map((f) => f.family.replaceAll('"', "")),
-			),
-		].sort();
-	});
-	expect(loaded).toEqual(["IBM Plex Sans", "JetBrains Mono"]);
+	// 字体随前端打包（#1396）：Geist / Geist Mono / Noto Sans SC 由 @fontsource 复制进 dist，和页面同源加载，不请求外部资源。
+	expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(
+		/^"?Geist"?/,
+	);
 	expect(await page.evaluate(() => getComputedStyle(document.body).fontVariantNumeric)).toBe(
 		"tabular-nums",
 	);
+
+	// 等三套字体都真正解码出来（document.fonts.ready 只保证加载结束；status=loaded 才算可用），再核对每一套都有从本站加载的字重。
+	const loaded = await page.evaluate(async () => {
+		for (const spec of [
+			"400 12px Geist",
+			"500 16px Geist",
+			"600 24px Geist",
+			"400 12px 'Geist Mono'",
+			"500 12px 'Geist Mono'",
+			"600 12px 'Geist Mono'",
+			"400 12px 'Noto Sans SC'",
+			"500 12px 'Noto Sans SC'",
+			"700 12px 'Noto Sans SC'",
+		]) {
+			await document.fonts.load(spec, "测试 Abc 123");
+		}
+		await document.fonts.ready;
+		const faces = [...document.fonts].filter((face) => face.status === "loaded");
+		const byFamily = (family: string, weight: string) =>
+			faces.some(
+				(face) => face.family.replace(/^["']|["']$/g, "") === family && face.weight === weight,
+			);
+		return {
+			geist: ["400", "500", "600"].filter((w) => !byFamily("Geist", w)),
+			geistMono: ["400", "500", "600"].filter((w) => !byFamily("Geist Mono", w)),
+			notoSansSc: ["400", "500", "700"].filter((w) => !byFamily("Noto Sans SC", w)),
+		};
+	});
+	expect(loaded).toEqual({ geist: [], geistMono: [], notoSansSc: [] });
 	expect(external).toEqual([]);
 });

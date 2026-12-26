@@ -2,13 +2,16 @@ import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import { loadSummary } from "./actions-support";
 import { annotated, annotationBand } from "./annotation-support";
 import {
+	blankPoint,
 	createEditorScenario,
 	editorDocument,
 	inspector,
 	nodeCard,
+	settleViewport,
 	typedDocument,
 	typedNodes,
 	zoomOut,
+	zoomPastLod,
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import {
@@ -42,6 +45,15 @@ test.describe("编排画布", () => {
 	});
 	// 鼠标停在空白处，避免截到悬停样式与提示。
 	const idle = (page: import("@playwright/test").Page) => page.mouse.move(700, 760);
+	// 「添加节点」弹层从底部工具条向上展开，内容变高时浮层会移动，(700,760) 可能落进浮层、hover 到表单里的输入框：
+	// 指针移到画布外层的空白内边距（左上角），并断言名称输入框不是 :hover。
+	const idleOutsidePopover = async (
+		page: import("@playwright/test").Page,
+		input: import("@playwright/test").Locator,
+	) => {
+		await page.mouse.move(0, 0);
+		await expect.poll(() => input.evaluate((el) => el.matches(":hover"))).toBe(false);
+	};
 
 	test("打开时适配视图", async ({ page }) => {
 		await idle(page);
@@ -61,15 +73,18 @@ test.describe("编排画布", () => {
 		await nodeCard(page, "fetch").click();
 		const handle = page.getByRole("separator", { name: "调整检查器宽度" });
 		await handle.focus();
-		for (let i = 0; i < 14; i++) await page.keyboard.press("ArrowLeft");
-		await expect(handle).toHaveAttribute("aria-valuenow", "596");
+		for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowLeft");
+		// 默认视口 1920×1080 时上限是 827（凹槽 1654：min(50%×1654=827, 1654−750=904)，见 panel-resize.spec.ts）；
+		// 默认宽度 400 每步 16px，按 30 次足以推到顶。
+		await expect(handle).toHaveAttribute("aria-valuemax", "827");
+		await expect(handle).toHaveAttribute("aria-valuenow", "827");
 		// 刷新后保存的宽度仍然生效，打开时的适配视图让到拖宽后的检查器左边。
 		// 不点工具条的「适配视图」再截图：它有缩放动画，画布文字的字号随缩放逐帧变化（语义缩放），
 		// Chromium 的字体缓存会留下中间帧的字号，最终画面里文字的抗锯齿取决于动画碰巧经过了哪些帧，
 		// 截图不稳定。打开时的适配视图没有动画。点击的效果由 panel-resize.spec.ts 的功能用例检查。
 		await page.reload();
 		await nodeCard(page, "fetch").click();
-		await expect(handle).toHaveAttribute("aria-valuenow", "596");
+		await expect(handle).toHaveAttribute("aria-valuenow", "827");
 		await idle(page);
 		await expect(page).toHaveScreenshot("editor-inspector-wide.png");
 	});
@@ -127,8 +142,9 @@ test.describe("编排画布", () => {
 		await page.getByRole("button", { name: "添加节点" }).click();
 		const menu = page.getByRole("dialog", { name: "添加节点" });
 		await menu.getByRole("option", { name: /子流程入口/ }).click();
-		await menu.getByRole("textbox", { name: "子流程名称" }).fill("sub_entry");
-		await idle(page);
+		const name = menu.getByRole("textbox", { name: "子流程名称" });
+		await name.fill("sub_entry");
+		await idleOutsidePopover(page, name);
 		await expect(menu.getByText("子流程入口节点 sub_entry 已使用名称「sub_entry」")).toBeVisible();
 		await expect(page).toHaveScreenshot("editor-new-subflow.png");
 	});
@@ -138,14 +154,17 @@ test.describe("编排画布", () => {
 		const menu = page.getByRole("dialog", { name: "添加节点" });
 		await menu.getByRole("option", { name: /异步任务/ }).click();
 		await menu.getByRole("checkbox", { name: "同时新建子流程" }).check();
-		await menu.getByRole("textbox", { name: "子流程名称" }).fill("sub_entry");
-		await idle(page);
+		const name = menu.getByRole("textbox", { name: "子流程名称" });
+		await name.fill("sub_entry");
+		await idleOutsidePopover(page, name);
 		await expect(menu.getByText("子流程入口节点 sub_entry 已使用名称「sub_entry」")).toBeVisible();
 		await expect(page).toHaveScreenshot("editor-new-async.png");
 	});
 
 	test("空白处右键菜单", async ({ page }) => {
-		await page.mouse.click(200, 640, { button: "right" });
+		// 左侧 248 是侧边栏：在画布凹槽里找一块真正的空白处右键。
+		const blank = await blankPoint(page);
+		await page.mouse.click(blank.x, blank.y, { button: "right" });
 		const menu = page.getByRole("menu", { name: "画布菜单" });
 		// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则方向键会落在画布上（选中入口节点、关掉菜单）。
 		await expect(menu).toBeFocused();
@@ -365,8 +384,12 @@ test.describe("编排画布：节点的备注", () => {
 	});
 
 	test("悬停备注图标显示全文", async ({ page }) => {
+		// 打开时的适配视图在新壳层里缩到 51%，处于只留关键信息的 LOD 档，备注图标被藏起来：放大到 LOD 档以上再悬停。
+		// 视觉用例默认减少动效，缩放直接跳到终点，图标不会移动。
+		await zoomPastLod(page);
 		await nodeCard(page, "fetch").locator('[data-slot="note-icon"]').hover();
 		await expect(page.getByRole("tooltip")).toHaveText(notes.fetch);
+		await page.mouse.move(700, 760);
 		await expect(page).toHaveScreenshot("editor-node-note-tooltip.png");
 	});
 
@@ -650,6 +673,8 @@ test("编排画布：运行状态（子流程被停止）", async ({ page, contr
 	await page.clock.setFixedTime(clock.now());
 	await page.goto(`/orchestrations/${scenarioId}?run=${runId}`);
 	await expect(nodeCard(page, "watch")).toHaveAttribute("data-run", "stopped");
+	// 等打开画布后的适配视图动画停下再点节点：点击会打断还在进行的平移，镜头会停在差半个像素的位置。
+	await settleViewport(page);
 	await nodeCard(page, "watch").click();
 	await expect(page.getByTestId("run-summary")).toContainText("agent-a");
 	await page.mouse.move(700, 760);

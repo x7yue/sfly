@@ -1,8 +1,8 @@
 import { bucketStartMs, type CatalogNode, isOnAgentStatus, type MetricBucket } from "@sfly/schema";
-import { cn } from "cn";
 import { useMemo } from "react";
 import { Sparkline } from "#/components/sparkline";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { formatMetric } from "#/lib/format";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { usePrimaryMetric } from "./use-primary-metric";
@@ -94,16 +94,16 @@ export function PrimaryMetric({
 				title={`主指标：${untrustedPlain(name)}`}
 				data-primary-metric={name}
 				className={cn(
-					"ml-2 inline-flex h-5.5 flex-none items-center gap-1.5 rounded-md bg-sunk px-2 text-xs",
+					"ml-2 inline-flex h-6 flex-none items-center gap-2 rounded-md bg-surface-inset px-2 text-caption",
 					className,
 				)}
 			>
-				<span className="text-fg-3">
+				<span className="text-muted-foreground">
 					<UntrustedText text={name} />
 				</span>
 				<b className="font-mono font-semibold">{valueText(last)}</b>
 				{unit && (
-					<span className="text-fg-3">
+					<span className="text-muted-foreground">
 						<UntrustedText text={unit} />
 					</span>
 				)}
@@ -120,32 +120,32 @@ export function PrimaryMetric({
 			>
 				{/* 位置不够时只截断指标名，数值与单位总是完整显示。 */}
 				<span className="flex min-w-0 items-baseline gap-1">
-					<span className="min-w-0 truncate text-fg-3">
+					<span className="min-w-0 truncate text-muted-foreground">
 						<UntrustedText text={name} />
 					</span>{" "}
-					<b className="flex-none font-mono font-semibold text-fg-1">{valueText(last)}</b>
+					<b className="flex-none font-mono font-semibold text-foreground">{valueText(last)}</b>
 					{unit && (
-						<span className="flex-none text-fg-3">
+						<span className="flex-none text-muted-foreground">
 							{" "}
 							<UntrustedText text={unit} />
 						</span>
 					)}
 				</span>
-				{spark(14, "ml-auto w-13.5 flex-none")}
+				{spark(14, "ml-auto w-14 flex-none")}
 			</span>
 		);
 	}
 	return (
 		<div data-primary-metric={name} className={cn("flex items-end gap-3", className)}>
 			<div className="min-w-0 flex-none">
-				<div className="text-xs text-fg-3">
+				<div className="text-meta text-muted-foreground">
 					<UntrustedText text={name} />
 					（主指标）
 				</div>
-				<div className="font-mono text-lg font-semibold">
+				<div className="font-mono text-section">
 					{valueText(last)}
 					{unit && (
-						<small className="ml-1 text-xs font-normal text-fg-3">
+						<small className="ml-1 text-meta font-normal text-muted-foreground">
 							<UntrustedText text={unit} />
 						</small>
 					)}

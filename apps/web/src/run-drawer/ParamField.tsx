@@ -1,13 +1,13 @@
 import type { ParamDeclView } from "@sfly/schema";
-import { cn } from "cn";
-import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { MemberText, UntrustedParts } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { TERM } from "#/lib/copy";
 import { MEMBER_FIELD, member, memberPlain } from "#/lib/member-fields";
 import { fixed, isPlainText, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EyeIcon, EyeOffIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
@@ -160,7 +160,7 @@ export function ParamField({
 		);
 	} else if (param.type === "boolean") {
 		control = (
-			<div className="flex h-7.5 items-center gap-2">
+			<div className="flex h-8 items-center gap-2">
 				<Switch
 					{...aria}
 					aria-labelledby={labelId}
@@ -169,7 +169,9 @@ export function ParamField({
 					onCheckedChange={(checked) => change(checked)}
 					onBlur={blur}
 				/>
-				<span className="font-mono text-xs text-fg-2">{value === true ? "true" : "false"}</span>
+				<span className="font-mono text-mono text-ink-subtle">
+					{value === true ? "true" : "false"}
+				</span>
 			</div>
 		);
 	} else if (param.type === "json") {
@@ -178,7 +180,7 @@ export function ParamField({
 				{...aria}
 				rows={3}
 				spellCheck={false}
-				className="font-mono text-xs"
+				className="font-mono text-mono"
 				placeholder={keptPlaceholder}
 				value={String(value ?? "")}
 				disabled={disabled}
@@ -188,7 +190,7 @@ export function ParamField({
 		);
 	} else {
 		control = (
-			<div className="flex gap-1.5">
+			<div className="flex gap-2">
 				<Input
 					{...aria}
 					type={hidden ? "password" : "text"}
@@ -224,29 +226,33 @@ export function ParamField({
 	return (
 		<div className="col-span-full grid grid-cols-subgrid items-start">
 			{leading}
-			<label id={labelId} htmlFor={id} className="min-w-0 pt-1.5 text-sm wrap-anywhere text-fg-2">
+			<label
+				id={labelId}
+				htmlFor={id}
+				className="min-w-0 pt-2 text-body wrap-anywhere text-ink-subtle"
+			>
 				<span className="font-mono">{breakableName(param.name)}</span>
 				{param.required && (
-					<span aria-hidden className="ml-0.5 text-fg-2">
+					<span aria-hidden className="ml-1 text-ink-subtle">
 						*
 					</span>
 				)}
-				<span className="block font-mono text-xs text-fg-3">
+				<span className="block font-mono text-mono text-muted-foreground">
 					{param.type}
 					{param.secret && ` · ${TERM.secret}`}
 				</span>
 			</label>
-			<div className="flex min-w-0 flex-col gap-1.25">
+			<div className="flex min-w-0 flex-col gap-1">
 				{control}
 				{overridden && (
-					<div className="flex items-center gap-2 text-xs">
+					<div className="flex items-center gap-2 text-meta">
 						<Badge variant="warn">已临时修改</Badge>
 						{onResetPreset && (
 							<Button
 								type="button"
 								variant="link"
 								size="sm"
-								className="h-auto p-0 text-xs"
+								className="h-auto p-0 text-meta"
 								aria-label={untrustedPartsPlain([
 									fixed`恢复预设值（`,
 									member("param.name", param.name),
@@ -261,17 +267,17 @@ export function ParamField({
 				)}
 				{extra}
 				{error && (
-					<p id={errorId} className="m-0 text-xs text-danger-fg">
+					<p id={errorId} className="m-0 text-meta text-danger">
 						{typeof error === "string" ? error : <UntrustedParts parts={error} />}
 					</p>
 				)}
 				{description && (
-					<p id={descriptionId} className="m-0 text-xs text-fg-3">
+					<p id={descriptionId} className="m-0 text-meta text-muted-foreground">
 						<MemberText field="param.description" text={description} />
 					</p>
 				)}
 				{helpText && (
-					<p id={helpId} className="m-0 text-xs text-fg-3">
+					<p id={helpId} className="m-0 text-meta text-muted-foreground">
 						{typeof helpText === "string" ? helpText : <UntrustedParts parts={helpText} />}
 					</p>
 				)}

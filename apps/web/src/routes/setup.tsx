@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { AuthLink, AuthPage } from "#/components/account/AuthPage";
+import { PasswordInput } from "#/components/account/PasswordInput";
 import { apiQuery, callApi } from "#/lib/api";
 import { setCurrentUser } from "#/lib/identity";
 import { Button } from "@/components/ui/button";
@@ -150,10 +151,9 @@ function SetupPage() {
 				</FormField>
 				<FormField label="密码" required error={submitted ? problems.password : undefined}>
 					{(control) => (
-						<Input
+						<PasswordInput
 							{...control}
 							ref={refs.password}
-							type="password"
 							value={password}
 							onChange={(e) => setPassword(e.target.value)}
 							autoComplete="new-password"
@@ -162,18 +162,18 @@ function SetupPage() {
 				</FormField>
 				<FormField label="再输入一遍密码" required error={submitted ? problems.again : undefined}>
 					{(control) => (
-						<Input
+						<PasswordInput
 							{...control}
 							ref={refs.again}
-							type="password"
 							value={again}
 							onChange={(e) => setAgain(e.target.value)}
 							autoComplete="new-password"
 						/>
 					)}
 				</FormField>
-				{error && <FormAlert>{error}</FormAlert>}
-				<Button type="submit" variant="primary" disabled={pending}>
+				{/* 错误提示区预留一行（min-h-5）：出现或消失时提交按钮不跳动。 */}
+				<div className="min-h-5">{error && <FormAlert>{error}</FormAlert>}</div>
+				<Button type="submit" variant="primary" className="w-full" disabled={pending}>
 					创建并登录
 				</Button>
 			</form>

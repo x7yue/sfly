@@ -1,6 +1,5 @@
 import type { AgentView, QueuedTaskView } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { useId } from "react";
 import { AgentAdminActions } from "#/agents/AgentAdminActions";
 import { agentAnchor } from "#/agents/agent-anchor";
@@ -24,6 +23,7 @@ import { Panel } from "#/components/page";
 import { IdleSlots, idleSlotCount, taskChainLabel } from "#/components/slot-cell";
 import { nodeStatusView, StatusDot, StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { agentUsedBy, attemptLabel, slotUsageLabel, TERM } from "#/lib/copy";
 import { formatClockOffset, formatDateTime, formatFullDateTime, shortId } from "#/lib/format";
 import { INLINE_LINK } from "#/lib/inline-link";
@@ -76,17 +76,23 @@ export function AgentRack({
 			aria-labelledby={headingId}
 			className="scroll-mt-4 target:border-border-strong"
 		>
-			<header className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-b border-border-soft px-4 py-3">
+			{/* 间距（#1398、#1399）：新壳层的内容区收窄后，1440 下「更新中 + 等待任务结束 + 名称 + 版本 + 立即更新 + 管理操作」这一行
+			 * 要排在一行里（e2e/agents-versions 按各自的中线比）。#1398 把间距从 14px 收到 12px；#1399 按 SPEC 5.2 改成 sm 按钮 30px 高、
+			 * 左右 12px 后，四个按钮多出 24px，外层的各段间距再从 12px 收到 8px（事实那一组 14px → 12px），留出行尾的余量。
+			 * 不改按钮的尺寸（SPEC 5.2）。 */}
+			<header className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-border px-4 py-3">
 				<RackStatus agent={agent} />
-				<h2 id={headingId} className="m-0 font-mono text-base font-semibold">
+				<h2 id={headingId} className="m-0 font-mono text-body-strong">
 					<UntrustedText text={agent.name} />
 				</h2>
 				<RackFacts agent={agent} controlPlaneVersion={controlPlaneVersion} />
 				<AuthNotice agent={agent} />
 				<span className="flex-1" />
-				<span className="text-xs text-fg-3">{agentUsedBy(agent.referencing_orchestrations)}</span>
+				<span className="text-caption text-muted-foreground">
+					{agentUsedBy(agent.referencing_orchestrations)}
+				</span>
 				{/* 右侧的管理操作连成一组（#1272）：挤不下时整组折到下一行，不把「注销」单独留在上一行左边的空处。 */}
-				<span className="ml-auto flex shrink-0 items-center gap-x-3.5">
+				<span className="ml-auto flex shrink-0 items-center gap-x-2">
 					{/* 立即更新是 Agent 的管理操作（「管理」范围）：没有的人不显示（服务端照样检查）。 */}
 					{canAdmin && canUpdateNow(agent) && (
 						<UpdateNowButton agent={agent} controlPlaneVersion={controlPlaneVersion} />
@@ -97,16 +103,18 @@ export function AgentRack({
 			{/* 主机读数不受 `hasBody` 限制：没有任务和排队时也显示这次快照或「还没有收到过快照」（#287）。 */}
 			<HostReadings agent={agent} />
 			{hasBody && (
-				<div className="flex flex-col gap-3 px-4 pt-3 pb-3.5">
+				<div className="flex flex-col gap-3 px-4 pt-3 pb-4">
 					{showSlots && (
 						<div>
 							<div className="mb-2 flex items-center gap-2">
-								<h3 id={slotsHeadingId} className="m-0 text-xs font-medium text-fg-2">
+								<h3 id={slotsHeadingId} className="m-0 text-caption font-medium text-ink-subtle">
 									槽位
 								</h3>
 								{/* 排队数只写在下面的「排队的任务」里（#814），这里不重复。 */}
 								{accepts && (
-									<span className="font-mono text-xs text-fg-3">{slotUsageLabel(used, slots)}</span>
+									<span className="font-mono text-mono text-muted-foreground">
+										{slotUsageLabel(used, slots)}
+									</span>
 								)}
 							</div>
 							<ul
@@ -125,16 +133,16 @@ export function AgentRack({
 			)}
 			<dl
 				className={cn(
-					"m-0 grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1 border-border-soft px-4 py-2.5 text-xs",
+					"m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-border px-4 py-3 text-meta",
 					hasBody && "border-t",
 				)}
 			>
-				<dt className="text-fg-3">{TERM.nodePackage}</dt>
-				<dd className="m-0 text-fg-2">
+				<dt className="text-muted-foreground">{TERM.nodePackage}</dt>
+				<dd className="m-0 text-ink-subtle">
 					<PartsList items={packages} />
 				</dd>
-				<dt className="text-fg-3">能力</dt>
-				<dd className="m-0 text-fg-2">
+				<dt className="text-muted-foreground">能力</dt>
+				<dd className="m-0 text-ink-subtle">
 					<PartsList
 						items={agent.capabilities.map((c) => ({
 							parts: [untrusted(c.name), fixed` v`, untrusted(String(c.version))],
@@ -164,11 +172,11 @@ function RackStatus({ agent }: { agent: AgentView }) {
 		online && agent.endpoint.port !== null ? agent.endpoint.unavailable_reason : null;
 	const status = agentStatusView(agent);
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+		<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
 			<StatusPill kind={status.kind}>{status.label}</StatusPill>
 			{agent.disabled_at !== null && (
 				<span
-					className="text-xs text-fg-3"
+					className="text-meta text-muted-foreground"
 					title={`停用于 ${formatFullDateTime(agent.disabled_at)}`}
 				>
 					停用于 <span className="font-mono">{formatDateTime(agent.disabled_at)}</span>
@@ -176,34 +184,39 @@ function RackStatus({ agent }: { agent: AgentView }) {
 			)}
 			{online && agent.preparing_since && <PreparingBadge since={agent.preparing_since} />}
 			{update?.detail && (
-				<span className={cn("text-xs", update.kind === "failed" ? "text-danger-fg" : "text-fg-3")}>
+				<span
+					className={cn(
+						"text-caption",
+						update.kind === "danger" ? "text-danger" : "text-muted-foreground",
+					)}
+				>
 					<UntrustedText text={update.detail} />
 				</span>
 			)}
 			{!update && installing && agent.install?.package && (
-				<span className="font-mono text-2xs text-fg-3">
+				<span className="font-mono text-mono-sm text-muted-foreground">
 					<UntrustedParts parts={installParts(agent.install)} />
 				</span>
 			)}
 			{clockOffset && (
 				<span
-					className="text-xs text-warn-fg"
+					className="text-meta text-warn"
 					title={`Agent 时间与控制面时间不一致，测于 ${formatFullDateTime(clockOffset.measured_at)}`}
 				>
 					时间比控制面{formatClockOffset(clockOffset.offset_ms)}
 				</span>
 			)}
 			{unavailable !== null && (
-				<span className="text-xs">
-					<span className="text-warn-fg">不能被其它 Agent 调用</span>
-					<span className="text-fg-3">
+				<span className="text-meta">
+					<span className="text-warn">不能被其它 Agent 调用</span>
+					<span className="text-muted-foreground">
 						{" "}
 						· <UntrustedText text={unavailable} />
 					</span>
 				</span>
 			)}
 			{failed && agent.install && (
-				<span className="text-xs text-danger-fg">
+				<span className="text-meta text-danger">
 					{/* 为别的项目的任务装的没有包名（#500）。 */}
 					{agent.install.package ? (
 						<>
@@ -226,9 +239,11 @@ function AuthNotice({ agent }: { agent: AgentView }) {
 	const auth = authNotice(agent);
 	if (auth === null) return null;
 	return (
-		<span data-slot="auth-notice" className="text-xs">
-			<span className={auth.severity === "warn" ? "text-warn-fg" : "text-fg-2"}>{auth.label}</span>
-			<span className="text-fg-3"> · {auth.hint}</span>
+		<span data-slot="auth-notice" className="text-meta">
+			<span className={auth.severity === "warn" ? "text-warn" : "text-ink-subtle"}>
+				{auth.label}
+			</span>
+			<span className="text-muted-foreground"> · {auth.hint}</span>
 		</span>
 	);
 }
@@ -243,19 +258,19 @@ function RackFacts({
 }) {
 	const online = agent.status === "online";
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-0.5 text-xs text-fg-3">
-			<span className="font-mono text-fg-2">
+		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-caption text-muted-foreground">
+			<span className="font-mono text-ink-subtle">
 				<UntrustedText text={agent.info.agent_version || "—"} />
 			</span>
 			{online && agent.version_mismatch && <span>控制面 {controlPlaneVersion}</span>}
-			<span className="font-mono text-fg-2">
+			<span className="font-mono text-ink-subtle">
 				<UntrustedParts
 					parts={[untrusted(agent.info.os || "?"), fixed`/`, untrusted(agent.info.arch || "?")]}
 				/>
 			</span>
 			<span>
 				对外地址{" "}
-				<span className="font-mono text-fg-2">
+				<span className="font-mono text-ink-subtle">
 					<UntrustedText text={endpointLabel(agent.endpoint) || "—"} />
 				</span>
 				{agent.endpoint.address_source === "configured" && " · 安装时配置"}
@@ -274,21 +289,21 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 	const headingId = useId();
 	return (
 		<div>
-			<div className="mb-1.5 flex items-center gap-2">
-				<h3 id={headingId} className="m-0 text-xs font-medium text-fg-2">
+			<div className="mb-2 flex items-center gap-2">
+				<h3 id={headingId} className="m-0 text-caption font-medium text-ink-subtle">
 					排队的任务
 				</h3>
-				<span className="font-mono text-xs text-fg-3">{tasks.length}</span>
+				<span className="font-mono text-mono text-muted-foreground">{tasks.length}</span>
 			</div>
 			<ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-1 p-0">
 				{tasks.map((task) => (
 					<li
 						key={task.task_id}
-						className="flex min-w-0 items-center gap-2 rounded-md border border-border-soft bg-bg px-3 py-1.5 text-xs"
+						className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-meta"
 					>
 						<StatusDot kind={nodeStatusView("queued").kind} />
-						<NodeName node={task} className="text-sm" />
-						<span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-fg-3">
+						<NodeName node={task} className="text-body" />
+						<span className="flex min-w-0 flex-1 items-baseline gap-2 text-muted-foreground">
 							<Truncate
 								parts={[
 									member("scenario.name", task.orchestration_name),
@@ -298,9 +313,9 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 									untrusted(attemptLabel(task.attempt)),
 								]}
 							/>
-							<span className="flex-none font-mono text-2xs">{shortId(task.run_id)}</span>
+							<span className="flex-none font-mono text-mono-sm">{shortId(task.run_id)}</span>
 						</span>
-						<span className="flex-none text-fg-2">{queueTiming(task, now)}</span>
+						<span className="flex-none text-ink-subtle">{queueTiming(task, now)}</span>
 					</li>
 				))}
 			</ul>
@@ -317,7 +332,7 @@ interface ListItem {
 /** 每项 `nowrap`（浏览器会在连字符处折行，`sfly-stub@0.1.0` 会被拆成两行）；有位置的项是行内链接，到节点包页的那个版本。 */
 function PartsList({ items }: { items: readonly ListItem[] }) {
 	const project = useProject();
-	if (items.length === 0) return <span className="text-fg-3">无</span>;
+	if (items.length === 0) return <span className="text-muted-foreground">无</span>;
 	return (
 		<span className="font-mono">
 			{items.map((item, i) => (

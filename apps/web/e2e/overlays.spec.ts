@@ -92,7 +92,7 @@ test("归档之后焦点落到下一张卡片；最后一张也归档后焦点�
 	await expect(page.getByRole("heading", { name: "场景编排", level: 1 })).toBeFocused();
 });
 
-test("带「撤销」的通知在右下角、不自动消失，Alt+T 跳过去用键盘撤销；撤销之后通知消失时焦点不会被抢回进去之前的元素", async ({
+test("带「撤销」的通知在底部居中（SPEC 5.7：离底 28）、不自动消失，Alt+T 跳过去用键盘撤销；撤销之后通知消失时焦点不会被抢回进去之前的元素", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -113,13 +113,23 @@ test("带「撤销」的通知在右下角、不自动消失，Alt+T 跳过去�
 	const toasts = page.getByRole("region", { name: /通知/ }).locator("[data-sonner-toast]");
 	const archived = toasts.filter({ hasText: "已归档「乙」" });
 	await expect(archived).toBeVisible();
-	const at = await box(archived);
 	const viewport = page.viewportSize() ?? { width: 0, height: 0 };
-	expect(at.x).toBeGreaterThan(viewport.width / 2);
-	expect(at.y).toBeGreaterThan(viewport.height / 2);
+	// SPEC 5.7：底部居中、离底 28（sonner 的 offset={{ bottom: 28 }}）。横向中心对准视口中心，底边离视口底 28。
+	// 通知出现时要滑进来（200ms 的位移），量到的是滑动中的位置：等它停稳（横向、离底都在 1px 以内）。
+	await expect
+		.poll(
+			async () => {
+				const at = await box(archived);
+				const dx = Math.abs(at.x + at.width / 2 - viewport.width / 2);
+				const gap = Math.abs(viewport.height - (at.y + at.height) - 28);
+				return { dx: dx <= 1 ? 0 : Math.round(dx), gap: gap <= 1 ? 0 : Math.round(gap) };
+			},
+			{ message: "通知停稳后在底部居中、离底 28" },
+		)
+		.toEqual({ dx: 0, gap: 0 });
 	await expect(archived.getByRole("button", { name: "关闭通知" })).toBeVisible();
-	// biome-ignore lint/plugin/e2e-fixed-wait: 带「撤销」的通知不自动消失：断言的是等过普通通知（2.6 秒）与警告（5.2 秒）的时长它仍在，没有发生的事无从等起
-	await page.waitForTimeout(7_000);
+	// biome-ignore lint/plugin/e2e-fixed-wait: 带「撤销」的通知不自动消失：断言的是等过普通通知（2.2 秒 + 退场 0.15 秒，SPEC 5.7）与警告（4.4 秒）的时长它仍在，没有发生的事无从等起
+	await page.waitForTimeout(5_000);
 	await expect(archived).toBeVisible();
 
 	// 归档之后焦点落到「甲」的链接；从它出发按 Alt+T 进入通知区域，通知容器（sonner）记下「甲」。
@@ -145,7 +155,7 @@ test("带「撤销」的通知在右下角、不自动消失，Alt+T 跳过去�
 });
 
 // 用 `Control+b` 收起侧边栏来制造渲染：`AppShell.tsx` 的 `{!collapsed && …}` 在收起时真的把子节点从 DOM 里增删
-// （品牌块、导航计数、两个快捷键提示），老代码那个只看 `childList` 的 MutationObserver 才收得到。
+// （项目切换的名字、导航计数、命令面板快捷键提示、用户区名字与角色），老代码那个只看 `childList` 的 MutationObserver 才收得到。
 // 哪天侧边栏不再这样增删子节点，这条就失去鉴别力，换成手动往 `document.body` 上 append 再 remove 一个节点。
 test("从通知区域点空白离开之后，页面再渲染一次也不会让通知列表再收到 focus", async ({
 	page,
@@ -234,7 +244,9 @@ test("列表表格的表头吸在页面主区域顶端；表头不加粗", async
 	const head = table.getByRole("columnheader", { name: "场景" });
 	await expect(head).toHaveCSS("font-weight", "400");
 	const main = page.locator("#main");
-	await main.evaluate((el) => el.scrollTo(0, 260));
+	// 列表页头与筛选栏（Wave 3A 收成带边框的两行卡片）把表格又往下推了一截：滚 260 时表头离吸顶位置还差 8px；
+	// 滚 400 越过初始偏移，表头已吸在 #main 顶端（实测 scrollTop=400 时表头与 #main 顶边都在 81）。
+	await main.evaluate((el) => el.scrollTo(0, 400));
 	const [mainTop, headTop] = await Promise.all([
 		main.evaluate((el) => el.getBoundingClientRect().top),
 		head.evaluate((el) => el.getBoundingClientRect().top),

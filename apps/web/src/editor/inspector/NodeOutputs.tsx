@@ -15,7 +15,7 @@ import {
  */
 export function NodeOutputs({ outputs }: { outputs: NodeTypeIo["outputs"] }) {
 	return (
-		<Table aria-label="输出" className="mt-3 text-xs">
+		<Table aria-label="输出" className="mt-3 text-meta">
 			<TableHeader>
 				<TableRow>
 					<TableHead width="fit" className="px-0 pr-3">
@@ -31,11 +31,11 @@ export function NodeOutputs({ outputs }: { outputs: NodeTypeIo["outputs"] }) {
 						<TableRow key={name}>
 							<TableCell
 								width="fit"
-								className="px-0 py-1.5 pr-3 align-baseline font-mono text-fg-1"
+								className="px-0 py-2 pr-3 align-baseline font-mono text-foreground"
 							>
 								<UntrustedText text={name} />
 							</TableCell>
-							<TableCell className="px-0 py-1.5 align-baseline whitespace-pre-line text-fg-2 wrap-anywhere">
+							<TableCell className="px-0 py-2 align-baseline whitespace-pre-line text-ink-subtle wrap-anywhere">
 								{description !== undefined && <UntrustedText text={description} mode="text" />}
 							</TableCell>
 						</TableRow>

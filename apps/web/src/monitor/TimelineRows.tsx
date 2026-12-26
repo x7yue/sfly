@@ -1,16 +1,17 @@
 import { type NodeDisplayLookup, nodeOutsideCardText } from "@sfly/orchestration";
 import type { ChainRunView, NodeRunView } from "@sfly/schema";
-import { cn } from "cn";
-import { ChevronRightIcon } from "lucide-react";
 import { NodeName, type RunNodeName } from "#/components/node-name";
 import { nodeStatusView, STATUS, StatusDot, type StatusKind } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { attemptLabel, PROGRESS_LABEL } from "#/lib/copy";
 import { formatDuration, formatSpan } from "#/lib/format";
 import { NODE_STATUS } from "#/lib/node-status";
 import { nodeNameParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ChevronRightIcon } from "@/components/ui/icon";
 import { Truncate } from "@/components/ui/truncate";
 import { ActionTracks } from "./ActionTracks";
 import type { PreparedTracks, TrackView } from "./action-tracks";
@@ -44,11 +45,11 @@ export const LABEL_W = "var(--label-w)";
 const SEGMENT_STATUS: Record<SegmentKind, StatusKind> = {
 	ok: "ok",
 	run: "running",
-	fail: "failed",
+	fail: "danger",
 	wait: "warn",
 	queue: "queued",
-	cancel: "cancelled",
-	stop: "stopped",
+	cancel: "skipped",
+	stop: "skipped",
 };
 export const segmentArea = (kind: SegmentKind) => STATUS[SEGMENT_STATUS[kind]].area;
 
@@ -100,11 +101,12 @@ export function ChainRows({
 		<li>
 			<div
 				data-chain-row={chain.id}
-				className="grid scroll-mt-5.5 items-center border-b border-fg-1/3 bg-fg-1/2"
+				className="grid scroll-mt-6 items-center border-b border-foreground/3 bg-foreground/2"
 				style={{ height: CHAIN_ROW_HEIGHT, gridTemplateColumns: `${LABEL_W} 1fr` }}
 			>
-				<button
-					type="button"
+				<Button
+					variant="ghost"
+					size="sm"
 					aria-expanded={open}
 					onClick={onToggle}
 					title={
@@ -112,13 +114,13 @@ export function ChainRows({
 							? untrustedPartsPlain([fixed`由 `, ...nodeNameParts(dispatcher), fixed` 派发`])
 							: undefined
 					}
-					className="flex h-full min-w-0 items-center gap-1.5 pr-2.5 text-left text-xs whitespace-nowrap"
+					className="flex h-full w-full min-w-0 items-center justify-start gap-2 rounded-none border-0 px-0 pr-2 text-left text-meta font-normal whitespace-nowrap"
 					style={{ paddingLeft: 12 + indent }}
 				>
-					<span className="grid w-3.5 flex-none place-items-center text-fg-3">
+					<span className="grid w-4 flex-none place-items-center text-muted-foreground">
 						{chain.nodes.length > 0 && (
 							<ChevronRightIcon
-								className="size-3.5 transition-[rotate] duration-(--motion-base) ease-(--motion-ease-out) motion-reduce:transition-none"
+								className="size-4 transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
 								style={{ rotate: open ? "90deg" : "0deg" }}
 							/>
 						)}
@@ -129,15 +131,15 @@ export function ChainRows({
 						<UntrustedParts parts={monitorChainName(chain)} />
 					</b>
 					{dispatcher && (
-						<span className="min-w-0 truncate font-mono text-2xs text-fg-3 @max-[1100px]:hidden">
+						<span className="min-w-0 truncate font-mono text-mono-sm text-muted-foreground @max-[1100px]:hidden">
 							← <UntrustedParts parts={nodeNameParts(dispatcher)} />
 						</span>
 					)}
-					<span className="ml-auto min-w-13 flex-none text-right font-mono text-2xs text-fg-3">
+					<span className="ml-auto min-w-13 flex-none text-right font-mono text-mono-sm text-muted-foreground">
 						{formatSpan(end - Date.parse(chain.started_at), !chain.ended_at)}
 					</span>
-				</button>
-				<div aria-hidden data-viz className="relative mr-3.5 h-full">
+				</Button>
+				<div aria-hidden data-viz className="relative mr-4 h-full">
 					{chain.depth > 0 && (
 						<DispatchLine
 							at={Date.parse(chain.started_at)}
@@ -231,7 +233,7 @@ function NodeRow({
 			<div
 				data-node-row={node.node_id}
 				data-selected={selected || undefined}
-				className="grid items-center border-b border-fg-1/3 data-selected:selected-row"
+				className="grid items-center border-b border-foreground/3 data-selected:selected-row"
 				style={{ height: NODE_ROW_HEIGHT, gridTemplateColumns: `${LABEL_W} 1fr` }}
 			>
 				{/* 行上的节点名和说明被截断时，悬停或聚焦这个按钮就显示全文（按钮是唯一的停靠点，里面的 Truncate 只截断）。 */}
@@ -240,8 +242,9 @@ function NodeRow({
 						named ? [...name, fixed` · `, untrusted(title)] : [untrusted(title)],
 					)}
 					render={
-						<button
-							type="button"
+						<Button
+							variant="ghost"
+							size="sm"
 							aria-pressed={selected}
 							aria-label={untrustedPartsPlain([
 								...name,
@@ -263,7 +266,7 @@ function NodeRow({
 									.join("；") || undefined
 							}
 							onClick={() => actions.report({ type: "select", node: selected ? null : ref })}
-							className="flex h-full min-w-0 items-center gap-1.5 pr-2.5 text-left text-xs whitespace-nowrap"
+							className="flex h-full w-full min-w-0 items-center justify-start gap-2 rounded-none border-0 px-0 pr-2 text-left text-meta font-normal whitespace-nowrap"
 							style={{ paddingLeft: 30 + indent }}
 						/>
 					}
@@ -278,7 +281,7 @@ function NodeRow({
 					<span
 						data-truncate-wrap=""
 						className={cn(
-							"flex h-[1lh] min-w-0 flex-1 flex-wrap overflow-hidden text-xs text-fg-3",
+							"flex h-[1lh] min-w-0 flex-1 flex-wrap overflow-hidden text-meta text-muted-foreground",
 							packageNode && "font-mono",
 						)}
 					>
@@ -298,7 +301,7 @@ function NodeRow({
 						// 放不下时先收进度，节点名留着。
 						<span
 							data-progress
-							className="ml-auto min-w-0 shrink-[1000] truncate font-mono text-2xs text-fg-3"
+							className="ml-auto min-w-0 shrink-[1000] truncate font-mono text-mono-sm text-muted-foreground"
 						>
 							{progress}
 						</span>
@@ -308,7 +311,7 @@ function NodeRow({
 						// 这一格是总耗时（和轨道上的条一样长），不是执行时长：悬停写明，构成在选中节点的摘要里。
 						title={timingText}
 						className={cn(
-							"min-w-13 flex-none text-right font-mono text-2xs text-fg-3",
+							"min-w-13 flex-none text-right font-mono text-mono-sm text-muted-foreground",
 							!progress && "ml-auto",
 						)}
 					>
@@ -317,7 +320,7 @@ function NodeRow({
 							: formatDuration(timing.total)}
 					</span>
 				</Truncate>
-				<div aria-hidden data-viz className="relative mr-3.5 h-full">
+				<div aria-hidden data-viz className="relative mr-4 h-full">
 					{segments.map((seg) => (
 						<SegmentBar
 							key={`${seg.taskId}:${seg.kind}`}
@@ -376,16 +379,16 @@ function SegmentBar({
 					`${attemptLabel(seg.attempt)} · ${SEGMENT_LABEL[seg.kind]} · ${formatDuration(seg.end - seg.start)}`,
 				),
 			])}
-			className={cn("absolute h-3 min-w-0.5 cursor-pointer", chainRow ? "top-2.25" : "top-1.75")}
+			className={cn("absolute h-3 min-w-1 cursor-pointer", chainRow ? "top-2" : "top-1")}
 			style={{ left: `${left}%`, width: `max(${Math.max(0.25, right - left)}%, 2px)` }}
 		>
 			<i
 				aria-hidden
 				className={cn(
-					"absolute inset-x-0 rounded-[2px]",
-					area.tall ? "inset-y-0" : "inset-y-0.75",
+					"absolute inset-x-0 rounded-sm",
+					area.tall ? "inset-y-0" : "inset-y-1",
 					area.box,
-					selected && "outline-[1.5px] outline-offset-1 outline-selected",
+					selected && "outline-[1.5px] outline-offset-1 outline-primary",
 				)}
 			/>
 			{seg.live && seg.kind === "run" && (
@@ -393,7 +396,7 @@ function SegmentBar({
 					aria-hidden
 					data-pulse-head
 					className={cn(
-						"absolute -top-0.5 -right-0.75 h-4 w-1.5 rounded-[2px] bg-signal",
+						"absolute -top-0.5 -right-1 h-4 w-2 rounded-sm bg-running",
 						STATUS.running.tone,
 						pulse && "pulse-ring",
 					)}
@@ -419,7 +422,7 @@ function DispatchLine({
 		<span
 			data-dispatch-line
 			title={from === null ? undefined : untrustedPartsPlain([fixed`由 `, ...from, fixed` 派发`])}
-			className="absolute top-0.5 bottom-0.5 w-0 border-l border-dashed border-signal-line"
+			className="absolute top-0.5 bottom-0.5 w-0 border-l border-dashed border-running"
 			style={{ left: `${fractionOf(at, range) * 100}%` }}
 		/>
 	);

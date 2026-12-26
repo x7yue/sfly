@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LockKeyholeIcon } from "lucide-react";
 import { useState } from "react";
 import { EmptyState } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
@@ -7,6 +6,7 @@ import { PAGE } from "#/lib/copy";
 import { useIdentity } from "#/lib/identity";
 import { UsersPanel } from "#/users/UsersPanel";
 import { Button } from "@/components/ui/button";
+import { LockKeyholeIcon, PlusIcon } from "@/components/ui/icon";
 
 export const Route = createFileRoute("/_shell/admin/users")({
 	staticData: { crumb: PAGE.users },
@@ -25,10 +25,11 @@ function UsersPage() {
 		<Page>
 			<PageHeader
 				title={PAGE.users}
-				description="平台管理员建用户、停用和恢复、重置密码"
+				description="平台级本地账号 · 仅平台管理员可见"
 				actions={
 					admin ? (
 						<Button variant="primary" onClick={() => setCreating(true)}>
+							<PlusIcon aria-hidden="true" />
 							建用户
 						</Button>
 					) : undefined

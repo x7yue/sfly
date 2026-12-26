@@ -15,7 +15,7 @@ const at = (id: string, x: number, y: number): Node => ({
 });
 const annotation: AnnotationMembers = { id: "annotation_1", nodes: ["a", "c"], subflows: [] };
 
-/** 卡片 256×60。a(0,0) 和 c(600,0) 是成员，框是 x -24 → 880、y -20 → 80。 */
+/** 卡片 232×72。a(0,0) 和 c(600,0) 是成员，框是 x -24 → 856、y -20 → 92。 */
 const nonMembers = (...others: Node[]) => {
 	const doc: LayoutDocument = { nodes: [at("a", 0, 0), at("c", 600, 0), ...others], edges: [] };
 	const [framed] = annotationBoxes({ ...doc, annotations: [annotation] });
@@ -29,9 +29,9 @@ describe("框里的非成员节点", () => {
 	});
 
 	it("卡片中心在框内才算：露出框边一半以上的节点不算", () => {
-		// 卡片左边在 752 时中心 x = 880，正好压在框的右边线上，算在框里；再往右一像素就不算。
-		expect(nonMembers(at("edge_in", 752, 0))).toEqual(["edge_in"]);
-		expect(nonMembers(at("edge_out", 753, 0))).toEqual([]);
+		// 卡片左边在 740 时中心 x = 856，正好压在框的右边线上，算在框里；再往右一像素就不算。
+		expect(nonMembers(at("edge_in", 740, 0))).toEqual(["edge_in"]);
+		expect(nonMembers(at("edge_out", 741, 0))).toEqual([]);
 	});
 
 	it("框外的节点不算，没有位置的节点不算", () => {

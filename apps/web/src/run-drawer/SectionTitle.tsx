@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "#/lib/cn";
 
 /**
  * 运行抽屉表单里一节的小标题（运行预设、入口参数、触发前检查）：`first` 是表单里的第一节，上面不留空。
@@ -8,8 +8,8 @@ export function SectionTitle({ children, first }: { children: React.ReactNode; f
 	return (
 		<h3
 			className={cn(
-				"mb-2.5 flex items-center text-xs font-semibold tracking-wide text-fg-2",
-				first ? "mt-0" : "mt-4.5",
+				"mb-3 flex items-center text-caption font-medium text-ink-subtle",
+				first ? "mt-0" : "mt-5",
 			)}
 		>
 			{children}

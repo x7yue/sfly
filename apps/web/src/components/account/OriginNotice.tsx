@@ -1,9 +1,9 @@
 import { authApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "cn";
-import { TriangleAlertIcon } from "lucide-react";
 import { apiQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { originProblem, originProblemText } from "#/lib/origin";
+import { TriangleAlertIcon } from "@/components/ui/icon";
 
 /**
  * 浏览器打开的地址和控制面认的公开地址不一致时的提示（登录页、初始化页和控制台的顶部）：
@@ -25,11 +25,11 @@ export function OriginNotice({ className }: { className?: string }) {
 			role="alert"
 			data-slot="origin-notice"
 			className={cn(
-				"flex items-start gap-2 rounded-lg border border-border-soft bg-sunk px-3 py-2 text-sm text-fg-1",
+				"flex items-start gap-2 rounded-lg border border-border bg-surface-inset px-3 py-2 text-body text-foreground",
 				className,
 			)}
 		>
-			<TriangleAlertIcon aria-hidden className="mt-0.5 size-4 flex-none text-danger-fg" />
+			<TriangleAlertIcon aria-hidden className="mt-1 size-4 flex-none text-danger" />
 			<p className="m-0">{originProblemText(problem)}</p>
 		</div>
 	);

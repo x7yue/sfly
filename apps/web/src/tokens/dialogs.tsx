@@ -9,20 +9,20 @@ import {
 	tokensApi,
 } from "@sfly/schema";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CopyIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
+import { KeyHint } from "#/components/page";
 import { MemberText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import {
 	MESSAGE,
-	scopesText,
+	scopeLabels,
 	TOKEN_DEFAULT_EXPIRY,
 	TOKEN_EXPIRY_OPTIONS,
 	TOKEN_SCOPE_HELP,
 } from "#/lib/copy";
-import { errorText } from "#/lib/format";
+import { errorText, formatDateTimeWithYear } from "#/lib/format";
 import { member, memberPlain } from "#/lib/member-fields";
 import { useProjects } from "#/lib/project";
 import { fixed } from "#/lib/untrusted-text";
@@ -38,9 +38,11 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
+import { CopyIcon, TrashIcon, TriangleAlertIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";
+import { KindChip } from "@/components/ui/small-parts";
 import { issuableScopes } from "./state";
 
 /**
@@ -203,11 +205,11 @@ export function IssueTokenDialog({
 									/>
 								)}
 							</FormField>
-							<fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
-								<legend className="mb-1 p-0 text-xs text-fg-2">
+							<fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+								<legend className="mb-1 p-0 text-meta text-ink-subtle">
 									范围
 									{project && (
-										<span aria-hidden className="ml-0.5 text-fg-3">
+										<span aria-hidden className="ml-1 text-muted-foreground">
 											*
 										</span>
 									)}
@@ -225,12 +227,14 @@ export function IssueTokenDialog({
 									/>
 								)}
 								{!chooseScopes && (
-									<p className="m-0 text-xs text-fg-3">
+									<p className="m-0 text-meta text-muted-foreground">
 										你此刻能有的全部范围；使用时还会和你当时的角色取交集。
 									</p>
 								)}
 								{!project && chooseScopes && (
-									<p className="m-0 text-xs text-fg-3">只有勾上的范围；令牌不能做勾选之外的事。</p>
+									<p className="m-0 text-meta text-muted-foreground">
+										只有勾上的范围；令牌不能做勾选之外的事。
+									</p>
 								)}
 								{chooseScopes && (
 									<ul
@@ -245,7 +249,9 @@ export function IssueTokenDialog({
 												>
 													<span className="flex flex-col">
 														<span>{SCOPE_LABELS[scope]}</span>
-														<span className="text-xs text-fg-3">{TOKEN_SCOPE_HELP[scope]}</span>
+														<span className="text-meta text-muted-foreground">
+															{TOKEN_SCOPE_HELP[scope]}
+														</span>
 													</span>
 												</CheckRow>
 											</li>
@@ -253,12 +259,12 @@ export function IssueTokenDialog({
 									</ul>
 								)}
 								{submitted && problems.scopes && (
-									<p role="alert" className="m-0 text-xs text-danger-fg">
+									<p role="alert" className="m-0 text-meta text-danger">
 										{problems.scopes}
 									</p>
 								)}
 								{project && (
-									<p className="m-0 text-xs text-fg-3">
+									<p className="m-0 text-meta text-muted-foreground">
 										项目令牌不能带「{SCOPE_LABELS.manage}」范围：成员和角色的管理只能由人做。
 									</p>
 								)}
@@ -334,10 +340,10 @@ function CheckRow({
 }) {
 	const id = useId();
 	return (
-		<label htmlFor={id} className="flex cursor-pointer items-start gap-2 text-sm">
+		<label htmlFor={id} className="flex cursor-pointer items-start gap-2 text-body">
 			<Checkbox
 				id={id}
-				className="mt-0.5"
+				className="relative top-0.5"
 				checked={checked}
 				onChange={(e) => onChange(e.target.checked)}
 			/>
@@ -366,7 +372,7 @@ function IssuedView({ issued, onDone }: { issued: IssuedToken; onDone: () => voi
 						readOnly
 						aria-label="令牌原值"
 						value={issued.token}
-						className="font-mono text-xs"
+						className="font-mono text-mono"
 						data-issued-token=""
 						onFocus={(e) => e.currentTarget.select()}
 						autoFocus
@@ -394,7 +400,64 @@ function IssuedView({ issued, onDone }: { issued: IssuedToken; onDone: () => voi
 	);
 }
 
-/** 吊销确认：立即失效，不能撤销。 */
+/** 吊销确认卡里的信息：真正的字段（前缀、范围、签发人或限定项目、最后使用），不编造受影响的集成。 */
+export function RevokeTokenInfo({ owner, token }: { owner: TokenOwner; token: TokenView }) {
+	const labels = scopeLabels(token.scopes);
+	const fields: { label: string; value: React.ReactNode }[] = [
+		{
+			label: "前缀",
+			value: (
+				<span data-slot="token-prefix" className="font-mono text-mono text-foreground">
+					{token.prefix}…
+				</span>
+			),
+		},
+		{
+			label: "范围",
+			value: (
+				<span className="flex flex-wrap gap-1">
+					{labels.map((label) => (
+						<KindChip key={label}>{label}</KindChip>
+					))}
+				</span>
+			),
+		},
+		owner.kind === "project"
+			? {
+					label: "签发人",
+					value: token.issued_by ?? <span className="text-muted-foreground">未记录</span>,
+				}
+			: {
+					label: "限定项目",
+					value: token.project ?? <span className="text-muted-foreground">不限定</span>,
+				},
+		{
+			label: "最后使用",
+			value: token.last_used_at ? (
+				<span className="font-mono text-mono-sm text-ink-subtle">
+					{formatDateTimeWithYear(token.last_used_at)}
+				</span>
+			) : (
+				<span className="text-muted-foreground">从未使用</span>
+			),
+		},
+	];
+	return (
+		<dl
+			data-slot="revoke-token-info"
+			className="m-0 grid gap-x-4 gap-y-3 rounded-lg border border-border bg-secondary px-4 py-3 sm:grid-cols-4"
+		>
+			{fields.map((field) => (
+				<div key={field.label} className="flex min-w-0 flex-col gap-1">
+					<dt className="text-caption text-muted-foreground">{field.label}</dt>
+					<dd className="m-0 min-w-0 text-meta text-foreground wrap-anywhere">{field.value}</dd>
+				</div>
+			))}
+		</dl>
+	);
+}
+
+/** 吊销确认（04-J）：立即失效，不能撤销。默认焦点在「取消」，危险按钮是描边样式。 */
 export function RevokeTokenDialog({
 	owner,
 	token,
@@ -423,33 +486,40 @@ export function RevokeTokenDialog({
 	}, [open, revoke.reset]);
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>
-						吊销令牌「
-						<MemberText field="token.name" text={token.name} />
-						」？
-					</DialogTitle>
-					<DialogDescription>
-						吊销后令牌立即失效，用它打开的事件流也会关闭；不能撤销，要再用只能重新签发。
-					</DialogDescription>
+			<DialogContent className="w-[640px] max-w-[calc(100vw-48px)]">
+				<DialogHeader className="flex-row items-start gap-3">
+					<span
+						aria-hidden
+						className="grid size-9 flex-none place-items-center rounded-md bg-danger-bg text-(--danger) [&_svg]:size-4"
+					>
+						<TriangleAlertIcon />
+					</span>
+					<div className="flex min-w-0 flex-1 flex-col gap-2">
+						<DialogTitle>
+							吊销令牌「
+							<MemberText field="token.name" text={token.name} />
+							」？
+						</DialogTitle>
+						<DialogDescription>
+							吊销后令牌立即失效，用它打开的事件流也会关闭；不能撤销，要再用只能重新签发。
+						</DialogDescription>
+					</div>
 				</DialogHeader>
 				<DialogBody>
-					<p className="m-0 text-xs text-fg-3">
-						前缀{" "}
-						<span data-slot="token-prefix" className="font-mono text-fg-2">
-							{token.prefix}…
-						</span>
-						，范围 {scopesText(token.scopes)}
-					</p>
+					<RevokeTokenInfo owner={owner} token={token} />
 					{revoke.isError && <FormAlert>吊销失败：{errorText(revoke.error)}</FormAlert>}
 				</DialogBody>
 				<DialogFooter>
+					<span className="mr-auto flex items-center gap-2 text-caption text-muted-foreground">
+						<KeyHint keys="Esc" />
+						<span>关闭</span>
+					</span>
 					<Button variant="ghost" onClick={() => onOpenChange(false)}>
 						取消
 					</Button>
 					<Button variant="danger" disabled={revoke.isPending} onClick={() => revoke.mutate()}>
-						吊销
+						<TrashIcon />
+						吊销令牌
 					</Button>
 				</DialogFooter>
 			</DialogContent>

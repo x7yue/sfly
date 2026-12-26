@@ -2,13 +2,13 @@ import { NODE_DEFAULTS, NODE_KIND_LABEL } from "@sfly/orchestration";
 import { REMOVED_NODE_KIND_NAMES, type RemovedNodeKind, removedKindLabel } from "@sfly/schema";
 import {
 	BanIcon,
-	BoxIcon,
 	CircleStopIcon,
 	CornerDownRightIcon,
-	type LucideIcon,
+	type IconComponent,
+	PackageIcon,
 	PlayIcon,
 	SplitIcon,
-} from "lucide-react";
+} from "@/components/ui/icon";
 import type { DocNode } from "./flow";
 
 /**
@@ -17,7 +17,7 @@ import type { DocNode } from "./flow";
  */
 const KIND_ICONS = {
 	entry: PlayIcon,
-	package: BoxIcon,
+	package: PackageIcon,
 	async: SplitIcon,
 	subflow_entry: CornerDownRightIcon,
 	stop_subflow: CircleStopIcon,
@@ -26,9 +26,9 @@ const KIND_ICONS = {
 /** 已移除种类的节点（ADR 0028）：名称是「已移除的节点类型」加它当时的种类名，图标统一用禁止符号。 */
 const REMOVED_KIND_META = Object.fromEntries(
 	REMOVED_NODE_KIND_NAMES.map((kind) => [kind, { label: removedKindLabel(kind), icon: BanIcon }]),
-) as Record<RemovedNodeKind, { label: string; icon: LucideIcon }>;
+) as Record<RemovedNodeKind, { label: string; icon: IconComponent }>;
 
-export const KIND_META: Record<DocNode["kind"], { label: string; icon: LucideIcon }> = {
+export const KIND_META: Record<DocNode["kind"], { label: string; icon: IconComponent }> = {
 	...REMOVED_KIND_META,
 	entry: { label: NODE_KIND_LABEL.entry, icon: KIND_ICONS.entry },
 	package: { label: NODE_KIND_LABEL.package, icon: KIND_ICONS.package },

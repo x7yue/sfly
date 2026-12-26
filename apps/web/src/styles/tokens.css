@@ -1,216 +1,154 @@
 /*
- * 设计 token（docs/DESIGN-SYSTEM.md）。三层，组件只引用第 2、3 层：
+ * 设计 token 唯一真源（docs/DESIGN-SYSTEM.md §2.1、§2.2）：单套极致深色（color-scheme: dark），
+ * 以 shadcn/ui 原生 CSS 变量为主体，只为 shadcn 不具备的领域能力增加精简增量。
  *
- *   1. 基础色阶 --base-*：原始色值，只在本文件里被第 2、3 层引用；不生成 Tailwind 工具类。
- *   2. 语义 token：表面、描边、文字三级、主操作、信号色、状态色、选中……
- *      以 CSS 变量定义在这里，经 app.css 的 @theme inline 暴露为工具类（bg-surface、text-fg-2…），
- *      shadcn/ui 组件用的 --background / --primary / --ring… 也映射到这一层。
- *   3. 画布专用 --canvas-*：节点、端口、连线、区域、运行状态（#35 起画布组件使用）。
- *
- * 只做深色主题，不按 prefers-color-scheme 切换；将来真加浅色主题时，是在 [data-theme="light"] 下重新给第 2、3 层赋值。
- * 本文件位于 theme 层（app.css 中 @import … layer(theme)）。
+ * - 原生变量（--background / --foreground / --card / --popover / --primary / --secondary / --muted /
+ *   --accent / --destructive / --border / --input / --ring / --radius）在 app.css 的 @theme inline 里
+ *   原样映射，未来 `pnpm dlx shadcn add` 拉取 base-nova 组件零翻译直通。
+ * - 全仓除本文件外 0 硬编码色值；对比度门槛由 design-rules-themes.test.ts 实测守住。
+ * - 圆角是数学闭合的 5 档（4 / 8 / 16 / 20 / 24）+ 胶囊，直接映射到 Tailwind 原生 rounded-sm..2xl / rounded-full。
  */
 
 :root {
-	/* ── 1. 基础色阶（炭灰，无色偏） ── */
-	--base-gray-950: #141414;
-	--base-gray-925: #161616;
-	--base-gray-900: #1a1a1a;
-	--base-gray-875: #1f1f1f;
-	--base-gray-850: #262626;
-	--base-gray-825: #2b2b2b;
-	--base-gray-800: #2e2e2e;
-	--base-gray-775: #333333;
-	--base-gray-750: #3a3a3a;
-	--base-gray-700: #444444;
-	--base-gray-650: #4a4a4a;
-	--base-gray-600: #5a5a5a;
-	--base-gray-575: #636363;
-	--base-gray-550: #6b6b6b;
-	--base-gray-525: #707070;
-	--base-gray-500: #7a7a7a;
-	--base-gray-450: #8e8e8e;
-	--base-gray-440: #969696;
-	--base-gray-425: #9a9a9a;
-	--base-gray-350: #a8a8a8;
-	--base-gray-200: #d4d4d4;
-	--base-gray-100: #ececec;
-	--base-gray-50: #f2f2f2;
-	--base-white: #ffffff;
-	--base-black: #000000;
-	--base-cyan-300: #7fdcf7;
-	--base-cyan-400: #2cc4f0;
-	--base-green-400: #5bd69a;
-	--base-amber-200: #f3c27a;
-	--base-amber-400: #f0a83a;
-	--base-red-300: #ff8f8c;
-	--base-red-400: #ef5350;
-	--base-violet-200: #dcd3fd;
-	--base-violet-400: #b4a3f8;
-	--base-steel-300: #8aa4c0;
-	--base-steel-600: #456e97;
-
-	/* ── 2. 语义 ── */
 	color-scheme: dark;
 
-	/* 表面：从低到高 */
-	--sunk: var(--base-gray-925); /* 输入框、代码块、凹陷区 */
-	--inset: var(--sunk); /* 面板里的井（图表卡、代码块、日志区）；bg 只做页面底色 */
-	--bg: var(--base-gray-900); /* 页面底色 */
-	--surface: var(--base-gray-875); /* 面板、侧边栏、卡片、弹窗 */
-	--raised: var(--base-gray-850); /* 按钮、菜单、面板内分组 */
-	--raised-2: var(--base-gray-800); /* 悬停、选中的段与行 */
-	--track: var(--base-gray-750); /* 槽位条、进度条、开关的空槽 */
-	--scrim: color-mix(in srgb, var(--base-black) 55%, transparent); /* 弹窗与抽屉背后的遮罩 */
+	/* ── shadcn/ui 原生变量 ─────────────────────────────────────────────── */
+	--background: #08090b;
+	--foreground: #f4f5f7;
+	--card: #0e1116;
+	--card-foreground: #f4f5f7;
+	--popover: #1a1c21;
+	--popover-foreground: #f4f5f7;
+	--primary: #7c8cff;
+	--primary-foreground: #08090b;
+	--secondary: #14171d;
+	--secondary-foreground: #f4f5f7;
+	--muted: #1f2126;
+	--muted-foreground: #8f949e;
+	--accent: #1f2126;
+	--accent-foreground: #f4f5f7;
+	--destructive: #ff7a78;
+	--destructive-foreground: #08090b;
+	--border: #26282e;
+	--input: #6b6f7a;
+	--ring: #9aa7ff;
+	--radius: 0.5rem;
 
-	/* 描边：面板与分隔线的三级描边有意安静；表单控件（输入框、下拉、勾选框、开关、分段）的边界单独一档，
-	   在 surface 与 raised 上都 ≥ 3:1，未勾选的勾选框和空输入框也看得见 */
-	--border: var(--base-gray-775);
-	--border-soft: var(--base-gray-825);
-	--border-strong: var(--base-gray-700);
-	--border-control: var(--base-gray-525);
+	/* ── 领域增量：表面微阶 / 交互态 / 文字 / 禁用 ───────────────────────── */
+	--surface-inset: #0a0c10;
+	--surface-raised: #14171d;
+	--surface-raised-2: #1f2126;
+	--selection: #24263a;
+	--border-strong: #3a3d45;
+	--ink-subtle: #c2c6ce;
+	--disabled-bg: #14171d;
+	--disabled-fg: #8b909b;
 
-	/* 文字三级（对 --bg / --surface / --raised / --raised-2 的对比度均 ≥ 4.5:1；fg-3 在 raised-2 上 4.6:1） */
-	--fg-1: var(--base-gray-100);
-	--fg-2: var(--base-gray-350);
-	--fg-3: var(--base-gray-440);
+	/* ── 6 个运行状态（形状 + 颜色 + 中文三重编码） ───────────────────────── */
+	--ok: #4ed9a4;
+	--ok-bg: #0e2620;
+	--warn: #f5bc5a;
+	--warn-bg: #2e2410;
+	--danger: #ff7a78;
+	--danger-bg: #331417;
+	--running: #7fa8ff;
+	--running-bg: #14213c;
+	--queued: #8f949e;
+	--queued-bg: #1b1d22;
+	--skipped: #b4b8c0;
+	--skipped-bg: #15171b;
 
-	/* 主操作：白色，每屏只有一个 */
-	--primary: var(--base-gray-50);
-	--primary-hover: var(--base-white);
-	--primary-foreground: var(--base-gray-950);
+	/* ── 效果与图形 ──────────────────────────────────────────────────────── */
+	--focus-halo: rgb(154 167 255 / 22%);
+	/* 实心按钮的 1px 顶边内高光 / 按压内阴影（vibedesign 001：受光在上，不堆多层投影） */
+	--edge-highlight: rgb(255 255 255 / 14%);
+	--edge-shade: rgb(0 0 0 / 35%);
+	--run-glow: rgb(127 168 255 / 24%);
+	--scrim: rgb(4 5 7 / 64%);
+	--dot-grid: rgb(255 255 255 / 7%);
+	--board-inset: rgb(0 0 0 / 50%);
+	--white: #ffffff;
+	--black: #000000;
 
-	/* 信号色（青）：只用于执行中、键盘焦点环、调度连线 */
-	--signal: var(--base-cyan-400);
-	--signal-fg: var(--base-cyan-300); /* 青色文字（执行中的计数等） */
-	/* -line 是描边（在 surface 上 ≥ 3:1），-soft 是带文字的淡底（≈ 1.15:1）；signal-soft 是执行中的淡底，故意强一档（1.3:1） */
-	--signal-line: color-mix(in srgb, var(--signal) 55%, transparent);
-	--signal-soft: color-mix(in srgb, var(--signal) 14%, transparent);
+	/* 图表（3 序列）与批注框 oklch（ADR 0025） */
+	--chart-1: #7c8cff;
+	--chart-2: #4ed9a4;
+	--chart-3: #f5bc5a;
+	--chart-grid: rgb(255 255 255 / 6%);
 
-	/* 选中：中性高亮（不用青色） */
-	--selected: var(--base-gray-200);
-	--selected-bg: var(--base-gray-800);
-	--selected-ring: color-mix(in srgb, var(--base-white) 8%, transparent);
-	/* 文字选区：中性高亮（不用青色），fg-1 在上面 8.3:1 */
-	--selection-bg: color-mix(in srgb, var(--base-white) 18%, transparent);
+	/* 画布连线走过的 / 还没走到的路段、已完成的节点（下沉成轮廓） */
+	--canvas-edge-travelled: #a8a8a8;
+	--canvas-edge-ahead: #5a5a5a;
+	--canvas-run-done-bg: #0a0c10;
+	--canvas-run-done-border: #4c4f58;
+	--mini-view-fill: var(--focus-halo);
 
-	/* 状态色（docs/DESIGN-SYSTEM.md §6.1）：绿=成功，红=失败，琥珀=等待与警告，青=执行中，灰阶=待执行 / 排队 / 跳过 / 取消 / 停止。
-	   不带 -fg 的给状态形状、描边与色块；状态文字用 -fg（成功的绿本身就够亮） */
-	--ok: var(--base-green-400);
-	--ok-soft: color-mix(in srgb, var(--ok) 8%, transparent);
-	--ok-line: color-mix(in srgb, var(--ok) 50%, transparent);
-	--warn: var(--base-amber-400);
-	--warn-fg: var(--base-amber-200);
-	--warn-soft: color-mix(in srgb, var(--warn) 8%, transparent);
-	--warn-line: color-mix(in srgb, var(--warn) 50%, transparent);
-	--danger: var(--base-red-400);
-	--danger-fg: var(--base-red-300); /* 红色文字（深底上可读） */
-	--danger-soft: color-mix(in srgb, var(--danger) 13%, transparent);
-	--danger-line: color-mix(in srgb, var(--danger) 72%, transparent);
-	--pending: var(--base-gray-450);
-	--skipped: var(--base-gray-500);
-	--cancelled: var(--base-gray-425);
-	--stopped: var(--base-gray-350);
+	/* ── 同心 5 档圆角（原生 Tailwind 名） ───────────────────────────────── */
+	--radius-sm: 4px;
+	--radius-md: 8px;
+	--radius-lg: 16px;
+	--radius-xl: 20px;
+	--radius-2xl: 24px;
+	--radius-full: 9999px;
 
-	/* 状态面积色：有面积的状态色块只用这一组，每种状态一档。
-	   成功、停止、排队之间靠色差分不开的，状态表（components/status.tsx）用高度与描边再分一次 */
-	--ok-fill: color-mix(in srgb, var(--ok) 50%, transparent);
-	--warn-fill: color-mix(in srgb, var(--warn) 35%, transparent);
-	--danger-fill: var(--danger);
-	--signal-fill: var(--signal-soft);
-	--stopped-fill: color-mix(in srgb, var(--stopped) 60%, transparent);
-	--pending-fill: var(--track);
+	/* ── 描边宽度 ────────────────────────────────────────────────────────── */
+	--sw-hair: 1px;
+	--sw-select: 1.5px;
+	--sw-wire: 1.5px;
+	--sw-flow: 2px;
+	--sw-focus: 2px;
+	--sw-icon: 2px;
+	--sw-dot: 2px;
 
-	/* 日志级别：INFO 不上色 */
-	--log-debug: var(--fg-3);
-	--log-info: var(--fg-1);
-	--log-warn: var(--warn-fg);
-	--log-error: var(--danger-fg);
+	/* ── 字体（随前端打包，离线的内网环境也能用） ────────────────────────── */
+	--font-sans:
+		"Geist", "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC", sans-serif;
+	--font-mono: "Geist Mono", "Noto Sans SC", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-	/* 图表：多序列的线色（中性灰与灰蓝，不用状态色）、网格线。
-	   明度依次拉开（OKLCH L 0.87 / 0.71 / 0.58 / 0.53），在 bg 与 surface 上都 ≥ 3:1，两两色差在三种色觉缺陷下仍 ≥ 7（design-rules.test.ts） */
-	--chart-1: var(--base-gray-200);
-	--chart-2: var(--base-steel-300);
-	--chart-3: var(--base-gray-500);
-	--chart-4: var(--base-steel-600);
-	--chart-grid: color-mix(in srgb, var(--base-white) 5%, transparent);
+	/* ── 动效 ────────────────────────────────────────────────────────────── */
+	--ease-out: cubic-bezier(0, 0, 0.58, 1);
+	--ease-out-strong: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-in: cubic-bezier(0.42, 0, 1, 1);
+	--ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+	--ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1);
+	--dur-1: 120ms;
+	--dur-2: 160ms;
+	--dur-3: 200ms;
+	--dur-4: 240ms;
+	--dur-5: 320ms;
+	--dur-flow: 900ms;
+	--dur-breathe: 2000ms;
 
-	/* 阴影：带偏移和模糊，不用零偏移彩色发光 */
-	--elevation-float: 0 10px 30px -10px rgb(0 0 0 / 0.7), 0 2px 6px -2px rgb(0 0 0 / 0.4);
-	--elevation-pop: 0 30px 80px -20px rgb(0 0 0 / 0.85);
-	/* 可滚动区域顶部的内阴影（内容从上沿下面滚过） */
-	--elevation-inset-top: inset 0 8px 8px -8px rgb(0 0 0 / 0.8);
+	/* ── 层级 ────────────────────────────────────────────────────────────── */
+	--z-canvas-inset: 0;
+	--z-sticky: 10;
+	--z-canvas-float: 20;
+	--z-drawer: 40;
+	--z-overlay: 50;
+	--z-toast: 60;
+	--z-tooltip: 70;
 
-	--motion-fast: 100ms; /* 退场、悬停、按下 */
-	--motion-base: 150ms; /* 浮层与提示进场、选中、颜色变化 */
-	--motion-slow: 200ms; /* 抽屉、画布视口 */
-	--motion-progress: 700ms; /* 进度条跨轮询平滑：每 5 秒一次的进度用过渡连起来，见 docs/DESIGN-SYSTEM.md §11 */
-	--motion-ease-out: cubic-bezier(0.2, 0.7, 0.2, 1); /* 进场与状态变化 */
-	--motion-ease-in: cubic-bezier(0.4, 0, 1, 1); /* 退场 */
-	--pulse-period: 1.6s;
+	/* ── 1920×1080 壳层与布局 ────────────────────────────────────────────── */
+	--shell-sidebar: 240px;
+	--shell-rail: 64px;
+	--shell-topbar: 56px;
+	--shell-inset: 8px;
+	--inspector-w: 400px;
+	--drawer-w: 480px;
+	--detail-w: 520px;
+	--dialog-w: 560px;
+	--command-w: 640px;
 
-	/* 浏览器自绘的界面：滚动条滑块不依赖轨道颜色也看得清（对 surface 3.8:1） */
-	--scrollbar-thumb: var(--base-gray-500);
-	--scrollbar-track: transparent;
-
-	/* 外壳尺寸 */
-	--sidebar-width: 208px;
-	--sidebar-width-collapsed: 56px;
-	--topbar-height: 48px;
-
-	/* shadcn/ui 组件使用的变量名 → 语义层（注意：shadcn 的 accent 是中性悬停色，不是青色） */
-	--background: var(--bg);
-	--foreground: var(--fg-1);
-	--card: var(--surface);
-	--card-foreground: var(--fg-1);
-	--popover: var(--raised);
-	--popover-foreground: var(--fg-1);
-	--secondary: var(--raised);
-	--secondary-foreground: var(--fg-1);
-	--muted: var(--raised-2);
-	--muted-foreground: var(--fg-3);
-	--accent: var(--raised-2);
-	--accent-foreground: var(--fg-1);
-	--destructive: var(--danger);
-	--input: var(--border);
-	--ring: var(--signal);
-	--radius: 8px;
-
-	/* ── 3. 画布专用 ── */
-	--canvas-bg: var(--bg);
-	--canvas-grid: color-mix(in srgb, var(--base-white) 6%, transparent);
-	/* 节点卡片比画布亮一档、比注释框的底板暗：放在画布上和放在底板上都分得开；
-	   已完成的节点「下沉」成只有轮廓的胶囊（--canvas-run-done-bg / -border） */
-	--canvas-node-bg: var(--raised);
-	--canvas-node-border: var(--track);
-	/* 悬停描边：比默认描边亮一档，在注释框底板上也看得出 */
-	--canvas-node-hover: var(--base-gray-500);
-	--canvas-node-selected: var(--selected);
-	--canvas-node-selected-ring: var(--selected-ring);
-	--canvas-port: var(--base-gray-550); /* 可拖动的控件：对画布 3.3:1 */
-	--canvas-edge: var(--base-gray-575);
-	--canvas-edge-selected: var(--selected); /* 选中节点相关连线：灰色虚线流动 */
-	/* 运行状态的线路图：走过的路段变亮（在注释框底板上也 ≥ 4.5:1），还没走到的比编辑时暗一档 */
-	--canvas-edge-travelled: var(--base-gray-350);
-	--canvas-edge-ahead: var(--base-gray-600);
-	--canvas-edge-dispatch: var(--signal); /* 调度连线（虚线） */
-	--canvas-subflow: var(--base-violet-400); /* 紫色只用于子流程区域 */
-	--canvas-subflow-fg: var(--base-violet-200);
-	--canvas-subflow-line: color-mix(in srgb, var(--canvas-subflow) 52%, transparent);
-	--canvas-subflow-soft: color-mix(in srgb, var(--canvas-subflow) 7%, transparent);
-	/* 注释框的颜色写在下面的 [data-annotation-color] 上（各部分按注释框自己的色相算出，不能写在 :root） */
-	/* 已完成的节点「下沉」：只留轮廓，按卡片所在的底色算，写在下面的 [data-ground] 上 */
-	--canvas-run-done-bg: var(--canvas-bg);
-	--canvas-run-done-border: color-mix(in srgb, var(--fg-3) 40%, var(--canvas-bg));
-	--canvas-minimap-mask: color-mix(
-		in srgb,
-		var(--base-black) 35%,
-		transparent
-	); /* 小地图上视口以外的遮罩 */
+	/* ── 阴影（实体表面 + 1px 描边，不用平面毛玻璃） ─────────────────────── */
+	--shadow-card: 0 1px 2px rgb(0 0 0 / 40%);
+	--shadow-menu: 0 0 0 1px rgb(0 0 0 / 45%), 0 12px 32px -8px rgb(0 0 0 / 62%);
+	--shadow-modal: 0 0 0 1px rgb(0 0 0 / 45%), 0 24px 64px -16px rgb(0 0 0 / 72%);
+	--shadow-sel: 0 0 0 4px var(--focus-halo), 0 0 24px -6px var(--primary);
+	--shadow-run: 0 0 0 3px var(--run-glow), 0 0 8px 1px var(--running);
 }
 
 /*
- * 注释框（ADR 0025）：框里三层明暗，注释框的备注最亮、底板居中、节点卡片（--canvas-node-bg）最暗；
+ * 注释框（ADR 0025）：框里三层明暗，注释框的备注最亮、底板居中、节点卡片（--muted）最暗；
  * 底板一圈淡描边，标题是框外左上方的同色胶囊。颜色是场景作者选的分类色，不表达状态：
  * 六种颜色只换色相，亮度相同，换颜色时卡片和底板的对比不变；没有青（执行中）、红（失败）、紫（子流程区域）。
  * 各部分在 OKLCH 里按注释框元素上的色相 --annotation-hue 和色度系数 --annotation-chroma（灰色为 0）算出，
@@ -249,8 +187,7 @@
 	);
 	/*
 	 * 底板上（和框里子流程区域的淡紫上）的次要文字：注释框里走完的节点卡片下沉成底板的颜色，卡片上的次要、辅助文字
-	 * 换成它；框里的子流程区域标题行的说明也用它。比 fg-2 亮一点、带一点底板的色相，在两种底上都 ≥ 5.3:1，
-	 * 仍比标题（fg-1）暗一档。
+	 * 换成它；框里的子流程区域标题行的说明也用它。在两种底上都 ≥ 5.3:1，仍比标题（--foreground）暗一档。
 	 */
 	--canvas-annotation-fg-2: oklch(
 		0.78 calc(0.025 * var(--annotation-chroma)) var(--annotation-hue)
@@ -292,47 +229,18 @@
 
 /*
  * 节点卡片所在的底色（卡片上的 data-ground：所在注释框的颜色或画布；在子流程区域里时另有 data-ground-subflow，
- * FlowCanvas 给出）。已完成、跳过、停止的卡片「下沉」成只有轮廓的胶囊——底色就是这层底色，在子流程区域里再叠上
- * 区域自己的淡紫（--node-ground-tint，和区域画的是同一个 token，叠法也一样，所以和区域分毫不差，框里的子流程也不例外），
- * 一圈灰描边（对底色约 1.8:1）留住形状：不会挖出一块最暗、最显眼的洞，也不会整个溶进底板。不用不透明度；注释框里
- * 下沉的卡片，次要文字换成 --canvas-annotation-fg-2（NodeCard），文字对比度不降。
+ * FlowCanvas 给出）。已完成、跳过、停止的卡片「下沉」成只有轮廓的胶囊——底色就是这层底色，一圈灰描边留住形状。
+ * 子流程区域是实色的 bg-card（SubflowRegions.tsx），所以 [data-ground-subflow] 写在最后：它在注释框底板（和画布）上面，
+ * 区域里的节点两样都带时以区域为准。两者的底色必须是同一个 token，否则下沉的卡片会在区域里挖出一块色差。
  */
 [data-ground] {
 	--node-ground: var(--canvas-annotation-panel);
-	--node-ground-tint: transparent;
 	--canvas-run-done-bg: var(--node-ground);
-	--canvas-run-done-border: color-mix(in srgb, var(--fg-3) 40%, var(--node-ground));
+	--canvas-run-done-border: color-mix(in srgb, var(--input) 70%, var(--node-ground));
 }
 [data-ground="canvas"] {
-	--node-ground: var(--canvas-bg);
+	--node-ground: var(--surface-inset);
 }
 [data-ground-subflow] {
-	--node-ground-tint: var(--canvas-subflow-soft);
-}
-
-/* 系统要求更高对比度时：安静的描边、辅助文字、网格与连线各加强一档（只加强已经达标的默认值） */
-@media (prefers-contrast: more) {
-	:root {
-		--border: var(--base-gray-600);
-		--border-soft: var(--base-gray-650);
-		--border-strong: var(--base-gray-500);
-		--border-control: var(--base-gray-425);
-		--fg-3: var(--fg-2);
-		--chart-grid: color-mix(in srgb, var(--base-white) 12%, transparent);
-		--canvas-grid: color-mix(in srgb, var(--base-white) 12%, transparent);
-		--canvas-edge: var(--base-gray-500);
-		--canvas-edge-ahead: var(--base-gray-500);
-		--canvas-edge-travelled: var(--fg-1);
-		--canvas-port: var(--base-gray-450);
-		--selected-ring: color-mix(in srgb, var(--base-white) 20%, transparent);
-		--scrollbar-thumb: var(--fg-2);
-	}
-	[data-annotation-color] {
-		--canvas-annotation-line: oklch(
-			0.56 calc(0.06 * var(--annotation-chroma)) var(--annotation-hue)
-		);
-		--canvas-annotation-note-line: oklch(
-			0.58 calc(0.06 * var(--annotation-chroma)) var(--annotation-hue)
-		);
-	}
+	--node-ground: var(--card);
 }

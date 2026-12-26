@@ -7,7 +7,6 @@ import {
 	runsApi,
 } from "@sfly/schema";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { KeyRoundIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AdminErrorText } from "#/agents/admin-error";
 import { queuedCount, usedSlots } from "#/agents/agent-status";
@@ -30,6 +29,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert } from "@/components/ui/form-field";
+import { KeyRoundIcon } from "@/components/ui/icon";
 
 /**
  * 一台 Agent 的管理操作（机架头部右侧，只有能管理的人看得到，`useCanAdminAgents`）：「凭据」打开凭据弹窗；
@@ -48,6 +48,7 @@ export function AgentAdminActions({ agent }: { agent: AgentView }) {
 	const disabled = agent.disabled_at !== null;
 	return (
 		<>
+			{/* 主次层级：凭据最常用，用默认（secondary）描边按钮；停用 / 恢复是次要动作，用 ghost；注销是危险动作，用 danger 描边。 */}
 			<Button
 				ref={credentialsButton}
 				size="sm"
@@ -59,6 +60,7 @@ export function AgentAdminActions({ agent }: { agent: AgentView }) {
 			</Button>
 			<Button
 				ref={toggleButton}
+				variant="ghost"
 				size="sm"
 				aria-label={`${disabled ? "恢复" : "停用"} ${untrustedPlain(agent.name)}`}
 				onClick={() => setConfirming(true)}
@@ -67,6 +69,7 @@ export function AgentAdminActions({ agent }: { agent: AgentView }) {
 			</Button>
 			<Button
 				ref={deregisterButton}
+				variant="danger"
 				size="sm"
 				aria-label={`${AGENT_DEREGISTER.title} ${untrustedPlain(agent.name)}`}
 				onClick={() => setDeregistering(true)}
@@ -158,11 +161,11 @@ function DisableDialog({
 				</DialogHeader>
 				<DialogBody>
 					{disabled ? (
-						<p className="m-0 text-sm text-fg-2">{AGENT_DISABLE.enable.compromised}</p>
+						<p className="m-0 text-body text-ink-subtle">{AGENT_DISABLE.enable.compromised}</p>
 					) : (
 						<ul
 							aria-label="停用的后果"
-							className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-fg-2"
+							className="m-0 flex list-none flex-col gap-2 p-0 text-body text-ink-subtle"
 						>
 							<li data-slot="disable-running">
 								{running > 0 ? AGENT_DISABLE.disable.running(running) : AGENT_DISABLE.disable.idle}
@@ -174,7 +177,7 @@ function DisableDialog({
 							{agent.referencing_orchestrations > 0 && (
 								<li>{AGENT_DISABLE.disable.referenced(agent.referencing_orchestrations)}</li>
 							)}
-							<li data-slot="disable-not-stopped" className="text-warn-fg">
+							<li data-slot="disable-not-stopped" className="text-warn">
 								{AGENT_DISABLE.disable.notStopped}
 							</li>
 						</ul>
@@ -191,7 +194,7 @@ function DisableDialog({
 						取消
 					</Button>
 					<Button
-						variant={disabled ? "primary" : "danger-solid"}
+						variant={disabled ? "primary" : "danger"}
 						disabled={toggle.isPending}
 						onClick={() => toggle.mutate()}
 					>
@@ -248,7 +251,7 @@ function DeregisterDialog({
 				<DialogBody>
 					<ul
 						aria-label="注销和停用的差别"
-						className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-fg-2"
+						className="m-0 flex list-none flex-col gap-2 p-0 text-body text-ink-subtle"
 					>
 						<li data-slot="deregister-irreversible">{AGENT_DEREGISTER.differences.irreversible}</li>
 						<li data-slot="deregister-name">{AGENT_DEREGISTER.differences.name}</li>
@@ -258,7 +261,7 @@ function DeregisterDialog({
 								? AGENT_DEREGISTER.differences.running(running)
 								: AGENT_DEREGISTER.differences.idle}
 						</li>
-						<li data-slot="deregister-reconnect" className="text-warn-fg">
+						<li data-slot="deregister-reconnect" className="text-warn">
 							{AGENT_DEREGISTER.reconnect}
 						</li>
 					</ul>
@@ -274,7 +277,7 @@ function DeregisterDialog({
 						取消
 					</Button>
 					<Button
-						variant="danger-solid"
+						variant="danger"
 						disabled={deregister.isPending}
 						onClick={() => deregister.mutate()}
 					>

@@ -1,6 +1,5 @@
 import type { RunView } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { PlayIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { PanelWidthHandle } from "#/components/PanelWidthHandle";
 import { MemberText } from "#/components/untrusted-text";
@@ -11,6 +10,7 @@ import { CancelRunButton } from "#/monitor/CancelRunDialog";
 import { useLiveRun } from "#/monitor/live-run";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { PlayIcon } from "@/components/ui/icon";
 import {
 	Sheet,
 	SheetClose,
@@ -39,6 +39,10 @@ export interface RunDrawerProps extends TriggerOptions {
 	onTriggered?: (run: RunView) => void;
 	/** 关闭后焦点回到哪里；默认回到打开前的元素（「运行」按钮）。 */
 	finalFocus?: React.RefObject<HTMLElement | null>;
+	/** 抽屉装在哪个容器里（编排画布的凹槽）：给了就绝对定位在容器内，不盖住壳层的顶栏和侧栏。 */
+	container?: HTMLElement | null;
+	/** 抽屉所在区域的宽度（画布凹槽）：宽度上限按它算；不给时按窗口宽度算。 */
+	availableWidth?: number;
 }
 
 /**
@@ -51,14 +55,25 @@ export interface RunDrawerProps extends TriggerOptions {
 /** 运行抽屉的默认宽度，也是它的下限。 */
 const DRAWER_MIN_WIDTH = 460;
 
-export function RunDrawer({ open, onOpenChange, finalFocus, ...props }: RunDrawerProps) {
-	const width = usePanelWidth(DRAWER_MIN_WIDTH);
+export function RunDrawer({
+	open,
+	onOpenChange,
+	finalFocus,
+	container,
+	availableWidth,
+	...props
+}: RunDrawerProps) {
+	const width = usePanelWidth(DRAWER_MIN_WIDTH, 0, availableWidth);
 	const body = useRef<HTMLDivElement>(null);
 	return (
-		<Sheet open={open} onOpenChange={onOpenChange}>
+		<Sheet open={open} onOpenChange={onOpenChange} container={container}>
 			<SheetContent showCloseButton finalFocus={finalFocus} initialFocus={body} style={{ width }}>
 				<DrawerBody {...props} bodyRef={body} onClose={() => onOpenChange(false)} />
-				<PanelWidthHandle label="调整运行抽屉宽度" min={DRAWER_MIN_WIDTH} />
+				<PanelWidthHandle
+					label="调整运行抽屉宽度"
+					min={DRAWER_MIN_WIDTH}
+					availableWidth={availableWidth}
+				/>
 			</SheetContent>
 		</Sheet>
 	);
@@ -132,7 +147,7 @@ function DrawerBody({
 						form.version > 0 && <Badge className="font-mono">v{form.version}</Badge>
 					)}
 				</div>
-				<SheetDescription className="text-sm">
+				<SheetDescription>
 					{description ? (
 						<MemberText field="scenario.description" text={description} />
 					) : runId ? (
@@ -147,7 +162,7 @@ function DrawerBody({
 				ref={bodyRef}
 				tabIndex={-1}
 				onFocus={(event) => event.target === event.currentTarget && handOverFocus()}
-				className="min-h-0 flex-1 overflow-auto px-4.5 py-3.5 focus:outline-hidden"
+				className="min-h-0 flex-1 overflow-auto px-4 py-3 focus:outline-hidden"
 			>
 				{runId ? (
 					<RunSummary runId={runId} />

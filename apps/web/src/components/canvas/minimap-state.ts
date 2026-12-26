@@ -27,20 +27,25 @@ export function useMinimap(remember: boolean): [boolean, () => void] {
 	return remember ? [remembered, toggleRemembered] : [local, () => setLocal((m) => !m)];
 }
 
+/** 小地图的 CSS 变量（#1400）：JS 里不写死颜色字面量，五套主题跟着 token 走。 */
+export const MINIMAP_VIEWPORT_FILL = "var(--mini-view-fill)";
+export const MINIMAP_ACCENT = "var(--primary)";
+export const MINIMAP_SUBFLOW_STROKE = "var(--border-strong)";
+
 /** 小地图上节点的颜色：编辑模式统一灰色，运行状态（#41）按状态着色。 */
 export function minimapLook(run: NodeDecoration["run"]): { fill: string; stroke: string } {
 	switch (run) {
 		case "running":
-			return { fill: "var(--signal-fill)", stroke: "var(--signal-line)" };
+			return { fill: "var(--running-bg)", stroke: "var(--running)" };
 		case "failed":
-			return { fill: "var(--danger-fill)", stroke: "transparent" };
+			return { fill: "var(--danger-bg)", stroke: "transparent" };
 		case "done":
-			return { fill: "var(--ok-fill)", stroke: "transparent" };
+			return { fill: "var(--ok-bg)", stroke: "transparent" };
 		case "waiting":
-			return { fill: "var(--warn-fill)", stroke: "var(--warn-line)" };
+			return { fill: "var(--warn-bg)", stroke: "var(--warn)" };
 		case "stopped":
-			return { fill: "var(--stopped-fill)", stroke: "var(--stopped)" };
+			return { fill: "var(--skipped-bg)", stroke: "var(--skipped)" };
 		default:
-			return { fill: "var(--canvas-edge)", stroke: "transparent" };
+			return { fill: "var(--input)", stroke: "transparent" };
 	}
 }

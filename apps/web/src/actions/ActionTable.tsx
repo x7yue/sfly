@@ -1,10 +1,9 @@
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
-import { cn } from "cn";
-import { FlagIcon } from "lucide-react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Elapsed } from "#/components/elapsed";
 import { STATUS, StatusDot } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { ACTION_PAGE, DURATION_LABEL, MESSAGE, NODE_ACTIONS } from "#/lib/copy";
 import {
 	formatClock,
@@ -17,6 +16,7 @@ import {
 } from "#/lib/format";
 import type { LogTimeKind } from "#/monitor/log-time-kind";
 import { Button } from "@/components/ui/button";
+import { FlagIcon } from "@/components/ui/icon";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Truncate } from "@/components/ui/truncate";
 import { partitionPoint } from "./action-details";
@@ -250,7 +250,7 @@ export function ActionTable({
 				loadOlderNearBottom();
 			}}
 		>
-			<Table className="table-fixed text-xs">
+			<Table className="table-fixed text-meta">
 				<caption className="sr-only">{caption}</caption>
 				<colgroup>
 					<col className={startWidth} />
@@ -261,11 +261,11 @@ export function ActionTable({
 				</colgroup>
 				<TableHeader ref={head}>
 					<TableRow>
-						<TableHead className="py-1.5 whitespace-normal">
+						<TableHead className="py-2 whitespace-normal">
 							{agent ? (
 								<>
 									{ACTION_PAGE.startAgentTime}
-									<span className="block font-normal text-fg-3">
+									<span className="block font-normal text-muted-foreground">
 										{ACTION_PAGE.clockOffset(clockNote)}
 									</span>
 								</>
@@ -273,10 +273,10 @@ export function ActionTable({
 								"开始"
 							)}
 						</TableHead>
-						<TableHead className="py-1.5">名称</TableHead>
-						<TableHead className="py-1.5">字段</TableHead>
-						<TableHead className="py-1.5 text-right">{DURATION_LABEL}</TableHead>
-						<TableHead className="py-1.5">结果</TableHead>
+						<TableHead className="py-2">名称</TableHead>
+						<TableHead className="py-2">字段</TableHead>
+						<TableHead className="py-2 text-right">{DURATION_LABEL}</TableHead>
+						<TableHead className="py-2">结果</TableHead>
 					</TableRow>
 				</TableHeader>
 				{segments.map((segment, i) => (
@@ -308,15 +308,17 @@ export function ActionTable({
 				))}
 			</Table>
 			{hasOlder && (
-				<div className="px-3 py-1.5">
-					<button
+				<div className="px-3 py-2">
+					<Button
 						type="button"
+						variant="link"
+						size="sm"
 						disabled={loadingOlder}
 						onClick={loadOlder}
-						className="text-xs text-fg-3 underline-offset-2 hover:text-fg-1 hover:underline"
+						className="h-auto text-meta text-muted-foreground hover:text-foreground"
 					>
 						{loadingOlder ? MESSAGE.loading : "向下滚动或点击加载更早的明细"}
-					</button>
+					</Button>
 				</div>
 			)}
 		</div>
@@ -396,9 +398,11 @@ function ItemRow({
 				<th
 					scope="rowgroup"
 					colSpan={COLUMNS}
-					className="px-3 pt-2.5 pb-1 text-left text-xs font-normal text-fg-3"
+					className="px-3 pt-3 pb-1 text-left text-meta font-normal text-muted-foreground"
 				>
-					<span className="mr-2 font-semibold text-fg-2">{groupLabel(item.group, failedOnly)}</span>
+					<span className="mr-2 font-medium text-ink-subtle">
+						{groupLabel(item.group, failedOnly)}
+					</span>
 					{item.note}
 				</th>
 			</tr>
@@ -410,7 +414,7 @@ function ItemRow({
 			<tr ref={measure} data-index={index} data-count-only={row.name}>
 				<td
 					colSpan={COLUMNS}
-					className="border-b border-border-soft bg-[repeating-linear-gradient(135deg,var(--border-soft)_0_6px,transparent_6px_12px)] px-3 py-1.5 text-fg-3"
+					className="border-b border-border bg-[repeating-linear-gradient(135deg,var(--border)_0_6px,transparent_6px_12px)] px-3 py-2 text-muted-foreground"
 				>
 					<UntrustedText text={countOnlyText(row, timeKind, format.periodTime)} />
 					{!row.failedGap && (
@@ -420,7 +424,7 @@ function ItemRow({
 								variant="link"
 								size="sm"
 								onClick={onFailedOnly}
-								className="inline align-baseline text-xs text-fg-2"
+								className="inline align-baseline text-meta text-ink-subtle"
 							>
 								{ACTION_PAGE.failedOnly}
 							</Button>
@@ -435,38 +439,43 @@ function ItemRow({
 	return (
 		<TableRow
 			ref={measure}
+			density="auto"
 			data-index={index}
 			data-action-id={row.id}
 			data-result={row.kind === "mark" ? "mark" : row.outcome.status}
 			style={{ scrollMarginTop: headHeight }}
 		>
-			<td className="px-3 py-1 align-top font-mono whitespace-nowrap text-fg-2">
-				<button
+			<td className="px-3 py-1 align-top font-mono whitespace-nowrap text-ink-subtle">
+				<Button
 					type="button"
+					variant="link"
+					size="sm"
 					data-locate
 					tabIndex={tabStop ? 0 : -1}
 					aria-label={ACTION_PAGE.jumpToLog(shown)}
 					onClick={() => onLocate(Date.parse(row.startedAt))}
 					onFocus={onFocusRow}
 					onKeyDown={(event) => onRowKeyDown(event, index)}
-					className="cursor-pointer underline decoration-transparent underline-offset-3 hover:text-fg-1 hover:decoration-border-strong"
+					className="h-auto font-mono text-ink-subtle decoration-transparent underline-offset-3 hover:text-foreground hover:decoration-border-strong"
 				>
 					{shown}
-				</button>
+				</Button>
 			</td>
 			<td className="py-1 pr-3 align-top">
 				<span
-					className="flex min-w-0 items-center gap-1.5 text-fg-1"
+					className="flex min-w-0 items-center gap-2 text-foreground"
 					style={{ paddingLeft: 12 + row.indent * INDENT_PX }}
 				>
-					{row.kind === "mark" && <FlagIcon aria-hidden className="size-3 flex-none text-fg-3" />}
+					{row.kind === "mark" && (
+						<FlagIcon aria-hidden className="size-4 flex-none text-muted-foreground" />
+					)}
 					<Truncate untrusted>{row.name}</Truncate>
 				</span>
 			</td>
-			<td className="px-3 py-1 align-top font-mono text-fg-3">
+			<td className="px-3 py-1 align-top font-mono text-muted-foreground">
 				{fields && <Truncate untrusted>{fields}</Truncate>}
 			</td>
-			<td className="px-3 py-1 text-right align-top font-mono whitespace-nowrap text-fg-2">
+			<td className="px-3 py-1 text-right align-top font-mono whitespace-nowrap text-ink-subtle">
 				{row.kind === "mark" ? (
 					"—"
 				) : row.outcome.status === "running" ? (
@@ -507,8 +516,8 @@ function countOnlyText(
 function Result({ row }: { row: Exclude<ActionRow, { kind: "count-only" }> }) {
 	if (row.kind === "mark") {
 		return (
-			<span className="flex items-center gap-1.5 text-fg-3">
-				<FlagIcon aria-hidden className="size-3 flex-none" />
+			<span className="flex items-center gap-2 text-muted-foreground">
+				<FlagIcon aria-hidden className="size-4 flex-none" />
 				{NODE_ACTIONS.results.mark}
 			</span>
 		);
@@ -517,15 +526,15 @@ function Result({ row }: { row: Exclude<ActionRow, { kind: "count-only" }> }) {
 	switch (outcome.status) {
 		case "running":
 			return (
-				<span className={cn("flex items-center gap-1.5", STATUS.running.text)}>
+				<span className={cn("flex items-center gap-2", STATUS.running.text)}>
 					<StatusDot kind="running" />
 					{NODE_ACTIONS.results.running}
 				</span>
 			);
 		case "failed":
 			return (
-				<span className={cn("flex items-start gap-1.5", STATUS.failed.text)}>
-					<StatusDot kind="failed" className="mt-1.25" />
+				<span className={cn("flex items-start gap-2", STATUS.danger.text)}>
+					<StatusDot kind="danger" className="mt-1" />
 					<span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
 						{outcome.reason === null ? (
 							NODE_ACTIONS.results.failed
@@ -539,8 +548,8 @@ function Result({ row }: { row: Exclude<ActionRow, { kind: "count-only" }> }) {
 				</span>
 			);
 		case "unfinished":
-			return <span className="text-fg-2">{NODE_ACTIONS.results.unfinished}</span>;
+			return <span className="text-ink-subtle">{NODE_ACTIONS.results.unfinished}</span>;
 		case "success":
-			return <span className="text-fg-3">{NODE_ACTIONS.results.success}</span>;
+			return <span className="text-muted-foreground">{NODE_ACTIONS.results.success}</span>;
 	}
 }

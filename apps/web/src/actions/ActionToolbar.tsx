@@ -1,7 +1,7 @@
 import type { ActionSummaryView } from "@sfly/schema";
-import { cn } from "cn";
 import type { Ref } from "react";
 import { StatusDot } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { ACTION_PAGE } from "#/lib/copy";
 import { formatInteger } from "#/lib/format";
 import { untrustedPlain } from "#/lib/untrusted-text";
@@ -43,10 +43,10 @@ export function ActionToolbar({
 	const failed = filter.failed === true;
 	const failures = failedTotal(summary);
 	return (
-		<div className="flex-none border-b border-border-soft">
+		<div className="flex-none border-b border-border">
 			<fieldset
 				aria-label={ACTION_PAGE.toolbar}
-				className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 px-3 py-1.5"
+				className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 px-3 py-2"
 			>
 				<NativeSelect
 					ref={nameSelect}
@@ -67,9 +67,9 @@ export function ActionToolbar({
 					size="sm"
 					aria-pressed={failed}
 					onClick={() => onFilter(withFailed(filter, !failed))}
-					className="aria-pressed:bg-raised-2 aria-pressed:text-fg-1 aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)]"
+					className="aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[inset_0_0_0_1px_var(--border-strong)]"
 				>
-					<StatusDot kind="failed" />
+					<StatusDot kind="danger" />
 					{ACTION_PAGE.failedOnly}
 				</Button>
 				<Segmented
@@ -80,8 +80,8 @@ export function ActionToolbar({
 					className="ml-auto"
 				/>
 			</fieldset>
-			<div className="flex items-start gap-x-3 px-3 pb-1.5 text-xs text-fg-2">
-				<p className="m-0 flex-none py-0.75">
+			<div className="flex items-start gap-x-3 px-3 pb-2 text-meta text-ink-subtle">
+				<p className="m-0 flex-none py-1">
 					{ACTION_PAGE.total(
 						formatInteger(actionCount(summary)),
 						summary.marks > 0 ? formatInteger(summary.marks) : null,
@@ -89,7 +89,7 @@ export function ActionToolbar({
 				</p>
 				<fieldset
 					aria-label={ACTION_PAGE.nameCounts}
-					className="m-0 flex max-h-14 min-w-0 flex-1 flex-wrap gap-x-1 gap-y-0.5 overflow-y-auto border-0 p-0"
+					className="m-0 flex max-h-14 min-w-0 flex-1 flex-wrap gap-x-1 gap-y-1 overflow-y-auto border-0 p-0"
 				>
 					{summary.names.map((n) => (
 						<CountButton
@@ -108,7 +108,7 @@ export function ActionToolbar({
 					/>
 				</fieldset>
 				{!summary.names_complete && summary.unlisted && (
-					<p data-testid="unlisted-names" className="m-0 flex-none py-0.75 text-fg-3">
+					<p data-testid="unlisted-names" className="m-0 flex-none py-1 text-muted-foreground">
 						{ACTION_PAGE.unlistedNames(
 							formatInteger(summary.unlisted.total),
 							formatInteger(summary.unlisted.failed),
@@ -140,20 +140,22 @@ function CountButton({
 		<Truncate
 			label={full}
 			render={
-				<button
+				<Button
 					type="button"
+					variant="ghost"
+					size="sm"
 					aria-pressed={pressed}
 					aria-label={count === undefined ? undefined : full}
 					onClick={onClick}
 					className={cn(
-						"inline-flex h-6 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-xs whitespace-nowrap transition-colors hover:bg-raised aria-pressed:border-border-strong aria-pressed:bg-raised-2",
-						danger ? "text-danger-fg" : "text-fg-2",
+						"h-6 max-w-full min-w-0 gap-2 rounded-md border-transparent px-2 text-meta hover:bg-secondary aria-pressed:border-border-strong aria-pressed:bg-muted aria-pressed:text-foreground",
+						danger ? "text-danger" : "text-ink-subtle",
 					)}
 				/>
 			}
 		>
 			<Truncate untrusted>{label}</Truncate>
-			{count !== undefined && <span className="flex-none font-mono text-fg-1">{count}</span>}
+			{count !== undefined && <span className="flex-none font-mono text-foreground">{count}</span>}
 		</Truncate>
 	);
 }

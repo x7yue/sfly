@@ -1,149 +1,178 @@
 ---
 name: sfly
-description: 内网测试编排平台的深色桌面工具界面：炭灰分层、状态语法严格、青色只给「执行中」。
+description: 内网测试编排平台的桌面工具界面：单一极致深色主题（shadcn/ui 原生 token）、状态语法严格（形状 + 颜色 + 中文三重编码）、4px 间距与同心圆角。
 colors:
-  sunk: "#161616"
-  bg: "#1a1a1a"
-  surface: "#1f1f1f"
-  raised: "#262626"
-  raised-2: "#2e2e2e"
-  track: "#3a3a3a"
-  border: "#333333"
-  border-soft: "#2b2b2b"
-  border-strong: "#444444"
-  border-control: "#707070"
-  fg-1: "#ececec"
-  fg-2: "#a8a8a8"
-  fg-3: "#969696"
-  primary: "#f2f2f2"
-  primary-foreground: "#141414"
-  signal: "#2cc4f0"
-  signal-fg: "#7fdcf7"
-  selected: "#d4d4d4"
-  ok: "#5bd69a"
-  warn: "#f0a83a"
-  warn-fg: "#f3c27a"
-  danger: "#ef5350"
-  danger-fg: "#ff8f8c"
-  pending: "#8e8e8e"
-  cancelled: "#9a9a9a"
-  stopped: "#a8a8a8"
-  skipped: "#7a7a7a"
-  subflow: "#b4a3f8"
-  subflow-fg: "#dcd3fd"
-  chart-1: "#d4d4d4"
-  chart-2: "#8aa4c0"
-  chart-3: "#7a7a7a"
-  chart-4: "#456e97"
+  background: "#08090B"
+  foreground: "#F4F5F7"
+  card: "#0E1116"
+  popover: "#1A1C21"
+  primary: "#7C8CFF"
+  primary-foreground: "#08090B"
+  secondary: "#14171D"
+  muted: "#1F2126"
+  muted-foreground: "#8F949E"
+  accent: "#1F2126"
+  accent-foreground: "#F4F5F7"
+  destructive: "#FF7A78"
+  destructive-foreground: "#08090B"
+  border: "#26282E"
+  input: "#6B6F7A"
+  ring: "#9AA7FF"
+  surface-inset: "#0A0C10"
+  surface-raised: "#14171D"
+  surface-raised-2: "#1F2126"
+  selection: "#24263A"
+  border-strong: "#3A3D45"
+  ink-subtle: "#C2C6CE"
+  disabled-bg: "#14171D"
+  disabled-fg: "#8B909B"
+  ok: "#4ED9A4"
+  ok-bg: "#0E2620"
+  warn: "#F5BC5A"
+  warn-bg: "#2E2410"
+  danger: "#FF7A78"
+  danger-bg: "#331417"
+  running: "#7FA8FF"
+  running-bg: "#14213C"
+  queued: "#8F949E"
+  queued-bg: "#1B1D22"
+  skipped: "#B4B8C0"
+  skipped-bg: "#15171B"
+  chart-1: "#7C8CFF"
+  chart-2: "#4ED9A4"
+  chart-3: "#F5BC5A"
+  focus-halo: "rgb(154 167 255 / 22%)"
+  scrim: "rgb(4 5 7 / 64%)"
 typography:
-  page-title:
-    fontFamily: "IBM Plex Sans, PingFang SC, Noto Sans CJK SC, Microsoft YaHei UI, sans-serif"
+  hero:
+    fontFamily: "Geist, Noto Sans SC, sans-serif"
+    fontSize: "32px"
+    fontWeight: 600
+    lineHeight: "40px"
+  title:
+    fontFamily: "Geist, Noto Sans SC, sans-serif"
+    fontSize: "24px"
+    fontWeight: 600
+    lineHeight: "32px"
+  section:
+    fontFamily: "Geist, Noto Sans SC, sans-serif"
+    fontSize: "20px"
+    fontWeight: 600
+    lineHeight: "28px"
+  lead:
+    fontFamily: "Geist, Noto Sans SC, sans-serif"
     fontSize: "16px"
-    fontWeight: 600
+    fontWeight: 500
     lineHeight: "24px"
-  section-title:
-    fontFamily: "IBM Plex Sans, PingFang SC, Noto Sans CJK SC, Microsoft YaHei UI, sans-serif"
-    fontSize: "14px"
-    fontWeight: 600
-    lineHeight: "20px"
   body:
-    fontFamily: "IBM Plex Sans, PingFang SC, Noto Sans CJK SC, Microsoft YaHei UI, sans-serif"
+    fontFamily: "Geist, Noto Sans SC, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: "20px"
+  body-strong:
+    fontFamily: "Geist, Noto Sans SC, sans-serif"
+    fontSize: "14px"
+    fontWeight: 500
+    lineHeight: "20px"
+  meta:
+    fontFamily: "Geist, Noto Sans SC, sans-serif"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: "20px"
   caption:
-    fontFamily: "IBM Plex Sans, PingFang SC, Noto Sans CJK SC, Microsoft YaHei UI, sans-serif"
+    fontFamily: "Geist, Noto Sans SC, sans-serif"
     fontSize: "12px"
     fontWeight: 400
-    lineHeight: "18px"
-  label:
-    fontFamily: "IBM Plex Sans, PingFang SC, Noto Sans CJK SC, Microsoft YaHei UI, sans-serif"
-    fontSize: "11px"
-    fontWeight: 500
     lineHeight: "16px"
-  stat:
-    fontFamily: "JetBrains Mono, SFMono-Regular, Consolas, PingFang SC, Noto Sans CJK SC, Microsoft YaHei UI, monospace"
-    fontSize: "22px"
-    fontWeight: 600
-    lineHeight: "28px"
   mono:
-    fontFamily: "JetBrains Mono, SFMono-Regular, Consolas, PingFang SC, Noto Sans CJK SC, Microsoft YaHei UI, monospace"
+    fontFamily: "Geist Mono, Noto Sans SC, monospace"
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: "20px"
+  mono-sm:
+    fontFamily: "Geist Mono, Noto Sans SC, monospace"
     fontSize: "12px"
     fontWeight: 400
-    lineHeight: "18px"
+    lineHeight: "16px"
 rounded:
-  indicator: "2px"
   sm: "4px"
-  md: "6px"
-  lg: "8px"
-  xl: "12px"
-  2xl: "20px"
+  md: "8px"
+  lg: "16px"
+  xl: "20px"
+  2xl: "24px"
+  full: "9999px"
 spacing:
-  control: "30px"
-  control-sm: "26px"
-  topbar: "48px"
-  sidebar: "208px"
-  sidebar-collapsed: "56px"
+  control-xs: "24px"
+  control-sm: "32px"
+  control-md: "36px"
+  control-lg: "40px"
+  control-xl: "48px"
+  topbar: "56px"
+  sidebar: "240px"
+  sidebar-rail: "64px"
+  shell-inset: "8px"
+  inspector: "400px"
+  drawer: "480px"
+  detail: "520px"
+  dialog: "560px"
+  command: "640px"
 components:
   button-default:
-    backgroundColor: "{colors.raised}"
-    textColor: "{colors.fg-1}"
+    backgroundColor: "{colors.secondary}"
+    textColor: "{colors.foreground}"
+    borderColor: "{colors.border-strong}"
     rounded: "{rounded.md}"
-    height: "30px"
-    padding: "0 12px"
+    height: "36px"
   button-default-hover:
-    backgroundColor: "{colors.raised-2}"
+    backgroundColor: "{colors.muted}"
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.primary-foreground}"
     rounded: "{rounded.md}"
-    height: "30px"
-    padding: "0 12px"
+    height: "36px"
   button-ghost:
-    textColor: "{colors.fg-2}"
+    textColor: "{colors.ink-subtle}"
     rounded: "{rounded.md}"
-    height: "30px"
-  button-ghost-hover:
-    backgroundColor: "{colors.raised}"
-    textColor: "{colors.fg-1}"
-  button-danger-solid:
-    backgroundColor: "{colors.danger}"
-    textColor: "{colors.primary-foreground}"
+    height: "36px"
+  button-danger:
+    textColor: "{colors.danger}"
+    borderColor: "{colors.danger}"
     rounded: "{rounded.md}"
-    height: "30px"
-  button-danger-solid-hover:
-    backgroundColor: "{colors.danger-fg}"
+    height: "36px"
   input:
-    backgroundColor: "{colors.sunk}"
-    textColor: "{colors.fg-1}"
-    borderColor: "{colors.border-control}"
+    backgroundColor: "{colors.secondary}"
+    textColor: "{colors.foreground}"
+    borderColor: "{colors.input}"
     rounded: "{rounded.md}"
-    height: "30px"
-    padding: "0 9px"
-  switch-on:
-    backgroundColor: "{colors.selected}"
-    thumbColor: "{colors.primary-foreground}"
+    height: "36px"
   panel:
-    backgroundColor: "{colors.surface}"
+    backgroundColor: "{colors.card}"
+    borderColor: "{colors.border}"
     rounded: "{rounded.lg}"
+  popover:
+    backgroundColor: "{colors.popover}"
+    borderColor: "{colors.border}"
+    rounded: "{rounded.lg}"
+  dialog:
+    backgroundColor: "{colors.popover}"
+    borderColor: "{colors.border}"
+    rounded: "{rounded.xl}"
   node-card:
-    backgroundColor: "{colors.raised}"
-    textColor: "{colors.fg-1}"
-    rounded: "{rounded.2xl}"
-    width: "256px"
-    height: "60px"
+    backgroundColor: "{colors.muted}"
+    textColor: "{colors.foreground}"
+    rounded: "{rounded.lg}"
   badge:
-    backgroundColor: "{colors.raised-2}"
-    textColor: "{colors.fg-2}"
+    backgroundColor: "{colors.muted}"
+    textColor: "{colors.ink-subtle}"
     typography: "{typography.caption}"
-    rounded: "{rounded.md}"
-    height: "20px"
+    rounded: "{rounded.sm}"
+    height: "24px"
 ---
 
 # Design System: sfly
 
-> 设计规范本体只写在 [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md)：规则与理由、三层 token、CSS layer、组件 API、快捷键、HTTP 契约。本文件不重述规则；冲突时以它和 `apps/web/src/styles/tokens.css` 为准。
+> 设计规范本体只写在 [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md)：规则与理由、shadcn/ui 原生 token 与领域增量、4px 间距与同心圆角、CSS layer、组件 API、快捷键、HTTP 契约。本文件不重述规则；token 的唯一真源是 [`apps/web/src/styles/tokens.css`](apps/web/src/styles/tokens.css)，对比度由 `apps/web/src/styles/design-rules-themes.test.ts` 实测守住。旧版冻结真源 `docs/design/iris/` 只作历史参考。
 
-上面的 front matter 是 Impeccable 设计插件读的 token：颜色、字体、圆角、间距、组件片段。改 token 的顺序是先改 `apps/web/src/styles/tokens.css`，再同步这里的 front matter（颜色一一对应）。
+上面的 front matter 是 Impeccable 设计插件读的 token：颜色、字体、圆角、间距、组件片段，取自唯一的深色主题（`tokens.css`）。改 token 只改 `apps/web/src/styles/tokens.css` 与 `app.css` 的 `@theme inline`，再同步这里的 front matter；没有主题切换，也没有毛玻璃。
 
 插件要的补全数据（色阶、阴影、动效、组件片段，给它的设计面板渲染）由 `impeccable document` 在本机生成到 `.impeccable/design.json`；那是生成物，不提交。

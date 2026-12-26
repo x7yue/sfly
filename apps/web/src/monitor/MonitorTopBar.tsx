@@ -1,8 +1,6 @@
 import { type RunView, runsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { cn } from "cn";
-import { ArrowLeftIcon, ChevronDownIcon, PauseIcon, PlayIcon, WorkflowIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { NodeNameInline } from "#/components/node-name";
@@ -12,11 +10,12 @@ import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { TriggeredAt } from "#/components/via-tag";
 import { useRunFocus } from "#/focus/use-run-focus";
 import { apiQuery } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { ACTION, DURATION_LABEL, ELAPSED_LABEL, FOCUS, MESSAGE } from "#/lib/copy";
 import { formatClock, formatDateTime, formatSpan, shortId } from "#/lib/format";
 import { member } from "#/lib/member-fields";
 import { toggleMotionPaused, useMotionPaused } from "#/lib/motion-pause";
-import { useProject } from "#/lib/project";
+import { useProject, useProjects } from "#/lib/project";
 import { shortcutText } from "#/lib/shortcuts";
 import { fixed, partsText, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { runViewTransition } from "#/lib/view-transition";
@@ -31,6 +30,13 @@ import {
 	DropdownMenuLabel,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+	ArrowLeftIcon,
+	ChevronDownIcon,
+	PauseIcon,
+	PlayIcon,
+	WorkflowIcon,
+} from "@/components/ui/icon";
 import { Truncate } from "@/components/ui/truncate";
 import { CancelRunButton } from "./CancelRunDialog";
 import { useChainsFit } from "./chains-fit";
@@ -69,7 +75,10 @@ function FocusFreshness({ run }: { run: RunView }) {
 	const generatedAt = focus.data?.generated_at;
 	if (!generatedAt) return null;
 	return (
-		<span data-testid="focus-freshness" className="flex-none text-xs whitespace-nowrap text-fg-3">
+		<span
+			data-testid="focus-freshness"
+			className="flex-none text-meta whitespace-nowrap text-muted-foreground"
+		>
 			{FOCUS.dataUpdated(formatClock(generatedAt))}
 		</span>
 	);
@@ -103,6 +112,9 @@ export function MonitorTopBar({
 	onViewChange: (view: MonitorView) => void;
 }) {
 	const project = useProject();
+	const projects = useProjects();
+	const projectName =
+		projects.data?.projects.find((item) => item.id === project)?.display_name ?? project;
 	const { now, live } = useTimeAxis();
 	const paused = useMotionPaused();
 	const navigate = useNavigate();
@@ -128,28 +140,50 @@ export function MonitorTopBar({
 		<header
 			ref={bar}
 			style={{ height: MONITOR_TOPBAR_HEIGHT }}
-			className="flex flex-none items-center gap-2.5 border-b border-border-soft bg-surface px-3"
+			className="flex flex-none items-center gap-2 border-b border-border bg-card px-3"
 		>
 			<Link
 				to="/p/$project/runs"
 				params={{ project }}
 				aria-label="返回运行记录"
 				title="返回运行记录"
-				className={buttonVariants({ variant: "ghost", size: "icon" })}
+				className={cn(
+					buttonVariants({ variant: "ghost", size: "sm" }),
+					"max-[1399px]:w-8 max-[1399px]:px-0",
+				)}
 			>
-				<ArrowLeftIcon />
+				<ArrowLeftIcon className="size-4" />
+				<span className="max-[1399px]:sr-only">运行记录</span>
 			</Link>
 			{/* 窄的时候先截断场景名和触发人、开始时间；耗时是盯运行的人要看的，不让出位置。 */}
-			<div className="flex min-w-44 shrink-[2] flex-col leading-tight">
-				<h1 className="m-0 flex items-center gap-1.5 truncate text-sm font-semibold">
-					{name === undefined ? (
-						<span className="truncate">场景</span>
-					) : (
-						<Truncate parts={[member("scenario.name", name)]} />
-					)}
-					<Badge className="font-mono">v{run.orchestration_version}</Badge>
-				</h1>
-				<span className="flex min-w-0 text-xs text-fg-3">
+			{/* 1400 以上不给左侧信息区收缩：显示/收起各链状态时它的宽度不该变，否则各链状态的显示界限会随方向差几个像素。 */}
+			<div className="flex min-w-44 max-w-64 shrink-[2] flex-col leading-tight min-[1400px]:shrink-0">
+				{/* 上下文面包屑和场景名同一行（两行标题区仍放得进 52 高的顶栏）：项目 / 运行记录 / 场景名。 */}
+				<nav aria-label="面包屑" className="flex min-w-0 items-center gap-1">
+					{/* 1280 宽的顶栏放不下项目名：先收起项目名这一节，保留「运行记录 / 场景名」。 */}
+					<span className="max-w-20 flex-none truncate text-caption text-muted-foreground max-[1399px]:hidden">
+						{projectName}
+					</span>
+					<span
+						aria-hidden
+						className="flex-none text-caption text-muted-foreground max-[1399px]:hidden"
+					>
+						/
+					</span>
+					<span className="flex-none text-caption text-muted-foreground">运行记录</span>
+					<span aria-hidden className="flex-none text-caption text-muted-foreground">
+						/
+					</span>
+					<h1 className="m-0 flex min-w-0 items-center gap-2 truncate text-lead">
+						{name === undefined ? (
+							<span className="truncate">场景</span>
+						) : (
+							<Truncate parts={[member("scenario.name", name)]} />
+						)}
+						<Badge className="font-mono">v{run.orchestration_version}</Badge>
+					</h1>
+				</nav>
+				<span className="flex min-w-0 text-meta text-muted-foreground">
 					<span className="min-w-0 truncate">
 						<TriggeredAt by={run.triggered_by} via={run.triggered_via} at={run.started_at} />
 					</span>
@@ -165,7 +199,7 @@ export function MonitorTopBar({
 			<RunSwitcher run={run} />
 			{/* output 即 role="status"（礼貌播报）：运行状态变化时读屏会读出来。 */}
 			<output data-testid="run-status" aria-live="polite" className="flex-none">
-				<StatusPill kind={status.kind} pulse className="vt-run-state text-sm">
+				<StatusPill kind={status.kind} pulse className="vt-run-state">
 					{status.label}
 				</StatusPill>
 			</output>
@@ -182,8 +216,8 @@ export function MonitorTopBar({
 					// 负的左外边距抵掉它和前一项之间的间距。
 					{...(chainsFit ? {} : { "aria-hidden": true, inert: true })}
 					className={cn(
-						"m-0 flex min-w-0 shrink-1000 list-none gap-1.5 overflow-hidden p-0 max-xl:hidden",
-						!chainsFit && "invisible -ml-2.5 w-0 shrink-0",
+						"m-0 flex min-w-0 shrink-1000 list-none gap-2 overflow-hidden p-0 max-xl:hidden",
+						!chainsFit && "invisible -ml-2 w-0 shrink-0",
 					)}
 				>
 					{chains.slice(0, MAX_CHAIN_BADGES).map((chain) => {
@@ -222,7 +256,7 @@ export function MonitorTopBar({
 					aria-label="暂停动效"
 					aria-pressed={paused}
 					title={paused ? "动效已暂停（全站），点击恢复" : "暂停全站的脉冲动效"}
-					className="aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
+					className="aria-pressed:bg-muted aria-pressed:text-foreground"
 					onClick={toggleMotionPaused}
 				>
 					<PauseIcon />
@@ -234,13 +268,14 @@ export function MonitorTopBar({
 				search={{ run: run.id }}
 				viewTransition={runViewTransition("to-canvas")}
 				title={ACTION.openInCanvas}
-				className={buttonVariants({ className: COLLAPSE_BUTTON })}
+				className={buttonVariants({ size: "sm", className: COLLAPSE_BUTTON })}
 			>
 				<WorkflowIcon />
 				<span className={COLLAPSE_LABEL}>{ACTION.openInCanvas}</span>
 			</Link>
 			{run.status === "running" ? (
 				<CancelRunButton
+					size="sm"
 					runId={run.id}
 					orchestrationId={run.orchestration_id}
 					orchestrationVersion={run.orchestration_version}
@@ -251,6 +286,7 @@ export function MonitorTopBar({
 			) : (
 				<Button
 					variant="primary"
+					size="sm"
 					title={`${ACTION.rerun}（${shortcutText("monitor-rerun")}）`}
 					className={COLLAPSE_BUTTON}
 					onClick={() => setRerunOpen(true)}
@@ -267,7 +303,12 @@ export function MonitorTopBar({
 				name={name ?? "场景"}
 				rerunOf={run}
 				onTriggered={(next) =>
-					navigate({ to: "/p/$project/runs/$id", params: { project, id: next.id } })
+					navigate({
+						to: "/p/$project/runs/$id",
+						params: { project, id: next.id },
+						// 旧版全屏监控里再次运行：留在旧版入口（带视图），不跳到新的画布监控页。
+						search: { view },
+					})
 				}
 			/>
 		</header>
@@ -284,26 +325,27 @@ function FailureSummary({ failure }: { failure: RunFailure }) {
 		<Truncate
 			label={untrustedPartsPlain([...failureSummary(failure), fixed`\n点击查看这个节点的尝试`])}
 			render={
-				<button
-					type="button"
+				<Button
+					variant="ghost"
+					size="sm"
 					aria-description="点击查看这个节点的尝试"
 					data-testid="run-failure"
 					data-fit-summary
 					onClick={() => actions.report({ type: "failure", node: failure.ref })}
 					className={cn(
-						"block h-6.5 min-w-24 max-w-max flex-[100000_1_0%] truncate rounded-md px-1.5 text-left text-xs leading-6.5 text-fg-2 hover:bg-raised hover:text-fg-1",
+						"block h-7 min-w-24 max-w-max flex-[100000_1_0%] truncate rounded-md px-2 text-left text-caption leading-7 text-ink-subtle",
 						SUMMARY_MIN,
 					)}
 				/>
 			}
 		>
 			失败于{" "}
-			<span className="text-fg-1">
+			<span className="text-foreground">
 				<NodeNameInline node={failure.node} />
 			</span>
 			{failureAttempt(failure)}
 			{failure.message && (
-				<span className="text-danger-fg">
+				<span className="text-danger">
 					{failureMessageSeparator(failure)}
 					<UntrustedText text={failure.message} />
 				</span>
@@ -326,19 +368,25 @@ function RunSwitcher({ run }: { run: RunView }) {
 		<DropdownMenu open={open} onOpenChange={setOpen}>
 			<DropdownMenuTrigger
 				render={
-					<Button aria-label={`切换运行（当前 ${shortId(run.id)}）`} className="font-mono">
+					<Button
+						size="sm"
+						aria-label={`切换运行（当前 ${shortId(run.id)}）`}
+						className="font-mono"
+					>
 						<StatusDot kind={status.kind} />
 						{shortId(run.id)}
-						<ChevronDownIcon className="text-fg-3" />
+						<ChevronDownIcon className="text-muted-foreground" />
 					</Button>
 				}
 			/>
 			<DropdownMenuContent className="w-auto min-w-105">
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>本场景的运行</DropdownMenuLabel>
-					{runs.isPending && <p className="m-0 px-1.5 py-1 text-xs text-fg-3">{MESSAGE.loading}</p>}
+					{runs.isPending && (
+						<p className="m-0 px-2 py-1 text-meta text-muted-foreground">{MESSAGE.loading}</p>
+					)}
 					{runs.error && (
-						<p className="m-0 px-1.5 py-1 text-xs text-danger-fg">
+						<p className="m-0 px-2 py-1 text-meta text-danger">
 							无法加载：
 							<ErrorMessage error={runs.error} />
 						</p>
@@ -352,11 +400,11 @@ function RunSwitcher({ run }: { run: RunView }) {
 								onClick={() =>
 									navigate({ to: "/p/$project/runs/$id", params: { project, id: r.id } })
 								}
-								className="gap-2.5 aria-current:bg-raised-2"
+								className="gap-2 aria-current:bg-muted"
 							>
 								<StatusPill kind={s.kind}>{s.label}</StatusPill>
 								<span className="font-mono">{shortId(r.id)}</span>
-								<span className="ml-auto pl-4 font-mono text-xs text-fg-3">
+								<span className="ml-auto pl-4 font-mono text-mono text-muted-foreground">
 									v{r.orchestration_version} · {r.triggered_by} · {formatDateTime(r.started_at)}
 								</span>
 							</DropdownMenuItem>

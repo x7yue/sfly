@@ -1,12 +1,17 @@
-import { LockKeyholeIcon, type LucideIcon, SettingsIcon, TicketIcon } from "lucide-react";
 import { PAGE } from "#/lib/copy";
 import { hasScope, useProjectScopes } from "#/lib/project";
+import {
+	type IconComponent,
+	LockKeyholeIcon,
+	SettingsIcon,
+	TicketIcon,
+} from "@/components/ui/icon";
 
 /** 项目自己的几张管理页（#1076）：项目切换菜单和命令面板都从这里列，项目令牌、项目密钥只给有「管理」范围的人（连读都要它）。 */
 export interface ProjectPage {
 	to: "/p/$project/settings" | "/p/$project/tokens" | "/p/$project/secrets";
 	label: string;
-	icon: LucideIcon;
+	icon: IconComponent;
 	/** 要「管理」范围才列出。 */
 	manage: boolean;
 }

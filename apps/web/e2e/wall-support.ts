@@ -3,13 +3,11 @@ import {
 	type AssignedTask,
 	ErrorKind,
 	type FakeAgent,
-	LogLevel,
 } from "../../server/test/support/fake-agent.js";
 import type { ManualClock } from "../../server/test/support/manual-clock.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import type { E2eFixtures } from "./fixtures";
-import { createFocusScenario, setFocusItems } from "./focus-support";
-import { advance, httpCheckPoints, logLine, metricPackage, pingPoints } from "./monitor-scenario";
+import { metricPackage, pingPoints } from "./monitor-scenario";
 import {
 	createScenario,
 	elapseWithHeartbeats,
@@ -31,11 +29,7 @@ const ping = (id: string, extra: Record<string, unknown> = {}) => ({
 });
 
 /** 由节点排成的一条主链：entry → ids…（都是 demo-checks/ping）。 */
-export function mainChain(
-	agent: string,
-	ids: readonly string[],
-	extra: Record<string, unknown>[] = [],
-) {
+function mainChain(agent: string, ids: readonly string[], extra: Record<string, unknown>[] = []) {
 	const nodes = [{ id: "entry", kind: "entry" }, ...ids.map((id, i) => ping(id, extra[i]))];
 	return {
 		default_agent: agent,
@@ -140,135 +134,4 @@ export async function manyRuns(
 		clock.advance(1000);
 	}
 	return runs;
-}
-
-/**
- * 30 个节点的长链（视觉回归）：主链 n01…n30，前 14 个成功，n15 执行中；n05 后面的异步任务节点分出子流程「监控」
- * （sub → s1 → s2），s2 执行中。Agent 要有 2 个以上槽位。
- */
-export async function longChainRun(
-	controlPlane: TestControlPlane,
-	agent: FakeAgent,
-	clock: ManualClock,
-): Promise<string> {
-	const ids = Array.from({ length: 30 }, (_, i) => `n${String(i + 1).padStart(2, "0")}`);
-	const base = mainChain(agent.name, ids);
-	const nodes = [
-		...base.nodes.slice(0, 6),
-		{ id: "spawn", kind: "async", params: {} },
-		...base.nodes.slice(6),
-		{ id: "sub", kind: "subflow_entry", name: "监控" },
-		ping("s1"),
-		ping("s2"),
-	];
-	const chain = (list: { id: string }[]) =>
-		list.slice(1).map((n, i) => ({ from: list[i]?.id, to: n.id, kind: "chain" }));
-	const main = nodes.slice(0, 32);
-	const scenario = await createScenario(controlPlane, "长链回归", {
-		...base,
-		nodes,
-		edges: [
-			...chain(main),
-			...chain(nodes.slice(32)),
-			{ from: "spawn", to: "sub", kind: "dispatch" },
-		],
-	});
-	const run = await triggerRun(controlPlane, scenario);
-	// 主链和子流程并行：做完各自前面的节点，停在 n15 和 s2 上。
-	const holding = new Set(["n15", "s2"]);
-	while (holding.size > 0) {
-		const task = await agent.nextAssign();
-		if (holding.delete(task.nodeId)) continue;
-		clock.advance(2000);
-		await agent.succeed(task);
-	}
-	return run;
-}
-
-/**
- * 运行块读数的关注项（按作者的顺序）：fetch、fetch2 各有延迟、吞吐、请求数和 errors（focus-support 的 `focusDocument`），
- * ping 有 level 和 total。{@link focusWallRun} 的状态下：fetch 成功（最终值），fetch2 执行中、32 秒没有新数据（它的两项有异常），
- * ping 待执行。控制面给的顺序是有异常的在最前：fetch2 的延迟、吞吐，之后是作者的顺序。
- */
-const FOCUS_WALL_ITEMS = [
-	{ node_id: "fetch", chart: "延迟" },
-	{ node_id: "fetch", chart: "请求数" },
-	{ node_id: "ping", chart: "level" },
-	{ node_id: "fetch2", chart: "延迟" },
-	{ node_id: "fetch", chart: "errors" },
-	{ node_id: "ping", chart: "total" },
-	{ node_id: "fetch2", chart: "吞吐" },
-] as const;
-
-/**
- * 场景「撮合浸泡」设了 {@link FOCUS_WALL_ITEMS}，触发一次运行：fetch 上报了 4 秒的指标后成功；fetch2 开始执行、上报 3 秒指标并
- * 打了一条 WARN，之后不再上报，保持执行中：32 秒后没有新数据（WARN 是 fetch2 这个节点的事，不让关注项变成异常，#807）。
- * `fail: true` 时 fetch2 之后失败，运行失败。Agent 叫 agent-a，要有 2 个以上槽位。
- */
-export async function focusWallRun(
-	controlPlane: TestControlPlane,
-	agent: FakeAgent,
-	clock: ManualClock,
-	{
-		fail = false,
-		items = FOCUS_WALL_ITEMS,
-	}: {
-		fail?: boolean;
-		items?: ReadonlyArray<{ node_id: string; chart: string; title?: string }>;
-	} = {},
-): Promise<{ runId: string; scenarioId: string }> {
-	const scenarioId = await createFocusScenario(controlPlane);
-	await setFocusItems(controlPlane, scenarioId, [...items]);
-	const clock0 = clock.now().getTime();
-	const runId = await triggerRun(controlPlane, scenarioId);
-	const fetch = await agent.nextAssign();
-	agent.metrics(fetch, httpCheckPoints(clock0, 0, 3));
-	clock.advance(4000);
-	await agent.succeed(fetch);
-	const fetch2 = await agent.nextAssign();
-	agent.metrics(fetch2, httpCheckPoints(clock0, 4, 6));
-	agent.logs(fetch2, [logLine(clock, 1, "下单接口 p99 超过 20ms", LogLevel.WARN)]);
-	await agent.sync();
-	await advance(clock, agent, 34_000);
-	if (fail) await agent.fail(fetch2, "下单接口返回 503");
-	return { runId, scenarioId };
-}
-
-/**
- * 子流程从主链靠后的列分出的运行（控制台线路的溢出回归）：主链 entry → m1…m3 → 异步任务 spawn → m4 → m5（7 站，没有折叠），
- * spawn 在第 5 列分出子流程「压测监控」sub → s1…s6（7 站），所以线路有 11 列。主链停在 m4、子流程停在 s1（执行中）。
- * Agent 要有 2 个以上槽位。
- */
-export async function lateSubflowRun(
-	controlPlane: TestControlPlane,
-	agent: FakeAgent,
-): Promise<string> {
-	const main = [
-		{ id: "entry", kind: "entry" },
-		ping("m1"),
-		ping("m2"),
-		ping("m3"),
-		{ id: "spawn", kind: "async", params: {} },
-		ping("m4"),
-		ping("m5"),
-	];
-	const sub = [
-		{ id: "sub", kind: "subflow_entry", name: "压测监控" },
-		...["s1", "s2", "s3", "s4", "s5", "s6"].map((id) => ping(id)),
-	];
-	const chain = (list: { id: string }[]) =>
-		list.slice(1).map((n, i) => ({ from: list[i]?.id, to: n.id, kind: "chain" }));
-	const scenario = await createScenario(controlPlane, "晚分出的子流程", {
-		default_agent: agent.name,
-		nodes: [...main, ...sub],
-		edges: [...chain(main), ...chain(sub), { from: "spawn", to: "sub", kind: "dispatch" }],
-		packages: { "demo-checks": "1.2.0" },
-	});
-	const run = await triggerRun(controlPlane, scenario);
-	const holding = new Set(["m4", "s1"]);
-	while (holding.size > 0) {
-		const task = await agent.nextAssign();
-		if (!holding.delete(task.nodeId)) await agent.succeed(task);
-	}
-	return run;
 }

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { AuthLink, AuthPage } from "#/components/account/AuthPage";
+import { PasswordInput } from "#/components/account/PasswordInput";
 import { safeRedirect } from "#/components/account/redirect";
 import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { setCurrentUser, useIdentity } from "#/lib/identity";
@@ -111,18 +112,18 @@ function LoginPage() {
 				</FormField>
 				<FormField label="密码" required error={submitted ? passwordProblem : undefined}>
 					{(control) => (
-						<Input
+						<PasswordInput
 							{...control}
 							ref={passwordInput}
-							type="password"
 							value={password}
 							onChange={(e) => setPassword(e.target.value)}
 							autoComplete="current-password"
 						/>
 					)}
 				</FormField>
-				{error && <FormAlert>{error}</FormAlert>}
-				<Button type="submit" variant="primary" disabled={pending}>
+				{/* 错误提示区预留一行（min-h-5）：出现或消失时提交按钮不跳动。 */}
+				<div className="min-h-5">{error && <FormAlert>{error}</FormAlert>}</div>
+				<Button type="submit" variant="primary" className="w-full" disabled={pending}>
 					登录
 				</Button>
 			</form>

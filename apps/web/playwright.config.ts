@@ -46,10 +46,15 @@ export default defineConfig({
 	},
 	use: {
 		...devices["Desktop Chrome"],
-		viewport: { width: 1440, height: 900 },
+		// 默认桌面视口对齐 1920×1080（docs/DESIGN-SYSTEM.md §3.4 的基准分辨率）；最小支持宽度 1280×800 的用例在
+		// 各自的 spec 里显式 setViewportSize 抽检。320px 移动端不是产品目标，不设用例。
+		viewport: { width: 1920, height: 1080 },
 		locale: "zh-CN",
 		timezoneId: "Asia/Shanghai",
 		colorScheme: "dark",
+		// 图标动效由脚本播放，toHaveScreenshot 的 animations: "disabled" 停不掉它，所以整个上下文开「减少动效」。
+		// 要看动效本身的 spec 自己写 test.use({ reducedMotion: "no-preference" })。
+		reducedMotion: "reduce",
 		trace: "retain-on-failure",
 	},
 	projects: [{ name: "chromium" }],

@@ -16,7 +16,7 @@ const uploadNodes = [
 			type: "object",
 			properties: {
 				release_file: { type: "string" },
-				request_timeout_ms: { type: "integer" },
+				request_timeout_ms_for_upload_retries: { type: "integer" },
 				mode: { enum: ["fast", "safe"] },
 			},
 			required: ["release_file"],
@@ -55,30 +55,35 @@ async function openUpload(page: Page, controlPlane: TestControlPlane) {
 	return inspector(page);
 }
 
-test("参数名很长也不被截断：必填星号看得见，名称列共用一个宽度，有按钮的字段控件右沿对齐", async ({
+test("参数名置顶、控件全宽：必填星号看得见，长名称不截断；有行内按钮的字段控件与输入框左右对齐", async ({
 	page,
 	controlPlane,
 }) => {
 	const panel = await openUpload(page, controlPlane);
 	const required = panel.locator("label", { hasText: "release_file" });
-	const long = panel.locator("label", { hasText: "request_timeout_ms" });
+	const long = panel.locator("label", { hasText: "request_timeout_ms_for_upload_retries" });
 
 	await expect(required).toContainText("release_file*");
 	for (const label of [required, long]) {
 		await expect(label).toBeVisible();
 		expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 	}
-	// 太长的名称折行，而不是截断成省略号。
-	expect((await box(long)).height).toBeGreaterThan((await box(required)).height + 10);
 
-	// 名称列共用一个宽度：控件从同一个位置开始；有按钮的两个字段控件的右沿对齐。
+	// 1920×1080 检查器改造：标签置顶、控件全宽。两条标签左对齐，各自在控件上方。
 	const frame = panel.locator('[data-slot="reference-editor"]').first();
-	const input = panel.getByRole("textbox", { name: "输入 request_timeout_ms" });
-	const labels = await Promise.all([box(required), box(long)]);
-	expect(labels[0].x).toBeCloseTo(labels[1].x, 0);
-	const [a, b] = await Promise.all([box(frame), box(input)]);
-	expect(a.x).toBeCloseTo(b.x, 0);
-	expect(a.x + a.width).toBeCloseTo(b.x + b.width, 0);
+	const input = panel.getByRole("textbox", { name: "输入 request_timeout_ms_for_upload_retries" });
+	const [requiredLabel, longLabel, frameBox, inputBox] = await Promise.all([
+		box(required),
+		box(long),
+		box(frame),
+		box(input),
+	]);
+	expect(requiredLabel.x).toBeCloseTo(longLabel.x, 0);
+	expect(requiredLabel.y + requiredLabel.height).toBeLessThanOrEqual(frameBox.y);
+	expect(longLabel.y + longLabel.height).toBeLessThanOrEqual(inputBox.y);
+	// 控件占满同一列：外框与输入框左右对齐（行内的 ƒ / 放大编辑按钮不会把控件挤出列）。
+	expect(frameBox.x).toBeCloseTo(inputBox.x, 0);
+	expect(frameBox.x + frameBox.width).toBeCloseTo(inputBox.x + inputBox.width, 0);
 });
 
 test("输入到一半不报错：第一次失焦才显示，错误文字与输入框关联，之后随输入更新", async ({
@@ -86,7 +91,9 @@ test("输入到一半不报错：第一次失焦才显示，错误文字与输�
 	controlPlane,
 }) => {
 	const panel = await openUpload(page, controlPlane);
-	const timeout = panel.getByRole("textbox", { name: "输入 request_timeout_ms" });
+	const timeout = panel.getByRole("textbox", {
+		name: "输入 request_timeout_ms_for_upload_retries",
+	});
 	const error = panel.getByText("需要整数");
 
 	await timeout.click();
@@ -117,7 +124,9 @@ test("Ctrl S 被字段错误拦下：错误亮出来，焦点直接到出错的�
 	controlPlane,
 }) => {
 	const panel = await openUpload(page, controlPlane);
-	const timeout = panel.getByRole("textbox", { name: "输入 request_timeout_ms" });
+	const timeout = panel.getByRole("textbox", {
+		name: "输入 request_timeout_ms_for_upload_retries",
+	});
 
 	// 还没显示的错误：焦点在输入框里按 Ctrl S，错误显示出来，焦点留在这个输入框。
 	await timeout.click();
@@ -168,7 +177,7 @@ test("开关旁边的文字也是开关的一部分：点文字就能切换", as
 	await expect(secret).toBeChecked();
 });
 
-test("检查器的标题最多两行、不截成一行；工具条里的场景名太长时截断并在悬停时给出全文；小节标题不靠 500 字重", async ({
+test("检查器的标题最多两行、不截成一行；工具条里的场景名太长时截断并在悬停时给出全文；小节标题用 caption 档 500 字重、不靠 600 加重", async ({
 	page,
 	controlPlane,
 }) => {
@@ -191,7 +200,7 @@ test("检查器的标题最多两行、不截成一行；工具条里的场景�
 	expect(height).toBeGreaterThan(lineHeight * 1.5);
 	expect(height).toBeLessThanOrEqual(lineHeight * 2 + 1);
 	expect(overflowing).toBe(false);
-	await expect(panel.getByRole("heading", { level: 3 }).first()).toHaveCSS("font-weight", "600");
+	await expect(panel.getByRole("heading", { level: 3 }).first()).toHaveCSS("font-weight", "500");
 
 	const name = page.getByRole("heading", { level: 1 }).locator('[data-slot="truncate"]');
 	await expect(name).toHaveAttribute("data-truncated", "true");
@@ -283,9 +292,10 @@ test("执行页的排队超时：超过上限字段报错；库里已有的超�
 	await panel.getByRole("tab", { name: "执行" }).click();
 	await expect(queueTimeout).toHaveValue("9000000000000");
 	await expect(queueTimeout).toHaveAttribute("aria-invalid", "true");
-	await expect(
-		panel.getByText(
-			"节点 upload：queue_timeout 必须是 1 到 4294967295 之间的正整数（秒），实际是 9000000000000",
-		),
-	).toBeVisible();
+	const executionPanel = panel.getByRole("tabpanel", { name: "执行" });
+	const errorId = (await queueTimeout.getAttribute("aria-describedby"))?.split(" ")[0];
+	expect(errorId).toBeTruthy();
+	await expect(executionPanel.locator(`#${errorId}`)).toHaveText(
+		"节点 upload：queue_timeout 必须是 1 到 4294967295 之间的正整数（秒），实际是 9000000000000",
+	);
 });

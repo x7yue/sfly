@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures";
 
 /** 顶栏右上角的账号菜单：按钮的名字是登录的人的显示名。 */
 const accountMenu = (page: Page, name: string) =>
-	page.getByRole("banner").getByRole("button", { name });
+	page.getByRole("complementary", { name: "侧边栏" }).getByRole("button", { name });
 
 test("平台管理员：账号菜单进系统信息，看到历史运行迁移的进度", async ({ page }) => {
 	await page.goto("/");
@@ -17,6 +17,10 @@ test("平台管理员：账号菜单进系统信息，看到历史运行迁移�
 		page.getByRole("heading", { name: "历史运行的 secret 值改成写入时打码" }),
 	).toBeVisible();
 	await expect(page.getByText("全部处理完了。")).toBeVisible();
+	// 13-D：标题旁状态胶囊（已完成 ok），页头右侧「立即刷新」次按钮（页面上没有主按钮）。
+	await expect(page.locator('[data-status="ok"]', { hasText: "已完成" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "立即刷新" })).toBeVisible();
+	await expect(page.locator('#main button[data-variant="primary"]')).toHaveCount(0);
 	for (const label of ["已是写入时打码", "等着处理", "还在跑", "在等 Agent 交还", "处理失败"]) {
 		await expect(page.getByText(label, { exact: true })).toBeVisible();
 	}
@@ -50,6 +54,7 @@ test("有运行在等 Agent 交还：列出在等哪些 Agent、各挡住几个�
 	);
 	await page.goto("/system");
 	await expect(page.getByText("还没处理完。")).toBeVisible();
+	await expect(page.locator('[data-status="running"]', { hasText: "进行中" })).toBeVisible();
 	const table = page.getByRole("table", { name: "在等哪些 Agent 交还" });
 	await expect(table.getByRole("row")).toHaveCount(3);
 	await expect(table.getByRole("row", { name: /lab-01/ })).toContainText("2");

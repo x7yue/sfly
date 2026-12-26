@@ -23,12 +23,26 @@ const row = (page: import("@playwright/test").Page, name: string) =>
 		.getByRole("table", { name: "飞书机器人列表" })
 		.getByRole("row", { name: new RegExp(`^${name}`) });
 
-test("还没有机器人时显示空状态和登记入口；侧边栏、快捷键 G F 都能到这个页面", async ({ page }) => {
+test("还没有机器人时显示空状态和登记入口；侧边栏主导航、命令面板、快捷键 G F 都能到这个页面", async ({
+	page,
+}) => {
 	await page.goto("/p/default");
-	await page
-		.getByRole("navigation", { name: "主导航" })
-		.getByRole("link", { name: "飞书机器人" })
-		.click();
+	// #1413 D-11 方案 A：飞书机器人放回侧边栏主导航（节点包管理之后、开发文档之前）；命令面板的「跳转」分组和 G F 快捷键照旧。
+	const nav = page.getByRole("navigation", { name: "主导航" });
+	await expect(nav.getByRole("link", { name: "飞书机器人" })).toBeVisible();
+	await expect(nav.getByRole("link")).toHaveText([
+		"工作台",
+		"场景",
+		"运行",
+		"Agent",
+		"节点包",
+		"飞书机器人",
+		"文档",
+	]);
+	await page.keyboard.press("Control+k");
+	const palette = page.getByRole("dialog", { name: "命令面板" });
+	await palette.getByRole("combobox", { name: "命令" }).fill("飞书机器人");
+	await palette.getByRole("option", { name: /飞书机器人/ }).click();
 	await expect(page).toHaveURL(/\/feishu-bots$/);
 	await expect(page.getByRole("heading", { name: "飞书机器人", exact: true })).toBeVisible();
 	const empty = page.getByRole("region", { name: "还没有登记飞书机器人" });
@@ -38,7 +52,7 @@ test("还没有机器人时显示空状态和登记入口；侧边栏、快捷�
 	await page.goto("/p/default");
 	// `goto` 在 load 事件就返回了，应用这时还没有渲染（#app 是空的，页面在等第一次渲染）；这时按的键没有人接，
 	// 「G F」要有两个键：等控制台页渲染出来再按（#623）。
-	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
 	await page.keyboard.press("g");
 	await page.keyboard.press("f");
 	await expect(page).toHaveURL(/\/feishu-bots$/);
@@ -461,6 +475,101 @@ test("删除机器人：它还在排队的消息被丢弃，积压清零；同�
 	const bot = row(page, "压测群");
 	await expect(bot.getByRole("cell").nth(CELL.lastDelivery)).toHaveText("尚无投递");
 	await expect(bot.getByRole("cell").nth(CELL.backlog)).toHaveText("0");
+});
+
+test("长名称与长 Webhook：名称列是唯一铺满剩余宽度的列，最多两行；1280/1920 下「删除」都在面板内可点", async ({
+	page,
+	controlPlane,
+	feishu,
+}) => {
+	// 64 个字符（名称上限）：40 个中文 + 24 个不含空格的英文，两处都要能折行、最多两行。
+	const longName = `华东大区订单履约链路夜间值班告警群（含支付/库存/物流三方值班同学与升级联系人）${"OpsAlertNightShiftPagerG"}`;
+	await createFeishuBot(
+		controlPlane,
+		longName,
+		feishu.webhookUrl("a").concat(`/hook/${"x".repeat(160)}`),
+	);
+	await createFeishuBot(controlPlane, "压测群", feishu.webhookUrl("b"));
+
+	const measure = async (width: number) => {
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto("/feishu-bots");
+		const table = page.getByRole("table", { name: "飞书机器人列表" });
+		await expect(table.getByRole("row")).toHaveCount(3);
+		return table.evaluate((el) => {
+			const headers = [...el.querySelectorAll("th")];
+			const rows = [...el.querySelectorAll("tbody tr")].map(
+				(tr) => tr.getBoundingClientRect().height,
+			);
+			const cells = headers.map((th) => Math.round(th.getBoundingClientRect().width));
+			const panel = el.closest("section")?.getBoundingClientRect();
+			const deletes = [...el.querySelectorAll("tbody tr")].map((tr) => {
+				const button = [...tr.querySelectorAll("button")].find(
+					(b) => (b.textContent ?? "").trim() === "删除",
+				);
+				const box = button?.getBoundingClientRect();
+				return box
+					? {
+							left: box.left,
+							right: box.right,
+							top: box.top,
+							bottom: box.bottom,
+							visible: box.width > 0,
+						}
+					: null;
+			});
+			return {
+				cells,
+				rows,
+				tableWidth: el.getBoundingClientRect().width,
+				panel: panel
+					? { left: panel.left, right: panel.right, top: panel.top, bottom: panel.bottom }
+					: null,
+				deletes,
+			};
+		});
+	};
+	const narrow = await measure(1280);
+	const wide = await measure(1920);
+	// 名称（0）是唯一的 grow 列：吃掉多出来的宽度；Webhook（1）≥ 240、最近投递（3）≥ 160，其余列按内容收紧。
+	for (const [label, shot] of [
+		["1280", narrow],
+		["1920", wide],
+	] as const) {
+		expect(shot.cells[0] ?? 0, `${label} 名称列宽`).toBeGreaterThanOrEqual(160);
+		expect(shot.cells[1] ?? 0, `${label} Webhook 列宽`).toBeGreaterThanOrEqual(240);
+		expect(shot.cells[3] ?? 0, `${label} 最近投递列宽`).toBeGreaterThanOrEqual(160);
+		// 长名称最多两行 + 上下 12px 内边距：整行高不超过 80px（修复前一字一行 221px）。
+		for (const rowHeight of shot.rows) expect(rowHeight, `${label} 行高`).toBeLessThanOrEqual(80);
+		// 表格铺满面板，最后一列「删除」在面板内可见可点。
+		expect(shot.tableWidth).toBeGreaterThan((shot.panel?.right ?? 0) - (shot.panel?.left ?? 0) - 4);
+		for (const box of shot.deletes) {
+			expect(box, `${label} 删除按钮`).not.toBeNull();
+			expect(box?.visible).toBe(true);
+			expect(box?.right ?? 0, `${label} 删除按钮右缘在面板内`).toBeLessThanOrEqual(
+				shot.panel?.right ?? 0,
+			);
+			expect(box?.left ?? 0, `${label} 删除按钮左缘在面板内`).toBeGreaterThanOrEqual(
+				shot.panel?.left ?? 0,
+			);
+		}
+	}
+	expect(wide.cells[0] ?? 0).toBeGreaterThan((narrow.cells[0] ?? 0) + 300);
+	// Webhook、签名、最近投递、积压、登记时间、测试结果按内容收紧，宽度不随窗口变；操作列在窄屏两行（216）与宽屏一行（344）是两套排法。
+	expect(wide.cells.slice(1, 7)).toEqual(narrow.cells.slice(1, 7));
+
+	// 长名称的全文在 DOM 里和悬停提示里；1280 下点得到「删除」。
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.goto("/feishu-bots");
+	const longRow = row(page, longName.slice(0, 12));
+	await expect(longRow.getByRole("cell").first().locator("[title]")).toHaveAttribute(
+		"title",
+		longName,
+	);
+	await expect(longRow.getByRole("cell").first()).toContainText(longName);
+	await longRow.getByRole("button", { name: "删除" }).click();
+	await expect(page.getByRole("dialog", { name: `删除飞书机器人「${longName}」？` })).toBeVisible();
+	await page.keyboard.press("Escape");
 });
 
 test("没有「管理」范围的成员只看列表：不显示登记、替换、删除、发送测试消息和测试结果，页头写明要「管理」（#1074）", async ({

@@ -66,17 +66,17 @@ test("检查器：标题写节点类型，显示名称只出现在输入框里�
 	await expect(type).not.toHaveAttribute("data-truncated", "true");
 });
 
-test("检查状态只写在左上：没有问题时场景设置里没有「检查」这一节，有问题时这一节只列问题", async ({
+test("校验状态只写在顶栏：没有问题时场景设置里没有「检查」这一节，有问题时这一节只列问题", async ({
 	page,
 	controlPlane,
 }) => {
 	await publishPackage(controlPlane);
 	await openReading(page, controlPlane, "读场景");
-	await page.getByRole("button", { name: "检查通过" }).click();
+	await page.getByRole("button", { name: "校验通过" }).click();
 	const panel = inspector(page);
 	await expect(panel.getByRole("heading", { name: "场景设置" })).toBeVisible();
 	await expect(panel.getByRole("heading", { name: "检查", exact: true })).toHaveCount(0);
-	await expect(panel.getByText("检查通过")).toHaveCount(0);
+	await expect(panel.getByText("校验通过")).toHaveCount(0);
 
 	// 引用了不存在的节点：左上是警告条数，「检查」节列出这条警告，不再写一遍条数。
 	await openReading(page, controlPlane, "引用写错的场景", "${{ nodes.nope.outputs.x }}");

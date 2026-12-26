@@ -8,6 +8,9 @@ import {
 	triggerRun,
 } from "./support";
 
+// 这里要看动效本身（脉冲、连线流动、过渡），不用配置里默认的「减少动效」。
+test.use({ reducedMotion: "no-preference" });
+
 // 场景列表页：卡片、表格、搜索筛选、更多菜单、归档与恢复、新建场景。
 
 /** 通过 API 修改场景的说明（列表页的数据准备）。 */
@@ -24,7 +27,7 @@ async function describeScenario(
 	if (!res.ok) throw new Error(`修改说明失败：${res.status}`);
 }
 
-test("卡片显示缩略图、名称、说明、版本与节点数、Agent 在线状态和最近运行；运行中可以进入监控页", async ({
+test("卡片显示状态点、名称、说明、版本与节点数、Agent 在线状态和最近运行；运行中可以进入监控页", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -51,10 +54,10 @@ test("卡片显示缩略图、名称、说明、版本与节点数、Agent 在�
 	await expect(card.getByTitle("agent-a（默认 Agent） · 在线")).toBeVisible();
 	await expect(card).toContainText("最近运行");
 	await expect(card).toContainText("tester");
-	// 缩略图按最近一次运行着色：入口节点已完成，ping 执行中。
-	await expect(card.locator('rect[data-node="entry"]')).toHaveAttribute("data-state", "ok");
-	await expect(card.locator('rect[data-node="ping"]')).toHaveAttribute("data-state", "running");
-	// 「运行中」只写在「最近运行」一行，缩略图上不再重复一个徽标（#1088）。
+	// 04-A：卡片左上角是 8px 状态点（运行中），「最近运行」一行是 4px 状态点（StatusDot size="sm"）；「运行中」只写在「最近运行」一行。
+	await expect(card.locator('[data-status-dot="running"]')).toHaveCount(2);
+	await expect(card.locator('[data-status-dot="running"][class*="size-2"]')).toHaveCount(1);
+	await expect(card.locator('[data-status-dot="running"][class*="size-1"]')).toHaveCount(1);
 	await expect(card.getByText("运行中", { exact: true })).toHaveCount(1);
 
 	const offline = page.getByRole("article", { name: "撮合压测" });
@@ -114,7 +117,7 @@ test("场景名称进入编排画布，「运行」打开运行抽屉", async ({
 	await expect(page).toHaveURL(new RegExp(`/orchestrations/${id}$`));
 });
 
-test("卡片的 Tab 停靠点：名称链接是第一个，缩略图不重复停靠", async ({
+test("卡片的 Tab 停靠点：收藏星标、名称链接、运行、更多操作，卡内逐张停靠", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -149,11 +152,12 @@ test("卡片的 Tab 停靠点：名称链接是第一个，缩略图不重复停
 	};
 	expect(await stopsIn("日终数据处理")).toEqual([
 		"日终数据处理",
+		"收藏",
 		"运行中，进入运行监控",
 		"运行",
 		"更多操作",
 	]);
-	expect(await stopsIn("撮合压测")).toEqual(["撮合压测", "运行", "更多操作"]);
+	expect(await stopsIn("撮合压测")).toEqual(["撮合压测", "收藏", "运行", "更多操作"]);
 });
 
 test("切换到表格视图，视图保存在地址里；没有说明的行名字下面不写东西", async ({
@@ -491,8 +495,8 @@ test("列表页的键盘：/ 聚焦并选中搜索框，↓ 进入第一张卡�
 	await expectFocusVisible(link(1));
 	await page.keyboard.press("k");
 	await expectFocusVisible(link(0));
-	await expect(cards.nth(0)).toHaveCSS("border-color", "rgb(68, 68, 68)");
-	await expect(cards.nth(1)).not.toHaveCSS("border-color", "rgb(68, 68, 68)");
+	await expect(cards.nth(0)).toHaveCSS("border-color", "rgb(58, 61, 69)");
+	await expect(cards.nth(1)).not.toHaveCSS("border-color", "rgb(58, 61, 69)");
 
 	const href = await link(1).getAttribute("href");
 	await page.keyboard.press("j");
@@ -583,30 +587,75 @@ test("卡片的最小宽度 340px，屏幕越大卡片不会更窄；「最近�
 	await expect(first.getByText("tester")).toBeVisible();
 });
 
-test("表格：场景列吃掉多出来的宽度，其余列按内容收紧；场景名被截断时悬停显示全文", async ({
+test("表格：多出来的宽度只由场景列吃掉，最近运行与 Agent 按内容收紧且不叠字；场景名被截断时悬停显示全文", async ({
 	page,
 	controlPlane,
 	connectAgent,
 }) => {
-	await connectAgent({ name: "agent-a" });
+	const agent = await connectAgent({ name: "agent-a" });
 	await publishPackage(controlPlane);
 	const longName = `撮合压测 · 高并发下单 · A 环境 · ${"很长的名称".repeat(14)}`;
 	await createScenario(controlPlane, longName, scenarioUsing("agent-a"));
 	await createScenario(controlPlane, "短名称", scenarioUsing("agent-a"));
+	// 一条结束的运行：最近运行列有状态、时间、触发人和时长，不是只有占位文字。
+	const ran = await createScenario(controlPlane, "有运行的场景", scenarioUsing("agent-a"));
+	await triggerRun(controlPlane, ran);
+	await agent.succeed(await agent.nextAssign());
 
-	const columns = async (width: number) => {
+	const measure = async (width: number) => {
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto("/orchestrations?view=table");
 		const table = page.getByRole("table", { name: "场景列表" });
-		await expect(table.getByRole("row")).toHaveCount(3);
-		return table
-			.getByRole("columnheader")
-			.evaluateAll((all) => all.map((th) => Math.round(th.getBoundingClientRect().width)));
+		await expect(table.getByRole("row")).toHaveCount(4);
+		return table.evaluate((el) => {
+			const tableBox = el.getBoundingClientRect();
+			const headers = [...el.querySelectorAll("th")];
+			// 每一列：表头宽度、单元格内容有没有越出单元格左右边缘（越出就是压到相邻列上）。
+			const cells = headers.map((th, index) => {
+				const each = [...el.querySelectorAll("tbody tr")].map(
+					(row) => row.querySelectorAll("td")[index] as HTMLElement | undefined,
+				);
+				let overflow = 0;
+				for (const cell of each) {
+					if (!cell) continue;
+					const box = cell.getBoundingClientRect();
+					for (const child of [...cell.querySelectorAll("*")]) {
+						const c = child.getBoundingClientRect();
+						if (c.width === 0) continue;
+						overflow = Math.max(overflow, c.right - box.right, box.left - c.left);
+					}
+				}
+				return {
+					width: Math.round(th.getBoundingClientRect().width),
+					overflow: Math.round(overflow),
+				};
+			});
+			const sum = headers.reduce((n, th) => n + th.getBoundingClientRect().width, 0);
+			return { cells, sum, width: tableBox.width };
+		});
 	};
-	const narrow = await columns(1280);
-	const wide = await columns(1920);
-	expect(wide[0]).toBeGreaterThan((narrow[0] ?? 0) + 500);
-	expect(wide.slice(1)).toEqual(narrow.slice(1));
+	const narrow = await measure(1280);
+	const wide = await measure(1920);
+	// 1920 下多出来的宽度只归场景列（0）；最近运行（1）、Agent（2）按内容收紧，宽度不随窗口变，
+	// 并且在 1920 与 1280 下都不被压扁（≥ 100px）、内容不越出单元格。
+	expect(wide.cells[0]?.width ?? 0).toBeGreaterThan((narrow.cells[0]?.width ?? 0) + 300);
+	for (const [label, shot] of [
+		["1280", narrow],
+		["1920", wide],
+	] as const) {
+		for (const index of [1, 2]) {
+			const cell = shot.cells[index];
+			expect(cell?.width ?? 0, `${label} 第 ${index + 1} 列宽度`).toBeGreaterThanOrEqual(100);
+			expect(cell?.overflow ?? 0, `${label} 第 ${index + 1} 列内容越界`).toBeLessThanOrEqual(1);
+		}
+	}
+	// 其余列（版本、节点、更新、操作）按内容收紧，宽度不随窗口变。
+	expect(wide.cells.slice(3).map((c) => c.width)).toEqual(
+		narrow.cells.slice(3).map((c) => c.width),
+	);
+	// 表格铺满主画板（没有右侧成片留白）：表头宽度合计至少占满表格容器的 95%。
+	expect(wide.sum).toBeGreaterThanOrEqual(wide.width * 0.95);
+	expect(narrow.sum).toBeGreaterThanOrEqual(narrow.width * 0.95);
 
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.goto("/orchestrations?view=table");
@@ -737,4 +786,68 @@ test("最近运行里执行中的状态标签脉冲一处（卡片与表格各�
 	await page.goto("/orchestrations?view=table");
 	await expect(page.getByRole("row", { name: /跑着的场景/ })).toContainText("运行中");
 	expect(await pulses()).toBe(1);
+});
+
+test("04-A 筛选 chips：全部/草稿/已发布/收藏的计数与开关两态，星标就地收藏，筛选写进地址", async ({
+	page,
+	controlPlane,
+}) => {
+	await createScenario(controlPlane, "日终数据处理");
+	await createScenario(controlPlane, "撮合压测");
+	await page.goto("/orchestrations");
+	const group = page.getByRole("group", { name: "筛选场景" });
+	const chip = (name: string) => group.getByRole("button", { name: new RegExp(`^${name}`) });
+	// 两个场景都没保存过版本：全部 2 / 草稿 2 / 已发布 0 / 收藏 0
+	await expect(chip("全部")).toHaveText("全部2");
+	await expect(chip("草稿")).toHaveText("草稿2");
+	await expect(chip("已发布")).toHaveText("已发布0");
+	await expect(chip("收藏")).toHaveText("收藏0");
+	await expect(chip("全部")).toHaveAttribute("aria-pressed", "true");
+	await expect(chip("草稿")).toHaveAttribute("aria-pressed", "false");
+	await expect(chip("全部")).toHaveClass(/bg-selection/);
+	await expect(chip("草稿")).toHaveClass(/bg-secondary/);
+
+	// 点草稿：它变成开（selection + accent 边），全部变成关
+	await chip("草稿").click();
+	await expect(chip("草稿")).toHaveAttribute("aria-pressed", "true");
+	await expect(chip("草稿")).toHaveClass(/border-primary/);
+	await expect(chip("全部")).toHaveAttribute("aria-pressed", "false");
+	await expect(page).toHaveURL(/filter=draft/);
+	await expect(page.getByRole("article")).toHaveCount(2);
+
+	// 就地收藏一张卡：收藏计数变 1，收藏 chip 只留这一张
+	const card = page.getByRole("article", { name: "撮合压测" });
+	await card.getByRole("button", { name: "收藏" }).click();
+	await expect(chip("收藏")).toHaveText("收藏1");
+	await expect(card.getByRole("button", { name: "取消收藏" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await chip("收藏").click();
+	await expect(page).toHaveURL(/filter=favorite/);
+	await expect(page.getByRole("article")).toHaveCount(1);
+	await expect(page.getByRole("article", { name: "撮合压测" })).toBeVisible();
+});
+
+test("04-B 空态：准备项与模板链，不写「暂无数据」，页头是唯一的 accent 主按钮", async ({
+	page,
+}) => {
+	await page.goto("/orchestrations");
+	const empty = page.getByRole("region", { name: "还没有场景" });
+	await expect(empty).toBeVisible();
+	await expect(empty).toContainText("场景把节点编排成一次可重复的压测流程");
+	await expect(empty).toContainText("开始前，已经为你准备好");
+	for (const id of ["agent", "packages", "versions"]) {
+		await expect(empty.locator(`[data-prep-item="${id}"]`)).toBeVisible();
+	}
+	await expect(empty).toContainText("或从模板开始：查看场景模板");
+	await expect(empty).toContainText("开发文档");
+	await expect(empty).toContainText("快速开始");
+	await expect(empty).not.toContainText("暂无数据");
+	// C-14：空态卡里没有按钮，新建场景固定在页头
+	await expect(empty.getByRole("button")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "新建场景" })).toHaveCount(1);
+	// 空态下没有搜索框和筛选 chips
+	await expect(page.getByRole("searchbox", { name: "搜索场景" })).toHaveCount(0);
+	await expect(page.getByRole("group", { name: "筛选场景" })).toHaveCount(0);
 });

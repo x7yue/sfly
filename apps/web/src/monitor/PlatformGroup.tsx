@@ -1,9 +1,9 @@
 import { isOnAgentStatus, type PlatformMetrics, type RunView } from "@sfly/schema";
-import { cn } from "cn";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { NodeName } from "#/components/node-name";
 import { STATUS } from "#/components/status";
 import { UntrustedParts } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { MESSAGE } from "#/lib/copy";
 import { formatDuration } from "#/lib/format";
 import { nodeNameParts } from "#/lib/run-names";
@@ -83,7 +83,7 @@ export function PlatformGroup({
 			titleText="平台自带图表"
 			header={
 				<>
-					<span className="min-w-0 truncate text-xs text-fg-3">
+					<span className="min-w-0 truncate text-meta text-muted-foreground">
 						节点耗时 · 槽位 · 并发 · 重试，不需要节点注册
 					</span>
 					<span className="flex-1" />
@@ -93,7 +93,7 @@ export function PlatformGroup({
 			}
 		>
 			<div
-				className="grid gap-2 px-2.5 pb-2.5"
+				className="grid gap-2 px-2 pb-2"
 				style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
 			>
 				<div className="col-span-full">
@@ -124,14 +124,14 @@ export function PlatformGroup({
 				/>
 				<figure
 					aria-label="重试次数"
-					className="relative m-0 min-w-0 rounded-lg border border-border-soft bg-bg px-2.5 pt-2 pb-1.5"
+					className="relative m-0 min-w-0 rounded-lg border border-border bg-background px-2 pt-2 pb-2"
 				>
-					<figcaption className="text-xs text-fg-2">重试次数</figcaption>
-					<div className="mt-1.5 mb-0.5 font-mono text-lg font-semibold" data-latest>
+					<figcaption className="text-meta text-ink-subtle">重试次数</figcaption>
+					<div className="mt-2 mb-1 font-mono text-section" data-latest>
 						{data ? data.retries : "—"}
-						<small className="ml-1 text-xs font-normal text-fg-3">次</small>
+						<small className="ml-1 text-meta font-normal text-muted-foreground">次</small>
 					</div>
-					<div className="truncate text-xs text-fg-3">
+					<div className="truncate text-meta text-muted-foreground">
 						{!data ? (
 							empty
 						) : data.nodes.some((n) => n.retries > 0) ? (
@@ -174,49 +174,49 @@ function NodeDurations({ run, data }: { run: RunView; data: PlatformMetrics | un
 	return (
 		<figure
 			aria-label="节点耗时 Top 10"
-			className="m-0 rounded-lg border border-border-soft bg-bg px-2.5 pt-2 pb-2"
+			className="m-0 rounded-lg border border-border bg-background px-2 pt-2 pb-2"
 		>
-			<figcaption className="flex items-baseline gap-2 text-xs">
-				<span className="text-fg-2">节点耗时 Top 10</span>
-				<span className="text-xs text-fg-3" title={NODE_TOTAL_HINT}>
+			<figcaption className="flex items-baseline gap-2 text-meta">
+				<span className="text-ink-subtle">节点耗时 Top 10</span>
+				<span className="text-meta text-muted-foreground" title={NODE_TOTAL_HINT}>
 					含排队与等待
 				</span>
 			</figcaption>
 			{nodes.length === 0 ? (
-				<p className="m-0 mt-1.5 text-xs text-fg-3">
+				<p className="m-0 mt-2 text-meta text-muted-foreground">
 					{data ? "还没有节点开始执行。" : MESSAGE.loading}
 				</p>
 			) : (
 				<ol
 					data-viz
-					className="m-0 mt-1.5 grid list-none grid-cols-[140px_1fr_64px] items-center gap-x-2.5 gap-y-1 p-0 text-xs"
+					className="m-0 mt-2 grid list-none grid-cols-[140px_1fr_64px] items-center gap-x-2 gap-y-1 p-0 text-meta"
 				>
 					{nodes.map((n) => {
 						const status = statusOf.get(`${n.chain_instance_id}:${n.node_id}`) ?? "";
 						const bar =
-							STATUS[isOnAgentStatus(status) ? "running" : status === "failed" ? "failed" : "ok"]
+							STATUS[isOnAgentStatus(status) ? "running" : status === "failed" ? "danger" : "ok"]
 								.area;
 						const queued = STATUS.queued.area;
 						return (
 							<li key={`${n.chain_instance_id}:${n.node_id}`} className="contents">
-								<NodeName node={platformNode(run, n)} className="truncate text-fg-2" />
-								<span className="relative h-2.5 overflow-hidden rounded-[2px] bg-track">
+								<NodeName node={platformNode(run, n)} className="truncate text-ink-subtle" />
+								<span className="relative h-2 overflow-hidden rounded-sm bg-border-strong">
 									<i
 										className={cn(
-											"absolute left-0 rounded-[2px]",
-											bar.tall ? "inset-y-0" : "inset-y-0.75",
+											"absolute left-0 rounded-sm",
+											bar.tall ? "inset-y-0" : "inset-y-1",
 											bar.box,
 										)}
 										style={{ width: `${(n.duration_ms / max) * 100}%` }}
 									/>
 									{n.queue_ms > 0 && (
 										<i
-											className={cn("absolute inset-y-0.75 left-0 rounded-[2px]", queued.box)}
+											className={cn("absolute inset-y-1 left-0 rounded-sm", queued.box)}
 											style={{ width: `${(n.queue_ms / max) * 100}%` }}
 										/>
 									)}
 								</span>
-								<span className="text-right font-mono text-fg-3">
+								<span className="text-right font-mono text-muted-foreground">
 									{formatDuration(n.duration_ms)}
 								</span>
 							</li>

@@ -4,17 +4,17 @@ import {
 	orchestrationsApi,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { callApi } from "#/lib/api";
 import { formatDateTime } from "#/lib/format";
 import { Button } from "@/components/ui/button";
+import { TriangleAlertIcon } from "@/components/ui/icon";
 import { ConflictDialog } from "./ConflictDialog";
 import type { Versioning } from "./useVersionedDraft";
 
 export function Banner({ children }: { children: React.ReactNode }) {
 	return (
-		<output className="flex items-center gap-2 rounded-lg border border-warn-line bg-surface px-3 py-2 text-xs text-fg-2 shadow-float [&>svg]:size-4 [&>svg]:flex-none [&>svg]:text-warn-fg">
+		<output className="flex items-center gap-2 rounded-lg border border-warn bg-card px-3 py-2 text-meta text-ink-subtle shadow-menu [&>svg]:size-4 [&>svg]:flex-none [&>svg]:text-warn">
 			{children}
 		</output>
 	);

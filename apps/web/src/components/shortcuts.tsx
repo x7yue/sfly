@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import { Fragment, useEffect, useRef, useSyncExternalStore } from "react";
+import { cn } from "#/lib/cn";
 import { dialogOpen, inCanvasArea, isEditable } from "#/lib/focus";
 import { MORE_BELOW_FADE, trackMoreBelow } from "#/lib/scroll-more";
 import {
@@ -126,13 +126,15 @@ export function ShortcutsDialog({
 						if (rows.length === 0) return null;
 						return (
 							<section key={group} aria-label={group}>
-								<h4 className="mt-1 mb-1 text-xs font-semibold text-fg-3">{group}</h4>
+								<h4 className="mt-1 mb-1 text-caption font-medium text-muted-foreground">
+									{group}
+								</h4>
 								<dl className="m-0 grid grid-flow-dense grid-cols-[repeat(3,minmax(max-content,1fr))] gap-x-6 min-[1100px]:grid-cols-[repeat(4,minmax(max-content,1fr))] min-[1300px]:grid-cols-[repeat(5,minmax(max-content,1fr))]">
 									{rows.map((row) => (
 										<div
 											key={row.ids[0]}
 											className={cn(
-												"flex items-center gap-3 border-b border-border-soft py-1.25 text-sm",
+												"flex items-center gap-3 border-b border-border py-1 text-meta",
 												// 合成的行（名称加两个键）比别的行宽出一截：占一列的话五列都要跟着加宽，面板撑到铺满窗口；占两列，
 												// 别的行的宽度不变。dense：一行放不下两列时让后面的行补上空位。占两列的行里按键紧跟在名称后面
 												// （别的行名称在左、按键顶到右端；这一行宽出一倍，顶到右端会在中间空出一大截）。
@@ -140,10 +142,12 @@ export function ShortcutsDialog({
 											)}
 										>
 											<dt className="whitespace-nowrap">{row.label}</dt>
-											<dd className="m-0 flex flex-none items-center gap-1.5">
+											<dd className="m-0 flex flex-none items-center gap-2">
 												{row.ids.map((id, i) => (
 													<Fragment key={id}>
-														{i > 0 && <span className="text-xs text-fg-3">或</span>}
+														{i > 0 && (
+															<span className="text-caption text-muted-foreground">或</span>
+														)}
 														<Keys shortcut={id} />
 													</Fragment>
 												))}

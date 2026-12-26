@@ -7,15 +7,16 @@ import {
 	projectsApi,
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { UsersIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Panel } from "#/components/page";
 import { MemberText } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { PROJECTS } from "#/lib/copy";
 import { errorText, formatDateTime } from "#/lib/format";
+import { useIdentity } from "#/lib/identity";
 import { memberPlain } from "#/lib/member-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
+import { UsersIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
@@ -39,6 +41,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { ProjectRoleCards } from "./RoleCards";
+import { countProjectRoles, PROJECT_ROLE_PILL, ROLE_PILL_BASE } from "./role-access";
 
 /**
  * 项目设置页的成员（#499）：项目里的人都能看同事和角色（「读」）；有「管理」范围的人加人、改角色、移除。最后一位项目管理员不能
@@ -53,21 +57,20 @@ function useInvalidateProject() {
 
 const ROLE_OPTIONS = PROJECT_ROLES.map((role) => ({ value: role, label: PROJECTS.role[role] }));
 
-export function MembersPanel({ project, manage }: { project: string; manage: boolean }) {
+export function MembersPanel({
+	project,
+	manage,
+	adding,
+	onAddingChange,
+}: {
+	project: string;
+	manage: boolean;
+	adding: boolean;
+	onAddingChange: (open: boolean) => void;
+}) {
 	const members = useQuery(apiQuery(projectsApi.listMembers, { params: { project } }));
-	const [adding, setAdding] = useState(false);
 	return (
-		<section aria-labelledby="members-heading" className="mb-6">
-			<div className="mb-2 flex min-h-7.5 items-center gap-2.5">
-				<h2 id="members-heading" className="m-0 text-base font-semibold">
-					{PROJECTS.members}
-				</h2>
-				{members.data && (
-					<span className="font-mono text-xs text-fg-3">{members.data.members.length}</span>
-				)}
-				<span className="flex-1" />
-				{manage && <Button onClick={() => setAdding(true)}>{PROJECTS.addMember}</Button>}
-			</div>
+		<section aria-label={PROJECTS.members} className="mb-6">
 			<Panel>
 				<QueryView
 					query={members}
@@ -85,7 +88,8 @@ export function MembersPanel({ project, manage }: { project: string; manage: boo
 					{(data) => <MemberTable project={project} members={data.members} manage={manage} />}
 				</QueryView>
 			</Panel>
-			<AddMemberDialog project={project} open={adding} onOpenChange={setAdding} />
+			{members.data && <ProjectRoleCards counts={countProjectRoles(members.data.members)} />}
+			<AddMemberDialog project={project} open={adding} onOpenChange={onAddingChange} />
 		</section>
 	);
 }
@@ -103,12 +107,12 @@ function MemberTable({
 		<Table aria-label={PROJECTS.members}>
 			<TableHeader>
 				<TableRow>
-					<TableHead>成员</TableHead>
+					<TableHead width="grow">成员</TableHead>
 					<TableHead width="fit">角色</TableHead>
 					<TableHead width="fit">加入时间</TableHead>
 					{manage && (
-						<TableHead width="fit">
-							<span className="sr-only">操作</span>
+						<TableHead width="fit" className="text-right">
+							操作
 						</TableHead>
 					)}
 				</TableRow>
@@ -122,6 +126,22 @@ function MemberTable({
 	);
 }
 
+function InitialAvatar({ name, disabled }: { name: string; disabled: boolean }) {
+	const initial = Array.from(name.trim())[0] ?? "?";
+	return (
+		<span
+			title={memberPlain("account.name", name)}
+			aria-hidden="true"
+			className={cn(
+				"inline-grid size-7 flex-none place-items-center rounded-full border-2 border-muted text-caption font-semibold select-none",
+				disabled ? "bg-disabled-bg text-disabled-fg" : "bg-selection text-(--primary)",
+			)}
+		>
+			{initial}
+		</span>
+	);
+}
+
 function MemberRow({
 	project,
 	member,
@@ -131,6 +151,10 @@ function MemberRow({
 	member: ProjectMember;
 	manage: boolean;
 }) {
+	const identity = useIdentity();
+	const isSelf =
+		identity.status === "user" &&
+		(identity.user.id === member.user_id || identity.user.login_name === member.login_name);
 	const [removing, setRemoving] = useState(false);
 	const invalidate = useInvalidateProject();
 	const change = useMutation({
@@ -150,20 +174,25 @@ function MemberRow({
 	});
 	return (
 		<TableRow data-member={member.login_name}>
-			<TableCell>
+			<TableCell width="grow">
 				<span className="flex min-w-0 items-center gap-2">
-					<span className="truncate text-fg-1">
-						<MemberText field="account.name" text={member.display_name} />
+					<InitialAvatar name={member.display_name} disabled={member.disabled} />
+					<span className="flex min-w-0 items-baseline gap-2">
+						<span className="truncate text-body font-medium text-foreground">
+							<MemberText field="account.name" text={member.display_name} />
+						</span>
+						<span className="truncate font-mono text-mono-sm text-muted-foreground">
+							<MemberText field="account.name" text={member.login_name} />
+						</span>
+						{member.disabled && <Badge variant="warn">{PROJECTS.disabled}</Badge>}
 					</span>
-					<span className="font-mono text-xs text-fg-3">{member.login_name}</span>
-					{member.disabled && <Badge variant="warn">{PROJECTS.disabled}</Badge>}
 				</span>
 			</TableCell>
-			<TableCell className="whitespace-nowrap text-fg-2">
+			<TableCell className="whitespace-nowrap">
 				{manage ? (
 					<NativeSelect
 						aria-label={`${memberPlain("account.name", member.display_name)} 的角色`}
-						className="w-32"
+						className="w-28"
 						value={member.role}
 						disabled={change.isPending}
 						onChange={(e) => change.mutate(e.target.value as ProjectRoleName)}
@@ -175,25 +204,35 @@ function MemberRow({
 						))}
 					</NativeSelect>
 				) : (
-					PROJECTS.role[member.role]
+					<span className={cn(ROLE_PILL_BASE, PROJECT_ROLE_PILL[member.role])}>
+						{PROJECTS.role[member.role]}
+					</span>
 				)}
 			</TableCell>
-			<TableCell className="font-mono whitespace-nowrap text-fg-2">
+			<TableCell className="font-mono whitespace-nowrap text-mono text-ink-subtle tabular-nums">
 				{formatDateTime(member.joined_at)}
 			</TableCell>
 			{manage && (
 				<TableCell>
 					<div className="flex justify-end">
-						<Button size="sm" variant="ghost" onClick={() => setRemoving(true)}>
-							移除
-						</Button>
+						{isSelf ? (
+							<span className="inline-flex h-6 items-center rounded-full border border-border bg-secondary px-2 text-caption font-medium whitespace-nowrap text-ink-subtle">
+								当前账号
+							</span>
+						) : (
+							<Button size="sm" variant="danger" onClick={() => setRemoving(true)}>
+								移除
+							</Button>
+						)}
 					</div>
-					<RemoveMemberDialog
-						project={project}
-						member={member}
-						open={removing}
-						onOpenChange={setRemoving}
-					/>
+					{!isSelf && (
+						<RemoveMemberDialog
+							project={project}
+							member={member}
+							open={removing}
+							onOpenChange={setRemoving}
+						/>
+					)}
 				</TableCell>
 			)}
 		</TableRow>

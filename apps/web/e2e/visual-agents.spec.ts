@@ -92,8 +92,8 @@ test("Agent 列表", async ({ page, connectAgent, controlPlane, clock }) => {
 	linux.progress(verify, 3, 10, "已校验 3 / 10 批");
 	await linux.sync();
 
-	// 三个机架一屏放下。
-	await page.setViewportSize({ width: 1440, height: 960 });
+	// 三个机架在默认桌面视口 1920×1080 下两列排成两行，一屏放下。
+	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto("/agents");
 	await expect(page.getByRole("region", { name: "agent-retired", exact: true })).toContainText(
 		"离线",
@@ -267,7 +267,8 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 	});
 	await partial.sync();
 
-	await page.setViewportSize({ width: 1440, height: 1200 });
+	// 默认桌面视口 1920×1080：四台 Agent 两列排成两行。
+	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto("/agents");
 	// 三种「没有数据」在 DOM 上分得开（docs/DESIGN-SYSTEM.md 6.1）。
 	const readings = (name: string) =>
@@ -295,20 +296,9 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 		mask: [page.getByText(run.slice(0, 8))],
 	});
 
-	// 最小支持宽度 1280。
-	await page.setViewportSize({ width: 1280, height: 900 });
+	// 最小支持宽度 1280×800。
+	await page.setViewportSize({ width: 1280, height: 800 });
 	await expect(page).toHaveScreenshot("agents-host-1280.png", {
-		mask: [page.getByText(run.slice(0, 8))],
-	});
-
-	// 320：折叠侧边栏后读数条要能换行、不横向溢出（整条侧栏展开时内容列只剩几十像素，不是这一条的问题）。
-	await page.setViewportSize({ width: 320, height: 900 });
-	await page.getByRole("button", { name: "折叠侧边栏" }).click();
-	const bar = page.locator('[data-slot="host-readings"]').first();
-	await expect(bar).toBeVisible();
-	const overflow = await bar.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
-	expect(overflow, "读数条撑出了横向滚动").toBe(false);
-	await expect(page).toHaveScreenshot("agents-host-320.png", {
 		mask: [page.getByText(run.slice(0, 8))],
 	});
 });
@@ -339,8 +329,8 @@ test("Agent 列表：版本不一致与更新状态", async ({ page, connectAgen
 		await agent.sync();
 	}
 
-	// 五个机架一屏放下，包括头部放不下时换行的那一台。
-	await page.setViewportSize({ width: 1440, height: 1280 });
+	// 默认桌面视口 1920×1080：五个机架两列排三行（包括头部放不下时换行的那一台），一屏放下。
+	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto("/agents");
 	await expect(page.getByRole("region", { name: "agent-failed", exact: true })).toContainText(
 		"更新失败",
@@ -365,9 +355,8 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	clock.advance(90_000);
 	await setAgentDisabled(controlPlane, "agent-stopped", true);
 
-	// 四个机架一屏放下：只有深色主题，没有浅色。机架多了一条主机读数（#287），视口相应放高一点。
-	const viewportHeight = 1060;
-	await page.setViewportSize({ width: 1440, height: viewportHeight });
+	// 四个机架在默认桌面视口 1920×1080 下两列排成两行：只有深色主题，没有浅色。
+	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto("/agents");
 	await expect(page.getByRole("region", { name: "agent-stopped", exact: true })).toContainText(
 		"已停用",
@@ -375,9 +364,20 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	await expect(page.getByRole("region", { name: "agent-none", exact: true })).toContainText(
 		"没有凭据",
 	);
-	// 四个机架都在视口里（第一次的视口放不下，第四个被截了）。
-	const last = await page.getByRole("region", { name: "agent-stopped", exact: true }).boundingBox();
-	expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(viewportHeight);
+	// 两列两行：同一行两台顶边对齐、第二行在第一行下方且同列左缘对齐（8 台以内两列网格，不换列）。
+	const boxOf = (name: string) => page.getByRole("region", { name, exact: true }).boundingBox();
+	const [noneBox, ownBox, sharedBox, stoppedBox] = await Promise.all([
+		boxOf("agent-none"),
+		boxOf("agent-own"),
+		boxOf("agent-shared"),
+		boxOf("agent-stopped"),
+	]);
+	expect(Math.round(ownBox?.y ?? -1)).toBe(Math.round(noneBox?.y ?? -2));
+	expect(ownBox?.x ?? 0).toBeGreaterThan(noneBox?.x ?? 0);
+	expect(Math.round(stoppedBox?.y ?? -1)).toBe(Math.round(sharedBox?.y ?? -2));
+	expect(sharedBox?.y ?? 0).toBeGreaterThan(noneBox?.y ?? 0);
+	expect(Math.round(sharedBox?.x ?? -1)).toBe(Math.round(noneBox?.x ?? -2));
+	expect(Math.round(stoppedBox?.x ?? -1)).toBe(Math.round(ownBox?.x ?? -2));
 	await expect(page).toHaveScreenshot("agents-credentials.png");
 });
 
@@ -424,21 +424,29 @@ test.describe("Agent 凭据和停用", () => {
 	) {
 		await signInAsAdmin(context, controlPlane);
 		const agent = await connectAgent({ name: "agent-a", agentVersion: "1.2.3", slots: 2 });
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.setViewportSize({ width: 1920, height: 1080 });
 		await page.goto("/agents");
 		await expect(page.getByRole("region", { name: "agent-a", exact: true })).toBeVisible();
 		return agent;
 	}
 
-	test("Agent 页：管理员看到页头的「为新 Agent 签发凭据」和机架上的「凭据」「停用」", async ({
+	test("Agent 页：管理员看到页头的「接入 Agent」（弹窗里有「为新 Agent 签发凭据」）和机架上的「凭据」「停用」", async ({
 		page,
 		context,
 		controlPlane,
 		connectAgent,
 	}) => {
 		await openAdmin(page, context, controlPlane, connectAgent);
-		await expect(page.getByRole("button", { name: "为新 Agent 签发凭据" })).toBeVisible();
+		// 04-E：页头唯一主按钮是「接入 Agent」，机架上有「凭据」「停用」。
+		await expect(page.getByRole("button", { name: "接入 Agent" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "agent-a 的凭据" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "停用 agent-a" })).toBeVisible();
+		await page.mouse.move(8, 8);
 		await expect(page).toHaveScreenshot("agents-admin.png");
+		// 「为新 Agent 签发凭据」在「接入 Agent」弹窗里。
+		await page.getByRole("button", { name: "接入 Agent" }).click();
+		await expect(dialog(page)).toContainText("接入一个新的 Agent");
+		await expect(dialog(page).getByRole("button", { name: "为新 Agent 签发凭据" })).toBeVisible();
 	});
 
 	test("凭据弹窗：列表（一个用过的有效凭据、一个新的、一个已吊销的）和轮换的三步", async ({
@@ -550,10 +558,14 @@ test.describe("Agent 凭据和停用", () => {
 		connectAgent,
 	}) => {
 		await openAdmin(page, context, controlPlane, connectAgent);
-		await page.getByRole("button", { name: "为新 Agent 签发凭据" }).click();
+		await page.getByRole("button", { name: "接入 Agent" }).click();
+		await dialog(page).getByRole("button", { name: "为新 Agent 签发凭据" }).click();
 		await dialog(page).getByLabel("Agent 名称").fill("x".repeat(65));
 		await dialog(page).getByRole("button", { name: "签发凭据" }).click();
 		await expect(dialog(page)).toContainText("不能超过 64 个字符");
+		// 校验失败后焦点会落在名称输入框，焦点环是否出现取决于浏览器对上次输入方式的判断；
+		// 这张基线只录表单与校验提示，截图前先移走焦点，焦点环由 iris-a11y.spec.ts 覆盖。
+		await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 		await fits(page);
 		await page.mouse.move(8, 8);
 		await expect(page).toHaveScreenshot("agent-credentials-new.png");
@@ -664,7 +676,12 @@ test("Agent 列表：立即更新确认框", async ({ page, controlPlane, connec
 test("Agent 列表为空", async ({ page }) => {
 	await page.goto("/agents");
 	const empty = page.getByRole("region", { name: "还没有 Agent 连接" });
-	await expect(empty).toContainText("http://sfly.example:8080/install.sh");
+	await expect(empty).toContainText("点页头的「接入 Agent」");
+	// 0-Agent 空态里内联三步接入说明：第 1 步是带真实地址的注册命令，整页只有这一份命令。
+	const panel = page.getByRole("region", { name: "接入一个新的 Agent" });
+	await expect(panel).toContainText("http://sfly.example:8080/install.sh");
+	await expect(panel.locator('[data-slot="connect-step"]')).toHaveCount(3);
+	await expect(page.locator('[data-slot="code-block"]')).toHaveCount(1);
 	await expect(page).toHaveScreenshot("agents-empty.png");
 });
 

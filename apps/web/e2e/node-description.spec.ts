@@ -71,6 +71,47 @@ test("「添加节点」菜单：有说明的节点类型在标题下面显示�
 	await expect(menu.getByRole("option", { name: /^ping/ })).toHaveText(/^ping\s*ping$/);
 });
 
+test("「添加节点」菜单：节点包行的标题和说明不重叠，说明只排一行，截断时悬停给出全文（审计图 19）", async ({
+	page,
+	controlPlane,
+}) => {
+	await publishPackage(controlPlane, { nodes });
+	const id = await createScenario(controlPlane, "日终数据处理", {
+		default_agent: "agent-linux",
+		nodes: [{ id: "entry", kind: "entry", position: { x: 0, y: 0 } }],
+		edges: [],
+		packages: { "demo-checks": "1.2.0" },
+	});
+	await openEditor(page, id, "entry");
+
+	await dock(page).getByRole("button", { name: "添加节点" }).click();
+	const menu = addMenu(page);
+	const documented = menu.getByRole("option", { name: /HTTP 检查/ });
+	const title = documented.locator('[data-slot="package-title"]');
+	const summary = documented.locator('[data-slot="package-summary"]');
+	await expect(title).toHaveText("HTTP 检查");
+	await expect(summary).toHaveText(FIRST_PARAGRAPH);
+	await expect(title).toHaveAttribute("title", "HTTP 检查");
+	await expect(summary).toHaveAttribute("title", FIRST_PARAGRAPH);
+	// 说明只排一行（text-meta 行高 20），放不下时截断，悬停能看全文。
+	await expect(summary).toHaveCSS("text-overflow", "ellipsis");
+	await expect(summary).toHaveCSS("white-space", "nowrap");
+	const titleBox = await title.boundingBox();
+	const summaryBox = await summary.boundingBox();
+	const optionBox = await documented.boundingBox();
+	const nextBox = await menu.getByRole("option", { name: /^ping/ }).boundingBox();
+	if (!titleBox || !summaryBox || !optionBox || !nextBox) throw new Error("元素不可见");
+	// 标题在说明上方，两行文字各占各的行，不重叠。
+	expect(summaryBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 0.5);
+	expect(summaryBox.height).toBeLessThanOrEqual(21);
+	// 行按内容自然长高，文字都在这一行里，不溢出到下一项上。
+	expect(optionBox.height).toBeGreaterThanOrEqual(36);
+	expect(summaryBox.y + summaryBox.height).toBeLessThanOrEqual(
+		optionBox.y + optionBox.height + 0.5,
+	);
+	expect(nextBox.y).toBeGreaterThanOrEqual(summaryBox.y + summaryBox.height - 0.5);
+});
+
 test("检查器「说明」页：按纯文本显示节点类型说明的全文，没有说明时仍是通用的那句", async ({
 	page,
 	controlPlane,

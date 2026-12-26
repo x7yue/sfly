@@ -1,7 +1,7 @@
 {
   "collection": "Iris Night Deck · Themes",
-  "version": "themes-1.0",
-  "generated": "2026-12-20",
+  "version": "themes-1.1",
+  "generated": "2026-12-24",
   "default": "zinc",
   "order": [
     "zinc",
@@ -201,11 +201,11 @@
             "use": "重试/警告：胶囊底/高亮底"
           },
           "danger": {
-            "hex": "#FF453A",
+            "hex": "#FF4F40",
             "alpha": 1,
-            "rgba": "#FF453A",
+            "rgba": "#FF4F40",
             "group": "status",
-            "use": "失败：文字/图标/危险描边（方案 4：Apple 系统红 #FF453A）"
+            "use": "失败：文字/图标/危险描边（方案 4：近 Apple 系统红 #FF4F40，对 selection 4.57:1）"
           },
           "danger-bg": {
             "hex": "#2E1211",
@@ -215,11 +215,11 @@
             "use": "失败：胶囊底/危险 hover"
           },
           "running": {
-            "hex": "#0A84FF",
+            "hex": "#1E8FFF",
             "alpha": 1,
-            "rgba": "#0A84FF",
+            "rgba": "#1E8FFF",
             "group": "status",
-            "use": "运行中：点/胶囊文字/流动虚线/时间条（方案 4：Apple 系统蓝 #0A84FF，只表示“正在发生”）"
+            "use": "运行中：点/胶囊文字/流动虚线/时间条（方案 4：近 Apple 系统蓝 #1E8FFF，只表示“正在发生”）"
           },
           "running-bg": {
             "hex": "#0B1D33",
@@ -243,11 +243,11 @@
             "use": "排队中：胶囊底"
           },
           "skipped": {
-            "hex": "#8B8B94",
+            "hex": "#8D8D96",
             "alpha": 1,
-            "rgba": "#8B8B94",
+            "rgba": "#8D8D96",
             "group": "status",
-            "use": "已跳过：斜杠环/文字（方案 4：中性灰 #8B8B94）"
+            "use": "已跳过：斜杠环/文字（方案 4：中性灰 #8D8D96，对 selection 4.53:1）"
           },
           "skipped-bg": {
             "hex": "#151517",
@@ -320,9 +320,9 @@
             "use": "选中节点 4px 外发光（方案 4：近白 α .18）"
           },
           "run-glow": {
-            "hex": "#0A84FF",
+            "hex": "#1E8FFF",
             "alpha": 0.24,
-            "rgba": "rgba(10,132,255,0.24)",
+            "rgba": "rgba(30,143,255,0.24)",
             "group": "derived",
             "use": "运行中点 3px 光晕"
           },
@@ -348,11 +348,11 @@
             "use": "禁用底（替代整块 opacity .45）"
           },
           "disabled-fg": {
-            "hex": "#8B8B94",
+            "hex": "#8D8D96",
             "alpha": 1,
-            "rgba": "#8B8B94",
+            "rgba": "#8D8D96",
             "group": "derived",
-            "use": "禁用文字/图标（方案 4：对 disabled-bg 5.03，对 raised-2 4.92）"
+            "use": "禁用文字/图标（方案 4：对 disabled-bg 5.17，对 raised-2 5.05，对 selection 4.53）"
           },
           "disabled-border": {
             "hex": "#2E2E33",
@@ -639,23 +639,23 @@
           "use": "Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端）"
         },
         "run-glow-strong": {
-          "hex": "#0A84FF",
+          "hex": "#1E8FFF",
           "alpha": 0.8,
-          "rgba": "rgba(10,132,255,0.8)",
+          "rgba": "rgba(30,143,255,0.8)",
           "group": "derived",
           "use": "Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕）"
         },
         "danger-glow": {
-          "hex": "#FF453A",
+          "hex": "#FF4F40",
           "alpha": 0.16,
-          "rgba": "rgba(255,69,58,0.16)",
+          "rgba": "rgba(255,79,64,0.16)",
           "group": "derived",
           "use": "Figma 效果：失败态弱光晕（danger 选中/提示的柔光）"
         },
         "danger-glow-strong": {
-          "hex": "#FF453A",
+          "hex": "#FF4F40",
           "alpha": 0.45,
-          "rgba": "rgba(255,69,58,0.45)",
+          "rgba": "rgba(255,79,64,0.45)",
           "group": "derived",
           "use": "Figma 效果：失败态选中强光晕（danger 卡片描光）"
         }
@@ -726,11 +726,11 @@
             "use": "次按钮边、kbd 边、强调分隔"
           },
           "border-field": {
-            "hex": "#6A6A94",
+            "hex": "#706F99",
             "alpha": 1,
-            "rgba": "#6A6A94",
+            "rgba": "#706F99",
             "group": "line",
-            "use": "输入/下拉/搜索控件边（new：对 raised 3.33:1，满足非文本 3:1）"
+            "use": "输入/下拉/搜索控件边（对 raised 3.59:1、raised-2 3.25:1、selection 3.04:1，满足非文本 3:1）"
           },
           "fg-1": {
             "hex": "#F2F2F8",
@@ -754,9 +754,9 @@
             "use": "占位符、元信息、时间戳、不活跃 tab"
           },
           "accent": {
-            "hex": "#8F80FF",
+            "hex": "#887BFF",
             "alpha": 1,
-            "rgba": "#8F80FF",
+            "rgba": "#887BFF",
             "group": "accent",
             "use": "主按钮底、选中描边/左条、tabs 下划线、链接、minimap 视口"
           },
@@ -796,9 +796,9 @@
             "use": "焦点环 2px、聚焦控件描边"
           },
           "ok": {
-            "hex": "#5FD98F",
+            "hex": "#51D9A2",
             "alpha": 1,
-            "rgba": "#5FD98F",
+            "rgba": "#51D9A2",
             "group": "status",
             "use": "成功：文字/图标/条"
           },
@@ -824,9 +824,9 @@
             "use": "重试/警告：胶囊底/高亮底"
           },
           "danger": {
-            "hex": "#FF7A8A",
+            "hex": "#FF7677",
             "alpha": 1,
-            "rgba": "#FF7A8A",
+            "rgba": "#FF7677",
             "group": "status",
             "use": "失败：文字/图标/危险描边"
           },
@@ -838,9 +838,9 @@
             "use": "失败：胶囊底/危险 hover"
           },
           "running": {
-            "hex": "#7FA6FF",
+            "hex": "#87AAFF",
             "alpha": 1,
-            "rgba": "#7FA6FF",
+            "rgba": "#87AAFF",
             "group": "status",
             "use": "运行中：点/胶囊文字/流动虚线/时间条（只表示“正在发生”）"
           },
@@ -866,9 +866,9 @@
             "use": "排队中：胶囊底"
           },
           "skipped": {
-            "hex": "#8A8AA6",
+            "hex": "#8E8EAB",
             "alpha": 1,
-            "rgba": "#8A8AA6",
+            "rgba": "#8E8EAB",
             "group": "status",
             "use": "已跳过：斜杠环/文字"
           },
@@ -880,11 +880,11 @@
             "use": "已跳过：胶囊底"
           },
           "wire": {
-            "hex": "#666694",
+            "hex": "#6B709C",
             "alpha": 1,
-            "rgba": "#666694",
+            "rgba": "#6B709C",
             "group": "derived",
-            "use": "连线基线 1.5px（精调：对 sunk 3.73 / surface 3.43，≥3:1）"
+            "use": "连线基线 1.5px（对 sunk 4.24 / surface 3.89 / raised-2 3.25 / selection 3.04，≥3:1）"
           },
           "glass-72": {
             "hex": "#1B1B27",
@@ -929,23 +929,23 @@
             "use": "画布点阵 20px 节距 2px 点（精调：.05→.07）"
           },
           "glow": {
-            "hex": "#8F80FF",
+            "hex": "#887BFF",
             "alpha": 0.1,
-            "rgba": "rgba(143,128,255,0.1)",
+            "rgba": "rgba(136,123,255,0.1)",
             "group": "derived",
             "use": "顶部柔光唯一一层 radial"
           },
           "sel-glow": {
-            "hex": "#8F80FF",
+            "hex": "#887BFF",
             "alpha": 0.18,
-            "rgba": "rgba(143,128,255,0.18)",
+            "rgba": "rgba(136,123,255,0.18)",
             "group": "derived",
             "use": "选中节点 4px 外发光"
           },
           "run-glow": {
-            "hex": "#7FA6FF",
+            "hex": "#87AAFF",
             "alpha": 0.24,
-            "rgba": "rgba(127,166,255,0.24)",
+            "rgba": "rgba(135,170,255,0.24)",
             "group": "derived",
             "use": "运行中点 3px 光晕"
           },
@@ -1255,30 +1255,30 @@
       },
       "effect": {
         "sel-glow-strong": {
-          "hex": "#8F80FF",
+          "hex": "#887BFF",
           "alpha": 0.55,
-          "rgba": "rgba(143,128,255,0.55)",
+          "rgba": "rgba(136,123,255,0.55)",
           "group": "derived",
           "use": "Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端）"
         },
         "run-glow-strong": {
-          "hex": "#7FA6FF",
+          "hex": "#87AAFF",
           "alpha": 0.8,
-          "rgba": "rgba(127,166,255,0.8)",
+          "rgba": "rgba(135,170,255,0.8)",
           "group": "derived",
           "use": "Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕）"
         },
         "danger-glow": {
-          "hex": "#FF7A8A",
+          "hex": "#FF7677",
           "alpha": 0.16,
-          "rgba": "rgba(255,122,138,0.16)",
+          "rgba": "rgba(255,118,119,0.16)",
           "group": "derived",
           "use": "Figma 效果：失败态弱光晕（danger 选中/提示的柔光）"
         },
         "danger-glow-strong": {
-          "hex": "#FF7A8A",
+          "hex": "#FF7677",
           "alpha": 0.45,
-          "rgba": "rgba(255,122,138,0.45)",
+          "rgba": "rgba(255,118,119,0.45)",
           "group": "derived",
           "use": "Figma 效果：失败态选中强光晕（danger 卡片描光）"
         }
@@ -1447,9 +1447,9 @@
             "use": "重试/警告：胶囊底/高亮底"
           },
           "danger": {
-            "hex": "#F26A6E",
+            "hex": "#FA7575",
             "alpha": 1,
-            "rgba": "#F26A6E",
+            "rgba": "#FA7575",
             "group": "status",
             "use": "失败：文字/图标/危险描边"
           },
@@ -1461,9 +1461,9 @@
             "use": "失败：胶囊底/危险 hover"
           },
           "running": {
-            "hex": "#6692FF",
+            "hex": "#6E9CFF",
             "alpha": 1,
-            "rgba": "#6692FF",
+            "rgba": "#6E9CFF",
             "group": "status",
             "use": "运行中：点/胶囊文字/流动虚线/时间条（只表示“正在发生”）"
           },
@@ -1489,9 +1489,9 @@
             "use": "排队中：胶囊底"
           },
           "skipped": {
-            "hex": "#8299A3",
+            "hex": "#87A3AC",
             "alpha": 1,
-            "rgba": "#8299A3",
+            "rgba": "#87A3AC",
             "group": "status",
             "use": "已跳过：斜杠环/文字"
           },
@@ -1566,9 +1566,9 @@
             "use": "选中节点 4px 外发光"
           },
           "run-glow": {
-            "hex": "#6692FF",
+            "hex": "#6E9CFF",
             "alpha": 0.24,
-            "rgba": "rgba(102,146,255,0.24)",
+            "rgba": "rgba(110,156,255,0.24)",
             "group": "derived",
             "use": "运行中点 3px 光晕"
           },
@@ -1885,23 +1885,23 @@
           "use": "Figma 效果：选中节点强调外发光（≈ CSS --shadow-sel 的 accent 光晕端）"
         },
         "run-glow-strong": {
-          "hex": "#6692FF",
+          "hex": "#6E9CFF",
           "alpha": 0.8,
-          "rgba": "rgba(102,146,255,0.8)",
+          "rgba": "rgba(110,156,255,0.8)",
           "group": "derived",
           "use": "Figma 效果：运行中强光晕（≈ CSS --shadow-run 的 running 光晕）"
         },
         "danger-glow": {
-          "hex": "#F26A6E",
+          "hex": "#FA7575",
           "alpha": 0.16,
-          "rgba": "rgba(242,106,110,0.16)",
+          "rgba": "rgba(250,117,117,0.16)",
           "group": "derived",
           "use": "Figma 效果：失败态弱光晕（danger 选中/提示的柔光）"
         },
         "danger-glow-strong": {
-          "hex": "#F26A6E",
+          "hex": "#FA7575",
           "alpha": 0.45,
-          "rgba": "rgba(242,106,110,0.45)",
+          "rgba": "rgba(250,117,117,0.45)",
           "group": "derived",
           "use": "Figma 效果：失败态选中强光晕（danger 卡片描光）"
         }
@@ -1972,11 +1972,11 @@
             "use": "次按钮边、kbd 边、强调分隔"
           },
           "border-field": {
-            "hex": "#846F5B",
+            "hex": "#89735F",
             "alpha": 1,
-            "rgba": "#846F5B",
+            "rgba": "#89735F",
             "group": "line",
-            "use": "输入/下拉/搜索控件边（方案 2：对 raised 3.57:1，对 raised-2 3.24:1，满足非文本 3:1）"
+            "use": "输入/下拉/搜索控件边（方案 2：对 raised 3.79:1，对 raised-2 3.44:1，对 selection 3.04:1，满足非文本 3:1）"
           },
           "fg-1": {
             "hex": "#F8F1E6",
@@ -2112,9 +2112,9 @@
             "use": "排队中：胶囊底"
           },
           "skipped": {
-            "hex": "#9C8F80",
+            "hex": "#A09384",
             "alpha": 1,
-            "rgba": "#9C8F80",
+            "rgba": "#A09384",
             "group": "status",
             "use": "已跳过：斜杠环/文字"
           },
@@ -2126,11 +2126,11 @@
             "use": "已跳过：胶囊底"
           },
           "wire": {
-            "hex": "#86725E",
+            "hex": "#87745F",
             "alpha": 1,
-            "rgba": "#86725E",
+            "rgba": "#87745F",
             "group": "derived",
-            "use": "连线基线 1.5px（方案 2：对 sunk 4.36 / surface 3.98 / raised 3.71，≥3:1）"
+            "use": "连线基线 1.5px（方案 2：对 sunk 4.46 / surface 4.08 / raised 3.80 / selection 3.05，≥3:1）"
           },
           "glass-72": {
             "hex": "#221B15",
@@ -2217,11 +2217,11 @@
             "use": "禁用底（替代整块 opacity .45）"
           },
           "disabled-fg": {
-            "hex": "#9C8C79",
+            "hex": "#A1937E",
             "alpha": 1,
-            "rgba": "#9C8C79",
+            "rgba": "#A1937E",
             "group": "derived",
-            "use": "禁用文字/图标（方案 2：对 disabled-bg 5.43，对 raised-2 4.74）"
+            "use": "禁用文字/图标（方案 2：对 disabled-bg 5.89，对 raised-2 5.14，对 selection 4.54）"
           },
           "disabled-border": {
             "hex": "#3C3126",
@@ -2749,11 +2749,11 @@
             "use": "已跳过：胶囊底"
           },
           "wire": {
-            "hex": "#6A7282",
+            "hex": "#6D7786",
             "alpha": 1,
-            "rgba": "#6A7282",
+            "rgba": "#6D7786",
             "group": "derived",
-            "use": "连线基线 1.5px（对 sunk 4.12 / surface 3.75，≥3:1）"
+            "use": "连线基线 1.5px（对 sunk 4.39 / surface 4.00 / selection 3.04，≥3:1）"
           },
           "glass-72": {
             "hex": "#1C1F24",

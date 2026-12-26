@@ -193,7 +193,7 @@ test("序列的响应早于指标点生成、晚于增量到达：运行抽屉�
 	await expect(metric).toHaveText("level（主指标）42");
 });
 
-test("运行记录的进行中卡片：当前节点显示主指标的最新值与趋势，随列表刷新更新", async ({
+test("运行记录的进行中行：当前节点显示主指标的最新值与趋势，随列表刷新更新", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -206,8 +206,10 @@ test("运行记录的进行中卡片：当前节点显示主指标的最新值�
 	agent.metrics(check, pingPoints(START, 0, 3));
 
 	await page.goto("/runs");
-	const card = page.getByRole("article", { name: `运行 ${runId.slice(0, 8)}` });
-	const metric = card.getByRole("listitem").locator('[data-primary-metric="level"]');
+	const row = page
+		.getByRole("table", { name: "历史运行" })
+		.getByRole("row", { name: new RegExp(runId.slice(0, 8)) });
+	const metric = row.getByRole("cell").nth(7).locator('[data-primary-metric="level"]');
 	await expect(metric).toHaveText("level 4");
 	await expect(metric.locator("[data-sparkline]")).toHaveCount(1);
 	// 列表定时刷新：新上报的点随之更新。

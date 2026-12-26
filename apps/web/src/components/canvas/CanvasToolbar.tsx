@@ -1,10 +1,10 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type Annotation, type AnnotationColor, annotationColor } from "@sfly/schema";
-import { cn } from "cn";
-import { ChevronDownIcon, GroupIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { cn } from "#/lib/cn";
 import { ANNOTATION_COLOR_LABEL } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
+import { ChevronDownIcon, GroupIcon } from "@/components/ui/icon";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AnnotationColorPicker } from "./AnnotationColorPicker";
@@ -32,7 +32,7 @@ function FloatingToolbar({
 			aria-label={label}
 			// nopan / nodrag：在工具条上按住拖动不平移画布、不拖动节点。
 			className={cn(
-				"nopan nodrag pointer-events-auto flex w-max items-center gap-0.5 rounded-lg border border-border-strong bg-raised p-0.75 shadow-float",
+				"nopan nodrag pointer-events-auto flex w-max items-center gap-1 rounded-lg border border-border-strong bg-secondary p-1 shadow-menu",
 				"[scale:calc(1/var(--canvas-zoom))]",
 				origin === "bottom-left" ? "origin-bottom-left" : "origin-bottom",
 				className,
@@ -61,7 +61,7 @@ function ColorButton({
 							render={
 								<Toolbar.Button
 									aria-label={`颜色：${ANNOTATION_COLOR_LABEL[color]}`}
-									className="flex h-7.5 cursor-pointer items-center gap-1 rounded-md px-1.5 text-fg-2 hover:bg-raised-2 hover:text-fg-1 data-popup-open:bg-raised-2 data-popup-open:text-fg-1 [&_svg]:size-3.5"
+									className="flex h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-ink-subtle hover:bg-muted hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground [&_svg]:size-4"
 								/>
 							}
 						/>
@@ -69,7 +69,7 @@ function ColorButton({
 				>
 					<span
 						data-annotation-color={color}
-						className="size-3.5 rounded-full bg-canvas-annotation-swatch forced-color-adjust-none"
+						className="size-4 rounded-full bg-canvas-annotation-swatch forced-color-adjust-none"
 					/>
 					<ChevronDownIcon />
 				</TooltipTrigger>

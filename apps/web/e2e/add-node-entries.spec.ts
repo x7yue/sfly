@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import {
 	addMenu,
+	blankPoint,
 	createEditorScenario,
 	dock,
 	edges,
@@ -81,7 +82,8 @@ test("Tab、空白处右键、节点菜单、连线菜单、连线中点、从�
 	await expect(nodeCard(page, "fetch")).not.toBeFocused();
 
 	// 空白处右键：菜单里没有「添加节点」。
-	await page.mouse.click(200, 640, { button: "right" });
+	const blank = await blankPoint(page);
+	await page.mouse.click(blank.x, blank.y, { button: "right" });
 	await expect(paneMenu(page)).toBeVisible();
 	await expect(paneMenu(page).getByRole("menuitem", { name: /添加/ })).toHaveCount(0);
 	await page.keyboard.press("Escape");

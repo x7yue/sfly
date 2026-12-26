@@ -1,15 +1,15 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import { cn } from "cn";
-import { PlusIcon } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { KIND_META } from "#/components/canvas/node-display";
 import { KIND_CHIP } from "#/components/canvas/zoom-text";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { member } from "#/lib/member-fields";
 import { firstParagraph } from "#/lib/node-description";
 import { shortcutKeys } from "#/lib/shortcuts";
 import type { TextPart } from "#/lib/untrusted-text";
-import { fixed, untrusted } from "#/lib/untrusted-text";
+import { fixed, untrusted, untrustedPlain } from "#/lib/untrusted-text";
+import { Button } from "@/components/ui/button";
 import {
 	Command,
 	CommandEmpty,
@@ -18,6 +18,7 @@ import {
 	CommandItem,
 	CommandList,
 } from "@/components/ui/command";
+import { PlusIcon } from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -40,7 +41,7 @@ import { AsyncForm, FormFooter, SubflowNameForm } from "./subflow-forms";
 function KindChip({ kind }: { kind: AddItem["kind"] }) {
 	const Icon = KIND_META[kind].icon;
 	return (
-		<span aria-hidden className={cn(KIND_CHIP, "text-2xs")}>
+		<span aria-hidden className={cn(KIND_CHIP, "text-caption")}>
 			<Icon />
 		</span>
 	);
@@ -133,11 +134,12 @@ export function AddNodeMenu({
 							render={
 								<PopoverTrigger
 									render={
-										<button
-											type="button"
+										<Button
+											variant="ghost"
+											size="icon"
 											ref={trigger}
 											aria-label="添加节点"
-											className="grid size-8 cursor-pointer place-items-center rounded-full border border-border-strong bg-raised-2 text-fg-1 hover:bg-raised [&_svg]:size-4"
+											className="grid place-items-center rounded-full border-border-strong bg-muted text-foreground hover:bg-secondary [&_svg]:size-4"
 										/>
 									}
 								/>
@@ -204,6 +206,7 @@ export function AddNodeMenu({
 										<CommandItem
 											key={value}
 											value={`recent:${value}`}
+											className={entry.kind === "package" ? ROW_AUTO : undefined}
 											onSelect={() =>
 												entry.kind === "package" ? pick(entry) : pickBuiltin(entry.kind)
 											}
@@ -243,6 +246,7 @@ export function AddNodeMenu({
 											key={item.node}
 											value={packageValue(item)}
 											keywords={[item.title, item.node, g.name]}
+											className={ROW_AUTO}
 											onSelect={() => pick(item)}
 										>
 											<PackageRow item={item} detail={item.node} />
@@ -266,34 +270,46 @@ function BuiltinRow({ item }: { item: BuiltinItem }) {
 		<>
 			<KindChip kind={item.kind} />
 			<span>{KIND_META[item.kind].label}</span>
-			<span className="ml-auto text-xs text-fg-3">{item.hint}</span>
+			<span className="ml-auto text-meta text-muted-foreground">{item.hint}</span>
 		</>
 	);
 }
 
+/**
+ * 两行文字的节点包行（标题 + 说明）按内容自然长高，不能用 `CommandItem` 写死的单行高 36：
+ * 说明折两行时文字会溢出到下一行、和下一项叠在一起（审计图 19）。改成 `h-auto` + `py-2`（4px 垂直内距），
+ * 说明只排一行、放不下时截断并给出完整的 `title`（Tip 029）。
+ */
+const ROW_AUTO = "h-auto py-2";
+
 /** detail 是右侧的等宽说明：在包分组里是节点名，在「最近使用」里是 包名/节点名。 */
 function PackageRow({ item, detail }: { item: PackageItem; detail: string }) {
 	const summary = firstParagraph(item.description);
+	const title = untrustedPlain(item.title);
 	return (
 		<>
 			<KindChip kind="package" />
 			{summary ? (
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="truncate">
+				<span className="flex min-w-0 flex-1 flex-col gap-1">
+					<span data-slot="package-title" className="truncate" title={title}>
 						<UntrustedText text={item.title} />
 					</span>
-					<span className="line-clamp-2 text-xs text-fg-3">
+					<span
+						data-slot="package-summary"
+						className="truncate text-meta text-muted-foreground"
+						title={untrustedPlain(summary)}
+					>
 						<UntrustedText text={summary} />
 					</span>
 				</span>
 			) : (
-				<span className="truncate">
+				<span className="truncate" title={title}>
 					<UntrustedText text={item.title} />
 				</span>
 			)}
 			<span
 				className={cn(
-					"ml-auto truncate font-mono text-2xs text-fg-3",
+					"ml-auto truncate font-mono text-mono-sm text-muted-foreground",
 					summary && "max-w-[40%] shrink-0",
 				)}
 			>
@@ -307,12 +323,12 @@ function PackageRow({ item, detail }: { item: PackageItem; detail: string }) {
 function AddFooter({ after, before }: { after: string | undefined; before: string | undefined }) {
 	return after && before ? (
 		<>
-			新节点插在 <span className="font-mono text-fg-2">{after}</span> 和{" "}
-			<span className="font-mono text-fg-2">{before}</span> 之间
+			新节点插在 <span className="font-mono text-ink-subtle">{after}</span> 和{" "}
+			<span className="font-mono text-ink-subtle">{before}</span> 之间
 		</>
 	) : after ? (
 		<>
-			新节点接在 <span className="font-mono text-fg-2">{after}</span> 之后
+			新节点接在 <span className="font-mono text-ink-subtle">{after}</span> 之后
 		</>
 	) : (
 		"新节点不连线"

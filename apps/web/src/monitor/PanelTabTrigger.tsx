@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { PanelTab } from "./run-link";
 
 const TRIGGER =
-	"relative -mb-0 h-full gap-0 border-b-0 px-3 pt-0 pb-0 text-fg-3 data-active:border-transparent data-active:text-fg-1 data-active:after:absolute data-active:after:right-2 data-active:after:bottom-0 data-active:after:left-2 data-active:after:h-0.5 data-active:after:bg-primary";
+	"relative -mb-0 h-full gap-0 border-b-0 px-3 pt-0 pb-0 text-muted-foreground data-active:border-transparent data-active:text-foreground data-active:after:absolute data-active:after:right-2 data-active:after:bottom-0 data-active:after:left-2 data-active:after:h-px data-active:after:bg-primary";
 
 /**
  * 底部面板的一个页签。`blocked`：这个页签只对一个节点有意义、现在没有选中节点（#1060）——不可点（`aria-disabled`，
@@ -32,11 +32,11 @@ export function PanelTabTrigger({
 			ref={ref}
 			aria-disabled={blocked || undefined}
 			aria-label={countLabel}
-			className={`${TRIGGER} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:text-fg-3`}
+			className={`${TRIGGER} aria-disabled:cursor-not-allowed aria-disabled:text-disabled-fg aria-disabled:hover:text-disabled-fg`}
 		>
 			{label}
 			{count !== undefined && (
-				<span aria-hidden className="ml-1 font-mono text-2xs text-fg-3">
+				<span aria-hidden className="ml-1 font-mono text-mono-sm text-muted-foreground">
 					{count}
 				</span>
 			)}

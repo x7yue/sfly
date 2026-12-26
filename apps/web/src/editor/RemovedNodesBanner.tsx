@@ -4,12 +4,12 @@ import {
 	removedNodesIn,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { TriangleAlertIcon } from "lucide-react";
 import { UntrustedParts } from "#/components/untrusted-text";
 import { member } from "#/lib/member-fields";
 import { fixed, joinParts, untrusted } from "#/lib/untrusted-text";
 import { Banner } from "#/versions/DraftBanner";
 import { Button } from "@/components/ui/button";
+import { TriangleAlertIcon } from "@/components/ui/icon";
 
 /** 「飞书通知节点」「定时节点」「Sleep 节点」：名称以字母结尾时和「节点」之间留一个空格（仓库别处都这样写）。 */
 const kindName = (label: string) => (/[A-Za-z0-9]$/.test(label) ? `${label} 节点` : `${label}节点`);

@@ -1,22 +1,17 @@
 import type { LastRun, OrchestrationSummary } from "@sfly/schema";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { cn } from "cn";
 import {
-	ArchiveIcon,
-	ArchiveRestoreIcon,
-	BellIcon,
-	CopyIcon,
-	EllipsisIcon,
-	HistoryIcon,
-	PencilLineIcon,
-	PlayIcon,
-	SlidersHorizontalIcon,
-	WorkflowIcon,
-} from "lucide-react";
-import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+	createContext,
+	type ReactNode,
+	useContext,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { DataTable, dataColumns } from "#/components/data-table";
-import { runStatusView, StatusDot, StatusPill } from "#/components/status";
+import { runStatusView, STATUS, StatusDot } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
+import { cn } from "#/lib/cn";
 import { controlPlaneNow } from "#/lib/control-plane-time";
 import { ACTION, AGENT_STATUS_LABEL, MESSAGE, TERM } from "#/lib/copy";
 import { formatDateTime, formatSpan } from "#/lib/format";
@@ -24,7 +19,6 @@ import { useProject } from "#/lib/project";
 import { foldTextLayout, untrustedPlain } from "#/lib/untrusted-text";
 import { RunPresetsDialog } from "#/presets/RunPresetsDialog";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -33,6 +27,20 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+	ArchiveIcon,
+	BellIcon,
+	CopyIcon,
+	HistoryIcon,
+	InboxArrowUpIcon,
+	MoreHorizontalIcon,
+	PencilLineIcon,
+	PlayIcon,
+	SlidersIcon,
+	StarIcon,
+	WorkflowIcon,
+} from "@/components/ui/icon";
+import { VersionTag } from "@/components/ui/small-parts";
 import { Truncate } from "@/components/ui/truncate";
 import {
 	ArchiveScenarioDialog,
@@ -40,13 +48,10 @@ import {
 	EditScenarioDialog,
 	useUnarchiveScenario,
 } from "./dialogs";
+import { isNameTruncated, versionState, versionTagText } from "./list-model";
 import { RunNotificationDialog } from "./RunNotificationDialog";
-import { ScenarioThumbnail } from "./ScenarioThumbnail";
 
 /** 场景列表的卡片视图与表格视图。 */
-
-const versionLabel = (s: OrchestrationSummary) =>
-	s.head_version === 0 ? "未保存" : `v${s.head_version}`;
 
 /** 引用的 Agent 与在线状态：默认 Agent 在前；有不在线的提示任务会排队。表格里芯片不折行、提示放在芯片下面一行。 */
 function AgentChips({
@@ -57,7 +62,7 @@ function AgentChips({
 	nowrap?: boolean;
 }) {
 	if (scenario.agents.length === 0) {
-		return <span className="text-xs text-fg-3">未选择 Agent</span>;
+		return <span className="text-meta text-muted-foreground">未选择 Agent</span>;
 	}
 	const offline = scenario.agents.filter((a) => a.status !== "online").length;
 	const chips = scenario.agents.map((a) => {
@@ -73,12 +78,12 @@ function AgentChips({
 				key={a.name}
 				title={`${untrustedPlain(a.name)}${a.default ? "（默认 Agent）" : ""} · ${state}`}
 				className={cn(
-					"inline-flex h-5.5 items-center gap-1.25 rounded-md border border-border-soft bg-raised px-1.75 font-mono text-2xs whitespace-nowrap",
-					a.default ? "text-fg-1" : "text-fg-2",
-					a.status !== "online" && "border-dashed text-fg-3",
+					"inline-flex h-6 items-center gap-1 rounded-md border border-border bg-secondary px-2 font-mono text-mono-sm whitespace-nowrap",
+					a.default ? "text-foreground" : "text-ink-subtle",
+					a.status !== "online" && "border-dashed text-muted-foreground",
 				)}
 			>
-				<StatusDot kind={a.status === "online" ? "ok" : "pending"} />
+				<StatusDot kind={a.status === "online" ? "ok" : "skipped"} />
 				<UntrustedText text={a.name} />
 				<span className="sr-only">
 					（{a.default ? "默认 Agent，" : ""}
@@ -88,18 +93,18 @@ function AgentChips({
 		);
 	});
 	const note = offline > 0 && (
-		<span className="text-xs whitespace-nowrap text-warn-fg">{offline} 个不在线，任务会排队</span>
+		<span className="text-caption whitespace-nowrap text-warn">{offline} 个不在线，任务会排队</span>
 	);
 	if (nowrap) {
 		return (
 			<div className="flex flex-col items-start gap-1">
-				<div className="flex flex-nowrap items-center gap-1.5">{chips}</div>
+				<div className="flex flex-nowrap items-center gap-2">{chips}</div>
 				{note}
 			</div>
 		);
 	}
 	return (
-		<div className="flex flex-wrap items-center gap-1.5">
+		<div className="flex flex-wrap items-center gap-2">
 			{chips}
 			{note}
 		</div>
@@ -109,14 +114,22 @@ function AgentChips({
 /** 最近一次运行：状态、开始时间、触发人、耗时；运行中时状态可以直接进入监控页。 */
 function LastRunInfo({ run, className }: { run: LastRun | null; className?: string }) {
 	const project = useProject();
-	if (!run) return <span className="text-fg-3">{MESSAGE.neverRun}</span>;
+	if (!run) return <span className="text-muted-foreground">{MESSAGE.neverRun}</span>;
 	// 取消后等待清理的运行显示为「取消中」（故事 70）。
 	const status = runStatusView(run.status, { cancelling: run.cancelling });
 	const end = run.ended_at ? new Date(run.ended_at).getTime() : controlPlaneNow();
+	// 04-A 的「上次运行」行：6px 状态点 + 13/18 文字；执行中的点带脉冲（一屏里每个执行中的对象只在它的前沿打开一处）。
 	const pill = (
-		<StatusPill kind={status.kind} pulse>
+		<span
+			data-status={status.kind}
+			className={cn(
+				"inline-flex items-center gap-2 text-caption font-medium whitespace-nowrap",
+				STATUS[status.kind].text,
+			)}
+		>
+			<StatusDot kind={status.kind} size="sm" pulse />
 			{status.label}
-		</StatusPill>
+		</span>
 	);
 	return (
 		<span className={cn("inline-flex flex-nowrap items-center gap-2 whitespace-nowrap", className)}>
@@ -205,7 +218,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 	// 没归档的场景在「更多操作」菜单里，归档的场景是一个按钮（见下面）。
 	const presetsItem = (
 		<DropdownMenuItem onClick={() => setDialog("presets")}>
-			<SlidersHorizontalIcon />
+			<SlidersIcon />
 			{TERM.runPreset}…
 		</DropdownMenuItem>
 	);
@@ -231,7 +244,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 						if (!unarchive.isPending) unarchive.mutate(scenario);
 					}}
 				>
-					<ArchiveRestoreIcon />
+					<InboxArrowUpIcon />
 					恢复
 				</Button>
 				<Link
@@ -251,7 +264,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 					title={`${TERM.runPreset}…`}
 					onClick={() => setDialog("presets")}
 				>
-					<SlidersHorizontalIcon />
+					<SlidersIcon />
 				</Button>
 				{presets}
 			</>
@@ -268,9 +281,9 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 					ref={more}
 					render={<Button variant="ghost" size="icon-sm" aria-label="更多操作" />}
 				>
-					<EllipsisIcon />
+					<MoreHorizontalIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent className="w-48">
+				<DropdownMenuContent align="end" sideOffset={8} className="w-48">
 					<DropdownMenuItem
 						onClick={() =>
 							navigate({
@@ -335,61 +348,121 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 	);
 }
 
-function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
+/** 卡片状态点：取最近一次运行的状态；从未运行过按 skipped（和「从未运行」同一口径）。 */
+function cardStatusKind(run: LastRun | null) {
+	return run ? runStatusView(run.status, { cancelling: run.cancelling }).kind : "skipped";
+}
+
+/** 收藏星标（04-A）：已收藏 accent-hover 实心，未收藏 fg-3 空心；点它只切换收藏，不进入编排。 */
+function FavoriteStar({ favorite, onToggle }: { favorite: boolean; onToggle: () => void }) {
+	const label = favorite ? "取消收藏" : "收藏";
+	return (
+		<Button
+			variant="ghost"
+			size="icon-sm"
+			aria-label={label}
+			aria-pressed={favorite}
+			title={label}
+			onClick={(e) => {
+				e.stopPropagation();
+				onToggle();
+			}}
+			className="size-6 flex-none text-muted-foreground hover:text-foreground"
+		>
+			<StarIcon
+				aria-hidden="true"
+				className={cn("size-4", favorite && "text-(--primary) [&_path]:fill-current")}
+			/>
+		</Button>
+	);
+}
+
+/**
+ * 04-A 场景卡：状态点 8px + 名称（最多 2 行，真被截断才给 tooltip）+ 星标；meta mono 一行；
+ * 说明与引用的 Agent；版本 tag；分隔线；上次运行一行；底部操作。整张卡进入编排用名称链接（data-list-primary）。
+ */
+function ScenarioCard({
+	scenario,
+	favorite,
+	onToggleFavorite,
+}: {
+	scenario: OrchestrationSummary;
+	favorite: boolean;
+	onToggleFavorite: (id: string) => void;
+}) {
 	const project = useProject();
 	const run = scenario.last_run;
+	const statusKind = cardStatusKind(run);
+	const nameRef = useRef<HTMLAnchorElement>(null);
+	const [nameTruncated, setNameTruncated] = useState(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 名称变了要重新量截断（ResizeObserver 只跟尺寸变化）
+	useLayoutEffect(() => {
+		const el = nameRef.current;
+		if (!el) return;
+		const measure = () => setNameTruncated(isNameTruncated(el.scrollHeight, el.clientHeight));
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, [scenario.name]);
 	return (
 		<article
 			aria-label={untrustedPlain(scenario.name)}
 			data-list-item
-			className="@container/scenario flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
+			data-status={statusKind}
+			className="@container/scenario flex flex-col rounded-lg border border-border bg-card transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
 		>
-			<div className="relative h-37 border-b border-border-soft bg-sunk bg-[radial-gradient(var(--canvas-grid)_1px,transparent_1px)] bg-size-[14px_14px]">
-				{/* 缩略图只是鼠标的大点击区，与名称链接去同一处：不进 Tab 顺序，读屏不重复读。 */}
-				<Link
-					to="/p/$project/orchestrations/$id"
-					params={{ project, id: scenario.id }}
-					title="打开编排画布"
-					tabIndex={-1}
-					aria-hidden
-					className="absolute inset-x-3 top-9 bottom-2.5"
-				>
-					<ScenarioThumbnail structure={scenario.structure} nodeStates={run?.node_states ?? null} />
-				</Link>
-				<div className="absolute top-2.25 left-2.5 flex gap-1.5">
-					<Badge className="font-mono">{versionLabel(scenario)}</Badge>
-					<Badge>
-						{scenario.node_count} 节点
-						{scenario.subflow_count > 0 && ` · ${scenario.subflow_count} 子流程`}
-					</Badge>
-				</div>
-			</div>
-			<div className="flex flex-1 flex-col gap-2 px-3.5 pt-3 pb-2.5">
-				<h2 className="-m-1 line-clamp-2 p-1 text-base font-semibold">
-					<Link
-						to="/p/$project/orchestrations/$id"
-						params={{ project, id: scenario.id }}
-						data-list-primary
-						className="hover:underline"
+			<div className="flex flex-1 flex-col gap-2 px-4 pt-3 pb-3">
+				<div className="flex items-start gap-2">
+					<span className="mt-2 flex-none">
+						<StatusDot kind={statusKind} />
+					</span>
+					<h2
+						className="m-0 min-w-0 flex-1 text-lead"
+						title={nameTruncated ? untrustedPlain(scenario.name) : undefined}
+						data-truncated={nameTruncated || undefined}
 					>
-						<UntrustedText text={scenario.name} />
-					</Link>
-				</h2>
+						<Link
+							ref={nameRef}
+							to="/p/$project/orchestrations/$id"
+							params={{ project, id: scenario.id }}
+							data-list-primary
+							data-truncate-wrap
+							className="line-clamp-2 hover:underline"
+						>
+							<UntrustedText text={scenario.name} />
+						</Link>
+					</h2>
+					<FavoriteStar favorite={favorite} onToggle={() => onToggleFavorite(scenario.id)} />
+				</div>
+				<div className="flex flex-nowrap items-center gap-2 font-mono text-mono-sm whitespace-nowrap text-muted-foreground">
+					<span className="truncate">
+						{scenario.node_count} 节点
+						{scenario.subflow_count > 0 && ` · ${scenario.subflow_count} 子流程`} · 更新{" "}
+						{formatDateTime(scenario.updated_at)}
+					</span>
+				</div>
 				{scenario.description && (
-					<p className="m-0 line-clamp-2 text-sm text-fg-2">
+					<p className="m-0 line-clamp-1 text-caption text-ink-subtle">
 						{/* 说明是多行的正文：换行、制表符是排版，不写成异常的字符。 */}
 						<UntrustedText text={scenario.description} mode="text" />
 					</p>
 				)}
-				<AgentChips scenario={scenario} />
-				<div className="mt-auto flex flex-nowrap items-center gap-2 text-xs whitespace-nowrap text-fg-3">
-					最近运行 <LastRunInfo run={run} />
+				<div className="flex flex-wrap items-center gap-2">
+					<VersionTag state={versionState(scenario)} className="font-mono">
+						{versionTagText(scenario)}
+					</VersionTag>
+					<AgentChips scenario={scenario} />
 				</div>
 			</div>
-			<footer className="flex items-center gap-1.5 border-t border-border-soft px-3.5 py-2.5">
+			<div className="mx-4 border-t border-border" />
+			<div className="mt-2 mb-1 flex flex-nowrap items-center gap-2 px-4 text-caption whitespace-nowrap text-muted-foreground">
+				最近运行 <LastRunInfo run={run} />
+			</div>
+			<footer className="flex items-center gap-2 border-t border-border px-4 py-2">
 				<ScenarioActions scenario={scenario} />
 				<span className="flex-1" />
-				<span className="text-xs text-fg-3">
+				<span className="text-caption text-muted-foreground">
 					{scenario.archived_at
 						? `归档于 ${formatDateTime(scenario.archived_at)}`
 						: `更新于 ${formatDateTime(scenario.updated_at)}`}
@@ -400,11 +473,24 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 }
 
 /** 最小 340px：再窄「最近运行」一行放不下，LastRunInfo 在卡片窄于 360px 时先去掉触发人。 */
-export function ScenarioCards({ scenarios }: { scenarios: OrchestrationSummary[] }) {
+export function ScenarioCards({
+	scenarios,
+	favorites,
+	onToggleFavorite,
+}: {
+	scenarios: OrchestrationSummary[];
+	favorites: ReadonlySet<string>;
+	onToggleFavorite: (id: string) => void;
+}) {
 	return (
-		<div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3.5">
+		<div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-4 min-[1500px]:grid-cols-4">
 			{scenarios.map((s) => (
-				<ScenarioCard key={s.id} scenario={s} />
+				<ScenarioCard
+					key={s.id}
+					scenario={s}
+					favorite={favorites.has(s.id)}
+					onToggleFavorite={onToggleFavorite}
+				/>
 			))}
 		</div>
 	);
@@ -431,55 +517,66 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 			header: "场景",
 			meta: { width: "grow" },
 			cell: ({ row: { original: s } }) => (
-				<>
-					<span className="flex items-center gap-1.5">
-						<WorkflowIcon aria-hidden className="size-3.5 flex-none text-fg-3" />
+				<div className="flex min-w-0 flex-col gap-1">
+					<div className="flex min-w-0 items-center gap-2">
+						<WorkflowIcon aria-hidden className="size-4 flex-none text-muted-foreground" />
 						<Truncate
 							untrusted
 							render={<ScenarioTableLink id={s.id} />}
-							className="font-semibold hover:underline"
+							className="text-body-strong hover:underline"
 						>
 							{s.name}
 						</Truncate>
-					</span>
+					</div>
 					{/* 说明是多行的正文，这里只有一行：排版的字符折成空格再截断（和卡片同一个正文规则）。没有说明时和卡片一样不写（#1088）。 */}
 					{s.description && (
-						<Truncate untrusted className="text-xs text-fg-3">
+						<Truncate untrusted className="text-meta text-muted-foreground">
 							{foldTextLayout(s.description)}
 						</Truncate>
 					)}
-				</>
+				</div>
 			),
 		}),
 		col.display({
 			id: "last_run",
 			header: "最近运行",
-			meta: { width: "fit", className: "text-xs text-fg-2" },
-			cell: ({ row }) => <LastRunInfo run={row.original.last_run} />,
+			// 每张表只给一列 grow（见 ui/table）：这一列按内容收紧，多出来的宽度归场景名。
+			// 极端长的触发人 / 时长在 max-w-72 处裁掉，不会把场景名挤没或压到相邻列上。
+			meta: { width: "fit", className: "text-meta text-ink-subtle" },
+			cell: ({ row }) => (
+				<div className="min-w-28 max-w-72 overflow-hidden">
+					<LastRunInfo run={row.original.last_run} />
+				</div>
+			),
 		}),
 		col.display({
 			id: "agents",
 			header: "Agent",
+			// 同上：fit 按内容收紧；多个 Agent 挤在一行时在 max-w-56 处裁掉，不压到相邻列。
 			meta: { width: "fit" },
-			cell: ({ row }) => <AgentChips scenario={row.original} nowrap />,
+			cell: ({ row }) => (
+				<div className="min-w-28 max-w-56 overflow-hidden">
+					<AgentChips scenario={row.original} nowrap />
+				</div>
+			),
 		}),
 		col.display({
 			id: "version",
 			header: "版本",
 			meta: { width: "fit", className: "font-mono" },
-			cell: ({ row }) => versionLabel(row.original),
+			cell: ({ row }) => versionTagText(row.original),
 		}),
 		col.display({
 			id: "nodes",
 			header: "节点",
-			meta: { width: "fit", className: "text-xs text-fg-2" },
+			meta: { width: "fit", className: "text-meta text-ink-subtle" },
 			cell: ({ row: { original: s } }) =>
 				`${s.node_count}${s.subflow_count > 0 ? ` · ${s.subflow_count} 子流程` : ""}`,
 		}),
 		col.display({
 			id: "updated",
 			header: "更新",
-			meta: { width: "fit", className: "font-mono text-xs text-fg-3" },
+			meta: { width: "fit", className: "font-mono text-mono text-muted-foreground" },
 			cell: ({ row: { original: s } }) => formatDateTime(s.archived_at ?? s.updated_at),
 		}),
 		col.display({
@@ -487,7 +584,7 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 			header: () => <span className="sr-only">操作</span>,
 			meta: { width: "fit" },
 			cell: ({ row }) => (
-				<div className="flex items-center justify-end gap-1.5">
+				<div className="flex items-center justify-end gap-2">
 					<ScenarioActions scenario={row.original} />
 				</div>
 			),
@@ -503,7 +600,7 @@ export function ScenarioTable({ scenarios }: { scenarios: OrchestrationSummary[]
 			columns={tableColumns}
 			data={scenarios}
 			rowKey={(s) => s.id}
-			rowProps={() => ({ "data-list-item": "", className: "has-[:focus-visible]:bg-fg-1/3" })}
+			rowProps={() => ({ "data-list-item": "", className: "has-[:focus-visible]:bg-foreground/3" })}
 		/>
 	);
 }

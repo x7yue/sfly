@@ -1,7 +1,7 @@
-import { cn } from "cn";
-import { InfoIcon, OctagonXIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { cn } from "#/lib/cn";
 import { ACTION } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
+import { InfoIcon, OctagonXIcon, TriangleAlertIcon, XIcon } from "@/components/ui/icon";
 
 /**
  * 页内横幅：需要立刻注意、而且要留在原处的页面状态（运行失败、连接断开、数据可能过期），
@@ -21,17 +21,22 @@ import { Button } from "@/components/ui/button";
 const TONE = {
 	danger: {
 		icon: OctagonXIcon,
-		box: "border-danger-line bg-danger-soft",
-		title: "text-danger-fg",
+		box: "border-danger bg-danger-bg",
+		title: "text-danger",
 		role: "alert",
 	},
 	warn: {
 		icon: TriangleAlertIcon,
-		box: "border-warn-line bg-warn-soft",
-		title: "text-warn-fg",
+		box: "border-warn bg-warn-bg",
+		title: "text-warn",
 		role: "status",
 	},
-	info: { icon: InfoIcon, box: "border-border bg-raised", title: "text-fg-1", role: "status" },
+	info: {
+		icon: InfoIcon,
+		box: "border-border bg-secondary",
+		title: "text-foreground",
+		role: "status",
+	},
 } as const;
 
 export type BannerTone = keyof typeof TONE;
@@ -65,24 +70,15 @@ export function Banner({
 			role={announce ? look.role : undefined}
 			data-slot="banner"
 			data-tone={tone}
-			className={cn(
-				"flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5",
-				look.box,
-				className,
-			)}
+			className={cn("flex items-start gap-3 rounded-lg border px-4 py-2", look.box, className)}
 		>
-			<Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", look.title)} />
+			<Icon aria-hidden className={cn("mt-1 size-4 shrink-0", look.title)} />
 			<div
-				className={cn(
-					"flex min-w-0 flex-1",
-					inline ? "items-baseline gap-2.5" : "flex-col gap-0.5",
-				)}
+				className={cn("flex min-w-0 flex-1", inline ? "items-baseline gap-2" : "flex-col gap-1")}
 			>
-				<p className={cn("m-0 text-sm font-semibold", inline && "flex-none", look.title)}>
-					{title}
-				</p>
+				<p className={cn("m-0 text-body-strong", inline && "flex-none", look.title)}>{title}</p>
 				{children && (
-					<div className={cn("text-sm text-fg-2", inline ? "min-w-0" : "text-pretty")}>
+					<div className={cn("text-body text-ink-subtle", inline ? "min-w-0" : "text-pretty")}>
 						{children}
 					</div>
 				)}

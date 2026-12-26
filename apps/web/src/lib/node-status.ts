@@ -37,7 +37,7 @@ export interface NodeStatusDisplay {
 export const NODE_STATUS: Record<NodeStatus, NodeStatusDisplay> = {
 	pending: {
 		label: "待执行",
-		kind: "pending",
+		kind: "queued",
 		canvas: "pending",
 		done: false,
 		segment: "run",
@@ -92,7 +92,7 @@ export const NODE_STATUS: Record<NodeStatus, NodeStatusDisplay> = {
 	},
 	failed: {
 		label: "失败",
-		kind: "failed",
+		kind: "danger",
 		canvas: "failed",
 		done: false,
 		segment: "fail",
@@ -110,7 +110,7 @@ export const NODE_STATUS: Record<NodeStatus, NodeStatusDisplay> = {
 	},
 	cancelled: {
 		label: "已取消",
-		kind: "cancelled",
+		kind: "skipped",
 		canvas: "cancelled",
 		done: false,
 		segment: "cancel",
@@ -120,7 +120,7 @@ export const NODE_STATUS: Record<NodeStatus, NodeStatusDisplay> = {
 	// 所在子流程被停止子流程节点停止（docs/SEMANTICS.md §4.1）：场景的正常流程，不算失败，链路进度里算已完成。
 	stopped: {
 		label: "已停止",
-		kind: "stopped",
+		kind: "skipped",
 		canvas: "stopped",
 		done: true,
 		segment: "stop",

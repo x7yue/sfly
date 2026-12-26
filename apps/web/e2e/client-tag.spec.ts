@@ -36,7 +36,7 @@ async function send(
 const triggerAs = (cp: TestControlPlane, scenario: string, client?: string) =>
 	send(cp, `/orchestrations/${scenario}/runs`, { params: {} }, "tester", client).then((r) => r.id);
 
-test("运行记录：经 AI 编程助手触发的运行，卡片、历史表格、运行监控页和控制台的运行块都显示「经 Claude Code」；浏览器里触发的不显示", async ({
+test("运行记录：经 AI 编程助手触发的运行，卡片、历史表格、运行监控页都显示「经 Claude Code」；浏览器里触发的不显示", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -53,29 +53,18 @@ test("运行记录：经 AI 编程助手触发的运行，卡片、历史表格�
 	const byHandRunning = await triggerAs(controlPlane, scenario);
 
 	await page.goto("/runs");
-	const card = (id: string) => page.getByRole("article", { name: `运行 ${id.slice(0, 8)}` });
-	await expect(card(viaRunning)).toContainText("tester 经 Codex 触发");
-	await expect(card(byHandRunning)).toContainText("tester 触发");
-	await expect(card(byHandRunning)).not.toContainText("经");
-
 	const table = page.getByRole("table", { name: "历史运行" });
 	const triggeredBy = (id: string) =>
 		table
 			.getByRole("row", { name: new RegExp(id.slice(0, 8)) })
 			.getByRole("cell")
 			.nth(5);
+	// 进行中的运行和结束的运行在同一张表里，触发人一列都带「经 <客户端>」。
+	await expect(triggeredBy(viaRunning)).toHaveText("tester 经 Codex");
+	await expect(triggeredBy(byHandRunning)).toHaveText("tester");
+	await expect(triggeredBy(byHandRunning)).not.toContainText("经");
 	await expect(triggeredBy(viaDone)).toHaveText("tester 经 Claude Code");
 	await expect(triggeredBy(byHandDone)).toHaveText("tester");
-
-	await page.goto("/p/default");
-	const block = (id: string) =>
-		page
-			.getByRole("region", { name: "正在运行", exact: true })
-			.getByRole("region", { name: "巡检", exact: true })
-			.filter({ hasText: id.slice(0, 8) });
-	await expect(block(viaRunning)).toContainText("tester 经 Codex 触发");
-	await expect(block(byHandRunning)).toContainText("tester 触发");
-	await expect(block(byHandRunning)).not.toContainText("经");
 
 	await page.goto(`/runs/${viaDone}`);
 	await expect(page.getByRole("banner")).toContainText("tester 经 Claude Code 触发");
@@ -152,16 +141,16 @@ test("版本列表：经 AI 编程助手保存的版本在作者旁边显示「�
 			.getByRole("list", { name: "版本" })
 			.getByRole("listitem")
 			.filter({ has: page.getByText(`v${n}`, { exact: true }) });
-	await expect(row(1)).toContainText("tester ·");
+	await expect(row(1)).toContainText("tester");
 	await expect(row(1)).not.toContainText("经");
-	await expect(row(2)).toContainText("bob 经 Claude Code ·");
-	await expect(row(3)).toContainText("carol 经 Codex ·");
-	await expect(row(4)).toContainText("dave 经 my-assistant ·");
-	await expect(row(5)).toContainText("erin ·");
+	await expect(row(2)).toContainText("bob 经 Claude Code");
+	await expect(row(3)).toContainText("carol 经 Codex");
+	await expect(row(4)).toContainText("dave 经 my-assistant");
+	await expect(row(5)).toContainText("erin");
 	await expect(row(5)).not.toContainText("经");
 
-	// 默认对比最新的两个版本（4 与 5）：展开画布后，每一侧的标题和列表里的行各出现一次。
+	// 默认对比最新的两个版本（4 与 5）：展开画布后，两侧的标题各显示一次作者和「经 …」。
 	await showCanvases(page);
-	await expect(page.getByText(/^dave 经 my-assistant · /)).toHaveCount(2);
-	await expect(page.getByText(/^erin · /)).toHaveCount(2);
+	await expect(page.getByText(/^dave 经 my-assistant · /)).toHaveCount(1);
+	await expect(page.getByText(/^erin · /)).toHaveCount(1);
 });

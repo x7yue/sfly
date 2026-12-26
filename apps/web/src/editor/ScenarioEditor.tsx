@@ -23,7 +23,9 @@ import {
 } from "@sfly/schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from "@xyflow/react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useCanvasTopbar } from "#/components/app-shell/AppShell";
 import type { AnnotationEdit, CanvasInfo } from "#/components/canvas/context";
 import { FlowCanvas } from "#/components/canvas/FlowCanvas";
 import {
@@ -120,7 +122,7 @@ import {
 	type InspectorContext,
 	type ScenarioTab,
 } from "./inspector/Inspector";
-import { useInspectorWidth } from "./inspector/inspector-width";
+import { CanvasWidthContext, useInspectorWidth } from "./inspector/inspector-width";
 import { OUTLINE_WIDTH, OutlinePanel } from "./OutlinePanel";
 import { canvasOutline } from "./outline";
 import { placeNewNode } from "./place-new-node";
@@ -145,8 +147,9 @@ const LOCATE_MARGIN = 48;
 const LOCATE_ZOOM = 0.75;
 
 /**
- * 全屏编排画布：画布铺满视口，控件悬浮——左上场景名 / 版本 / 检查状态 /
- * 模式切换，右上未保存状态 / 版本历史 / 保存 / 运行，底部工具条，左下小地图，右侧检查器。
+ * 编排画布：在壳层的画布凹槽里（#1402），画布铺满凹槽；顶部控件（左：返回 / 场景名 / 版本 / 检查状态，
+ * 右：未保存状态 / 版本历史 / 保存 / 模式切换 / 校验 / 运行）portal 进壳层顶栏的插槽，
+ * 其余相对凹槽定位——底部工具条，左下小地图，右侧检查器，左侧大纲，运行抽屉也装在凹槽里。
  * 本地草稿与显式保存版本沿用 useVersionedDraft（刷新不丢失；保存时以编辑起点为 base_version，冲突不自动合并）。
  * 「运行状态」模式（#41，`initialRun` 来自 `?run=`，否则取最近一次运行）：画布只读，显示运行绑定的版本并叠加
  * 节点状态，检查器换成运行摘要；编辑中的草稿保留不动，切回编辑模式即恢复。
@@ -224,8 +227,21 @@ function Editor({
 	const [selection, setSelection] = useState<CanvasSelection>(() =>
 		initialNode ? selectNode(initialNode) : NO_SELECTION,
 	);
+	/** 画布凹槽（本组件根元素）：宽高从它量，宽度上限、定位、适配都按凹槽算，不按窗口。 */
+	const [well, setWell] = useState<HTMLDivElement | null>(null);
+	const [wellSize, setWellSize] = useState({ width: 0, height: 0 });
+	useLayoutEffect(() => {
+		if (!well) return;
+		const measure = () => setWellSize({ width: well.clientWidth, height: well.clientHeight });
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(well);
+		return () => observer.disconnect();
+	}, [well]);
+	const wellWidth = wellSize.width > 0 ? wellSize.width : undefined;
+	const topbar = useCanvasTopbar();
 	const [inspectorOpen, setInspectorOpen] = useState(true);
-	const inspectorWidth = useInspectorWidth();
+	const inspectorWidth = useInspectorWidth(wellWidth);
 	/** 检查器（实际宽度 + 右边距）占住的宽度：适配视图与定位节点时避开。 */
 	const inspectorSpace = inspectorOpen ? inspectorWidth + INSPECTOR_MARGIN : 0;
 	const [outlineOpen, setOutlineOpen] = useState(false);
@@ -344,16 +360,27 @@ function Editor({
 		[readyRun?.doc, titleOf, info],
 	);
 	const running = mode === "run";
+	// 只读快照（01-C）：画布显示已保存的版本，不可编辑；编辑中的草稿保留不动，切回编辑即恢复。
+	const readOnly = mode === "readonly";
+	const editing = mode === "edit";
+	const snapshot = useMemo(
+		() => (readOnly ? toFlow(versioning.base.document) : undefined),
+		[readOnly, versioning.base.document],
+	);
 	// 跟着执行推进的动效（刚变成执行中的连线、跟随执行）只在运行状态下有。
 	const runMotion = useRunMotion(
 		running ? readyRun?.run : undefined,
 		running ? readyRun?.overlay : undefined,
 		running ? runFlow?.edges : undefined,
 	);
-	const shownNodes = running && runFlow ? runFlow.nodes : nodes;
-	const shownEdges = running && runFlow ? runFlow.edges : edges;
+	const shownNodes = running && runFlow ? runFlow.nodes : snapshot ? snapshot.nodes : nodes;
+	const shownEdges = running && runFlow ? runFlow.edges : snapshot ? snapshot.edges : edges;
 	const shownAnnotations =
-		running && runFlow && readyRun?.doc ? readyRun.doc.annotations : meta.annotations;
+		running && runFlow && readyRun?.doc
+			? readyRun.doc.annotations
+			: readOnly
+				? (versioning.base.document.annotations ?? [])
+				: meta.annotations;
 	// 选中的节点或注释框可能不在画布上：撤销了添加、运行绑定的版本里没有它。
 	const visibleSelection = keepAnnotation(
 		keepNodes(selection, (id) => shownNodes.some((n) => n.id === id)),
@@ -388,8 +415,8 @@ function Editor({
 	const centerOn = useCallback(
 		(r: { x: number; y: number; w: number; h: number }, above = 0) => {
 			const room = {
-				w: window.innerWidth - inspectorSpace - outlineSpace - 2 * LOCATE_MARGIN,
-				h: window.innerHeight - TOP_GROUP_SPACE - DOCK_SPACE - 2 * LOCATE_MARGIN,
+				w: wellSize.width - inspectorSpace - outlineSpace - 2 * LOCATE_MARGIN,
+				h: wellSize.height - TOP_GROUP_SPACE - DOCK_SPACE - 2 * LOCATE_MARGIN,
 			};
 			const fits = Math.min(room.w / r.w, room.h / (r.h + above));
 			const zoom = Math.max(MIN_ZOOM, Math.min(Math.max(flow.getZoom(), LOCATE_ZOOM), fits));
@@ -399,7 +426,7 @@ function Editor({
 				{ zoom, duration: viewportDuration(VIEWPORT_MS) },
 			);
 		},
-		[flow, inspectorSpace, outlineSpace],
+		[flow, inspectorSpace, outlineSpace, wellSize.width, wellSize.height],
 	);
 	/** 选中并定位到某个节点（检查结果、调度关系、触发预检里的「前往」）。 */
 	const locate = useCallback(
@@ -416,8 +443,8 @@ function Editor({
 	/** 视口里没被顶栏和检查器占住的那部分的中心（画布坐标）：不接在链上的新节点（子流程入口）放在这里。 */
 	const viewportCenter = () =>
 		flow.screenToFlowPosition({
-			x: (window.innerWidth - inspectorSpace) / 2,
-			y: (window.innerHeight + TOP_GROUP_SPACE) / 2,
+			x: (wellSize.width - inspectorSpace) / 2,
+			y: wellSize.height / 2,
 		});
 	/**
 	 * 把文档操作（@sfly/orchestration 的 chain-edits、removeNodes）的结果写回画布，算一步撤销；
@@ -632,10 +659,10 @@ function Editor({
 	};
 	/** 打开添加节点菜单：新节点接在哪按打开时选中的节点算好（addRequest）。 */
 	const openAddMenu = () => setAdding(addRequest(doc, soleNode(shownSelection)));
-	// 运行状态下画布只读：添加、撤销 / 重做、整理布局都不生效（工具条上也不显示）。
-	useShortcut("canvas-add", openAddMenu, !running);
-	useShortcut("canvas-undo", history.undo, !running);
-	useShortcut("canvas-redo", history.redo, !running);
+	// 只读快照和运行状态下画布只读：添加、撤销 / 重做、整理布局都不生效（工具条上也不显示）。
+	useShortcut("canvas-add", openAddMenu, editing);
+	useShortcut("canvas-undo", history.undo, editing);
+	useShortcut("canvas-redo", history.redo, editing);
 	// —— 整理布局：主链按注释框分段折行，子流程排在触发它的那一行下面（@sfly/orchestration，与初始布局同一套算法） ——
 	// 整理之后画布把视图摆到看得清的大小（FlowCanvas 的 tidied）。
 	const [tidied, setTidied] = useState(0);
@@ -654,7 +681,7 @@ function Editor({
 			}),
 		);
 	};
-	useShortcut("canvas-tidy", tidy, !running);
+	useShortcut("canvas-tidy", tidy, editing);
 
 	const save = () => {
 		const first = fieldErrors[0];
@@ -693,8 +720,8 @@ function Editor({
 			},
 		});
 	};
-	useShortcut("canvas-save", save, !running);
-	useShortcut("canvas-run", () => setTriggering(true), !running);
+	useShortcut("canvas-save", save, editing);
+	useShortcut("canvas-run", () => setTriggering(true), editing);
 
 	const context: InspectorContext = {
 		orchestrationId: orchestration.id,
@@ -752,37 +779,48 @@ function Editor({
 		}
 	};
 
-	return (
-		<FieldDraftsProvider value={drafts.value}>
-			<div className="fixed inset-0 bg-canvas-bg">
-				<EditorTopLeft
+	// 顶部控件在壳层顶栏的插槽里（portal）；还没挂上（首帧）时不渲染。
+	const topControls = (
+		<>
+			<EditorTopLeft
+				orchestration={orchestration}
+				version={readyRun && running ? readyRun.run.orchestration_version : versioning.base.version}
+				mode={mode}
+				runState={<RunStateBadge state={runState} />}
+			/>
+			{running ? (
+				<RunTopRight run={readyRun?.run} mode={mode} onMode={setMode} />
+			) : (
+				<EditorTopRight
 					orchestration={orchestration}
-					version={
-						readyRun && running ? readyRun.run.orchestration_version : versioning.base.version
-					}
+					doc={doc}
+					versioning={versioning}
+					onSave={save}
+					onRun={() => setTriggering(true)}
+					onReload={onReload}
+					mode={mode}
+					onMode={setMode}
+					readOnly={readOnly}
 					fieldErrors={shownErrors.length}
 					warnings={warnings.length}
+					validating={packages.isPending || agents.isPending}
+					inspectorOpen={inspectorOpen}
 					onShowChecks={() => {
 						setSelection(NO_SELECTION);
 						setInspectorOpen(true);
 					}}
-					mode={mode}
-					onMode={setMode}
-					runState={<RunStateBadge state={runState} />}
 				/>
-				{running ? (
-					<RunTopRight run={readyRun?.run} />
-				) : (
-					<>
-						<EditorTopRight
-							orchestration={orchestration}
-							doc={doc}
-							versioning={versioning}
-							onSave={save}
-							onRun={() => setTriggering(true)}
-							onReload={onReload}
-						/>
-						<div className="absolute top-15.5 left-3 z-10 flex max-w-[560px] flex-col gap-2">
+			)}
+		</>
+	);
+
+	return (
+		<FieldDraftsProvider value={drafts.value}>
+			<CanvasWidthContext.Provider value={wellWidth}>
+				<div ref={setWell} className="absolute inset-0 overflow-hidden bg-surface-inset">
+					{topbar && createPortal(topControls, topbar)}
+					{!running && (
+						<div className="absolute top-3 left-3 z-10 flex max-w-[560px] flex-col gap-2">
 							<RemovedNodesBanner doc={doc} onLocate={locate} />
 							<DraftBanner
 								orchestration={orchestration}
@@ -791,131 +829,138 @@ function Editor({
 								onReload={onReload}
 							/>
 						</div>
-					</>
-				)}
-				<FlowCanvas
-					label={`编排画布：${untrustedPlain(orchestration.name)}`}
-					editable={!running}
-					tidied={tidied}
-					nodes={shownNodes}
-					edges={shownEdges}
-					annotations={shownAnnotations}
-					info={running ? runInfo : info}
-					{...(running ? decorations : {})}
-					{...(running ? runMotion : {})}
-					selection={shownSelection}
-					onSelect={setSelection}
-					onNodesChange={running ? runFlow?.onNodesChange : history.onNodesChange}
-					onEdgesChange={running ? undefined : history.onEdgesChange}
-					onConnect={running ? undefined : onConnect}
-					onConnectEnd={running ? undefined : onConnectEnd}
-					isValidConnection={isValidConnection}
-					insets={{
-						top: TOP_GROUP_SPACE,
-						right: inspectorSpace,
-						bottom: 0,
-						left: outlineSpace,
-					}}
-					onEnter={focusInspector}
-					inspector={{ open: inspectorOpen, onToggle: () => setInspectorOpen((o) => !o) }}
-					outline={{ open: outlineOpen, onToggle: () => setOutlineOpen((o) => !o) }}
-					onDeleteNodes={running ? undefined : deleteNodes}
-					annotationEdit={running ? undefined : annotationEdit}
-					menu={(target) => (
-						<EditorMenu
-							target={target}
-							outputsOf={(node) =>
-								running && readyRun?.doc
-									? declaredOutputs(readyRun.doc, node as StoredNode, runMenuTypes)
-									: declaredOutputs(doc, node as StoredNode, menuTypes)
-							}
-							edit={
-								running
-									? undefined
-									: {
-											doc,
-											canUndo: history.canUndo,
-											canRedo: history.canRedo,
-											applyEdit,
-											deleteNodes,
-											tidy,
-											undo: history.undo,
-											redo: history.redo,
-											annotations: (nodeId) => ({
-												annotations: meta.annotations,
-												onJoin: (id) =>
-													changeAnnotations((list) =>
-														updateAnnotation(list, id, (a) => withNode(a, nodeId)),
-													),
-												onLeave: (id) =>
-													changeAnnotations((list) => leaveAnnotation(list, id, nodeId)),
-											}),
-										}
-							}
-						/>
 					)}
-					dockStart={
-						running ? undefined : (
-							<AddNodeMenu
-								request={adding}
-								groups={groups}
-								subflowNameProblem={(name) => newSubflowNameProblem(name, doc)}
-								onOpenChange={(open) => (open ? openAddMenu() : setAdding(null))}
-								onPick={pickNode}
+					<FlowCanvas
+						label={`编排画布：${untrustedPlain(orchestration.name)}`}
+						editable={editing}
+						tidied={tidied}
+						nodes={shownNodes}
+						edges={shownEdges}
+						annotations={shownAnnotations}
+						info={running ? runInfo : info}
+						{...(running ? decorations : {})}
+						{...(running ? runMotion : {})}
+						selection={shownSelection}
+						onSelect={setSelection}
+						onNodesChange={
+							editing ? history.onNodesChange : running ? runFlow?.onNodesChange : undefined
+						}
+						onEdgesChange={editing ? history.onEdgesChange : undefined}
+						onConnect={editing ? onConnect : undefined}
+						onConnectEnd={editing ? onConnectEnd : undefined}
+						isValidConnection={isValidConnection}
+						wellWidth={wellWidth}
+						insets={{
+							top: TOP_GROUP_SPACE,
+							right: inspectorSpace,
+							bottom: 0,
+							left: outlineSpace,
+						}}
+						onEnter={focusInspector}
+						inspector={{ open: inspectorOpen, onToggle: () => setInspectorOpen((o) => !o) }}
+						outline={{ open: outlineOpen, onToggle: () => setOutlineOpen((o) => !o) }}
+						onDeleteNodes={editing ? deleteNodes : undefined}
+						annotationEdit={editing ? annotationEdit : undefined}
+						menu={(target) => (
+							<EditorMenu
+								target={target}
+								outputsOf={(node) =>
+									running && readyRun?.doc
+										? declaredOutputs(readyRun.doc, node as StoredNode, runMenuTypes)
+										: declaredOutputs(doc, node as StoredNode, menuTypes)
+								}
+								edit={
+									editing
+										? {
+												doc,
+												canUndo: history.canUndo,
+												canRedo: history.canRedo,
+												applyEdit,
+												deleteNodes,
+												tidy,
+												undo: history.undo,
+												redo: history.redo,
+												annotations: (nodeId) => ({
+													annotations: meta.annotations,
+													onJoin: (id) =>
+														changeAnnotations((list) =>
+															updateAnnotation(list, id, (a) => withNode(a, nodeId)),
+														),
+													onLeave: (id) =>
+														changeAnnotations((list) => leaveAnnotation(list, id, nodeId)),
+												}),
+											}
+										: undefined
+								}
 							/>
-						)
-					}
-					dockTools={running ? undefined : <EditorDockTools history={history} onTidy={tidy} />}
-				>
-					{outlineOpen && (
-						<OutlinePanel
-							outline={outline}
-							query={outlineQuery}
-							onQuery={setOutlineQuery}
-							selected={{
-								nodes: shownSelection.kind === "nodes" ? shownSelection.ids : [],
-								annotation: selectedAnnotation(shownSelection),
-							}}
-							onLocateNode={locate}
-							onLocateAnnotation={locateAnnotationBox}
-							onCollapse={() => setOutlineOpen(false)}
-						/>
-					)}
-					{inspectorOpen && running && (
-						<RunStateInspector
-							ref={inspectorRef}
-							state={runState}
-							selection={shownSelection}
-							nodeOf={nodeOf}
-							info={runInfo}
-							saved={versioning.base.document}
-							onCollapse={() => setInspectorOpen(false)}
-							onEscape={focusCanvasNode}
-						/>
-					)}
-					{inspectorOpen && !running && (
-						<Inspector
-							ref={inspectorRef}
-							selection={shownSelection}
-							nodeOf={nodeOf}
-							context={context}
-							onCollapse={() => setInspectorOpen(false)}
-							onEscape={focusCanvasNode}
-							initialScenarioTab={initialSettings}
-						/>
-					)}
-				</FlowCanvas>
-				<RunDrawer
-					open={triggering}
-					onOpenChange={setTriggering}
-					orchestrationId={orchestration.id}
-					name={orchestration.name}
-					description={orchestration.description}
-					dirty={versioning.dirty || hasDraft(orchestration.id)}
-					baseVersion={versioning.base.version}
-					onLocate={locate}
-				/>
-			</div>
+						)}
+						dockStart={
+							editing ? (
+								<AddNodeMenu
+									request={adding}
+									groups={groups}
+									subflowNameProblem={(name) => newSubflowNameProblem(name, doc)}
+									onOpenChange={(open) => (open ? openAddMenu() : setAdding(null))}
+									onPick={pickNode}
+								/>
+							) : undefined
+						}
+						dockTools={editing ? <EditorDockTools history={history} onTidy={tidy} /> : undefined}
+					>
+						{outlineOpen && (
+							<OutlinePanel
+								outline={outline}
+								query={outlineQuery}
+								onQuery={setOutlineQuery}
+								selected={{
+									nodes: shownSelection.kind === "nodes" ? shownSelection.ids : [],
+									annotation: selectedAnnotation(shownSelection),
+								}}
+								onLocateNode={locate}
+								onLocateAnnotation={locateAnnotationBox}
+								onCollapse={() => setOutlineOpen(false)}
+							/>
+						)}
+						{inspectorOpen && running && (
+							<RunStateInspector
+								ref={inspectorRef}
+								state={runState}
+								selection={shownSelection}
+								nodeOf={nodeOf}
+								info={runInfo}
+								saved={versioning.base.document}
+								onCollapse={() => setInspectorOpen(false)}
+								onEscape={focusCanvasNode}
+							/>
+						)}
+						{inspectorOpen && !running && (
+							<Inspector
+								ref={inspectorRef}
+								selection={shownSelection}
+								nodeOf={nodeOf}
+								context={context}
+								onCollapse={() => setInspectorOpen(false)}
+								onEscape={focusCanvasNode}
+								initialScenarioTab={initialSettings}
+								readOnly={readOnly}
+								onRun={() => setTriggering(true)}
+							/>
+						)}
+					</FlowCanvas>
+					<RunDrawer
+						open={triggering}
+						onOpenChange={setTriggering}
+						orchestrationId={orchestration.id}
+						name={orchestration.name}
+						description={orchestration.description}
+						dirty={versioning.dirty || hasDraft(orchestration.id)}
+						baseVersion={versioning.base.version}
+						onLocate={locate}
+						container={well}
+						availableWidth={wellWidth}
+					/>
+				</div>
+			</CanvasWidthContext.Provider>
 		</FieldDraftsProvider>
 	);
 }

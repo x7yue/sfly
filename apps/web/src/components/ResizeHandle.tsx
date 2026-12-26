@@ -1,13 +1,13 @@
-import { cn } from "cn";
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { cn } from "#/lib/cn";
 
 type Edge = "top" | "bottom" | "left";
 
 const EDGE_CLASS: Record<Edge, string> = {
-	top: "right-0 left-0 -top-1.25 h-2.25 cursor-row-resize",
-	bottom: "right-0 left-0 -bottom-1.25 h-2.25 cursor-row-resize",
+	top: "right-0 left-0 -top-1 h-2 cursor-row-resize",
+	bottom: "right-0 left-0 -bottom-1 h-2 cursor-row-resize",
 	// 面板自己裁剪溢出（圆角），拖动条贴在边缘内侧。
-	left: "top-0 bottom-0 left-0 w-2.25 cursor-col-resize",
+	left: "top-0 bottom-0 left-0 w-2 cursor-col-resize",
 };
 
 /**
@@ -45,8 +45,19 @@ export function ResizeHandle({
 			const next = { now: Math.round(measure()), max: Math.round(max()) };
 			return prev.now === next.now && prev.max === next.max ? prev : next;
 		});
-	// 大小取决于布局，React 不跟踪：每次渲染后量一次，窗口缩放后聚焦时再量一次。
-	useLayoutEffect(refresh);
+	// 大小取决于布局，React 不跟踪：每次渲染后量一次；被调的区块（拖动条的父元素）尺寸一变就再量一次。
+	// 只靠渲染后量不够：面板自动收起把 height 从 90 改成 37 时，减少动效下 degrade.css 给所有元素压了
+	// transition-duration: 0.01ms（transition-property 是初始值 all），布局副作用里那一刻读到的还是旧高度 90；
+	// 过渡结束后的尺寸变化由 ResizeObserver 报上来，读数才跟上。窗口缩放后聚焦时再量一次（onFocus）。
+	const handle = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		refresh();
+		const parent = handle.current?.parentElement;
+		if (!parent) return;
+		const observer = new ResizeObserver(refresh);
+		observer.observe(parent);
+		return () => observer.disconnect();
+	});
 	const clamp = (s: number) => Math.round(Math.max(min, Math.min(max(), s)));
 	const horizontal = edge === "left";
 	const sign = edge === "bottom" ? 1 : -1;
@@ -55,6 +66,7 @@ export function ResizeHandle({
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: 可拖动的分隔条没有对应的原生元素（hr 不能聚焦）
 		<div
+			ref={handle}
 			role="separator"
 			aria-orientation={horizontal ? "vertical" : "horizontal"}
 			aria-label={label}
@@ -105,10 +117,10 @@ export function ResizeHandle({
 			<span
 				aria-hidden
 				className={cn(
-					"absolute rounded-[2px] bg-border-strong opacity-55 transition-opacity group-hover:opacity-100 group-data-active:opacity-100",
+					"absolute rounded-sm bg-border-strong opacity-55 transition-opacity group-hover:opacity-100 group-data-active:opacity-100",
 					horizontal
-						? "top-1/2 left-0.75 h-10 w-0.75 -translate-y-1/2"
-						: "top-0.75 left-1/2 h-0.75 w-10 -translate-x-1/2",
+						? "top-1/2 left-0 h-8 w-1 -translate-y-1/2"
+						: "top-0 left-1/2 h-1 w-8 -translate-x-1/2",
 				)}
 			/>
 		</div>

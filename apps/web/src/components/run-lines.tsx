@@ -1,12 +1,8 @@
 import { isActiveStatus } from "@sfly/schema";
-import { cn } from "cn";
 import type { CSSProperties } from "react";
-import {
-	chainProgressName,
-	chainProgressText,
-	chainSkippedText,
-} from "#/components/chain-progress";
+import { chainProgressText, chainSkippedText } from "#/components/chain-progress";
 import { nodeStatusView, StatusDot } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { FOLDED_LABEL, LIST_LABEL, moreLabel } from "#/lib/copy";
 import { nodeStatusDisplay } from "#/lib/node-status";
 import { nodeNameParts } from "#/lib/run-names";
@@ -183,7 +179,7 @@ const LABEL_ESTIMATE_MARGIN = "0.375rem";
  */
 const COUNT_COLUMN = "1.75rem";
 
-/** 链名在 `text-xs`（0.75rem）里大概有多宽（rem）：全角字一个字宽，其余按 0.6 个字宽估。 */
+/** 链名在 `text-caption`（0.75rem）里大概有多宽（rem）：全角字一个字宽，其余按 0.6 个字宽估。 */
 const labelRem = (text: string) =>
 	[...text].reduce((width, ch) => width + (ch.charCodeAt(0) > 0x2e7f ? 0.75 : 0.75 * 0.6), 0);
 
@@ -192,7 +188,7 @@ const labelRem = (text: string) =>
  * 的 `labelWidth`，各块的线路才从同一个横坐标开始（每块自己取链名的宽度，「主链」和「子流程 监控」的块就错开了）。
  * 是估算（见 {@link labelRem}）：估多了只是多一点空白，估少了链名的末尾省略（悬停看全名）；最宽 10rem。
  */
-export function labelColumnWidth(labels: readonly string[]): string {
+function labelColumnWidth(labels: readonly string[]): string {
 	const widest = Math.max(0, ...labels.map(labelRem));
 	// 加上名称右边的 0.75rem 间距和 0.375rem 余量。
 	return `min(${LABEL_COLUMN_MAX}, ${(widest + 1.125).toFixed(3)}rem)`;
@@ -240,13 +236,13 @@ export function RunLines({
 					//    撑着，站名更长的列取站名的宽度），**最后一列取站名的宽度**：计数紧跟在末站的站名后面，多出来的宽度只留在计数之后
 					//    （最后一站也是 192px 的话，末站名后面先空一百多像素才是计数，看起来像少了一站）。
 					// 计数那一列是 `max-content`（不是 auto，不跟着拉伸），链名那一列也是。
-					"m-0 grid w-fit max-w-full min-w-[clamp(0px,calc((var(--line-room)-100cqw)*1000),100cqw)] list-none grid-cols-[var(--line-label,max-content)_repeat(var(--line-columns),minmax(0,auto))_max-content] gap-y-1.5 p-0",
+					"m-0 grid w-fit max-w-full min-w-[clamp(0px,calc((var(--line-room)-100cqw)*1000),100cqw)] list-none grid-cols-[var(--line-label,max-content)_repeat(var(--line-columns),minmax(0,auto))_max-content] gap-y-2 p-0",
 				)}
 			>
 				{rows.map((row, r) => (
 					<li key={row.chain.id} className="col-span-full grid grid-cols-subgrid">
 						{/* 第一列取链名的全宽（最宽 10rem）：站名那几列分余量时不和它抢。 */}
-						<span className="flex min-w-0 max-w-40 pr-3 text-xs text-fg-3">
+						<span className="flex min-w-0 max-w-40 pr-3 text-caption text-muted-foreground">
 							<Truncate parts={row.chain.label} />
 						</span>
 						<ol className="col-[2/-2] m-0 grid list-none grid-cols-subgrid p-0">
@@ -276,7 +272,7 @@ export function RunLines({
 function ChainCount({ nodes }: { nodes: readonly LineNode[] }) {
 	const skipped = chainSkippedText(nodes);
 	return (
-		<span className="col-[-2/-1] flex flex-col items-end pl-2 text-xs whitespace-nowrap text-fg-3">
+		<span className="col-[-2/-1] flex flex-col items-end pl-2 text-caption whitespace-nowrap text-muted-foreground">
 			<span className="font-mono">{chainProgressText(nodes)}</span>
 			{skipped && <span data-skipped-count>{skipped}</span>}
 		</span>
@@ -325,7 +321,7 @@ function StationCell({
 						aria-hidden
 						className={cn(
 							"absolute top-1/2 -right-1 left-1 h-px",
-							isRunning(next) ? "bg-signal-line" : "bg-border-strong",
+							isRunning(next) ? "bg-running" : "bg-border-strong",
 						)}
 					/>
 				)}
@@ -333,26 +329,23 @@ function StationCell({
 					<span
 						aria-hidden
 						style={{ "--branch-up": branchUp } as CSSProperties}
-						className={cn(
-							"absolute left-[3.5px] border-l border-dashed border-signal-line",
-							BRANCH_LINE,
-						)}
+						className={cn("absolute left-1 border-l border-dashed border-running", BRANCH_LINE)}
 					/>
 				)}
 				{/* 站点盖在线上：待执行的空心圈要有底色，线才不会从圈里穿过。 */}
-				<StatusDot kind={kind} className="rounded-full bg-surface" />
+				<StatusDot kind={kind} className="rounded-full bg-card" />
 			</span>
 			<span
 				// 站名最宽 18rem（列取站名的宽度，不被一个很长的节点 ID 撑开）；列被拉伸之后站点的格子比站名宽，连着下一站的线画满整格。
 				className={cn(
-					"flex min-w-0 max-w-72 pr-1 pl-2.5 text-xs",
+					"flex min-w-0 max-w-72 pr-1 pl-2 text-caption",
 					station.kind === "fold"
-						? "text-fg-3"
+						? "text-muted-foreground"
 						: kind === "running"
-							? "font-mono text-signal-fg"
+							? "font-mono text-running"
 							: node?.status === "pending"
-								? "font-mono text-fg-3"
-								: "font-mono text-fg-2",
+								? "font-mono text-muted-foreground"
+								: "font-mono text-ink-subtle",
 				)}
 			>
 				{node ? (
@@ -371,42 +364,5 @@ function StationCell({
 				/>
 			)}
 		</li>
-	);
-}
-
-/**
- * 线路缩略（控制台的紧凑行）：一条链的各站只画点和线，折叠规则同 {@link foldStations}，折起来的一段画成一截虚线。
- * 读屏读作「主链 5/10」。
- */
-export function RunLineThumb({ chain }: { chain: LineChain }) {
-	const stations = foldStations(chain.nodes);
-	const text = untrustedPartsPlain(chainProgressName(chain.label, chain.nodes));
-	return (
-		<span
-			role="img"
-			aria-label={text}
-			title={text}
-			data-viz
-			className="inline-flex flex-none items-center"
-		>
-			{stations.map((station, k) => (
-				<span
-					key={station.kind === "node" ? station.node.node_id : `fold-${station.start}`}
-					className="inline-flex items-center"
-				>
-					{k > 0 && (
-						<span
-							aria-hidden
-							className={cn("h-px w-2", isRunning(station) ? "bg-signal-line" : "bg-border-strong")}
-						/>
-					)}
-					{station.kind === "node" ? (
-						<StatusDot kind={nodeStatusView(station.node.status).kind} />
-					) : (
-						<span aria-hidden className="w-3 border-t border-dashed border-border-strong" />
-					)}
-				</span>
-			))}
-		</span>
 	);
 }

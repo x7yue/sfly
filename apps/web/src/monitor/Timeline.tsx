@@ -1,12 +1,11 @@
 import { type NodeDisplayLookup, subflowLabels } from "@sfly/orchestration";
 import type { ChainRunView, RunView, StoredOrchestrationDocument } from "@sfly/schema";
-import { cn } from "cn";
-import { CrosshairIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RunNodeName } from "#/components/node-name";
 import { ResizeHandle } from "#/components/ResizeHandle";
 import { useShortcut } from "#/components/shortcuts";
 import { StatusDot } from "#/components/status";
+import { cn } from "#/lib/cn";
 import { ACTION, chainCountLabel, LIST_LABEL, QUEUED_LABEL } from "#/lib/copy";
 import { formatClock } from "#/lib/format";
 import { nodeNameParts } from "#/lib/run-names";
@@ -14,6 +13,7 @@ import { shortcutText } from "#/lib/shortcuts";
 import { fixed, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { useElementWidth } from "#/lib/use-element-width";
 import { Button } from "@/components/ui/button";
+import { CrosshairIcon, ZoomInIcon, ZoomOutIcon } from "@/components/ui/icon";
 import { ActionLegend } from "./ActionTracks";
 import { trackRows } from "./action-tracks";
 import { TIMELINE_BODY_MAX_PX } from "./detail-layout";
@@ -150,16 +150,16 @@ export function Timeline({
 	return (
 		<section
 			aria-label="链路时间线"
-			className="relative flex-none border-b border-border-soft bg-bg [--label-w:clamp(260px,22cqi,440px)] [container-type:inline-size]"
+			className="relative flex-none border-b border-border bg-background transition-none [--label-w:clamp(260px,22cqi,440px)] [container-type:inline-size]"
 		>
-			<div className="flex min-w-0 items-center gap-2 border-b border-border-soft px-3 py-1.5">
-				<h2 className="m-0 flex-none text-sm font-semibold">链路时间线</h2>
-				<span className="flex-none text-xs whitespace-nowrap text-fg-3">
+			<div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
+				<h2 className="m-0 flex-none text-lead">链路时间线</h2>
+				<span className="flex-none text-meta whitespace-nowrap text-muted-foreground">
 					{chainCountLabel(run.chains.length, nodeCount)}
 				</span>
 				<fieldset
 					aria-label="时间线显示"
-					className="ml-1.5 flex flex-none rounded-md border border-border p-px whitespace-nowrap"
+					className="ml-2 flex flex-none rounded-md border border-border p-px whitespace-nowrap"
 				>
 					{(
 						[
@@ -167,25 +167,26 @@ export function Timeline({
 							["expanded", "展开节点"],
 						] as const
 					).map(([value, label]) => (
-						<button
+						<Button
 							key={value}
-							type="button"
+							variant="ghost"
+							size="sm"
 							aria-pressed={mode === value}
 							onClick={() => {
 								setMode(value);
 								setCollapsed(new Set());
 							}}
-							className="h-5.5 rounded-sm px-2 text-xs text-fg-2 aria-pressed:bg-raised-2 aria-pressed:text-fg-1"
+							className="h-6 rounded-md px-2 text-caption font-normal text-ink-subtle aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground"
 						>
 							{label}
-						</button>
+						</Button>
 					))}
 				</fieldset>
 				<span className="flex-1" />
 				<ul
 					aria-label={LIST_LABEL.legend}
 					data-viz
-					className="m-0 flex list-none items-center gap-3 p-0 text-xs whitespace-nowrap text-fg-3 max-xl:hidden"
+					className="m-0 flex list-none items-center gap-3 p-0 text-caption whitespace-nowrap text-muted-foreground max-xl:hidden"
 				>
 					{legend.map((kind) => {
 						const area = segmentArea(kind);
@@ -194,17 +195,13 @@ export function Timeline({
 								key={kind}
 								// 有动作轨道时一行放不下两套图例：窄于 2xl 时只留动作轨道的，区段的状态在行上的状态形状和读屏名称里。
 								className={cn(
-									"inline-flex items-center gap-1.25",
+									"inline-flex items-center gap-1",
 									tracks.size > 0 && "max-2xl:hidden",
 								)}
 							>
 								<b
 									aria-hidden
-									className={cn(
-										"inline-block w-3.5 rounded-[2px]",
-										area.tall ? "h-2.5" : "h-1.5",
-										area.box,
-									)}
+									className={cn("inline-block w-4 rounded-sm", area.tall ? "h-3" : "h-2", area.box)}
 								/>
 								{LEGEND_LABEL[kind]}
 							</li>
@@ -212,10 +209,10 @@ export function Timeline({
 					})}
 					{tracks.size > 0 && <ActionLegend tracks={[...tracks.values()]} />}
 				</ul>
-				<span aria-hidden className="mx-1 h-4.5 w-px bg-border max-xl:hidden" />
+				<span aria-hidden className="mx-1 h-5 w-px bg-border max-xl:hidden" />
 				{zoom && (
 					<>
-						<span className="font-mono text-2xs text-fg-3" data-testid="zoom-range">
+						<span className="font-mono text-mono-sm text-muted-foreground" data-testid="zoom-range">
 							{formatClock(zoom.start)} – {formatClock(zoom.end)}
 						</span>
 						{!live && (
@@ -233,7 +230,7 @@ export function Timeline({
 				<fieldset
 					aria-label="缩放时间范围"
 					title="也可以在轨道上拖选一段时间缩放，拖到一半按 Esc 放弃"
-					className="m-0 flex min-w-0 gap-0.5 border-0 p-0"
+					className="m-0 flex min-w-0 gap-1 border-0 p-0"
 				>
 					<Button
 						variant="ghost"
@@ -275,7 +272,7 @@ export function Timeline({
 				</fieldset>
 				{live &&
 					(following ? (
-						<span className="inline-flex h-6.5 items-center gap-1.5 rounded-full border border-signal-line px-2.5 text-xs text-signal-fg">
+						<span className="inline-flex h-7 items-center gap-2 rounded-full border border-running px-3 text-caption text-running">
 							<StatusDot kind="running" />
 							实时跟随
 						</span>
@@ -304,9 +301,10 @@ export function Timeline({
 				hidden={hidden}
 				{...reveal.userScroll}
 				className={cn(
-					"relative overflow-auto [container-type:scroll-state] [scrollbar-gutter:stable]",
+					// transition-none：主体高度（max-height）跟着版面实时变，收起 / 展开和拖动后立即可量。
+					"relative overflow-auto [container-type:scroll-state] [scrollbar-gutter:stable] transition-none",
 					// 刻度行吸顶，上沿的阴影吸在它下面
-					"before:pointer-events-none before:sticky before:top-5.5 before:z-2 before:-mb-3 before:block before:h-3 before:bg-linear-to-b before:from-black/50 before:to-transparent before:opacity-0 before:transition-opacity",
+					"before:pointer-events-none before:sticky before:top-6 before:z-2 before:-mb-3 before:block before:h-3 before:bg-linear-to-b before:from-black/50 before:to-transparent before:opacity-0 before:transition-opacity",
 					"after:pointer-events-none after:sticky after:bottom-0 after:z-2 after:-mt-3 after:block after:h-3 after:bg-linear-to-t after:from-black/50 after:to-transparent after:opacity-0 after:transition-opacity",
 					"[@container_scroll-state(scrollable:top)]:before:opacity-100 [@container_scroll-state(scrollable:bottom)]:after:opacity-100",
 				)}
@@ -452,17 +450,17 @@ function Axis({
 	const items = ticks(range, { origin });
 	return (
 		<div
-			className="sticky top-0 z-3 grid border-b border-border-soft bg-bg"
+			className="sticky top-0 z-3 grid border-b border-border bg-background"
 			style={{ height: AXIS_HEIGHT, gridTemplateColumns: `${LABEL_W} 1fr` }}
 		>
-			<div className="px-3 pt-0.75 text-xs text-fg-3">
+			<div className="px-3 pt-1 text-caption text-muted-foreground">
 				<span className="font-mono">{formatClock(range.start)}</span> 起
 			</div>
-			<div ref={trackRef} className="relative mr-3.5" data-axis-track>
+			<div ref={trackRef} className="relative mr-4" data-axis-track>
 				{items.map((t) => (
 					<span
 						key={t.at}
-						className="absolute top-0.75 -translate-x-1/2 font-mono text-2xs whitespace-nowrap text-fg-3"
+						className="absolute top-1 -translate-x-1/2 font-mono text-mono-sm whitespace-nowrap text-muted-foreground"
 						style={{ left: `${fractionOf(t.at, range) * 100}%` }}
 					>
 						{t.label}
@@ -582,41 +580,41 @@ function Rows({
 			<div
 				ref={lines}
 				aria-hidden
-				className="pointer-events-none absolute top-0 right-3.5 bottom-0"
+				className="pointer-events-none absolute top-0 right-4 bottom-0"
 				style={{ left: LABEL_W }}
 			>
 				{items.map((t) => (
 					<i
 						key={t.at}
-						className="absolute top-0 bottom-0 w-px bg-fg-1/4"
+						className="absolute top-0 bottom-0 w-px bg-foreground/4"
 						style={{ left: at(t.at) }}
 					/>
 				))}
 				{live && show(now) && (
 					<div
 						data-now-line
-						className="absolute top-0 bottom-0 z-2 w-px bg-signal-line"
+						className="absolute top-0 bottom-0 z-2 w-px bg-running"
 						style={{ left: at(now) }}
 					/>
 				)}
 				{marker !== null && show(marker) && (
 					<div
 						data-marker-line
-						className="absolute top-0 bottom-0 z-4 ml-px border-l-[1.5px] border-dashed border-fg-1"
+						className="absolute top-0 bottom-0 z-4 ml-px border-l-[1.5px] border-dashed border-foreground"
 						style={{ left: at(marker) }}
 					/>
 				)}
 				{hoverAt !== null && show(hoverAt) && (
 					<div
 						data-hover-line
-						className="absolute top-0 bottom-0 z-4 w-px bg-fg-1/55"
+						className="absolute top-0 bottom-0 z-4 w-px bg-foreground/55"
 						style={{ left: at(hoverAt) }}
 					/>
 				)}
 				{brush?.moved && (
 					<div
 						data-brush
-						className="absolute top-0 bottom-0 z-3 border-x border-fg-1/40 bg-fg-1/7"
+						className="absolute top-0 bottom-0 z-3 border-x border-foreground/40 bg-foreground/7"
 						style={{
 							left: `${Math.min(brush.from, brush.to) * 100}%`,
 							width: `${Math.abs(brush.to - brush.from) * 100}%`,

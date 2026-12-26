@@ -74,7 +74,7 @@ test("在参数编辑器里写说明：撤销、重做；保存后触发表单�
 
 	await page.getByRole("button", { name: /保存/ }).click();
 	await expect(page.getByText("已保存为版本 2")).toBeVisible();
-	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+	await expect(page.getByText(/^已保存 \d{2}:\d{2}$/)).toBeVisible();
 
 	// 保存下来的说明去掉了首尾空白；没写说明的参数没有这个字段。
 	const saved = (await headOf(controlPlane, id)).document.nodes;
@@ -210,9 +210,14 @@ test("版本对比列出参数说明的变化", async ({ page, controlPlane }) =
 	expect(res.status).toBe(201);
 
 	await page.goto(`/orchestrations/${id}/versions`);
-	const changes = page.getByRole("region", { name: "节点" });
-	// 两边都有的参数只写变了的字段（#341）。
-	await expect(changes).toContainText("参数 biz_date 的说明 业务日期（新增）");
+	const diff = page.getByRole("region", { name: "差异" });
+	const row = diff
+		.getByRole("list", { name: "字段差异" })
+		.getByRole("listitem")
+		.filter({ has: page.getByText(/ · 参数 biz_date 的说明$/) });
+	// 两边都有的参数只写变了的字段（#341）：旧值框是「—」，新值框是加上的说明。
+	await expect(row.locator("del")).toHaveText("—");
+	await expect(row.locator("ins")).toHaveText("业务日期");
 });
 
 test("运行预设的参数也显示说明：抽屉里说明在预设来源提示前面，预设的编辑表单里同样显示说明", async ({

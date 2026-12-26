@@ -1,4 +1,5 @@
-import { ChevronRightIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ChevronRightIcon } from "@/components/ui/icon";
 import { Truncate } from "@/components/ui/truncate";
 
 /** 运行监控图表工作区里一个分组的外框（节点的图表组、平台自带图表共用）。 */
@@ -40,23 +41,24 @@ export function GroupShell({
 			aria-label={label}
 			data-group={groupKey}
 			data-selected={selected || undefined}
-			className="mb-2.5 rounded-xl border border-border-soft bg-surface data-selected:border-selected"
+			className="mb-2 rounded-lg border border-border bg-card data-selected:border-primary"
 		>
 			<div className="flex items-center gap-2 py-1 pr-2">
 				<Truncate
 					label={titleText}
 					render={
-						<button
-							type="button"
+						<Button
+							variant="ghost"
+							size="sm"
 							aria-expanded={open}
 							onClick={() => onToggle(!open)}
-							className="flex h-8 min-w-0 items-center gap-2 pl-3 text-left text-sm whitespace-nowrap"
+							className="flex h-8 min-w-0 items-center justify-start gap-2 rounded-md px-3 text-left text-body font-normal whitespace-nowrap"
 						/>
 					}
 				>
-					<span className="grid w-3.5 flex-none place-items-center text-fg-3">
+					<span className="grid w-4 flex-none place-items-center text-muted-foreground">
 						<ChevronRightIcon
-							className="size-3.5 transition-[rotate] duration-(--motion-base) ease-(--motion-ease-out) motion-reduce:transition-none"
+							className="size-4 transition-[rotate] duration-(--dur-3) ease-out motion-reduce:transition-none"
 							style={{ rotate: open ? "90deg" : "0deg" }}
 						/>
 					</span>
@@ -67,7 +69,7 @@ export function GroupShell({
 				{/* biome-ignore lint/a11y/useKeyWithClickEvents: 同上 */}
 				<div
 					onClick={() => onToggle(!open)}
-					className="flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden text-sm whitespace-nowrap"
+					className="flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden text-body whitespace-nowrap"
 				>
 					{header}
 				</div>
@@ -83,5 +85,6 @@ export function GroupShell({
 }
 
 /** 组标题右侧两栏的宽度固定：几张图表、在哪台 Agent 上，各组竖着对齐。 */
-export const GROUP_COUNT = "w-16 flex-none text-right text-xs text-fg-3";
-export const GROUP_AGENT = "w-28 flex-none truncate text-right font-mono text-2xs text-fg-3";
+export const GROUP_COUNT = "w-16 flex-none text-right text-meta text-muted-foreground";
+export const GROUP_AGENT =
+	"w-28 flex-none truncate text-right font-mono text-mono-sm text-muted-foreground";

@@ -7,16 +7,14 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
-import { ActivityIcon, PanelRightCloseIcon } from "lucide-react";
 import { forwardRef, type ReactNode, useMemo } from "react";
 import { currentActivity } from "#/actions/current-activity";
 import { ActionArea, CurrentActions } from "#/actions/InspectorActions";
 import { actionAttempt } from "#/actions/summary-model";
 import { useActionSummary } from "#/actions/use-task-actions";
-import { floatGroupClass } from "#/components/canvas/CanvasDock";
 import type { CanvasContextValue, CanvasInfo, NodeDecoration } from "#/components/canvas/context";
 import type { DocNode } from "#/components/canvas/flow";
+import { INSPECTOR_MARGIN } from "#/components/canvas/geometry";
 import { KIND_META } from "#/components/canvas/node-display";
 import { type CanvasSelection, soleNode } from "#/components/canvas/selection";
 import { ZOOM_TEXT_12 } from "#/components/canvas/zoom-text";
@@ -25,6 +23,7 @@ import { nodeStatusView, StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
+import { cn } from "#/lib/cn";
 import {
 	ACTION,
 	attemptLabel,
@@ -49,10 +48,18 @@ import { useNow } from "#/lib/use-now";
 import { runViewTransition } from "#/lib/view-transition";
 import { NodePrimaryMetric } from "#/metrics/PrimaryMetric";
 import { catalogEntry } from "#/metrics/use-primary-metric";
+import { CancelRunButton } from "#/monitor/CancelRunDialog";
 import { runMonitorLink } from "#/monitor/run-link";
 import { chainRunStatus, runStatus } from "#/monitor/run-model";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+	ActivityIcon,
+	type IconComponent,
+	PackageIcon,
+	PanelRightCloseIcon,
+} from "@/components/ui/icon";
+import { type EditorMode, ModeSegmented } from "../EditorChrome";
 import { InspectorWidthHandle, useInspectorWidth } from "../inspector/inspector-width";
 import { NodeCharts } from "./NodeCharts";
 import {
@@ -97,7 +104,7 @@ export function useRunDecorations(
 					return {
 						run: "pending",
 						status: {
-							kind: "pending",
+							kind: "queued",
 							label: ended ? NOT_RUN_IN_ENDED_RUN.label : NODE_STATUS.pending.label,
 						},
 					};
@@ -135,13 +142,13 @@ export function useRunDecorations(
 				const reason = summary.state === "failed" && error ? errorHeadline(error.message) : "";
 				if (summary.state === "failed")
 					decoration.overview = (
-						<span title={reason ? untrustedPlain(reason) : undefined} className="text-danger-fg">
+						<span title={reason ? untrustedPlain(reason) : undefined} className="text-danger">
 							<UntrustedText text={withoutErrorClass(reason) || NODE_STATUS.failed.label} />
 						</span>
 					);
 				if (reason) {
 					decoration.detail = (
-						<span title={untrustedPlain(reason)} className="min-w-0 flex-1 truncate text-danger-fg">
+						<span title={untrustedPlain(reason)} className="min-w-0 flex-1 truncate text-danger">
 							<UntrustedText text={withoutErrorClass(reason)} />
 						</span>
 					);
@@ -164,13 +171,13 @@ export function useRunDecorations(
 				const statuses = instances.map((c) => chainRunStatus(c, cancelling));
 				const shown =
 					statuses.find((s) => s.kind === "running") ??
-					statuses.find((s) => s.kind === "failed") ??
+					statuses.find((s) => s.kind === "danger") ??
 					statuses[0];
 				return (
-					<span className="inline-flex items-center gap-1.5">
+					<span className="inline-flex items-center gap-2">
 						{instances.length > 1 && <span>{instances.length} 个实例 ·</span>}
 						{shown && (
-							<StatusPill kind={shown.kind} className={ZOOM_TEXT_12}>
+							<StatusPill kind={shown.kind} className={cn(ZOOM_TEXT_12, "leading-none")}>
 								{shown.label}
 							</StatusPill>
 						)}
@@ -191,16 +198,16 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 	let body: ReactNode;
 	switch (state.status) {
 		case "loading":
-			body = <span className="text-xs text-fg-3">{MESSAGE.loading}</span>;
+			body = <span className="text-meta text-muted-foreground">{MESSAGE.loading}</span>;
 			break;
 		case "none":
-			body = <StatusPill kind="pending">还没有运行</StatusPill>;
+			body = <StatusPill kind="queued">还没有运行</StatusPill>;
 			break;
 		case "error":
-			body = <StatusPill kind="failed">{MESSAGE.loadFailed(TERM.run)}</StatusPill>;
+			body = <StatusPill kind="danger">{MESSAGE.loadFailed(TERM.run)}</StatusPill>;
 			break;
 		case "foreign":
-			body = <StatusPill kind="failed">{RUN_NOT_OF_SCENARIO}</StatusPill>;
+			body = <StatusPill kind="danger">{RUN_NOT_OF_SCENARIO}</StatusPill>;
 			break;
 		case "ready": {
 			const { run } = state;
@@ -211,8 +218,8 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 					<StatusPill kind={s.kind} className="vt-run-state">
 						{s.label}
 					</StatusPill>
-					<span className="font-mono text-xs">{shortId(run.id)}</span>
-					<span className="font-mono text-xs text-fg-3">
+					<span className="font-mono text-mono">{shortId(run.id)}</span>
+					<span className="font-mono text-mono text-muted-foreground">
 						{formatSpan(end - Date.parse(run.started_at), !run.ended_at)}
 					</span>
 				</>
@@ -223,28 +230,41 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 		<span
 			data-testid="canvas-run"
 			title={state.status === "error" ? untrustedPlain(state.error.message, "text") : undefined}
-			className="flex items-center gap-1.5 px-1.5"
+			className="flex items-center gap-2 px-2"
 		>
 			{body}
 		</span>
 	);
 }
 
-/** 右上控件组（运行状态下替换保存 / 运行）：打开运行监控（主操作）；没有运行时不显示。 */
-export function RunTopRight({ run }: { run: RunView | undefined }) {
+/**
+ * 右上控件组（运行查看状态下替换保存 / 运行）：模式分段（D-14：只读段按下，可切回编辑 / 只读快照）
+ * + 打开运行监控（主操作）；没有运行时只有模式分段。
+ */
+export function RunTopRight({
+	run,
+	mode,
+	onMode,
+}: {
+	run: RunView | undefined;
+	mode: EditorMode;
+	onMode(mode: EditorMode): void;
+}) {
 	const project = useProject();
-	if (!run) return null;
 	return (
-		<div className={cn(floatGroupClass, "top-3 right-3")}>
-			<Link
-				to="/p/$project/runs/$id"
-				params={{ project, id: run.id }}
-				viewTransition={runViewTransition("to-monitor")}
-				className={buttonVariants({ variant: "primary" })}
-			>
-				<ActivityIcon />
-				{ACTION.openRun}
-			</Link>
+		<div className="flex flex-none items-center gap-2">
+			<ModeSegmented mode={mode} onMode={onMode} />
+			{run && (
+				<Link
+					to="/p/$project/runs/$id"
+					params={{ project, id: run.id }}
+					viewTransition={runViewTransition("to-monitor")}
+					className={buttonVariants({ variant: "primary" })}
+				>
+					<ActivityIcon />
+					{ACTION.openRun}
+				</Link>
+			)}
 		</div>
 	);
 }
@@ -270,6 +290,8 @@ export const RunStateInspector = forwardRef<
 	}
 >(function RunStateInspector({ state, selection, nodeOf, info, saved, onCollapse, onEscape }, ref) {
 	const width = useInspectorWidth();
+	// 宽 400（--inspector-w），高度适应凹槽（凹槽高减上下边距 12+12）。
+	const height = `calc(100% - ${2 * INSPECTOR_MARGIN}px)`;
 	const id = soleNode(selection);
 	const node = id === null ? undefined : nodeOf(id);
 	return (
@@ -283,8 +305,8 @@ export const RunStateInspector = forwardRef<
 					onEscape();
 				}
 			}}
-			className="absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface shadow-float"
-			style={{ width }}
+			className="border border-border bg-popover absolute top-3 right-3 z-10 flex flex-col overflow-hidden rounded-xl"
+			style={{ width, height }}
 		>
 			{state.status === "ready" && id !== null && node ? (
 				<NodeRunInspector
@@ -299,6 +321,27 @@ export const RunStateInspector = forwardRef<
 			) : (
 				<RunOverview state={state} onCollapse={onCollapse} />
 			)}
+			{state.status === "ready" && (
+				<div className="flex flex-none gap-2 border-t border-border px-5 py-3">
+					<Link
+						{...runMonitorLink(state.run.id, { node: id ?? undefined, tab: "logs" })}
+						viewTransition={runViewTransition("to-monitor")}
+						className={buttonVariants({ variant: "default", className: "h-9 flex-1" })}
+					>
+						查看节点日志
+					</Link>
+					{state.run.status === "running" && (
+						<CancelRunButton
+							runId={state.run.id}
+							orchestrationId={state.run.orchestration_id}
+							orchestrationVersion={state.run.orchestration_version}
+							cancelling={state.run.cancel !== null}
+							variant="danger"
+							className="h-9 flex-1"
+						/>
+					)}
+				</div>
+			)}
 			<InspectorWidthHandle />
 		</aside>
 	);
@@ -307,23 +350,46 @@ export const RunStateInspector = forwardRef<
 function Header({
 	row,
 	title,
+	status,
+	icon: Icon = PackageIcon,
 	onCollapse,
 }: {
 	row: ReactNode;
 	title: ReactNode;
+	status?: ReactNode;
+	icon?: IconComponent;
 	onCollapse(): void;
 }) {
 	return (
-		<div className="flex-none border-b border-border-soft px-3.5 pt-3 pb-2.5">
-			<div className="flex items-center gap-1.75 text-xs text-fg-3">
-				{row}
-				<span className="ml-auto flex items-center">
-					<Button variant="ghost" size="icon-sm" aria-label="收起检查器" onClick={onCollapse}>
+		<div className="flex-none border-b border-border px-5 pt-4 pb-3">
+			<div className="flex items-start gap-3">
+				<span
+					className="grid size-9 flex-none place-items-center rounded-md bg-muted text-primary [&_svg]:size-5"
+					aria-hidden
+				>
+					<Icon />
+				</span>
+				<div className="min-w-0 flex-1">
+					<h2 className="m-0 line-clamp-2 text-[16px] leading-[24px] font-medium wrap-anywhere">
+						{title}
+					</h2>
+					<p className="m-0 mt-1 flex min-w-0 items-center gap-1 font-mono text-[12px] leading-[16px] text-muted-foreground">
+						{row}
+					</p>
+				</div>
+				<span className="flex flex-none items-center gap-2">
+					{status}
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						className="size-7"
+						aria-label="收起检查器"
+						onClick={onCollapse}
+					>
 						<PanelRightCloseIcon />
 					</Button>
 				</span>
 			</div>
-			<h2 className="mt-1.5 mb-0.5 truncate text-base font-semibold">{title}</h2>
 		</div>
 	);
 }
@@ -331,7 +397,7 @@ function Header({
 function Row({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
 	return (
 		<>
-			<dt className="text-fg-3">{label}</dt>
+			<dt className="text-muted-foreground">{label}</dt>
 			<dd className="m-0 min-w-0 truncate font-mono" data-testid={testId}>
 				{children}
 			</dd>
@@ -351,7 +417,7 @@ function TextRow({
 }) {
 	return (
 		<>
-			<dt className="text-fg-3">{label}</dt>
+			<dt className="text-muted-foreground">{label}</dt>
 			<dd className="m-0 min-w-0 wrap-anywhere" data-testid={testId}>
 				{children}
 			</dd>
@@ -400,23 +466,22 @@ function NodeRunInspector({
 			<Header
 				row={
 					<>
-						<span className="font-mono text-fg-2">{id}</span>
-						<span>· {KIND_META[node.kind].label}</span>
-						<span className="ml-auto">
-							{status && <StatusPill kind={status.kind}>{status.label}</StatusPill>}
-						</span>
+						<span className="min-w-0 truncate font-mono text-ink-subtle">{id}</span>
+						<span className="flex-none">· {KIND_META[node.kind].label}</span>
 					</>
 				}
+				status={status && <StatusPill kind={status.kind}>{status.label}</StatusPill>}
+				icon={KIND_META[node.kind].icon}
 				title={<UntrustedText text={nodeCardText(node, info).title} />}
 				onCollapse={onCollapse}
 			/>
 			<div
 				data-testid="run-inspector-body"
-				className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-sm"
+				className="min-h-0 flex-1 overflow-auto px-4 py-3 text-body"
 			>
 				<dl
 					data-testid="run-summary"
-					className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-xs"
+					className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-2 text-meta"
 				>
 					<Row label="运行">
 						{shortId(run.id)} · v{run.orchestration_version}
@@ -440,20 +505,17 @@ function NodeRunInspector({
 					)}
 				</dl>
 				{view?.error && (
-					<div
-						role="alert"
-						className="mt-3 rounded-lg border border-danger-line bg-danger-soft px-3 py-2.5"
-					>
+					<div role="alert" className="mt-3 rounded-lg border border-danger bg-danger-bg px-3 py-3">
 						<Badge variant="danger" className="font-mono">
 							<UntrustedText text={view.error.kind} />
 						</Badge>
-						<p className="m-0 mt-1.5 break-words text-xs">
+						<p className="m-0 mt-2 break-words text-meta">
 							<UntrustedText text={errorHeadline(view.error.message)} />
 						</p>
 						{view.error.location && (
 							<p
 								data-testid="run-error-location"
-								className="m-0 mt-1 break-words font-mono text-xs text-fg-2"
+								className="m-0 mt-1 break-words font-mono text-mono text-ink-subtle"
 							>
 								{ERROR_LOCATION_LABEL}：<UntrustedText text={view.error.location} />
 							</p>
@@ -461,7 +523,7 @@ function NodeRunInspector({
 					</div>
 				)}
 				{!view && (
-					<p className="m-0 mt-3 text-xs text-fg-2">
+					<p className="m-0 mt-3 text-meta text-ink-subtle">
 						{NOT_RUN_IN_ENDED_RUN.subflowNote(run.status !== "running")}
 					</p>
 				)}
@@ -495,13 +557,13 @@ function NodeRunInspector({
 					/>
 				)}
 				{actions.error && !actionSummary && (
-					<p role="alert" className="m-0 mt-3 text-xs text-danger-fg">
+					<p role="alert" className="m-0 mt-3 text-meta text-danger">
 						{MESSAGE.loadFailed(TERM.action)}：<ErrorMessage error={actions.error} />
 					</p>
 				)}
-				<p className="m-0 mt-3.5 mb-2.5 text-xs text-fg-3">{HINT}</p>
+				<p className="m-0 mt-4 mb-3 text-meta text-muted-foreground">{HINT}</p>
 				{view && (
-					<div className="flex flex-wrap gap-1.5">
+					<div className="flex flex-wrap gap-2">
 						<Link
 							{...runMonitorLink(run.id, { view: "detail", node: id })}
 							viewTransition={runViewTransition("to-monitor")}
@@ -553,7 +615,7 @@ function NoCharts({
 				: ""
 		}`;
 	}
-	return <p className="m-0 mt-3 text-xs text-fg-3">{text}</p>;
+	return <p className="m-0 mt-3 text-meta text-muted-foreground">{text}</p>;
 }
 
 function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): void }) {
@@ -562,26 +624,28 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 	let body: ReactNode;
 	switch (state.status) {
 		case "loading":
-			body = <p className="m-0 text-xs text-fg-3">{MESSAGE.loading}</p>;
+			body = <p className="m-0 text-meta text-muted-foreground">{MESSAGE.loading}</p>;
 			break;
 		case "none":
 			body = (
 				<>
-					<p className="m-0 text-sm">这个场景还没有运行过。</p>
-					<p className="m-0 mt-1 text-xs text-fg-3">触发一次运行后，这里会显示各节点的状态。</p>
+					<p className="m-0 text-body">这个场景还没有运行过。</p>
+					<p className="m-0 mt-1 text-meta text-muted-foreground">
+						触发一次运行后，这里会显示各节点的状态。
+					</p>
 				</>
 			);
 			break;
 		case "error":
 			body = (
-				<p role="alert" className="m-0 text-xs text-danger-fg">
+				<p role="alert" className="m-0 text-meta text-danger">
 					{MESSAGE.loadFailed(TERM.run)}：<ErrorMessage error={state.error} />
 				</p>
 			);
 			break;
 		case "foreign":
 			body = (
-				<p role="alert" className="m-0 text-xs text-danger-fg">
+				<p role="alert" className="m-0 text-meta text-danger">
 					{`${RUN_NOT_OF_SCENARIO}：地址里带的运行是别的场景的，画布不叠加它的状态。`}
 				</p>
 			);
@@ -592,11 +656,11 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 			const end = run.ended_at ? Date.parse(run.ended_at) : now;
 			body = (
 				<>
-					<dl className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-xs">
+					<dl className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-2 text-meta">
 						<Row label="运行">
 							{shortId(run.id)} · v{run.orchestration_version}
 						</Row>
-						<dt className="text-fg-3">状态</dt>
+						<dt className="text-muted-foreground">状态</dt>
 						<dd className="m-0">
 							<StatusPill kind={s.kind}>{s.label}</StatusPill>
 						</dd>
@@ -609,19 +673,26 @@ function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): vo
 					<Link
 						{...runMonitorLink(run.id, { view: "overview" })}
 						viewTransition={runViewTransition("to-monitor")}
-						className={cn(buttonVariants(), "mt-3.5")}
+						className={cn(buttonVariants(), "mt-4")}
 					>
 						{FOCUS.inMonitor}
 					</Link>
-					<p className="m-0 mt-3.5 text-xs text-fg-3">选中节点查看它在这次运行里的摘要。{HINT}</p>
+					<p className="m-0 mt-4 text-meta text-muted-foreground">
+						选中节点查看它在这次运行里的摘要。{HINT}
+					</p>
 				</>
 			);
 		}
 	}
 	return (
 		<>
-			<Header row={<span>运行状态</span>} title="这次运行" onCollapse={onCollapse} />
-			<div className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-sm">{body}</div>
+			<Header
+				row={<span>运行状态</span>}
+				title="这次运行"
+				icon={ActivityIcon}
+				onCollapse={onCollapse}
+			/>
+			<div className="min-h-0 flex-1 overflow-auto px-4 py-3 text-body">{body}</div>
 		</>
 	);
 }

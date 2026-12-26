@@ -11,8 +11,6 @@ import {
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
-import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Banner } from "#/components/feedback/banner";
 import { ErrorMessage } from "#/components/feedback/error-message";
@@ -21,6 +19,7 @@ import { ErrorState } from "#/components/feedback/states";
 import { StatusPill } from "#/components/status";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ApiError, apiQuery, callApi } from "#/lib/api";
+import { cn } from "#/lib/cn";
 import { shortId } from "#/lib/format";
 import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
@@ -48,6 +47,7 @@ import {
 	useCanListSecrets,
 } from "#/presets/SecretNameInput";
 import { Button } from "@/components/ui/button";
+import { CheckIcon, TriangleAlertIcon, XIcon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type CheckRow, type LocalState, type Preflight, preflightChecks } from "./checks";
 import { readLastPreset, rememberPreset } from "./last-preset";
@@ -127,8 +127,8 @@ export function TriggerForm({
 	if (!preflight.data) {
 		return (
 			<output aria-label="正在检查" className="flex flex-col gap-3">
-				<Skeleton className="h-7.5 w-full" />
-				<Skeleton className="h-7.5 w-full" />
+				<Skeleton className="h-8 w-full" />
+				<Skeleton className="h-8 w-full" />
 				<Skeleton className="h-24 w-full" />
 			</output>
 		);
@@ -382,7 +382,10 @@ function ParamsForm({
 								/>
 							)}
 							{preset && presetParams.size > 0 && (
-								<p data-testid="preset-summary" className="m-0 -mt-1 mb-3 text-xs text-fg-3">
+								<p
+									data-testid="preset-summary"
+									className="m-0 -mt-1 mb-3 text-meta text-muted-foreground"
+								>
 									<UntrustedParts
 										parts={[
 											fixed`已预填 `,
@@ -408,13 +411,15 @@ function ParamsForm({
 			<SectionTitle first>
 				入口参数
 				{decls.length > 0 && (
-					<span className="ml-auto font-normal text-fg-3">{decls.length} 个</span>
+					<span className="ml-auto font-normal text-muted-foreground">{decls.length} 个</span>
 				)}
 			</SectionTitle>
 			{/* 没有入口参数时只写一句（#1086），小标题不写「0 个」。 */}
-			{decls.length === 0 && <p className="m-0 mb-3 text-xs text-fg-3">这个场景没有入口参数。</p>}
+			{decls.length === 0 && (
+				<p className="m-0 mb-3 text-meta text-muted-foreground">这个场景没有入口参数。</p>
+			)}
 			{/* 标签列的宽度在这里定一次，所有参数共用：输入框的左右沿对齐 */}
-			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
+			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-3 gap-y-3">
 				{shown.map((p) => {
 					const presetParam = presetParams.get(p.name);
 					const presetRef =
@@ -509,7 +514,7 @@ function ParamsForm({
 			<SectionTitle>触发前检查</SectionTitle>
 			<ul
 				aria-label="触发前检查"
-				className="m-0 mb-3.5 list-none overflow-hidden rounded-lg border border-border-soft p-0"
+				className="m-0 mb-4 list-none overflow-hidden rounded-lg border border-border p-0"
 			>
 				{checks.rows.map((row) => (
 					<CheckItem
@@ -521,7 +526,7 @@ function ParamsForm({
 				))}
 			</ul>
 			{trigger.error && <TriggerError error={trigger.error} onLocate={options.onLocate} />}
-			<p className="m-0 text-xs text-fg-3">
+			<p className="m-0 text-meta text-muted-foreground">
 				{/* 还没有保存过版本时没有版本号可写（不写「v0」，#1087），检查那一行写了原因。 */}
 				{preflight.version > 0 && (
 					<>
@@ -563,7 +568,7 @@ function RunningNotice({ orchestrationId }: { orchestrationId: string }) {
 	const first = runs[0];
 	if (!first) return null;
 	return (
-		<output className="mb-3 flex items-center gap-2 rounded-lg border border-signal-line bg-signal-soft px-2.5 py-2 text-sm text-signal-fg">
+		<output className="mb-3 flex items-center gap-2 rounded-lg border border-running bg-running-bg px-3 py-2 text-body text-running">
 			<StatusPill kind="running">
 				<span className="sr-only">运行中</span>
 			</StatusPill>
@@ -586,9 +591,9 @@ const CHECK_ICON: Record<
 	CheckRow["state"],
 	{ icon: React.ReactNode; className: string; label: string }
 > = {
-	ok: { icon: <CheckIcon />, className: "bg-ok-soft text-ok", label: "通过" },
-	warn: { icon: <AlertTriangleIcon />, className: "bg-warn-soft text-warn-fg", label: "提醒" },
-	blocked: { icon: <XIcon />, className: "bg-danger-soft text-danger-fg", label: "不通过" },
+	ok: { icon: <CheckIcon />, className: "bg-ok-bg text-ok", label: "通过" },
+	warn: { icon: <TriangleAlertIcon />, className: "bg-warn-bg text-warn", label: "提醒" },
+	blocked: { icon: <XIcon />, className: "bg-danger-bg text-danger", label: "不通过" },
 };
 
 function CheckItem({
@@ -604,11 +609,11 @@ function CheckItem({
 	return (
 		<li
 			data-state={row.state}
-			className="flex items-start gap-2.5 border-b border-border-soft px-3 py-2 text-sm last:border-b-0"
+			className="flex items-start gap-3 border-b border-border px-3 py-2 text-body last:border-b-0"
 		>
 			<span
 				className={cn(
-					"mt-0.5 grid size-4 flex-none place-items-center rounded-full [&_svg]:size-2.75",
+					"mt-1 grid size-5 flex-none place-items-center rounded-full [&_svg]:size-4",
 					icon.className,
 				)}
 			>
@@ -620,7 +625,7 @@ function CheckItem({
 					<UntrustedParts parts={row.title} />
 				</div>
 				{row.detail && (
-					<div className="text-xs text-fg-3">
+					<div className="text-meta text-muted-foreground">
 						<UntrustedParts parts={row.detail} />
 					</div>
 				)}
@@ -644,7 +649,7 @@ function OpenEditorLink({ orchestrationId }: { orchestrationId: string }) {
 		<Link
 			to="/p/$project/orchestrations/$id"
 			params={{ project, id: orchestrationId }}
-			className={cn("text-xs", INLINE_LINK)}
+			className={cn("text-meta", INLINE_LINK)}
 		>
 			打开编排画布，保存后再运行
 		</Link>
@@ -689,7 +694,7 @@ function ProblemList({
 	onLocate?: (nodeId: string) => void;
 }) {
 	return (
-		<ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-xs text-fg-2">
+		<ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-meta text-ink-subtle">
 			{problems.map((p) => (
 				<li key={`${p.code}:${p.node_id ?? ""}:${p.message}`} className="flex items-baseline gap-2">
 					<span className="min-w-0 flex-1 whitespace-pre-line">
@@ -699,7 +704,7 @@ function ProblemList({
 						<Button
 							variant="link"
 							size="sm"
-							className="flex-none text-xs"
+							className="flex-none text-meta"
 							onClick={() => onLocate(p.node_id as string)}
 						>
 							{/* 显示用转写后的节点 ID，定位用原值（onLocate 的参数）。 */}
@@ -725,7 +730,7 @@ function TriggerError({ error, onLocate }: { error: Error; onLocate?: (nodeId: s
 	return (
 		<div
 			role="alert"
-			className="mb-3.5 whitespace-pre-line rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg"
+			className="mb-4 whitespace-pre-line rounded-lg border border-danger bg-danger-bg px-3 py-2 text-body text-danger"
 		>
 			触发失败：{problems ? "预检没有通过（场景刚刚被修改过）" : <ErrorMessage error={error} />}
 			{problems && <ProblemList problems={problems} onLocate={onLocate} />}

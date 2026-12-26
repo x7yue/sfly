@@ -1,5 +1,4 @@
 import type { NodeRunView } from "@sfly/schema";
-import { ChevronDownIcon, ListFilterIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { NodeName, runNodeName } from "#/components/node-name";
 import { StatusDot } from "#/components/status";
@@ -9,6 +8,7 @@ import { nodeNameParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ChevronDownIcon, FilterIcon, XIcon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Truncate } from "@/components/ui/truncate";
@@ -67,9 +67,9 @@ export function NodeFilter({
 		<Popover>
 			<PopoverTrigger
 				data-active={filter ? true : undefined}
-				className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-raised px-2.5 text-sm text-fg-1 hover:bg-raised-2 data-active:border-selected [&_svg]:size-3.5 [&_svg]:text-fg-3"
+				className="inline-flex h-7 cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary px-3 text-meta text-foreground hover:bg-muted data-active:border-primary [&_svg]:size-4 [&_svg]:text-muted-foreground"
 			>
-				<ListFilterIcon aria-hidden />
+				<FilterIcon aria-hidden />
 				<span>
 					节点：
 					<b className="font-semibold">
@@ -81,7 +81,7 @@ export function NodeFilter({
 			<PopoverContent
 				aria-label="按节点筛选图表"
 				align="start"
-				className="flex w-90 flex-col gap-2 p-2.5"
+				className="flex w-90 flex-col gap-2 p-3"
 			>
 				<Input
 					aria-label="搜索节点 ID 或名称"
@@ -89,8 +89,8 @@ export function NodeFilter({
 					value={search}
 					onChange={(e) => setSearch(e.target.value)}
 				/>
-				<div className="flex flex-wrap items-center gap-1 text-xs">
-					<span className="mr-1 text-fg-3">快速选择</span>
+				<div className="flex flex-wrap items-center gap-1 text-caption">
+					<span className="mr-1 text-muted-foreground">快速选择</span>
 					<Button size="sm" onClick={() => pick(isActive)}>
 						执行中
 					</Button>
@@ -107,7 +107,7 @@ export function NodeFilter({
 						清空
 					</Button>
 				</div>
-				<div className="min-h-0 flex-1 overflow-auto border-y border-border-soft py-1">
+				<div className="min-h-0 flex-1 overflow-auto border-y border-border py-1">
 					{chains.map((chain) => {
 						const members = visible.filter((g) => g.chain.id === chain.id);
 						const keys = members.map((g) => g.key);
@@ -116,13 +116,15 @@ export function NodeFilter({
 							<fieldset
 								key={chain.id}
 								aria-label={untrustedPartsPlain(label)}
-								className="m-0 min-w-0 border-0 p-0 py-0.5"
+								className="m-0 min-w-0 border-0 p-0 py-1"
 							>
 								<Row name={label} checked={keys.every(checked)} onChange={(on) => toggle(keys, on)}>
 									<b className="font-semibold">
 										<UntrustedParts parts={label} />
 									</b>
-									<span className="ml-auto text-xs text-fg-3">{members.length} 个节点</span>
+									<span className="ml-auto text-caption text-muted-foreground">
+										{members.length} 个节点
+									</span>
 								</Row>
 								{members.map((g) => (
 									<Row
@@ -134,7 +136,7 @@ export function NodeFilter({
 									>
 										<StatusDot kind={g.status.kind} />
 										<NodeName node={g.node} />
-										<span className="min-w-0 truncate text-fg-3">
+										<span className="min-w-0 truncate text-muted-foreground">
 											<UntrustedParts
 												parts={[
 													member("package.name", g.entry.package),
@@ -143,7 +145,7 @@ export function NodeFilter({
 												]}
 											/>
 										</span>
-										<span className="ml-auto font-mono text-2xs text-fg-3">
+										<span className="ml-auto font-mono text-mono-sm text-muted-foreground">
 											{g.entry.charts.length}
 										</span>
 									</Row>
@@ -152,7 +154,7 @@ export function NodeFilter({
 						);
 					})}
 					{chains.length === 0 && q && (
-						<p className="m-0 px-1.5 py-2 text-xs text-fg-3">没有匹配的节点。</p>
+						<p className="m-0 px-2 py-2 text-meta text-muted-foreground">没有匹配的节点。</p>
 					)}
 					<Row
 						name={[fixed`平台自带图表`]}
@@ -160,11 +162,11 @@ export function NodeFilter({
 						onChange={(on) => toggle([PLATFORM_KEY], on)}
 					>
 						<b className="font-semibold">平台自带图表</b>
-						<span className="ml-auto text-xs text-fg-3">4 张</span>
+						<span className="ml-auto text-caption text-muted-foreground">4 张</span>
 					</Row>
 				</div>
-				<div className="flex items-center gap-2 text-xs">
-					<span className="text-fg-3">
+				<div className="flex items-center gap-2 text-meta">
+					<span className="text-muted-foreground">
 						{filter ? `已选 ${selectedNodes} 个节点` : "显示全部节点"}
 					</span>
 					<span className="flex-1" />
@@ -197,7 +199,7 @@ function Row({
 				// biome-ignore lint/a11y/noLabelWithoutControl: 控件是 Truncate 的 children 里的 Checkbox（htmlFor 连着），biome 认不出
 				<label
 					htmlFor={id}
-					className="flex cursor-pointer items-center gap-2 rounded-sm py-1.25 pr-1.5 text-sm hover:bg-raised-2"
+					className="flex cursor-pointer items-center gap-2 rounded-md py-1 pr-2 text-meta hover:bg-muted"
 					style={{ paddingLeft: indent ? 22 : 6 }}
 				/>
 			}
@@ -237,12 +239,12 @@ export function SelectedNodeChip({
 		<span
 			data-testid="chart-selected-node"
 			aria-describedby={hintId}
-			className="inline-flex h-6.5 max-w-80 min-w-0 items-center gap-1 rounded-md border border-border bg-raised pl-2.5 text-sm text-fg-1"
+			className="inline-flex h-7 max-w-80 min-w-0 items-center gap-1 rounded-md border border-border bg-secondary pl-3 text-meta text-foreground"
 		>
 			<span
 				data-testid="chart-selected-hint"
 				title={hint}
-				className="flex-none cursor-help text-fg-3"
+				className="flex-none cursor-help text-muted-foreground"
 			>
 				已选中
 			</span>
@@ -252,14 +254,15 @@ export function SelectedNodeChip({
 			<span className="flex min-w-0">
 				<Truncate parts={nodeNameParts(node)} />
 			</span>
-			<button
-				type="button"
+			<Button
+				variant="ghost"
+				size="icon-sm"
 				aria-label={untrustedPartsPlain([fixed`取消选中 `, ...nodeNameParts(node)])}
 				onClick={onClear}
-				className="grid size-6 flex-none place-items-center rounded-md text-fg-3 hover:bg-raised-2 hover:text-fg-1"
+				className="size-6 flex-none text-muted-foreground hover:text-foreground"
 			>
-				<XIcon aria-hidden className="size-3" />
-			</button>
+				<XIcon aria-hidden className="size-4" />
+			</Button>
 		</span>
 	);
 }
