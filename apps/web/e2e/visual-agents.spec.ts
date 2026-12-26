@@ -296,8 +296,8 @@ test("Agent 列表：主机读数和每个任务的占用（正常、没采到�
 		mask: [page.getByText(run.slice(0, 8))],
 	});
 
-	// 最小支持宽度 1280。
-	await page.setViewportSize({ width: 1280, height: 900 });
+	// 最小支持宽度 1280×800。
+	await page.setViewportSize({ width: 1280, height: 800 });
 	await expect(page).toHaveScreenshot("agents-host-1280.png", {
 		mask: [page.getByText(run.slice(0, 8))],
 	});
@@ -355,9 +355,8 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	clock.advance(90_000);
 	await setAgentDisabled(controlPlane, "agent-stopped", true);
 
-	// 四个机架在默认桌面视口 1920×1080 下两列排成两行，一屏放下：只有深色主题，没有浅色。
-	const viewportHeight = 1080;
-	await page.setViewportSize({ width: 1920, height: viewportHeight });
+	// 四个机架在默认桌面视口 1920×1080 下两列排成两行：只有深色主题，没有浅色。
+	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto("/agents");
 	await expect(page.getByRole("region", { name: "agent-stopped", exact: true })).toContainText(
 		"已停用",
@@ -365,9 +364,20 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 	await expect(page.getByRole("region", { name: "agent-none", exact: true })).toContainText(
 		"没有凭据",
 	);
-	// 四个机架都在视口里（第一次的视口放不下，第四个被截了）。
-	const last = await page.getByRole("region", { name: "agent-stopped", exact: true }).boundingBox();
-	expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(viewportHeight);
+	// 两列两行：同一行两台顶边对齐、第二行在第一行下方且同列左缘对齐（8 台以内两列网格，不换列）。
+	const boxOf = (name: string) => page.getByRole("region", { name, exact: true }).boundingBox();
+	const [noneBox, ownBox, sharedBox, stoppedBox] = await Promise.all([
+		boxOf("agent-none"),
+		boxOf("agent-own"),
+		boxOf("agent-shared"),
+		boxOf("agent-stopped"),
+	]);
+	expect(Math.round(ownBox?.y ?? -1)).toBe(Math.round(noneBox?.y ?? -2));
+	expect(ownBox?.x ?? 0).toBeGreaterThan(noneBox?.x ?? 0);
+	expect(Math.round(stoppedBox?.y ?? -1)).toBe(Math.round(sharedBox?.y ?? -2));
+	expect(sharedBox?.y ?? 0).toBeGreaterThan(noneBox?.y ?? 0);
+	expect(Math.round(sharedBox?.x ?? -1)).toBe(Math.round(noneBox?.x ?? -2));
+	expect(Math.round(stoppedBox?.x ?? -1)).toBe(Math.round(ownBox?.x ?? -2));
 	await expect(page).toHaveScreenshot("agents-credentials.png");
 });
 
@@ -666,7 +676,12 @@ test("Agent 列表：立即更新确认框", async ({ page, controlPlane, connec
 test("Agent 列表为空", async ({ page }) => {
 	await page.goto("/agents");
 	const empty = page.getByRole("region", { name: "还没有 Agent 连接" });
-	await expect(empty).toContainText("http://sfly.example:8080/install.sh");
+	await expect(empty).toContainText("点页头的「接入 Agent」");
+	// 0-Agent 空态里内联三步接入说明：第 1 步是带真实地址的注册命令，整页只有这一份命令。
+	const panel = page.getByRole("region", { name: "接入一个新的 Agent" });
+	await expect(panel).toContainText("http://sfly.example:8080/install.sh");
+	await expect(panel.locator('[data-slot="connect-step"]')).toHaveCount(3);
+	await expect(page.locator('[data-slot="code-block"]')).toHaveCount(1);
 	await expect(page).toHaveScreenshot("agents-empty.png");
 });
 
